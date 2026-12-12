@@ -61,6 +61,8 @@ export interface TableSizesResult {
   dataSource: string;
   databaseName: string;
   tables: TableSize[];
+  // Tables left out because another session holds an exclusive lock on them (measuring one would wait for it).
+  lockedTables: number;
 }
 
 // done is false (still a success) when the session had already ended.

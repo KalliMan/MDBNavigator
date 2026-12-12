@@ -8,5 +8,7 @@ namespace MDBNavigator.Workbench.Application.Activity
         public required string DataSource { get; set; }
         public required string DatabaseName { get; set; }
         public required IReadOnlyList<TableSize> Tables { get; set; }
+        // Tables left out because another session holds an exclusive lock on them.
+        public required int LockedTables { get; set; }
     }
 }

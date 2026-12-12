@@ -12,13 +12,14 @@ namespace MDBNavigator.Workbench.Application.Activity.GetTableSizes
 
         protected override async Task<TableSizesDto> Handle(GetTableSizesQuery request, IDatabaseClient database, CancellationToken cancellationToken)
         {
-            var tables = await database.Activity.GetTableSizes(cancellationToken);
+            var sizes = await database.Activity.GetTableSizes(cancellationToken);
             return new TableSizesDto
             {
                 ConnectionId = request.ConnectionId,
                 DataSource = database.DataSource,
                 DatabaseName = request.DatabaseName,
-                Tables = tables
+                Tables = sizes.Tables,
+                LockedTables = sizes.LockedTables
             };
         }
     }

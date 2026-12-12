@@ -137,6 +137,7 @@ export default function ServerActivityView({ connectionId }: Props) {
         onDatabaseChange={setPickedDatabase}
         limit={TABLE_LIMIT}
         tables={result && result.databaseName === database ? result.tables : null}
+        lockedTables={result && result.databaseName === database ? result.lockedTables : 0}
       />
     );
   }

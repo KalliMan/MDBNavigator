@@ -10,6 +10,7 @@ interface Props {
   limit: number;
   // null until this database's sizes have loaded.
   tables: TableSize[] | null;
+  lockedTables: number;
 }
 
 // The second Table is the table's own storage (data and TOAST), without its indexes; Total is Table plus Indexes.
@@ -23,8 +24,15 @@ const HEADERS = [
 ];
 
 // The largest tables of one database, with a bar in the Total cell as long as the table is against the largest.
-export default function TableSizesPanel({ databases, database, onDatabaseChange, limit, tables }: Props) {
+export default function TableSizesPanel({ databases, database, onDatabaseChange, limit, tables, lockedTables }: Props) {
   const largest = tables && tables.length > 0 ? Math.max(...tables.map(t => t.totalBytes)) : 0;
+
+  // Measuring a table waits for a session that holds an exclusive lock on it, so those tables are not listed.
+  const lockedLine = lockedTables > 0 && (
+    <div className="px-3 py-2 text-xs text-fg-muted">
+      {lockedTables === 1 ? '1 table is' : `${lockedTables} tables are`} locked exclusively and {lockedTables === 1 ? 'is' : 'are'} not listed. See Locks.
+    </div>
+  );
 
   return (
     <div className="flex h-full flex-col">
@@ -42,7 +50,9 @@ export default function TableSizesPanel({ databases, database, onDatabaseChange,
       {tables === null ? (
         <div className="p-4 text-fg-muted">Loading…</div>
       ) : tables.length === 0 ? (
-        <div className="p-4 text-fg-muted">This database has no tables.</div>
+        lockedTables > 0
+          ? lockedLine
+          : <div className="p-4 text-fg-muted">This database has no tables.</div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full min-w-[800px] border-collapse text-left text-xs">
@@ -72,6 +82,7 @@ export default function TableSizesPanel({ databases, database, onDatabaseChange,
             </tbody>
           </table>
           {tables.length >= limit && <div className="px-3 py-2 text-xs text-fg-muted">The {limit} largest tables.</div>}
+          {lockedLine}
         </div>
       )}
     </div>

@@ -47,6 +47,20 @@ where l.pid is not null and l.pid <> pg_catalog.pg_backend_pid()
 order by l.granted, l.pid, l.locktype
 limit 1000;";
 
+        // The tables to measure. The size functions take a lock on the table, so one that another session holds (or
+        // waits for) ACCESS EXCLUSIVE would make the list wait for that session, exactly when someone looks here to find
+        // out who holds it. Such tables are left out and counted instead.
+        private const string TableFilter = @"
+  c.relkind in ('r', 'm')
+  and n.nspname not in ('pg_catalog', 'information_schema')
+  and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'";
+
+        private const string ExclusivelyLocked = @"
+  exists (select 1 from pg_catalog.pg_locks l
+           where l.locktype = 'relation' and l.relation = c.oid
+             and l.database = (select oid from pg_catalog.pg_database where datname = pg_catalog.current_database())
+             and l.mode = 'AccessExclusiveLock')";
+
         private const string TableSizesSql = @"
 select n.nspname as schema, c.relname as name,
        case when c.reltuples < 0 then null else c.reltuples::bigint end as estimatedrows,
@@ -55,11 +69,17 @@ select n.nspname as schema, c.relname as name,
        pg_catalog.pg_total_relation_size(c.oid) as totalbytes
 from pg_catalog.pg_class c
 join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-where c.relkind in ('r', 'm')
-  and n.nspname not in ('pg_catalog', 'information_schema')
-  and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'
+where" + TableFilter + @"
+  and not" + ExclusivelyLocked + @"
 order by totalbytes desc
 limit 200;";
+
+        private const string LockedTablesSql = @"
+select count(*)::int
+from pg_catalog.pg_class c
+join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+where" + TableFilter + @"
+  and" + ExclusivelyLocked + ";";
 
         // The where clause is the guard that keeps the app from signalling a background process or itself. The pid goes
         // in as a parameter, never into the text. No row when the pid is not another client's session.
@@ -108,18 +128,28 @@ where a.pid = @pid and a.backend_type = 'client backend' and a.pid <> pg_catalog
             }).ToList();
         }
 
-        public async Task<IReadOnlyList<TableSize>> GetTableSizes(CancellationToken ct = default)
+        public async Task<TableSizes> GetTableSizes(CancellationToken ct = default)
         {
-            var rows = await _connection.QueryAsync<TableSizeRow>(PostgresCommands.Command(TableSizesSql, ct: ct));
-            return rows.Select(r => new TableSize
+            // A lock timeout is the safety net for a lock taken between the check in the query and the size functions.
+            // It is set inside a transaction (set local), so it ends with it and can't stay on a pooled connection.
+            await using var transaction = await _connection.BeginTransactionAsync(ct);
+            await _connection.ExecuteAsync(PostgresCommands.Command("set local lock_timeout = '3s';", ct: ct, transaction: transaction));
+            var rows = await _connection.QueryAsync<TableSizeRow>(PostgresCommands.Command(TableSizesSql, ct: ct, transaction: transaction));
+            var locked = await _connection.ExecuteScalarAsync<int>(PostgresCommands.Command(LockedTablesSql, ct: ct, transaction: transaction));
+            await transaction.CommitAsync(ct);
+            return new TableSizes
             {
-                Schema = r.Schema,
-                Name = r.Name,
-                EstimatedRows = r.EstimatedRows,
-                TableBytes = r.TableBytes,
-                IndexBytes = r.IndexBytes,
-                TotalBytes = r.TotalBytes
-            }).ToList();
+                Tables = rows.Select(r => new TableSize
+                {
+                    Schema = r.Schema,
+                    Name = r.Name,
+                    EstimatedRows = r.EstimatedRows,
+                    TableBytes = r.TableBytes,
+                    IndexBytes = r.IndexBytes,
+                    TotalBytes = r.TotalBytes
+                }).ToList(),
+                LockedTables = locked
+            };
         }
 
         public Task<bool> CancelQuery(int pid, CancellationToken ct = default) => Signal(CancelSql, pid, ct);

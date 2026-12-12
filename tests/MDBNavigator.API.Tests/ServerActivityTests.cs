@@ -76,6 +76,8 @@ namespace MDBNavigator.API.Tests
                 Assert.Equal("active", found.GetProperty("state").GetString());
                 Assert.True(found.GetProperty("pid").GetInt32() > 0);
                 Assert.Equal(AppFixture.PgUser, found.GetProperty("userName").GetString());
+                // The app names its sessions to the server, so they can be told from others.
+                Assert.Equal("MDBNavigator", found.GetProperty("applicationName").GetString());
 
                 // The list's own connection would always show itself running the list query, so it is left out.
                 var all = await (await session.Client.GetAsync($"/api/serverActivity/sessions/{connectionId}").ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
@@ -226,6 +228,56 @@ namespace MDBNavigator.API.Tests
             Assert.True(item.GetProperty("totalBytes").GetInt64() > 0);
             var totals = tables.Select(t => t.GetProperty("totalBytes").GetInt64()).ToArray();
             Assert.Equal(totals.OrderByDescending(x => x), totals);
+        }
+
+        [Fact]
+        public async Task Table_sizes_does_not_wait_for_a_table_another_session_locks()
+        {
+            var (session, _, _) = await _fixture.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await session.ConnectAsync();
+            await using var hub = await session.ListenAsync();
+            var executionId = Guid.NewGuid().ToString();
+            await session.PostExecuteAsync(connectionId, "begin; lock table smoke_items in access exclusive mode; select pg_sleep(30);", executionId)
+                .ShouldBeAsync(HttpStatusCode.Accepted);
+            await hub.WaitForStatementStartedAsync(executionId, Timeout);
+
+            try
+            {
+                // The lock is taken a moment after StatementStarted: wait until the lock list shows it.
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+                while (true)
+                {
+                    var locks = (await (await session.Client.GetAsync($"/api/serverActivity/locks/{connectionId}").ShouldBeAsync(HttpStatusCode.OK)).JsonAsync())
+                        .GetProperty("locks");
+                    if (locks.EnumerateArray().Any(l => l.GetProperty("mode").GetString() == "AccessExclusiveLock" && l.GetProperty("granted").GetBoolean()
+                        && l.GetProperty("relation").GetString() == "public.smoke_items"))
+                    {
+                        break;
+                    }
+
+                    Assert.True(DateTime.UtcNow < deadline, "The lock on public.smoke_items never showed.");
+                    await Task.Delay(200);
+                }
+
+                var started = DateTime.UtcNow;
+                var response = await session.Client.GetAsync($"/api/serverActivity/tableSizes/{connectionId}?database={AppFixture.Database}").ShouldBeAsync(HttpStatusCode.OK);
+                var took = DateTime.UtcNow - started;
+
+                // Well under the 30 seconds the lock lasts (and under the 3 second lock timeout).
+                Assert.True(took < TimeSpan.FromSeconds(3), $"Table sizes took {took.TotalSeconds:0.0} seconds.");
+                var body = await response.JsonAsync();
+                Assert.DoesNotContain(body.GetProperty("tables").EnumerateArray(),
+                    t => t.GetProperty("schema").GetString() == "public" && t.GetProperty("name").GetString() == "smoke_items");
+                Assert.True(body.GetProperty("lockedTables").GetInt32() >= 1);
+            }
+            finally
+            {
+                await CancelRunAsync(session, executionId);
+            }
+
+            var finished = await hub.WaitForFinishedAsync(executionId, CancelTimeout);
+            Assert.Equal("Cancelled", finished.GetProperty("status").GetString());
         }
 
         [Fact]

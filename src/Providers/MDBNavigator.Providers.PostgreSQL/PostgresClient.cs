@@ -8,6 +8,9 @@ namespace MDBNavigator.Providers.PostgreSQL
     // Owns the connection. The four parts share it.
     public sealed class PostgresClient : IDatabaseClient
     {
+        // Sent to the server with every connection, so a DBA (and this app's own activity view) can tell its sessions from others.
+        private const string ApplicationName = "MDBNavigator";
+
         private readonly NpgsqlConnection _connection;
 
         private PostgresClient(NpgsqlConnection connection)
@@ -36,6 +39,7 @@ namespace MDBNavigator.Providers.PostgreSQL
                 // tool the user is the database user, and the detail is what explains the error
                 // (e.g. which objects block a DROP), so it is shown.
                 IncludeErrorDetail = true,
+                ApplicationName = ApplicationName,
             };
 
             if (settings.Port > 0) builder.Port = settings.Port;

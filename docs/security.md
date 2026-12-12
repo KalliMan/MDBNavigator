@@ -93,7 +93,7 @@ On an instance with open sign-up, setting the key means the server holds strange
 
 ## Server activity
 
-The activity view reads `pg_stat_activity`, `pg_locks` and table sizes, and can cancel a query or end a session, all as the connection's own database user. The app adds nothing to what that user may see or do: PostgreSQL hides other users' query text from a user without the right to see it and refuses to signal sessions the user may not signal. The app only signals client sessions, never its own request or a background process. In the public demo the view is off (the endpoints answer 403 to a guest): all guests share one database role, so each would see the others' queries. The list refreshes itself only while it is on screen and stops after 15 minutes without use, so an open tab does not keep the connection's cached password alive for ever.
+The activity view reads `pg_stat_activity`, `pg_locks` and table sizes, and can cancel a query or end a session, all as the connection's own database user. The app adds nothing to what that user may see or do: PostgreSQL hides other users' query text from a user without the right to see it and refuses to signal sessions the user may not signal. The app only signals client sessions, never its own request or a background process, and it names its own connections `MDBNavigator` (`application_name`) so a DBA can tell them from others. In the public demo the view is off (the endpoints answer 403 to a guest): all guests share one database role, so each would see the others' queries. The list refreshes itself only while it is on screen and stops after 15 minutes without use, so an open tab does not keep the connection's cached password alive for ever.
 
 ## Public demo
 
