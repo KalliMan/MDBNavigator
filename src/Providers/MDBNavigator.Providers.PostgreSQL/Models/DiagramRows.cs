@@ -11,6 +11,15 @@ namespace MDBNavigator.Providers.PostgreSQL.Models
         public required bool IsPrimaryKey { get; set; }
     }
 
+    // A partition and the table it is a partition of (its direct parent: a partitioned table, or a partition itself).
+    internal class DiagramPartitionRow
+    {
+        public required string ChildSchema { get; set; }
+        public required string ChildName { get; set; }
+        public required string ParentSchema { get; set; }
+        public required string ParentName { get; set; }
+    }
+
     // One row per foreign key; the column names of each side are joined with the unit separator (char 31).
     internal class DiagramForeignKeyRow
     {

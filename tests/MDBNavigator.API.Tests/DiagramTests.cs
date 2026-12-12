@@ -108,6 +108,66 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public async Task Keys_declared_on_partitions_are_one_key_of_the_partitioned_table()
+        {
+            var diagram = await DiagramWithAsync(
+                """
+                create table diagram_parent (id int primary key, code text);
+                create table diagram_part (id int, parent_id int, created date) partition by range (created);
+                create table diagram_part_a partition of diagram_part for values from ('2020-01-01') to ('2021-01-01');
+                create table diagram_part_b partition of diagram_part for values from ('2021-01-01') to ('2022-01-01');
+                alter table diagram_part_b add constraint diagram_part_b_parent_fk foreign key (parent_id) references diagram_parent(id);
+                alter table diagram_part_a add constraint diagram_part_a_parent_fk foreign key (parent_id) references diagram_parent(id);
+                """,
+                "drop table if exists diagram_part, diagram_parent cascade;");
+
+            // The partitions are not tables of the diagram, and both declared the same key: one, named by the first name.
+            var names = diagram.GetProperty("tables").Strings("name");
+            Assert.Contains("diagram_part", names);
+            Assert.DoesNotContain("diagram_part_a", names);
+            Assert.DoesNotContain("diagram_part_b", names);
+            var key = Assert.Single(KeysFrom(diagram, "diagram_part"));
+            Assert.Equal("diagram_part_a_parent_fk", key.GetProperty("name").GetString());
+            Assert.Equal("diagram_parent", key.GetProperty("toTable").GetString());
+            Assert.Equal(["parent_id"], key.GetProperty("fromColumns").EnumerateArray().Select(c => c.GetString()));
+            Assert.Empty(KeysFrom(diagram, "diagram_part_a"));
+            Assert.Empty(KeysFrom(diagram, "diagram_part_b"));
+        }
+
+        [Fact]
+        public async Task A_key_declared_on_the_partitioned_table_is_not_doubled_by_its_partitions()
+        {
+            var diagram = await DiagramWithAsync(
+                """
+                create table diagram_parent (id int primary key, code text);
+                create table diagram_part (id int, parent_id int references diagram_parent(id), created date) partition by range (created);
+                create table diagram_part_a partition of diagram_part for values from ('2020-01-01') to ('2021-01-01');
+                create table diagram_part_b partition of diagram_part for values from ('2021-01-01') to ('2022-01-01');
+                """,
+                "drop table if exists diagram_part, diagram_parent cascade;");
+
+            Assert.Single(KeysFrom(diagram, "diagram_part"));
+            Assert.Empty(KeysFrom(diagram, "diagram_part_a"));
+            Assert.DoesNotContain(diagram.GetProperty("tables").Strings("name"), name => name.StartsWith("diagram_part_"));
+        }
+
+        [Fact]
+        public async Task A_key_that_points_at_a_partition_points_at_its_partitioned_table()
+        {
+            var diagram = await DiagramWithAsync(
+                """
+                create table diagram_ptarget (id int, created date, primary key (id, created)) partition by range (created);
+                create table diagram_ptarget_a partition of diagram_ptarget for values from ('2020-01-01') to ('2021-01-01');
+                create table diagram_ref (id int primary key, created date, foreign key (id, created) references diagram_ptarget_a (id, created));
+                """,
+                "drop table if exists diagram_ref, diagram_ptarget cascade;");
+
+            var key = Assert.Single(KeysFrom(diagram, "diagram_ref"));
+            Assert.Equal("diagram_ptarget", key.GetProperty("toTable").GetString());
+            Assert.Equal(["id", "created"], key.GetProperty("toColumns").EnumerateArray().Select(c => c.GetString()));
+        }
+
+        [Fact]
         public async Task The_sample_tables_are_there_and_views_are_not()
         {
             var (session, _, _) = await _fixture.NewUserAsync();

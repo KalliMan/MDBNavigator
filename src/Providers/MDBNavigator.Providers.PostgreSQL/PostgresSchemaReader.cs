@@ -99,7 +99,10 @@ where c.relkind in ('r', 'p') and not c.relispartition
 order by n.nspname, c.relname, a.attnum
 limit @limit;", new { limit = MaxDiagramColumnRows + 1 }, ct))).ToList();
 
-            // conparentid = 0 and not relispartition: the keys a partitioned table's partitions inherit are not drawn again.
+            // conparentid = 0: only keys that were declared where they stand. The copies PostgreSQL makes in a partitioned
+            // table's partitions (and in the partitions of a table that is referenced) have a parent constraint and are left
+            // out: the key of the partitioned table already stands for them. A key declared on a partition itself is kept
+            // here, and is lifted to the partition's partitioned table below (Pagila does this for payment).
             var keyRows = (await _connection.QueryAsync<DiagramForeignKeyRow>(PostgresCommands.Command(@"
 select con.conname as name,
        fn.nspname as fromschema, fc.relname as fromtable,
@@ -115,8 +118,20 @@ join pg_catalog.pg_class fc on fc.oid = con.conrelid
 join pg_catalog.pg_namespace fn on fn.oid = fc.relnamespace
 join pg_catalog.pg_class tc on tc.oid = con.confrelid
 join pg_catalog.pg_namespace tn on tn.oid = tc.relnamespace
-where con.contype = 'f' and con.conparentid = 0 and not fc.relispartition
+where con.contype = 'f' and con.conparentid = 0
 order by fn.nspname, fc.relname, con.conname;", ct: ct))).ToList();
+
+            // Which table each partition belongs to, to lift keys to the diagram's tables. A small list (partitions only),
+            // walked in C#: a recursive query would say the same in more words.
+            var partitionParents = (await _connection.QueryAsync<DiagramPartitionRow>(PostgresCommands.Command(@"
+select cn.nspname as childschema, c.relname as childname, pn.nspname as parentschema, p.relname as parentname
+from pg_catalog.pg_inherits i
+join pg_catalog.pg_class c on c.oid = i.inhrelid
+join pg_catalog.pg_namespace cn on cn.oid = c.relnamespace
+join pg_catalog.pg_class p on p.oid = i.inhparent
+join pg_catalog.pg_namespace pn on pn.oid = p.relnamespace
+where c.relispartition;", ct: ct)))
+                .ToDictionary(r => (r.ChildSchema, r.ChildName), r => (r.ParentSchema, r.ParentName));
 
             // The rows come ordered by table, so a table is a run of rows.
             var tables = new List<DiagramTable>();
@@ -156,22 +171,80 @@ order by fn.nspname, fc.relname, con.conname;", ct: ct))).ToList();
                 truncated = true;
             }
 
-            var kept = tables.Select(t => (t.Schema, t.Name)).ToHashSet();
-            var foreignKeys = keyRows
-                .Where(k => kept.Contains((k.FromSchema, k.FromTable)) && kept.Contains((k.ToSchema, k.ToTable)))
-                .Select(k => new DiagramForeignKey
+            // A partition is not a box of the diagram; its partitioned table is. A key that starts or ends at a partition is
+            // drawn at the top-most partitioned table (partitions can have partitions). Partitions usually declare the same
+            // key each, so lifted keys that say the same are one: the first by name stays, and its name is the tooltip's.
+            var columnsOf = tables.ToDictionary(t => (t.Schema, t.Name), t => t.Columns.Select(c => c.Name).ToHashSet());
+            var all = keyRows.Select(k => new DiagramForeignKey
+            {
+                Name = k.Name,
+                FromSchema = k.FromSchema,
+                FromTable = k.FromTable,
+                FromColumns = k.FromColumns.Split(KeyColumnSeparator),
+                ToSchema = k.ToSchema,
+                ToTable = k.ToTable,
+                ToColumns = k.ToColumns.Split(KeyColumnSeparator)
+            }).ToList();
+            var foreignKeys = new List<DiagramForeignKey>();
+            var liftedCandidates = new List<DiagramForeignKey>();
+            foreach (var key in all)
+            {
+                var (fromSchema, fromTable) = TopmostTable(partitionParents, key.FromSchema, key.FromTable);
+                var (toSchema, toTable) = TopmostTable(partitionParents, key.ToSchema, key.ToTable);
+                if (fromSchema == key.FromSchema && fromTable == key.FromTable && toSchema == key.ToSchema && toTable == key.ToTable)
                 {
-                    Name = k.Name,
-                    FromSchema = k.FromSchema,
-                    FromTable = k.FromTable,
-                    FromColumns = k.FromColumns.Split(KeyColumnSeparator),
-                    ToSchema = k.ToSchema,
-                    ToTable = k.ToTable,
-                    ToColumns = k.ToColumns.Split(KeyColumnSeparator)
-                })
+                    foreignKeys.Add(key);
+                    continue;
+                }
+                // A partition has the columns of its partitioned table under the same names, so this only guards.
+                if (!columnsOf.TryGetValue((fromSchema, fromTable), out var fromColumns) || !key.FromColumns.All(fromColumns.Contains)
+                    || !columnsOf.TryGetValue((toSchema, toTable), out var toColumns) || !key.ToColumns.All(toColumns.Contains))
+                {
+                    continue;
+                }
+                liftedCandidates.Add(new DiagramForeignKey
+                {
+                    Name = key.Name,
+                    FromSchema = fromSchema,
+                    FromTable = fromTable,
+                    FromColumns = key.FromColumns,
+                    ToSchema = toSchema,
+                    ToTable = toTable,
+                    ToColumns = key.ToColumns
+                });
+            }
+
+            string Signature(DiagramForeignKey k)
+                => string.Join('\u001f', new[] { k.FromSchema, k.FromTable }.Concat(k.FromColumns).Append("\u001e").Concat(new[] { k.ToSchema, k.ToTable }).Concat(k.ToColumns));
+            // A key declared on the partitioned table itself wins over a lifted one that says the same.
+            var seen = foreignKeys.Select(Signature).ToHashSet();
+            foreach (var key in liftedCandidates.OrderBy(k => k.Name, StringComparer.Ordinal))
+            {
+                if (seen.Add(Signature(key)))
+                {
+                    foreignKeys.Add(key);
+                }
+            }
+
+            var kept = tables.Select(t => (t.Schema, t.Name)).ToHashSet();
+            foreignKeys = foreignKeys
+                .Where(k => kept.Contains((k.FromSchema, k.FromTable)) && kept.Contains((k.ToSchema, k.ToTable)))
+                .OrderBy(k => k.FromSchema, StringComparer.Ordinal).ThenBy(k => k.FromTable, StringComparer.Ordinal).ThenBy(k => k.Name, StringComparer.Ordinal)
                 .ToList();
 
             return new DatabaseDiagram { Tables = tables, ForeignKeys = foreignKeys, Truncated = truncated };
+        }
+
+        // The table a partition stands for: up the partition's parents until one is not a partition itself. The count
+        // stops a loop that no real catalog has.
+        private static (string Schema, string Name) TopmostTable(IReadOnlyDictionary<(string, string), (string, string)> partitionParents, string schema, string name)
+        {
+            var current = (schema, name);
+            for (var depth = 0; depth < 100 && partitionParents.TryGetValue(current, out var parent); depth++)
+            {
+                current = parent;
+            }
+            return current;
         }
 
         public async Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default) => await GetProceduresInternal("PROCEDURE", ct);
