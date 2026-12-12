@@ -5,9 +5,12 @@ using System.Net.Sockets;
 
 namespace MDBNavigator.Providers.PostgreSQL
 {
-    // Owns the connection. The three parts share it.
+    // Owns the connection. The four parts share it.
     public sealed class PostgresClient : IDatabaseClient
     {
+        // Sent to the server with every connection, so a DBA (and this app's own activity view) can tell its sessions from others.
+        private const string ApplicationName = "MDBNavigator";
+
         private readonly NpgsqlConnection _connection;
 
         private PostgresClient(NpgsqlConnection connection)
@@ -16,12 +19,14 @@ namespace MDBNavigator.Providers.PostgreSQL
             Schema = new PostgresSchemaReader(connection);
             Scripts = new PostgresScriptGenerator(connection);
             Queries = new PostgresQueryRunner(connection);
+            Activity = new PostgresActivityReader(connection);
         }
 
         public string DataSource => _connection.DataSource;
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }
+        public IActivityReader Activity { get; }
 
         // The addresses come from IConnectionGuard; settings.ServerName is never handed to Npgsql (see IDatabaseProvider).
         internal static async Task<PostgresClient> OpenAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName, CancellationToken ct)
@@ -34,6 +39,7 @@ namespace MDBNavigator.Providers.PostgreSQL
                 // tool the user is the database user, and the detail is what explains the error
                 // (e.g. which objects block a DROP), so it is shown.
                 IncludeErrorDetail = true,
+                ApplicationName = ApplicationName,
             };
 
             if (settings.Port > 0) builder.Port = settings.Port;

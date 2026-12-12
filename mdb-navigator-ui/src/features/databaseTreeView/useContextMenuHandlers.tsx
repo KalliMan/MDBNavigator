@@ -9,6 +9,7 @@ import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryC
 import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
 import ErDiagramView from "../erDiagram/ErDiagramView";
+import ServerActivityView from "../serverActivity/ServerActivityView";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -128,6 +129,21 @@ export default function useContextMenuHandlers({
     setContextMenuTarget(EmptyPosition);
     if (targetNode) {
       promptReconnectWithSettings(targetNode.id);
+    }
+  }
+
+  // One Activity tab per server; asking again shows the one that is open.
+  function handleServerActivity(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    if (targetNode) {
+      const connectionId = targetNode.id;
+      openWorkspaceView({
+        key: `activity:${connectionId}`,
+        title: 'Activity',
+        connectionId,
+        databaseName: null,
+        content: <ServerActivityView connectionId={connectionId} />,
+      });
     }
   }
 
@@ -397,6 +413,7 @@ export default function useContextMenuHandlers({
     handleNewServerConnection,
     handleDisconnect,
     handleReconnect,
+    handleServerActivity,
     handleNewQueryForDatabase,
     handleShowDiagram,
     handleSelectTop100Records,
