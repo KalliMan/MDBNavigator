@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dottedPrefix, mergeTables, statementAround, tableFromText, tablesInStatement } from './statementTables'
+import { dottedPrefix, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables'
 
 describe('statementAround', () => {
   it('returns the statement the offset is in', () => {
@@ -82,6 +82,12 @@ describe('dottedPrefix', () => {
     expect(dottedPrefix('select "a.b".')).toEqual(['a.b'])
   })
 
+  it('reads the parts when the partial word after the dot starts with a quote', () => {
+    expect(dottedPrefix('select * from "Smoke ""Quoted"""."Mi')).toEqual(['Smoke "Quoted"'])
+    expect(dottedPrefix('select * from public."Mixed C')).toEqual(['public'])
+    expect(dottedPrefix('select * from a."')).toEqual(['a'])
+  })
+
   it('is null without a dot', () => {
     expect(dottedPrefix('select act')).toBeNull()
     expect(dottedPrefix('')).toBeNull()
@@ -113,5 +119,35 @@ describe('mergeTables', () => {
     const parsed = [{ schema: null, name: 'actor', alias: 'a' }]
     const found = [{ schema: null, name: 'actor', alias: 'a' }, { schema: null, name: 'film', alias: null }]
     expect(mergeTables(parsed, found)).toEqual([parsed[0], found[1]])
+  })
+})
+
+describe('spaceOpensList', () => {
+  it('is true directly after a word that introduces a name, in any case', () => {
+    for (const word of ['from', 'JOIN', 'into', 'Update', 'table', 'select', 'where', 'and', 'or', 'on', 'by', 'set', 'having', 'returning']) {
+      expect(spaceOpensList(`select x ${word} `)).toBe(true)
+    }
+    expect(spaceOpensList('from ')).toBe(true)
+    expect(spaceOpensList('select * from t where a = 1 and  ')).toBe(true)
+  })
+
+  it('is false after a name or an alias', () => {
+    expect(spaceOpensList('select * from actor ')).toBe(false)
+    expect(spaceOpensList('select * from actor a ')).toBe(false)
+    expect(spaceOpensList('select * from public.from ')).toBe(false)
+  })
+
+  it('is false after a comma, a bracket or an operator', () => {
+    expect(spaceOpensList('select a, ')).toBe(false)
+    expect(spaceOpensList('select (')).toBe(false)
+    expect(spaceOpensList('select a = ')).toBe(false)
+    expect(spaceOpensList('select count(a) ')).toBe(false)
+  })
+
+  it('is false at the start of a line, with no space, or after a quoted name', () => {
+    expect(spaceOpensList('')).toBe(false)
+    expect(spaceOpensList('   ')).toBe(false)
+    expect(spaceOpensList('select * from')).toBe(false)
+    expect(spaceOpensList('select * from "from" ')).toBe(false)
   })
 })

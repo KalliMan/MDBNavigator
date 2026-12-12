@@ -125,3 +125,16 @@ export function mergeTables(primary: StatementTable[], fallback: StatementTable[
   }
   return merged;
 }
+
+// Words after which a name is the next thing typed.
+const NAME_INTRODUCERS = new Set([
+  'from', 'join', 'into', 'update', 'table', 'select', 'where', 'and', 'or', 'on', 'by', 'set', 'having', 'returning',
+]);
+const WORD_BEFORE_SPACES = /(?:^|[^\w$."])([A-Za-z_][\w$]*)\s+$/;
+
+// Whether a typed space may open the list: only directly after a word that introduces a name. After a name the next
+// thing typed is an alias, `where` or Enter, and an open list would make Enter insert a name nobody asked for.
+export function spaceOpensList(lineBeforeCursor: string): boolean {
+  const match = WORD_BEFORE_SPACES.exec(lineBeforeCursor);
+  return match !== null && NAME_INTRODUCERS.has(match[1].toLowerCase());
+}

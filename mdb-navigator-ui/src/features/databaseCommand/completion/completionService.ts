@@ -6,7 +6,8 @@ import type { CompletionSchema } from '../../../models/schema/completion/complet
 import { buildSuggestions, type CursorContext, type Suggestion, type SuggestionKind } from './completionItems';
 import { getCompletionSchema } from './completionSchemaCache';
 import { editorTargetOf } from './editorTargets';
-import { dottedPrefix, mergeTables, statementAround, tableFromText, tablesInStatement } from './statementTables';
+import { openQuoteRange, type OpenQuoteRange } from './openQuote';
+import { dottedPrefix, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables';
 
 // Monaco's icons for each kind of name.
 const ITEM_KIND: Record<SuggestionKind, languages.CompletionItemKind> = {
@@ -18,8 +19,8 @@ const ITEM_KIND: Record<SuggestionKind, languages.CompletionItemKind> = {
   keyword: languages.CompletionItemKind.Keyword,
 };
 
-function toItem(suggestion: Suggestion): ICompletionItem {
-  return {
+function toItem(suggestion: Suggestion, quote: OpenQuoteRange | null, lineNumber: number): ICompletionItem {
+  const item: ICompletionItem = {
     label: suggestion.label,
     kind: ITEM_KIND[suggestion.kind],
     insertText: suggestion.insertText,
@@ -27,6 +28,14 @@ function toItem(suggestion: Suggestion): ICompletionItem {
     sortText: suggestion.sortText,
     // No range: the library's adapter fills in the word before the cursor.
   };
+  if (quote) {
+    // Inside an open quote the text to replace starts at the quote, so the insert text's own quotes (it brings them
+    // when the name needs them, and none when it doesn't) don't double up. Monaco matches what was typed, quote
+    // included, against filterText.
+    item.range = { startLineNumber: lineNumber, startColumn: quote.startColumn, endLineNumber: lineNumber, endColumn: quote.endColumn };
+    item.filterText = `"${suggestion.label.replace(/"/g, '""')}`;
+  }
+  return item;
 }
 
 // The tables of the statement the cursor is in, as the parser found them (it reports every statement's entities).
@@ -56,6 +65,13 @@ export const completionService: CompletionService = async (
   suggestions,
   entities,
 ) => {
+  const lineBeforeCursor = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+  // A typed space opens the list only right after a word that introduces a name; Ctrl+Space and letters are not
+  // affected. Nothing is loaded for a space that opens nothing.
+  if (completionContext.triggerCharacter === ' ' && !spaceOpensList(lineBeforeCursor)) {
+    return [];
+  }
+
   const target = editorTargetOf(model.uri.toString());
   let schema: CompletionSchema | null = null;
   if (target) {
@@ -70,10 +86,14 @@ export const completionService: CompletionService = async (
     wantsColumns: syntaxTypes.has('column'),
     wantsFunctions: syntaxTypes.has('function') || syntaxTypes.has('procedure'),
     keywords: suggestions?.keywords ?? [],
-    dotted: dottedPrefix(model.getLineContent(position.lineNumber).slice(0, position.column - 1)),
+    dotted: dottedPrefix(lineBeforeCursor),
     // The parser can't read text that is still being typed; the pattern-based fallback covers that.
     tables: mergeTables(tablesFromEntities(entities), tablesInStatement(statement)),
     openedBySpace: completionContext.triggerCharacter === ' ',
   };
-  return buildSuggestions(schema, context).map(toItem);
+  // Inside an open quote only names fit, and they replace the text from the quote on; keywords are left out.
+  const quote = openQuoteRange(model.getLineContent(position.lineNumber), position.column);
+  return buildSuggestions(schema, context)
+    .filter(suggestion => !quote || suggestion.kind !== 'keyword')
+    .map(suggestion => toItem(suggestion, quote, position.lineNumber));
 };
