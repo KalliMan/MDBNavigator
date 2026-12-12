@@ -6,6 +6,8 @@ import { DatabaseSQLCommandQuery } from "../../models/databaseCommand/query/data
 import { DatabaseCommandActionTypes } from "./DatabaseCommandActionType";
 import { DatabaseCommandBatchResult } from "../../models/databaseCommand/result/databaseCommandBatchResult";
 import { StatementStartedResult } from "../../models/databaseCommand/result/statementStartedResult";
+import { StatementFinishedResult } from "../../models/databaseCommand/result/statementFinishedResult";
+import { NoticeResult } from "../../models/databaseCommand/result/noticeResult";
 import { CommandFinishedResult } from "../../models/databaseCommand/result/commandFinishedResult";
 import { HubStatus, waitUntilConnected } from "../../services/commandResultHub";
 import { getErrorMessage } from "../../utils/errorMessage";
@@ -100,6 +102,37 @@ export default function useDatabaseCommandContext(){
     context!.batchBuffer.pushStatement(result);
   }
 
+  // The tab a run belongs to is looked up by its executionId, as the reducer does for the other messages.
+  function onStatementFinished(result: StatementFinishedResult): void {
+    const command = context!.state.commands.find(c => c.executionId === result.executionId);
+    if (command) {
+      context!.batchBuffer.pushMessage(command.id, result.executionId, {
+        kind: 'statement',
+        statementIndex: result.statementIndex,
+        line: result.line,
+        offset: result.offset,
+        rowCount: result.rowCount,
+        resultSetCount: result.resultSetCount,
+        recordsAffected: result.recordsAffected,
+        elapsedMs: result.elapsedMs
+      });
+    }
+  }
+
+  function onNotice(result: NoticeResult): void {
+    const command = context!.state.commands.find(c => c.executionId === result.executionId);
+    if (command) {
+      context!.batchBuffer.pushMessage(command.id, result.executionId, {
+        kind: 'notice',
+        statementIndex: result.statementIndex,
+        severity: result.severity,
+        message: result.message,
+        detail: result.detail ?? null,
+        hint: result.hint ?? null
+      });
+    }
+  }
+
   function onCommandFinished(result: CommandFinishedResult): void {
     // Rows still waiting in the buffer must be applied before the run is marked finished.
     context!.batchBuffer.flush();
@@ -124,6 +157,8 @@ export default function useDatabaseCommandContext(){
     removeDatabaseSQLCommand,
     onBatchCommandResult,
     onStatementStarted,
+    onStatementFinished,
+    onNotice,
     onCommandFinished,
     onHubStatusChanged,
   };

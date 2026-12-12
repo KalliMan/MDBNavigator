@@ -10,6 +10,9 @@ namespace MDBNavigator.Providers.Abstractions
         // maxRowsPerResultSet: a longer result set stops there (its last batch says Truncated); the script goes on.
         // maxRowBytes: bytes of values read per row; a value that would go past it arrives cut, as a string (CutCellText).
         // stats is filled while the stream is consumed (row count, records affected, truncated).
+        // A StatementFinished follows each statement that ran to its end (a failed one has none).
+        // onNotice: called for what the server says while a statement runs, on the thread that reads the connection, so it
+        // must not block, await or throw. Not called after the enumeration has ended.
         IAsyncEnumerable<QueryStreamItem> StreamQuery(
             string script,
             int batchSize,
@@ -17,6 +20,7 @@ namespace MDBNavigator.Providers.Abstractions
             int? maxRowsPerResultSet = null,
             int? maxRowBytes = null,
             QueryStreamStats? stats = null,
+            Action<QueryNotice>? onNotice = null,
             CancellationToken ct = default);
 
         // The plan of one statement, in the provider's own format (PostgreSQL: EXPLAIN's JSON). Yields one StatementStarted

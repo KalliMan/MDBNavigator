@@ -7,6 +7,7 @@ import { HubStatus } from "../../services/commandResultHub";
 import type { BatchBuffer } from "./batchBuffer";
 import { DatabaseCommandBatchResult } from "../../models/databaseCommand/result/databaseCommandBatchResult";
 import type { PlanMode } from "../../models/databaseCommand/query/planMode";
+import { MAX_RUN_MESSAGES, RunMessage } from "../../models/databaseCommand/result/runMessage";
 import type { RunSource } from "../../models/databaseCommand/query/runSource";
 
 export type DatabaseCommandStats = {
@@ -48,6 +49,12 @@ export type DatabaseCommand = {
 
   query: DatabaseSQLCommandQuery | null;
   resultSets: ResultSet[];
+  // The Messages tab: per-statement results and what the database said while the run went (at most MAX_RUN_MESSAGES),
+  // and how many more arrived than were kept.
+  messages: RunMessage[];
+  messagesDropped: number;
+  // How many statements the current run's script has, from its StatementStarted messages; null until the first one.
+  statementCount: number | null;
 }
 
 export type DatabaseCommandState = {
@@ -82,7 +89,10 @@ function createCommand(id: string): DatabaseCommand {
     source: null,
     errorOffset: null,
     query: null,
-    resultSets: []
+    resultSets: [],
+    messages: [],
+    messagesDropped: 0,
+    statementCount: null
   };
 }
 
@@ -141,6 +151,9 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
         source,
         errorOffset: null,
         resultSets: [],
+        messages: [],
+        messagesDropped: 0,
+        statementCount: null,
         error: null
       };
       const existingCommand = state.commands.find(c => c.id === commandId);
@@ -169,7 +182,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
           ...state,
           commands: state.commands.map(c =>
             c.id === query.id
-              ? { ...c, query, resultSets: [], error: null, errorOffset: null }
+              ? { ...c, query, resultSets: [], messages: [], messagesDropped: 0, statementCount: null, error: null, errorOffset: null }
               : c
           )
         };
@@ -199,9 +212,28 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
         ...state,
         commands: state.commands.map(c =>
           isCurrentExecution(c, started.executionId)
-            ? { ...c, runningStatement: { index: started.statementIndex, count: started.statementCount } }
+            ? { ...c, runningStatement: { index: started.statementIndex, count: started.statementCount }, statementCount: started.statementCount }
             : c
         )
+      };
+    }
+
+    case DatabaseCommandActionTypes.MessagesAppended: {
+      const { id, executionId, messages } = action.payload;
+      return {
+        ...state,
+        commands: state.commands.map(c => {
+          if (c.id !== id || !isCurrentExecution(c, executionId)) {
+            return c;
+          }
+          const room = Math.max(MAX_RUN_MESSAGES - c.messages.length, 0);
+          const kept = messages.slice(0, room);
+          return {
+            ...c,
+            messages: kept.length > 0 ? c.messages.concat(kept) : c.messages,
+            messagesDropped: c.messagesDropped + (messages.length - kept.length)
+          };
+        })
       };
     }
 

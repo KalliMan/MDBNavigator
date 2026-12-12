@@ -2,6 +2,7 @@ using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
 using Npgsql;
 using System.Data;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace MDBNavigator.Providers.PostgreSQL
@@ -40,11 +41,25 @@ namespace MDBNavigator.Providers.PostgreSQL
             int? maxRowsPerResultSet = null,
             int? maxRowBytes = null,
             QueryStreamStats? stats = null,
+            Action<QueryNotice>? onNotice = null,
             [EnumeratorCancellation] CancellationToken ct = default)
         {
             var statements = PostgresScriptSplitter.Split(script);
             // The connection was opened for this run, so no transaction is open yet.
             var inTransaction = false;
+
+            // What the server says while a statement runs (RAISE NOTICE, warnings) is tagged with the statement that is
+            // running. The handler is unsubscribed when the enumeration ends, whatever the outcome: the connection may
+            // be used again, and a late notice must not reach a caller that is done.
+            var runningStatement = 0;
+            using var noticeSubscription = onNotice is null
+                ? null
+                : new NoticeSubscription(_connection, notice => onNotice(new QueryNotice(
+                    runningStatement,
+                    notice.InvariantSeverity,
+                    notice.MessageText,
+                    NullIfEmpty(notice.Detail),
+                    NullIfEmpty(notice.Hint))));
 
             for (var index = 0; index < statements.Count; index++)
             {
@@ -54,6 +69,7 @@ namespace MDBNavigator.Providers.PostgreSQL
                 ct.ThrowIfCancellationRequested();
 
                 var statement = statements[index];
+                runningStatement = index;
                 yield return new StatementStarted { StatementIndex = index, StatementCount = statements.Count, Line = statement.Line, Offset = statement.Offset };
 
                 // A batch command's text goes to the server untouched. Npgsql searches an NpgsqlCommand's text for
@@ -65,11 +81,18 @@ namespace MDBNavigator.Providers.PostgreSQL
                 }
                 // SequentialAccess: values come off the network one by one instead of the whole row first, so a value
                 // that is cut is never held in memory (Npgsql skips its bytes).
+                // The statement's own clock, for the Messages panel: from sending it to its result read to the end.
+                var statementClock = Stopwatch.StartNew();
+                long statementRows = 0;
+                var resultSetCount = 0;
+                var recordsAffected = -1;
                 await using var reader = await batch.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
 
                 var cancelled = false;
                 if (reader.FieldCount > 0)
                 {
+                    // The same test that gives the statement a result set (a tab) in the browser.
+                    resultSetCount = 1;
                     var columns = Enumerable.Range(0, reader.FieldCount)
                         .Select(i =>
                         {
@@ -91,6 +114,7 @@ namespace MDBNavigator.Providers.PostgreSQL
                         batchRows.Add(row);
                         batchBytes += rowBytes;
                         resultRows++;
+                        statementRows++;
                         if (stats != null) stats.RowCount++;
 
                         if (maxRowsPerResultSet.HasValue && resultRows >= maxRowsPerResultSet.Value)
@@ -155,11 +179,27 @@ namespace MDBNavigator.Providers.PostgreSQL
                 {
                     // The count is known once the reader is past the statement.
                     await reader.NextResultAsync(ct);
+                    recordsAffected = reader.RecordsAffected;
                     if (stats != null && reader.RecordsAffected >= 0)
                     {
                         stats.RecordsAffected = Math.Max(stats.RecordsAffected, 0) + reader.RecordsAffected;
                     }
                 }
+
+                // Closed here, not at the end of the loop body, so the clock includes the reader's close and the
+                // notices of the statement's last moments are tagged with it. Closing a closed reader does nothing.
+                await reader.DisposeAsync();
+                statementClock.Stop();
+                yield return new StatementFinished
+                {
+                    StatementIndex = index,
+                    Line = statement.Line,
+                    Offset = statement.Offset,
+                    RowCount = statementRows,
+                    ResultSetCount = resultSetCount,
+                    RecordsAffected = recordsAffected,
+                    ElapsedMs = statementClock.ElapsedMilliseconds
+                };
 
                 inTransaction = PostgresStatementRules.InTransactionAfter(statement, inTransaction);
             }
@@ -324,6 +364,24 @@ namespace MDBNavigator.Providers.PostgreSQL
         // json and jsonb arrive as strings, so the .NET type alone would call them Text.
         private static DbTypeCategory CategoryOf(Type clrType, string dataTypeName) =>
             dataTypeName is "json" or "jsonb" ? DbTypeCategory.Json : DbTypeCategories.FromClrType(clrType);
+
+        private static string? NullIfEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
+
+        // Subscribes to the connection's Notice event and unsubscribes on Dispose.
+        private sealed class NoticeSubscription : IDisposable
+        {
+            private readonly NpgsqlConnection _connection;
+            private readonly NoticeEventHandler _handler;
+
+            public NoticeSubscription(NpgsqlConnection connection, Action<PostgresNotice> onNotice)
+            {
+                _connection = connection;
+                _handler = (_, e) => onNotice(e.Notice);
+                _connection.Notice += _handler;
+            }
+
+            public void Dispose() => _connection.Notice -= _handler;
+        }
 
         // Disposing a reader reads all remaining rows, so the command is cancelled server-side first.
         // The resulting "query canceled" error is expected and swallowed.

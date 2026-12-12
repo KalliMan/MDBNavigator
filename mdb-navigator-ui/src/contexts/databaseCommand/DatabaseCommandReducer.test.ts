@@ -3,6 +3,7 @@ import { DatabaseSQLCommandQuery } from '../../models/databaseCommand/query/data
 import { CommandFinishedResult } from '../../models/databaseCommand/result/commandFinishedResult'
 import { DatabaseCommandBatchResult } from '../../models/databaseCommand/result/databaseCommandBatchResult'
 import { DatabaseCommandResultField } from '../../models/databaseCommand/result/databaseCommandResultField'
+import { MAX_RUN_MESSAGES, RunMessage } from '../../models/databaseCommand/result/runMessage'
 import { StatementStartedResult } from '../../models/databaseCommand/result/statementStartedResult'
 import { HubStatus } from '../../services/commandResultHub'
 import { DatabaseCommandActions, DatabaseCommandActionTypes } from './DatabaseCommandActionType'
@@ -31,6 +32,9 @@ function command(overrides: Partial<DatabaseCommand> = {}): DatabaseCommand {
     errorOffset: null,
     query: null,
     resultSets: [],
+    messages: [],
+    messagesDropped: 0,
+    statementCount: null,
     ...overrides,
   }
 }
@@ -310,6 +314,52 @@ describe('RowsAppended', () => {
   })
 })
 
+describe('statementCount', () => {
+  it('is kept from StatementStarted of the current run only', () => {
+    const state = stateOf(
+      command({ id: 'a', executionId: 'run-1', isExecuting: true }),
+      command({ id: 'b', executionId: 'run-2', isExecuting: true }),
+    )
+
+    const next = reduce(state, {
+      type: DatabaseCommandActionTypes.StatementStarted,
+      payload: started({ executionId: 'run-1', statementIndex: 1, statementCount: 3 }),
+    })
+
+    expect(next.commands[0].statementCount).toBe(3)
+    expect(next.commands[1].statementCount).toBeNull()
+  })
+
+  it('stays after the run finished, so the Messages tab still knows it', () => {
+    const running = reduce(stateOf(command({ executionId: 'run-1', isExecuting: true })), {
+      type: DatabaseCommandActionTypes.StatementStarted,
+      payload: started({ statementCount: 2 }),
+    })
+
+    const next = reduce(running, { type: DatabaseCommandActionTypes.CommandFinished, payload: finished() })
+
+    expect(next.commands[0].statementCount).toBe(2)
+  })
+
+  it('is reset when a new run starts', () => {
+    const next = reduce(stateOf(command({ executionId: 'run-1', statementCount: 3 })), {
+      type: DatabaseCommandActionTypes.Executing,
+      payload: { commandId: 'cmd-1', executionId: 'run-2', ranOn, plan: null, source },
+    })
+
+    expect(next.commands[0].statementCount).toBeNull()
+  })
+
+  it('is reset together with the messages when the query is set again', () => {
+    const next = reduce(stateOf(command({ messages: [], statementCount: 3 })), {
+      type: DatabaseCommandActionTypes.Queried,
+      payload: query('cmd-1'),
+    })
+
+    expect(next.commands[0].statementCount).toBeNull()
+  })
+})
+
 describe('StatementStarted', () => {
   it('sets the running statement of the current run only', () => {
     const state = stateOf(
@@ -324,6 +374,88 @@ describe('StatementStarted', () => {
 
     expect(next.commands[0].runningStatement).toEqual({ index: 2, count: 5 })
     expect(next.commands[1]).toBe(state.commands[1])
+  })
+})
+
+describe('MessagesAppended', () => {
+  const statementMessage: RunMessage = { kind: 'statement', statementIndex: 0, line: 1, offset: 0, rowCount: 1, resultSetCount: 1, recordsAffected: -1, elapsedMs: 3 }
+  const noticeMessage: RunMessage = { kind: 'notice', statementIndex: 0, severity: 'NOTICE', message: 'hello', detail: null, hint: null }
+
+  it('appends to the current run, in order, across actions', () => {
+    const first = reduce(stateOf(command({ executionId: 'run-1', isExecuting: true })), {
+      type: DatabaseCommandActionTypes.MessagesAppended,
+      payload: { id: 'cmd-1', executionId: 'run-1', messages: [noticeMessage] },
+    })
+    const second = reduce(first, {
+      type: DatabaseCommandActionTypes.MessagesAppended,
+      payload: { id: 'cmd-1', executionId: 'run-1', messages: [statementMessage] },
+    })
+
+    expect(second.commands[0].messages).toEqual([noticeMessage, statementMessage])
+    expect(second.commands[0].messagesDropped).toBe(0)
+  })
+
+  it('ignores messages of another (older) run and keeps the same command object', () => {
+    const state = stateOf(command({ executionId: 'run-1', isExecuting: true }))
+
+    const next = reduce(state, {
+      type: DatabaseCommandActionTypes.MessagesAppended,
+      payload: { id: 'cmd-1', executionId: 'run-0', messages: [noticeMessage] },
+    })
+
+    expect(next.commands[0]).toBe(state.commands[0])
+  })
+
+  it('ignores messages for another command', () => {
+    const state = stateOf(command({ id: 'a', executionId: 'run-1' }), command({ id: 'b', executionId: 'run-1' }))
+
+    const next = reduce(state, {
+      type: DatabaseCommandActionTypes.MessagesAppended,
+      payload: { id: 'b', executionId: 'run-1', messages: [noticeMessage] },
+    })
+
+    expect(next.commands[0]).toBe(state.commands[0])
+    expect(next.commands[1].messages).toEqual([noticeMessage])
+  })
+
+  it('keeps at most MAX_RUN_MESSAGES and counts the rest', () => {
+    const state = stateOf(command({ executionId: 'run-1', messages: Array(MAX_RUN_MESSAGES - 1).fill(noticeMessage) }))
+
+    const next = reduce(state, {
+      type: DatabaseCommandActionTypes.MessagesAppended,
+      payload: { id: 'cmd-1', executionId: 'run-1', messages: [statementMessage, noticeMessage, noticeMessage] },
+    })
+
+    expect(next.commands[0].messages).toHaveLength(MAX_RUN_MESSAGES)
+    expect(next.commands[0].messages[MAX_RUN_MESSAGES - 1]).toBe(statementMessage)
+    expect(next.commands[0].messagesDropped).toBe(2)
+
+    const more = reduce(next, {
+      type: DatabaseCommandActionTypes.MessagesAppended,
+      payload: { id: 'cmd-1', executionId: 'run-1', messages: [noticeMessage] },
+    })
+    expect(more.commands[0].messages).toHaveLength(MAX_RUN_MESSAGES)
+    expect(more.commands[0].messagesDropped).toBe(3)
+  })
+
+  it('starts empty again when a new run starts', () => {
+    const state = stateOf(command({ executionId: 'run-1', messages: [noticeMessage], messagesDropped: 4 }))
+
+    const next = reduce(state, {
+      type: DatabaseCommandActionTypes.Executing,
+      payload: { commandId: 'cmd-1', executionId: 'run-2', ranOn, plan: null, source },
+    })
+
+    expect(next.commands[0].messages).toEqual([])
+    expect(next.commands[0].messagesDropped).toBe(0)
+  })
+
+  it('is gone with the command', () => {
+    const state = stateOf(command({ messages: [noticeMessage] }))
+
+    const next = reduce(state, { type: DatabaseCommandActionTypes.CommandRemoved, payload: 'cmd-1' })
+
+    expect(next.commands).toEqual([])
   })
 })
 

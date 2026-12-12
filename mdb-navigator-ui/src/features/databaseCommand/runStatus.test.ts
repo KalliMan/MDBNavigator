@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeResultTabId, executingLabel, parseRunError, recordsAffectedText, rowLimitText, statementsAroundFailure } from './runStatus'
+import { activeResultTabId, executingLabel, MESSAGES_TAB_ID, parseRunError, recordsAffectedText, rowLimitText, statementsAroundFailure } from './runStatus'
 
 describe('executingLabel', () => {
   it('says "Executing query..." before any statement is announced', () => {
@@ -76,36 +76,66 @@ describe('recordsAffectedText', () => {
 
 describe('activeResultTabId', () => {
   it('shows the first result when nothing was picked', () => {
-    expect(activeResultTabId(['a', 'b'], null, false)).toBe('a')
+    expect(activeResultTabId(['a', 'b'], null, false, false)).toBe('a')
   })
 
   it('keeps the picked result', () => {
-    expect(activeResultTabId(['a', 'b'], 'b', false)).toBe('b')
+    expect(activeResultTabId(['a', 'b'], 'b', false, false)).toBe('b')
   })
 
   it('falls back to the first result when the picked tab is gone', () => {
-    expect(activeResultTabId(['a', 'b'], 'gone', false)).toBe('a')
+    expect(activeResultTabId(['a', 'b'], 'gone', false, false)).toBe('a')
   })
 
   it('opens the Error tab by itself when the picked tab is gone and the run failed', () => {
-    expect(activeResultTabId(['a', 'b'], 'gone', true)).toBe('error')
+    expect(activeResultTabId(['a', 'b'], 'gone', true, false)).toBe('error')
   })
 
   it('keeps a result the user picked while an Error tab exists', () => {
-    expect(activeResultTabId(['a', 'b'], 'a', true)).toBe('a')
+    expect(activeResultTabId(['a', 'b'], 'a', true, false)).toBe('a')
   })
 
   it('keeps the Error tab when it was picked and still exists', () => {
-    expect(activeResultTabId(['a'], 'error', true)).toBe('error')
+    expect(activeResultTabId(['a'], 'error', true, false)).toBe('error')
   })
 
   it('falls back to the first result when the picked Error tab is gone', () => {
-    expect(activeResultTabId(['a'], 'error', false)).toBe('a')
+    expect(activeResultTabId(['a'], 'error', false, false)).toBe('a')
   })
 
   it('shows the Error tab when there are no results but an error, else nothing', () => {
-    expect(activeResultTabId([], null, true)).toBe('error')
-    expect(activeResultTabId([], null, false)).toBeNull()
+    expect(activeResultTabId([], null, true, false)).toBe('error')
+    expect(activeResultTabId([], null, false, false)).toBeNull()
+  })
+})
+
+describe('activeResultTabId with messages', () => {
+  it('never takes the place of a result', () => {
+    expect(activeResultTabId(['a', 'b'], null, false, true)).toBe('a')
+    expect(activeResultTabId(['a'], 'gone', false, true)).toBe('a')
+  })
+
+  it('never takes the place of an error', () => {
+    expect(activeResultTabId([], null, true, true)).toBe('error')
+    expect(activeResultTabId(['a'], 'gone', true, true)).toBe('error')
+  })
+
+  it('shows when it is all the run has', () => {
+    expect(activeResultTabId([], null, false, true)).toBe(MESSAGES_TAB_ID)
+  })
+
+  it('keeps the Messages tab when the user picked it, even beside a result or an error', () => {
+    expect(activeResultTabId(['a'], MESSAGES_TAB_ID, false, true)).toBe(MESSAGES_TAB_ID)
+    expect(activeResultTabId(['a'], MESSAGES_TAB_ID, true, true)).toBe(MESSAGES_TAB_ID)
+  })
+
+  it('falls back when the picked Messages tab is gone', () => {
+    expect(activeResultTabId(['a'], MESSAGES_TAB_ID, false, false)).toBe('a')
+    expect(activeResultTabId([], MESSAGES_TAB_ID, false, false)).toBeNull()
+  })
+
+  it('still lets the user pick a result while the run has messages', () => {
+    expect(activeResultTabId(['a', 'b'], 'b', false, true)).toBe('b')
   })
 })
 

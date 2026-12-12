@@ -20,4 +20,22 @@ namespace MDBNavigator.Providers.Abstractions.Queries
         // The provider only puts ASCII there, so characters and UTF-16 units are the same number.
         public int PrefixLength { get; init; }
     }
+
+    // After a statement ran to its end. A statement that fails has none, and neither does a plan run.
+    public sealed class StatementFinished : QueryStreamItem
+    {
+        public required int StatementIndex { get; init; }
+        // As in the statement's StatementStarted.
+        public required int Line { get; init; }
+        public required int Offset { get; init; }
+        // Rows this statement returned, all its result sets together.
+        public required long RowCount { get; init; }
+        // How many result sets the statement sent: 1 when it returned columns (a select, also one with no rows), 0 for
+        // DDL or an update without RETURNING. Tells "0 rows" from "nothing to show".
+        public required int ResultSetCount { get; init; }
+        // -1 when the statement changes no rows (a select), as ADO.NET reports it.
+        public required int RecordsAffected { get; init; }
+        // From just before the statement was sent to after its result was read to the end.
+        public required long ElapsedMs { get; init; }
+    }
 }

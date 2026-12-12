@@ -6,14 +6,18 @@ import ResultTabs from './ResultTabs';
 import { ResultMode } from './ResultToolbar';
 import ResultError from './ResultError';
 import ResultPlaceholder from './ResultPlaceholder';
-import { ERROR_TAB_ID } from './runStatus';
+import { ERROR_TAB_ID, MESSAGES_TAB_ID } from './runStatus';
 import { locateError } from './errorLocation';
+import type { RunMessage } from '../../models/databaseCommand/result/runMessage';
 import QueryPlanView from '../queryPlan/QueryPlanView';
+import MessagesView from './MessagesView';
 
+// Stable empty value so a command without messages doesn't look new on every render.
+const NO_MESSAGES: RunMessage[] = [];
 
 interface Props {
   databaseCommandQueryId: string;
-  // The tab on screen: a result set's id, ERROR_TAB_ID, or null. The parent works it out (activeResultTabId),
+  // The tab on screen: a result set's id, ERROR_TAB_ID, MESSAGES_TAB_ID, or null. The parent works it out (activeResultTabId),
   // because the status bar shows that result's selection.
   activeTabId: string | null;
   onActiveTabChange: (tabId: string) => void;
@@ -36,12 +40,18 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
     [source, errorOffset]
   );
 
-  if (resultSets.length === 0 && !error) {
-    // Statements without a result set (INSERT/UPDATE/DDL) only report affected records; the placeholder says so.
+  const messages = command?.messages ?? NO_MESSAGES;
+  const hasMessages = messages.length > 0;
+
+  if (resultSets.length === 0 && !error && !hasMessages) {
+    // A run that said nothing at all (no result, no error, no message): the placeholder explains.
+    // Statements without a result set (INSERT/UPDATE/DDL) report their records affected in the Messages tab.
     return <ResultPlaceholder isExecuting={isExecuting} executingLabel={executingLabel} status={status} stats={stats} />;
   }
 
   const errorActive = activeTabId === ERROR_TAB_ID;
+  const messagesActive = activeTabId === MESSAGES_TAB_ID;
+  const resultsHidden = errorActive || messagesActive;
   // A plan run has one result set, the plan; it gets its own view and a "Plan" tab instead of "Result 1".
   const planResult = command?.plan ? resultSets[0] : undefined;
   const tabs = (
@@ -51,6 +61,7 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
         : resultSets.map(rs => ({ id: rs.id, rowCount: rs.rows.length, arriving: isExecuting && !rs.isComplete, truncated: rs.truncated }))}
       activeId={activeTabId ?? ''}
       hasError={!!error}
+      hasMessages={hasMessages}
       onSelect={onActiveTabChange}
     />
   );
@@ -68,13 +79,21 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
           </div>
         </>
       )}
+      {messagesActive && hasMessages && (
+        <>
+          <div className="flex h-8 flex-none items-center border-b border-line bg-chrome text-xs">{tabs}</div>
+          <div className="min-h-0 flex-1">
+            <MessagesView messages={messages} messagesDropped={command?.messagesDropped ?? 0} statementCount={command?.statementCount ?? null} sourceText={source?.text ?? ''} />
+          </div>
+        </>
+      )}
       {planResult && (
-        <div className={!errorActive ? 'min-h-0 flex-1' : 'hidden'}>
-          <QueryPlanView key={planResult.id} resultSet={planResult} tabs={tabs} isActive={!errorActive} />
+        <div className={!resultsHidden ? 'min-h-0 flex-1' : 'hidden'}>
+          <QueryPlanView key={planResult.id} resultSet={planResult} tabs={tabs} isActive={!resultsHidden} />
         </div>
       )}
       {!planResult && resultSets.map((resultSet, index) => {
-        const shown = !errorActive && resultSet.id === activeTabId;
+        const shown = !resultsHidden && resultSet.id === activeTabId;
         return (
           <div key={resultSet.id} className={shown ? 'min-h-0 flex-1' : 'hidden'}>
             <DatabaseCommandSingleResultView
