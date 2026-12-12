@@ -73,6 +73,107 @@ WHERE nsp.nspname = @SCHEMA AND rel.relname = @TABLE;";
             };
         }
 
+        // A diagram of a thousand boxes is unreadable and slow to lay out, so it takes the first tables by schema and name.
+        private const int MaxDiagramTables = 200;
+        // The columns are read in one statement; this bounds it. A table cut by the limit is dropped whole.
+        private const int MaxDiagramColumnRows = 20_000;
+        // Joins the column names of a key in the statement, so no array mapping is needed.
+        private const char KeyColumnSeparator = (char)31;
+
+        public async Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
+        {
+            // Partitions are left out: the partitioned parent stands for them. Views have no keys.
+            // The aliases carry no underscores because Dapper matches names as they are.
+            var columnRows = (await _connection.QueryAsync<DiagramColumnRow>(PostgresCommands.Command(@"
+select n.nspname as schemaname, c.relname as tablename, a.attname as columnname,
+       pg_catalog.format_type(a.atttypid, a.atttypmod) as datatype,
+       not a.attnotnull as isnullable,
+       coalesce(a.attnum = any(pk.conkey), false) as isprimarykey
+from pg_catalog.pg_class c
+join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+join pg_catalog.pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+left join pg_catalog.pg_constraint pk on pk.conrelid = c.oid and pk.contype = 'p'
+where c.relkind in ('r', 'p') and not c.relispartition
+  and n.nspname not in ('pg_catalog', 'information_schema')
+  and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'
+order by n.nspname, c.relname, a.attnum
+limit @limit;", new { limit = MaxDiagramColumnRows + 1 }, ct))).ToList();
+
+            // conparentid = 0 and not relispartition: the keys a partitioned table's partitions inherit are not drawn again.
+            var keyRows = (await _connection.QueryAsync<DiagramForeignKeyRow>(PostgresCommands.Command(@"
+select con.conname as name,
+       fn.nspname as fromschema, fc.relname as fromtable,
+       (select string_agg(a.attname, chr(31) order by k.ord)
+          from unnest(con.conkey) with ordinality as k(attnum, ord)
+          join pg_catalog.pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum) as fromcolumns,
+       tn.nspname as toschema, tc.relname as totable,
+       (select string_agg(a.attname, chr(31) order by k.ord)
+          from unnest(con.confkey) with ordinality as k(attnum, ord)
+          join pg_catalog.pg_attribute a on a.attrelid = con.confrelid and a.attnum = k.attnum) as tocolumns
+from pg_catalog.pg_constraint con
+join pg_catalog.pg_class fc on fc.oid = con.conrelid
+join pg_catalog.pg_namespace fn on fn.oid = fc.relnamespace
+join pg_catalog.pg_class tc on tc.oid = con.confrelid
+join pg_catalog.pg_namespace tn on tn.oid = tc.relnamespace
+where con.contype = 'f' and con.conparentid = 0 and not fc.relispartition
+order by fn.nspname, fc.relname, con.conname;", ct: ct))).ToList();
+
+            // The rows come ordered by table, so a table is a run of rows.
+            var tables = new List<DiagramTable>();
+            for (var i = 0; i < columnRows.Count;)
+            {
+                var j = i;
+                while (j < columnRows.Count && columnRows[j].SchemaName == columnRows[i].SchemaName && columnRows[j].TableName == columnRows[i].TableName)
+                {
+                    j++;
+                }
+
+                tables.Add(new DiagramTable
+                {
+                    Schema = columnRows[i].SchemaName,
+                    Name = columnRows[i].TableName,
+                    Columns = columnRows.GetRange(i, j - i).Select(r => new DiagramColumn
+                    {
+                        Name = r.ColumnName,
+                        DataType = r.DataType,
+                        IsNullable = r.IsNullable,
+                        IsPrimaryKey = r.IsPrimaryKey
+                    }).ToList()
+                });
+                i = j;
+            }
+
+            var truncated = false;
+            if (columnRows.Count > MaxDiagramColumnRows)
+            {
+                // The extra row proves the last table may be cut short: drop it whole.
+                tables.RemoveAt(tables.Count - 1);
+                truncated = true;
+            }
+            if (tables.Count > MaxDiagramTables)
+            {
+                tables.RemoveRange(MaxDiagramTables, tables.Count - MaxDiagramTables);
+                truncated = true;
+            }
+
+            var kept = tables.Select(t => (t.Schema, t.Name)).ToHashSet();
+            var foreignKeys = keyRows
+                .Where(k => kept.Contains((k.FromSchema, k.FromTable)) && kept.Contains((k.ToSchema, k.ToTable)))
+                .Select(k => new DiagramForeignKey
+                {
+                    Name = k.Name,
+                    FromSchema = k.FromSchema,
+                    FromTable = k.FromTable,
+                    FromColumns = k.FromColumns.Split(KeyColumnSeparator),
+                    ToSchema = k.ToSchema,
+                    ToTable = k.ToTable,
+                    ToColumns = k.ToColumns.Split(KeyColumnSeparator)
+                })
+                .ToList();
+
+            return new DatabaseDiagram { Tables = tables, ForeignKeys = foreignKeys, Truncated = truncated };
+        }
+
         public async Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default) => await GetProceduresInternal("PROCEDURE", ct);
 
         public async Task<IEnumerable<DbProcedure>> GetFunctions(CancellationToken ct = default) => await GetProceduresInternal("FUNCTION", ct);

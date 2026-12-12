@@ -2,6 +2,7 @@ import CommandQueryContextProvider from "./commandQuery/CommandQueryContextProvi
 import DatabaseCommandContextProvider from "./databaseCommand/DatabaseCommandContextProvider";
 import DatabaseConnectContextProvider from "./databaseServerConnect/DatabaseServerConnectContextProvider";
 import DatabaseSchemaContextProvider from "./databaseSchema/DatabaseSchemaContextProvider";
+import WorkspaceViewsProvider from "./workspaceViews/WorkspaceViewsProvider";
 
 export default function DatabaseServerContextProvider({ children }: React.PropsWithChildren) {
   return (
@@ -9,7 +10,9 @@ export default function DatabaseServerContextProvider({ children }: React.PropsW
       <DatabaseSchemaContextProvider>
         <DatabaseCommandContextProvider>
           <CommandQueryContextProvider>
-            {children}
+            <WorkspaceViewsProvider>
+              {children}
+            </WorkspaceViewsProvider>
           </CommandQueryContextProvider>
         </DatabaseCommandContextProvider>
       </DatabaseSchemaContextProvider>

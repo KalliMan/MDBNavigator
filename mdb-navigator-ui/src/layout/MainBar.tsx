@@ -8,6 +8,8 @@ import { DatabaseSQLCommandQuery } from '../models/databaseCommand/query/databas
 import useCommandQueryContext from '../contexts/commandQuery/useCommandQueryContext';
 import useDatabaseCommandContext from '../contexts/databaseCommand/useDatabaseCommandContext';
 import useDatabaseServerConnectContext from '../contexts/databaseServerConnect/useDatabaseServerConnect';
+import useWorkspaceViews from '../contexts/workspaceViews/useWorkspaceViews';
+import { WorkspaceView } from '../contexts/workspaceViews/WorkspaceViewsContext';
 import { QueryTarget } from '../models/databaseCommand/query/queryTarget';
 import { queryTargetFor } from '../features/databaseCommand/queryTargets';
 
@@ -15,14 +17,22 @@ interface TabData {
   id: string;
   title: string;
   target: QueryTarget;
+  // Where the tab stands in the strip, among query tabs and views.
+  openedAt: number;
 
   databaseCommandQuery: DatabaseSQLCommandQuery;
 }
+
+// One strip for query tabs and views (a diagram, a server's activity), in the order they were opened.
+type StripTab =
+  | { kind: 'query'; id: string; openedAt: number; tab: TabData }
+  | { kind: 'view'; id: string; openedAt: number; view: WorkspaceView };
 
 function Mainbar() {
   const { databaseCommandQueries } = useCommandQueryContext();
   const { commands, removeDatabaseSQLCommand } = useDatabaseCommandContext();
   const { databaseServerConnections } = useDatabaseServerConnectContext();
+  const { views, lastOpened, closeWorkspaceView } = useWorkspaceViews();
 
   const [tabsData, setTabsData] = useState<TabData[]>([]);
   // Single source of truth for the active tab (Tabs is controlled).
@@ -40,6 +50,7 @@ function Mainbar() {
       return;
     }
 
+    const openedAt = Date.now();
     const newTabs = newQueries.map(query => {
       processedQueryIds.current.add(query.id);
       tabCounter.current += 1;
@@ -49,6 +60,7 @@ function Mainbar() {
         title: query.name || `Query ${tabCounter.current}`,
         // Captured when the tab opens; the query bar can change it.
         target: queryTargetFor(query.connectionId, query.databaseName, databaseServerConnections),
+        openedAt,
         databaseCommandQuery: query
       };
     });
@@ -56,6 +68,13 @@ function Mainbar() {
     setTabsData(prev => [...prev, ...newTabs]);
     setActiveTabId(newTabs[newTabs.length - 1].id);
   }, [databaseCommandQueries, databaseServerConnections]);
+
+  // A view was opened, or asked for again while open: show its tab.
+  useEffect(() => {
+    if (lastOpened) {
+      setActiveTabId(lastOpened.id);
+    }
+  }, [lastOpened]);
 
   // Results are freed once the server they came from is disconnected. After a switch (1.2d) that can be another
   // server than the tab's current one, so the run's own connection (ranOn) decides. The tabs stay open.
@@ -66,53 +85,95 @@ function Mainbar() {
       .forEach(c => removeDatabaseSQLCommand(c.id));
   }, [databaseServerConnections, commands, removeDatabaseSQLCommand]);
 
+  // A view shows what its connection can see, so it closes with the connection. Query tabs stay: their text is the user's.
+  useEffect(() => {
+    const connectedIds = new Set(databaseServerConnections.map(c => c.connectedResult?.connectionId));
+    views
+      .filter(v => !connectedIds.has(v.connectionId))
+      .forEach(v => closeWorkspaceView(v.id));
+  }, [databaseServerConnections, views, closeWorkspaceView]);
+
+  const strip: StripTab[] = [
+    ...tabsData.map((tab): StripTab => ({ kind: 'query', id: tab.id, openedAt: tab.openedAt, tab })),
+    ...views.map((view): StripTab => ({ kind: 'view', id: view.id, openedAt: view.openedAt, view })),
+  ].sort((a, b) => a.openedAt - b.openedAt);
+
+  // A view can close by itself (its server was disconnected), which leaves the remembered id pointing nowhere.
+  const activeId = strip.some(t => t.id === activeTabId)
+    ? activeTabId
+    : (strip.length > 0 ? strip[strip.length - 1].id : null);
+
   // The query bar changed where this tab runs (1.2d). The tab's query object stays as it is, so its editor text is kept.
   function handleTargetChange(tabId: string, target: QueryTarget) {
     setTabsData(prev => prev.map(t => (t.id === tabId ? { ...t, target } : t)));
   }
 
   function handleCloseTab (id: string): void {
-    const index = tabsData.findIndex(t => t.id === id);
+    const index = strip.findIndex(t => t.id === id);
     if (index === -1) {
       return;
     }
 
-    // Free the tab's results (and cancel its query if it is still running).
-    removeDatabaseSQLCommand(tabsData[index].databaseCommandQuery.id);
-
-    const newTabsData = tabsData.filter(t => t.id !== id);
-
-    // Closing the active tab activates its left neighbour (or the new first tab).
-    if (activeTabId === id) {
-      setActiveTabId(newTabsData.length === 0 ? null : newTabsData[Math.max(0, index - 1)].id);
+    const closed = strip[index];
+    if (closed.kind === 'query') {
+      // Free the tab's results (and cancel its query if it is still running).
+      removeDatabaseSQLCommand(closed.tab.databaseCommandQuery.id);
+      setTabsData(prev => prev.filter(t => t.id !== id));
+    } else {
+      closeWorkspaceView(id);
     }
 
-    setTabsData(newTabsData);
+    // Closing the active tab activates its left neighbour (or the new first tab).
+    if (activeId === id) {
+      const rest = strip.filter(t => t.id !== id);
+      setActiveTabId(rest.length === 0 ? null : rest[Math.max(0, index - 1)].id);
+    }
+  }
+
+  function renderViewTab(view: WorkspaceView) {
+    const target = queryTargetFor(view.connectionId, view.databaseName ?? '', databaseServerConnections);
+    const where = view.databaseName ? `${target.serverName} · ${view.databaseName}` : target.serverName;
+    return (
+      <Tabs.Tab
+        id={view.id}
+        key={view.id}
+        label={view.title}
+        sublabel={where}
+        color={target.color}
+        title={`${view.title}\n${where}`}
+      >
+        {view.content}
+      </Tabs.Tab>
+    );
+  }
+
+  function renderQueryTab(t: TabData) {
+    return (
+      <Tabs.Tab
+        id={t.id}
+        key={t.id}
+        label={t.title}
+        sublabel={`${t.target.serverName} · ${t.target.databaseName}`}
+        color={t.target.color}
+        title={`${t.title}\n${t.target.address || t.target.serverName} · ${t.target.databaseName}`}
+      >
+        <DatabaseCommandAndResult
+          databaseCommandQuery={t.databaseCommandQuery}
+          target={t.target}
+          onTargetChange={target => handleTargetChange(t.id, target)}
+          key={t.id}
+        />
+      </Tabs.Tab>
+    );
   }
 
   return (
     <div className="h-full overflow-hidden">
-      {tabsData.length > 0 ? (
-        <Tabs activeId={activeTabId}
+      {strip.length > 0 ? (
+        <Tabs activeId={activeId}
           onSetActiveTab={setActiveTabId}
           onClose={(id) => handleCloseTab(id)} >
-          {tabsData.map(t => (
-            <Tabs.Tab
-              id={t.id}
-              key={t.id}
-              label={t.title}
-              sublabel={`${t.target.serverName} · ${t.target.databaseName}`}
-              color={t.target.color}
-              title={`${t.title}\n${t.target.address || t.target.serverName} · ${t.target.databaseName}`}
-            >
-              <DatabaseCommandAndResult
-                databaseCommandQuery={t.databaseCommandQuery}
-                target={t.target}
-                onTargetChange={target => handleTargetChange(t.id, target)}
-                key={t.id}
-              />
-            </Tabs.Tab>
-          ))}
+          {strip.map(t => (t.kind === 'query' ? renderQueryTab(t.tab) : renderViewTab(t.view)))}
         </Tabs>
       ) : (
         <NoQueryOpen />

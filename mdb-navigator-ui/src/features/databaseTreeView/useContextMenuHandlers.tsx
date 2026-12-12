@@ -7,6 +7,8 @@ import { NodeType } from "./NodeType";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
 import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
+import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
+import ErDiagramView from "../erDiagram/ErDiagramView";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -55,6 +57,7 @@ export default function useContextMenuHandlers({
     queryCommandDropViewScript
   } = useCommandQueryContext();
 
+  const { openWorkspaceView } = useWorkspaceViews();
 
   function handleOnNodeClick(node: TreeViewNodeData, e: CoordPosition) {
     setCurrentNode(node);
@@ -136,6 +139,27 @@ export default function useContextMenuHandlers({
 
       if (serverNode) {
         queryForDatabase(serverNode?.id, targetNode.nodeName, targetNode?.metaData || "");
+      }
+    }
+  }
+
+  // The diagram is a tab of its own (a workspace view); asking again shows the tab that is open.
+  function handleShowDiagram(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+
+    if (targetNode) {
+      const serverNode = getServerNodeFromDatabaseNode(targetNode);
+
+      if (serverNode) {
+        const connectionId = serverNode.id;
+        const databaseName = targetNode.nodeName;
+        openWorkspaceView({
+          key: `diagram:${connectionId}:${databaseName}`,
+          title: `Diagram · ${databaseName}`,
+          connectionId,
+          databaseName,
+          content: <ErDiagramView connectionId={connectionId} databaseName={databaseName} />,
+        });
       }
     }
   }
@@ -374,6 +398,7 @@ export default function useContextMenuHandlers({
     handleDisconnect,
     handleReconnect,
     handleNewQueryForDatabase,
+    handleShowDiagram,
     handleSelectTop100Records,
     handleSelectAllRecords,
     handleNewQueryForTables,

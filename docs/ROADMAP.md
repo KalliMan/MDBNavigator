@@ -139,7 +139,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 |---|---|---|
 | **2.1** EXPLAIN plan viewer | M | The query plan as a tree, with the expensive steps highlighted. Explain (F7) and Explain Analyze (Shift+F7, rolled back), as an indented tree with expensive steps and bad row estimates marked. Plan: [plans/2.1-explain-plan-viewer.md](plans/2.1-explain-plan-viewer.md). |
 | Edit table data in the grid | L | Generates `UPDATE`/`INSERT`/`DELETE` from the primary key, shows a preview, then applies it. |
-| ER diagram | M–L | Built from the foreign keys. |
+| **2.2** ER diagram | M–L | Built from the foreign keys. Show diagram in a database's menu opens a tab with its tables (up to 200) as boxes with columns and the foreign keys as lines, laid out by `@dagrejs/dagre`, with zoom, pan, draggable tables and a schema filter. Positions are not saved and there is no image export yet. The tab strip also holds other workspace views ([plans/shared-workspace-views.md](plans/shared-workspace-views.md)). Plan: [plans/2.2-er-diagram.md](plans/2.2-er-diagram.md). |
 | Server activity view | M | Running sessions, cancel or kill a query, locks, table sizes (`pg_stat_activity` and related views). |
 | AI assistant | M | Plain language to SQL, explain a query. Opt-in, using the user's own API key, because it sends the schema to a third party. |
 | Import CSV into a table | M | |

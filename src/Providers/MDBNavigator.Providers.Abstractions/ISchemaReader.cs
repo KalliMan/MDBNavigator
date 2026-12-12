@@ -9,6 +9,7 @@ namespace MDBNavigator.Providers.Abstractions
 
         Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default);
         Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default);
+        Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default);
 
         Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default);
         Task<IEnumerable<DbProcedure>> GetFunctions(CancellationToken ct = default);

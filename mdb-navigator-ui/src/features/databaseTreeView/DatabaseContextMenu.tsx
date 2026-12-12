@@ -7,6 +7,7 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
+import { LuNetwork } from "react-icons/lu";
 
 interface DatabaseContextMenuProps {
   targetPosition: CoordPosition;
@@ -18,6 +19,7 @@ interface DatabaseContextMenuProps {
     handleDisconnect: (node: TreeViewNodeData | undefined) => void;
     handleReconnect: (node: TreeViewNodeData | undefined) => void;
     handleNewQueryForDatabase: (node: TreeViewNodeData | undefined) => void;
+    handleShowDiagram: (node: TreeViewNodeData | undefined) => void;
     handleCreateNewTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleCreateTableScript: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleNewQueryForTables: (node: TreeViewNodeData | undefined) => void;
@@ -63,10 +65,14 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
         </>
       )}
 
-      {currentNodeType === NodeType.Database && (
-        <Menus.MenuItem disabled={isLoading} icon={<BsFiletypeSql />} onClick={() => handlers.handleNewQueryForDatabase(currentNode)}>
-          New Query for this database
-        </Menus.MenuItem>
+      {currentNodeType === NodeType.Database && (<>
+          <Menus.MenuItem disabled={isLoading} icon={<BsFiletypeSql />} onClick={() => handlers.handleNewQueryForDatabase(currentNode)}>
+            New Query for this database
+          </Menus.MenuItem>
+          <Menus.MenuItem disabled={isLoading} icon={<LuNetwork />} onClick={() => handlers.handleShowDiagram(currentNode)}>
+            Show diagram
+          </Menus.MenuItem>
+        </>
       )}
 
       {currentNodeType === NodeType.Tables && (

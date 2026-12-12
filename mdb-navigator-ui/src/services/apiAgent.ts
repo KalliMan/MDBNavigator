@@ -10,6 +10,7 @@ import { ProceduresDetails } from '../models/schema/procedure/proceduresDetails'
 import { ConnectedResult } from '../models/connect/connectedResult';
 import { ViewDetails } from '../models/schema/view/viewsDetails';
 import { TableDefinitionDetails } from '../models/schema/table/tableDefinitionDetails';
+import { DatabaseDiagram } from '../models/schema/diagram/databaseDiagram';
 import { captchaHeaders } from './authApi';
 import { SavedConnection, SavedConnectionInput } from '../models/connect/savedConnection';
 
@@ -111,6 +112,8 @@ const databaseSchemaApi = {
     requests.get<TablesDetails>(`/databaseSchema/tables/${id(connectionId)}`, { database }),
   tableDefinition: (connectionId: string, database: string, schema: string, table: string): Promise<TableDefinitionDetails> =>
     requests.get<TableDefinitionDetails>(`/databaseSchema/tableDefinition/${id(connectionId)}`, { database, schema, table }),
+  fetchDiagram: (connectionId: string, database: string): Promise<DatabaseDiagram> =>
+    requests.get<DatabaseDiagram>(`/databaseSchema/diagram/${id(connectionId)}`, { database }),
 
   fetchStoredProcedures: (connectionId: string, database: string): Promise<ProceduresDetails> =>
     requests.get<ProceduresDetails>(`/databaseSchema/storedProcedures/${id(connectionId)}`, { database }),

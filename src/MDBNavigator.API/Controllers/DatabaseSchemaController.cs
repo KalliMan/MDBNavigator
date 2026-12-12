@@ -1,6 +1,7 @@
 using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.Schema;
 using MDBNavigator.Workbench.Application.Schema.GetDatabases;
+using MDBNavigator.Workbench.Application.Schema.GetDiagram;
 using MDBNavigator.Workbench.Application.Schema.GetFunctions;
 using MDBNavigator.Workbench.Application.Schema.GetStoredProcedures;
 using MDBNavigator.Workbench.Application.Schema.GetTableDefinition;
@@ -26,6 +27,11 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> TableDefinition(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table,
             [FromServices] IQueryHandler<GetTableDefinitionQuery, TableDefinitionDto> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetTableDefinitionQuery(SessionId, connectionId, database, schema, table), cancellationToken));
+
+        [HttpGet("diagram/{connectionId}")]
+        public async Task<IActionResult> Diagram(string connectionId, [FromQuery] string database,
+            [FromServices] IQueryHandler<GetDiagramQuery, DatabaseDiagramDto> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetDiagramQuery(SessionId, connectionId, database), cancellationToken));
 
         [HttpGet("storedProcedures/{connectionId}")]
         public async Task<IActionResult> StoredProcedures(string connectionId, [FromQuery] string database,
