@@ -32,6 +32,7 @@ A database client that runs in the browser: connect to a database server, browse
 - SQL editor (Monaco) with PostgreSQL highlighting, one tab per query.
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
+- Saved queries: save the editor's text under a name (Save in the query bar) and open it again in a new tab from "Saved queries" in the top bar, in any browser where you sign in. They are kept with the account, up to 200 per user.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
 - Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, and the place of the error marked in the editor.
@@ -46,7 +47,7 @@ The backend is a modular monolith: one deployable API, three modules, each about
 MDBNavigator.API ──► Accounts                  sign-in, providers, email, the account page
                  ├─► Connections               connect, guard, cache, saved connections
                  ├─► Workbench ──► Connections.Contracts
-                 │                             schema tree, scripts, running queries
+                 │                             schema tree, scripts, running queries, saved queries
                  └─► Providers.PostgreSQL ──► Providers.Abstractions
 ```
 
@@ -119,7 +120,7 @@ docker run --rm -p 8080:8080 -v mdbnavigator-data:/app/data -e Auth__Admin__Emai
 
 Open http://localhost:8080 and sign in with that account.
 
-- **Data:** the app's SQLite database is in `/app/data`. Keep it in a volume, or accounts and saved connections are gone with the container.
+- **Data:** the app's SQLite database is in `/app/data`. Keep it in a volume, or accounts, saved connections and saved queries are gone with the container.
 - **Settings** are environment variables, with `__` between section and key (see [Configuration](#configuration)). Secrets such as `SavedConnections__PasswordKey` and `Auth__Admin__Password` belong there, never in the image.
 - **HTTPS:** the container speaks plain HTTP on port 8080. Put a reverse proxy with TLS in front of it and set `ReverseProxy__TrustedNetworks__0` to the proxy's address or network. The sign-in cookie is `Secure`, so without HTTPS signing in works only on `http://localhost`.
 - **Your databases:** inside the container, `localhost` is the container itself. To reach a PostgreSQL on the Docker host use `host.docker.internal`, and with open sign-up allow it (see [connection guardrails](docs/security.md#connection-guardrails)).
@@ -187,7 +188,7 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | `Auth:Mode` | `Accounts` | `Accounts`: sign-in required. `None`: no sign-in; only requests from the local machine are served, and saved connections belong to one local user. Connections saved in one mode don't show up in the other. |
 | `Auth:SignUp` | `Open` | `Closed`: nobody can create an account; the first admin comes from `Auth:Admin`. |
 | `Auth:Admin:Email`, `Auth:Admin:Password` | | The first admin, created at startup if it doesn't exist. Put them in user secrets or environment variables. |
-| `ConnectionStrings:AppDb` | `Data Source=data/mdbnavigator.db` | The app's own SQLite database (accounts, saved connections; used in both auth modes). A relative path is taken from the app's folder. Keep it on a persistent local disk; in Docker, mount the `data` folder as a volume. |
+| `ConnectionStrings:AppDb` | `Data Source=data/mdbnavigator.db` | The app's own SQLite database (accounts, saved connections, saved queries; used in both auth modes). A relative path is taken from the app's folder. Keep it on a persistent local disk; in Docker, mount the `data` folder as a volume. |
 | `SavedConnections:PasswordKey` | | 32 random bytes in base64 (`openssl rand -base64 32`). When set, saved connections can remember passwords. A secret: user secrets or an environment variable. See [remembered passwords](docs/security.md#remembered-passwords). |
 | `Authentication:{Google\|Microsoft\|GitHub}:ClientId`, `ClientSecret` | | Sign-in with that provider, switched on when both are set (user secrets or environment variables). The provider's app must allow the return address `https://{host}/api/auth/signin-google` (or `-microsoft`, `-github`). |
 | `Email:Delivery` | `None` | `Smtp` turns on email confirmation and password reset; `Log` (Development only) writes the emails to the log instead. Also needs `Email:FrontendBaseUrl` (the app's address for links; called `Email:AppBaseUrl` before 0.6d), and for SMTP `Email:FromAddress`, `Email:Smtp:Username` and `Email:Smtp:Password`. `Email:Smtp:Host` and `Port` default to Brevo (`smtp-relay.brevo.com`, 587); set them only for another mail server. See the [spec](docs/specs/authentication.md) for what changes for existing accounts. |
@@ -244,7 +245,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
 | `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Core`, `Infrastructure`). |
-| `src/Modules/Workbench/MDBNavigator.Workbench.*` | The schema tree, script generation, running and cancelling queries, the SignalR hub (`Core`, `Infrastructure`). |
+| `src/Modules/Workbench/MDBNavigator.Workbench.*` | The schema tree, script generation, running and cancelling queries, saved queries (`saved_queries` in the app's SQLite database), the SignalR hub (`Core`, `Infrastructure`). |
 | `src/MDBNavigator.API` | ASP.NET Core host: controllers, middleware, rate limits, CAPTCHA, security headers. Wires the modules together and serves the built UI in production. |
 | `tests/` | Provider unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |

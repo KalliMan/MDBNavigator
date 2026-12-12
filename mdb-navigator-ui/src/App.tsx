@@ -6,6 +6,7 @@ import ConnectToServer from "./features/connect/ConnectToServer";
 import Mainbar from "./layout/MainBar";
 import NavBar from "./layout/NavBar";
 import TopBar from "./layout/TopBar";
+import SavedQueriesButton from "./features/savedQueries/SavedQueriesButton";
 import Loader from "./ui/loader/Loader";
 import ModalWindow from "./ui/modalWindow/ModalWindow";
 import VerticalSidebar from "./ui/sidebar/VerticalSidebar";
@@ -99,7 +100,7 @@ function App({ active }: Props) {
       }
 
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-fg">
-        <TopBar />
+        <TopBar tools={<SavedQueriesButton />} />
         {/* The row is pinned to the available height (minmax(0, 1fr)). An implicit auto row grows to fit a long tree,
             so the sidebar was clipped here instead of scrolling inside NavBar. */}
         <div className="grid min-h-0 flex-1 grid-cols-[max-content_auto] grid-rows-[minmax(0,1fr)] overflow-hidden">

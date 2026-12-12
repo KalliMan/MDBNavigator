@@ -1,8 +1,11 @@
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.SharedKernel.UserData;
 using MDBNavigator.Workbench.Application.Queries;
+using MDBNavigator.Workbench.Application.SavedQueries;
+using MDBNavigator.Workbench.Infrastructure.Persistence;
 using MDBNavigator.Workbench.Infrastructure.QueryRuns;
 using MDBNavigator.Workbench.Infrastructure.SignalR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json.Serialization;
@@ -11,7 +14,9 @@ namespace MDBNavigator.Workbench.Infrastructure
 {
     public static class WorkbenchModule
     {
-        public static IServiceCollection AddWorkbenchModule(this IServiceCollection services, IConfiguration configuration)
+        // appDbConnectionString: the app's SQLite file, resolved by the API (AppDb).
+        public static IServiceCollection AddWorkbenchModule(this IServiceCollection services, IConfiguration configuration,
+            string appDbConnectionString)
         {
             services.AddWorkbenchCore();
 
@@ -27,6 +32,13 @@ namespace MDBNavigator.Workbench.Infrastructure
             services.AddSingleton<IUserDataEraser>(sp => sp.GetRequiredService<RunningQueriesCleanup>());
             services.AddScoped<IBatchNotifier, BatchNotifier>();
             services.AddHostedService<QueryRunHostedService>();
+
+            services.AddDbContext<WorkbenchDbContext>(options => WorkbenchDbContext.Configure(options, appDbConnectionString));
+            // Read by GET /health, next to the other modules' checks: each module reports on its own context.
+            services.AddHealthChecks().AddDbContextCheck<WorkbenchDbContext>("workbench-db");
+            services.AddScoped<ISavedQueryStore, SavedQueryStore>();
+            services.AddScoped<IUserDataEraser, WorkbenchUserData>();
+
             services.AddSignalR()
                 .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 

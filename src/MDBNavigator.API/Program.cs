@@ -14,6 +14,7 @@ using MDBNavigator.Accounts.Demo;
 using MDBNavigator.Providers.PostgreSQL;
 using MDBNavigator.SharedKernel;
 using MDBNavigator.Workbench.Infrastructure;
+using MDBNavigator.Workbench.Infrastructure.Persistence;
 using MDBNavigator.Workbench.Infrastructure.SignalR;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -40,7 +41,7 @@ connectionGuardOptions.Mode ??= authOptions.Mode == AuthMode.Accounts && authOpt
     ? ConnectionGuardMode.Public
     : ConnectionGuardMode.Off;
 builder.Services.AddConnectionsModule(builder.Configuration, appDbConnectionString, connectionGuardOptions);
-builder.Services.AddWorkbenchModule(builder.Configuration);
+builder.Services.AddWorkbenchModule(builder.Configuration, appDbConnectionString);
 builder.Services.AddPostgreSQLProvider();
 // Once, after every project has registered its handlers: logging and validation around each of them.
 builder.Services.AddHandlerDecorators();
@@ -67,9 +68,10 @@ app.Services.GetRequiredService<IConnectionGuard>();
 app.Services.GetRequiredService<ISavedPasswordProtector>();
 
 // Both auth modes use the app database: the accounts' tables first (it creates the file and seeds the admin), then the
-// connections module's.
+// connections module's and the workbench module's.
 await app.Services.InitializeAppDatabaseAsync();
 await app.Services.InitializeConnectionsDatabaseAsync();
+await app.Services.InitializeWorkbenchDatabaseAsync();
 
 app.UseTrustedForwardedHeaders(reverseProxyOptions);
 
