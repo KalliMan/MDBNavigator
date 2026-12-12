@@ -29,7 +29,7 @@ Errors are returned as JSON:
 { "statusCode": 400, "message": "Connection failed: password authentication failed for user \"admin\"", "details": null }
 ```
 
-`details` contains the stack trace in Development only. Database and validation errors are `400`, a missing object is `404`, a conflict with stored data (a saved connection name already taken, the list full) is `409`, a [rate limit](security.md#rate-limits-and-captcha) is `429`, a missing or invalid CAPTCHA is `428`, and anything else is `500`.
+`details` contains the stack trace in Development only. Database and validation errors are `400`, a missing object is `404`, a conflict with stored data (a saved connection or saved query name already taken, the list full) is `409`, a [rate limit](security.md#rate-limits-and-captcha) is `429`, a missing or invalid CAPTCHA is `428`, and anything else is `500`.
 
 | Method and path | Purpose |
 |---|---|
@@ -42,6 +42,11 @@ Errors are returned as JSON:
 | `PUT savedConnections/{id}` | Same body; replaces all fields. `rememberPassword: false` forgets the password; `true` without `password` keeps it, unless the server, port, server type or user name changed. `200` with the result, `404`, or `409` for a taken name. |
 | `DELETE savedConnections/{id}` | `204`, or `404`. Deleting an account deletes its saved connections. |
 | `DELETE savedConnections/{id}/password` | Forgets the remembered password; the saved connection stays. `204`, or `404`. |
+| `GET savedQueries` | The user's saved queries, by name: `[{ id, name, preview, length, updatedAtUtc }]`. `preview` is the text on one line (runs of white space become one space), cut to 200 characters; `length` is the whole text's length. The list never carries the text itself. |
+| `GET savedQueries/{id}` | `{ id, name, text, createdAtUtc, updatedAtUtc }`. `404` if it doesn't exist or belongs to someone else. |
+| `POST savedQueries` | Body: `{ name, text }`. The name is trimmed, at most 100 characters; the text is kept as sent, not empty or only white space, at most 100,000 characters (`400` otherwise). `201` with the saved query and a `Location` header. `409` when the name is taken (ignoring case and outer spaces) or the user already has 200. |
+| `PUT savedQueries/{id}` | Same body; replaces name and text and sets `updatedAtUtc`. `200` with the result, `400`, `404`, or `409` when the name belongs to another of the user's queries. |
+| `DELETE savedQueries/{id}` | `204`, or `404`. Deleting an account deletes its saved queries. |
 | `GET databaseSchema/{databases\|tables\|storedProcedures\|functions\|views}/{connectionId}` | Schema objects. All except `databases` take `?database=`. |
 | `GET databaseSchema/tableDefinition/{connectionId}?database=&schema=&table=` | Columns, indexes and constraints of a table. |
 | `GET databaseCommand/{script}/{connectionId}?database=&schema=&...` | Generated SQL text: `tableRecordsScript`, `createTableScript`, `insertTableScript`, `procedureDefinition`, `viewDefinition`, and so on. Object names are always query parameters, never path segments. |

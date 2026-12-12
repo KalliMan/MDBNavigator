@@ -12,6 +12,7 @@ import { ViewDetails } from '../models/schema/view/viewsDetails';
 import { TableDefinitionDetails } from '../models/schema/table/tableDefinitionDetails';
 import { captchaHeaders } from './authApi';
 import { SavedConnection, SavedConnectionInput } from '../models/connect/savedConnection';
+import { SavedQuery, SavedQueryInput, SavedQuerySummary } from '../models/savedQuery/savedQuery';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
@@ -103,6 +104,16 @@ const savedConnectionsApi = {
   forgetPassword: (id: string): Promise<void> => requests.del(`/savedConnections/${encodeURIComponent(id)}/password`),
 };
 
+// The signed-in user's saved queries (1.10). The list has previews only; get has the whole text.
+const savedQueriesApi = {
+  list: (): Promise<SavedQuerySummary[]> => requests.get<SavedQuerySummary[]>('/savedQueries'),
+  get: (id: string): Promise<SavedQuery> => requests.get<SavedQuery>(`/savedQueries/${encodeURIComponent(id)}`),
+  create: (input: SavedQueryInput): Promise<SavedQuery> => requests.post<SavedQuery>('/savedQueries', input),
+  update: (id: string, input: SavedQueryInput): Promise<SavedQuery> =>
+    requests.put<SavedQuery>(`/savedQueries/${encodeURIComponent(id)}`, input),
+  remove: (id: string): Promise<void> => requests.del(`/savedQueries/${encodeURIComponent(id)}`),
+};
+
 const databaseSchemaApi = {
   fetchDatabases: (connectionId: string): Promise<DatabasesDetails> =>
     requests.get<DatabasesDetails>(`/databaseSchema/databases/${id(connectionId)}`),
@@ -164,6 +175,7 @@ const demoApi = {
 const agent = {
   databaseConnectionApi,
   savedConnectionsApi,
+  savedQueriesApi,
   demoApi,
   databaseSchemaApi,
   databaseCommandApi

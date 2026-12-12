@@ -65,7 +65,7 @@ The app database is a single SQLite file, `data/mdbnavigator.db` under the app's
   - Invalid email settings stop the app at startup with a message.
 - **Sessions:** the session id becomes `userId:tabId`. The tab id still comes from the `id` header. The SignalR hub requires sign-in and puts each connection in the group of its own `userId:tabId`. It no longer trusts the `applicationId` query string.
 - **Data Protection keys** are stored in the app database, so cookies stay valid across restarts and containers.
-- **Deleting an account** first lets every module remove what it keeps about the user (`IUserDataEraser`: saved connections, cached connections, running queries), then deletes the account. It is not one transaction: if deleting the account fails after that, the account is still there without its saved connections, never the other way round. Saved connections have no foreign key to `users`, because the local user of `Auth:Mode = None` has no row there.
+- **Deleting an account** first lets every module remove what it keeps about the user (`IUserDataEraser`: saved connections, saved queries, cached connections, running queries), then deletes the account. It is not one transaction: if deleting the account fails after that, the account is still there without its saved connections, never the other way round. Saved connections and saved queries have no foreign key to `users`, because the local user of `Auth:Mode = None` has no row there.
 - **Migrations** run at startup.
 - **`Auth:Mode = None`** registers no Identity. The app database is still created and migrated, for the saved connections of the one local user (`local`); no roles or admin are seeded. Every request must come from the local machine, and all of them act as that user.
 - **Development** uses accounts with `Email:Delivery = Log` (confirmation links appear in the API's output). The Vite dev server proxies to the API's HTTP port and keeps the browser's host, so the provider return address is `http://localhost:3000/api/auth/signin-{provider}`: register that in each provider's app for development.
@@ -109,7 +109,7 @@ The workspace gets a slim top bar: the app name on the left, the user menu on th
 - **Log out:** reloads the page into `/login`, which clears every tab, result and connection from memory.
 - **Another user signs in on the same tab:** their `userId` differs, so they get "Not connected" instead of the previous user's connections.
 - **Result stream:** the hub checks the sign-in when it connects. A hub connection that can't reconnect shows as disconnected; the next API call then gets the 401 and shows the sign-in page.
-- **Account deleted:** the user's cached connections are removed, and their running queries are cancelled.
+- **Account deleted:** the user's saved queries are removed, their cached connections are removed, and their running queries are cancelled.
 - **Users who signed up through a provider** have no password. The account page offers "Set password" instead of "Change password".
 
 ### Account page

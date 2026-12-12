@@ -6,7 +6,7 @@ import { LanguageIdEnum } from "monaco-sql-languages";
 
 import { RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
-import { LuGauge, LuListTree, LuPlay, LuSquare } from "react-icons/lu";
+import { LuBookmarkPlus, LuGauge, LuListTree, LuPlay, LuSquare } from "react-icons/lu";
 import { DatabaseSQLCommandQuery } from "../../models/databaseCommand/query/databaseSQLCommandQuery";
 import useDatabaseCommandContext from "../../contexts/databaseCommand/useDatabaseCommandContext";
 import useDatabaseCommandSelector from "../../contexts/databaseCommand/useDatabaseCommandSelector";
@@ -18,6 +18,7 @@ import { PlanMode } from "../../models/databaseCommand/query/planMode";
 import { mayChangeData } from "../queryPlan/queryPlan";
 import AnalyzeConfirm from "./AnalyzeConfirm";
 import QueryTargetPicker from "./QueryTargetPicker";
+import SaveQueryDialog from "../savedQueries/SaveQueryDialog";
 import { errorSpan, escapeMarkdown } from "./errorLocation";
 import { parseRunError } from "./runStatus";
 
@@ -80,6 +81,8 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   // The statement waiting for the user's yes before Explain Analyze runs it (it may change data), and where its
   // text starts in the editor.
   const [pendingAnalyze, setPendingAnalyze] = useState<{ text: string; startsAt: StartsAt } | null>(null);
+  // The Save dialog is open. It saves the whole editor text, as it is when the button is pressed.
+  const [saving, setSaving] = useState(false);
   // Queries opened with executeImmediately (e.g. "Select Top 100") run once when their tab opens.
   const autoRunDone = useRef(false);
 
@@ -246,6 +249,17 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
             Analyze
           </button>
         </span>
+        <span className="flex" title="Save this query">
+          <button
+            type="button"
+            onClick={() => setSaving(true)}
+            disabled={sqlQuery.trim() === ''}
+            className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
+          >
+            <LuBookmarkPlus size={14} aria-hidden="true" />
+            Save
+          </button>
+        </span>
         <span className="mx-1 h-[18px] w-px bg-line" aria-hidden="true" />
         <QueryTargetPicker
           target={target}
@@ -283,6 +297,9 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
           onMount={handleEditorMount}
         />
       </div>
+      {saving && (
+        <SaveQueryDialog text={sqlQuery} tabName={databaseCommandQuery.name} onClose={() => setSaving(false)} />
+      )}
       {pendingAnalyze !== null && (
         <AnalyzeConfirm
           onConfirm={() => {
