@@ -17,12 +17,14 @@ namespace MDBNavigator.API.Tests.Infrastructure
             _connection = connection;
             _connection.On<JsonElement>("StatementStarted", message =>
             {
-                var execution = MessagesOf(message);
+                var execution = Seen(message, "StatementStarted");
                 execution.Statements.Enqueue(message);
                 execution.FirstStatementStarted.TrySetResult(message);
             });
-            _connection.On<JsonElement>("BatchCommandResult", message => MessagesOf(message).Batches.Enqueue(message));
-            _connection.On<JsonElement>("CommandFinished", message => MessagesOf(message).Finished.TrySetResult(message));
+            _connection.On<JsonElement>("BatchCommandResult", message => Seen(message, "BatchCommandResult").Batches.Enqueue(message));
+            _connection.On<JsonElement>("StatementFinished", message => Seen(message, "StatementFinished").StatementResults.Enqueue(message));
+            _connection.On<JsonElement>("Notice", message => Seen(message, "Notice").Notices.Enqueue(message));
+            _connection.On<JsonElement>("CommandFinished", message => Seen(message, "CommandFinished").Finished.TrySetResult(message));
         }
 
         // Long polling through the test server's own handler: WebSockets would need a real port.
@@ -52,9 +54,23 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
         public IReadOnlyList<JsonElement> Batches(string executionId) => MessagesOf(executionId).Batches.ToArray();
 
+        public IReadOnlyList<JsonElement> StatementResults(string executionId) => MessagesOf(executionId).StatementResults.ToArray();
+
+        public IReadOnlyList<JsonElement> Notices(string executionId) => MessagesOf(executionId).Notices.ToArray();
+
+        // The hub's messages of one run by name, in the order they arrived.
+        public IReadOnlyList<string> Arrival(string executionId) => MessagesOf(executionId).Arrival.ToArray();
+
         public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
 
         private ExecutionMessages MessagesOf(string executionId) => _executions.GetOrAdd(executionId, _ => new ExecutionMessages());
+
+        private ExecutionMessages Seen(JsonElement message, string name)
+        {
+            var execution = MessagesOf(message);
+            execution.Arrival.Enqueue(name);
+            return execution;
+        }
 
         private ExecutionMessages MessagesOf(JsonElement message) => MessagesOf(message.GetProperty("executionId").GetString()!);
 
@@ -75,6 +91,9 @@ namespace MDBNavigator.API.Tests.Infrastructure
         {
             public ConcurrentQueue<JsonElement> Statements { get; } = new();
             public ConcurrentQueue<JsonElement> Batches { get; } = new();
+            public ConcurrentQueue<JsonElement> StatementResults { get; } = new();
+            public ConcurrentQueue<JsonElement> Notices { get; } = new();
+            public ConcurrentQueue<string> Arrival { get; } = new();
             public TaskCompletionSource<JsonElement> FirstStatementStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public TaskCompletionSource<JsonElement> Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
+using System.Threading.Channels;
 
 namespace MDBNavigator.Workbench.Application.Queries
 {
@@ -26,6 +27,10 @@ namespace MDBNavigator.Workbench.Application.Queries
 
         // Added to the error of the run whose refusal ended the session (the public demo's limit of refused actions).
         public const string SessionEndedNote = "\n\nThis session has ended after too many refused actions.";
+
+        // Notices sent to the browser per run. A loop that raises a million of them must not flood the hub; the rest are
+        // counted and reported in one last entry.
+        public const int MaxNotices = 1000;
 
         public QueryExecution(IDatabaseConnector connector, IBatchNotifier notifier, ICommandExecutionRegistry registry,
             QueryExecutionOptions options, ILogger<QueryExecution> logger, IDatabaseErrorDescriber? errorDescriber = null,
@@ -62,6 +67,15 @@ namespace MDBNavigator.Workbench.Application.Queries
             // What the server refused, if anything; a mistake in the SQL is not counted.
             ViolationKind? violation = null;
 
+            // What the database says while a statement runs (RAISE NOTICE, warnings) arrives on the thread that reads
+            // the connection, which must not wait for the hub. It only queues; a pump task sends, so notices reach the
+            // browser while the statement is still running. Plan runs have none.
+            var notices = command.Plan == QueryPlanMode.None
+                ? Channel.CreateUnbounded<QueryNotice>(new UnboundedChannelOptions { SingleReader = true })
+                : null;
+            var noticeCount = 0;
+            var noticePump = notices is null ? Task.CompletedTask : PumpNoticesAsync(notices.Reader, command);
+
             try
             {
                 linkedCts.Token.ThrowIfCancellationRequested();
@@ -79,6 +93,14 @@ namespace MDBNavigator.Workbench.Application.Queries
                         maxRowsPerResultSet: _options.MaxRowsPerResultSet > 0 ? _options.MaxRowsPerResultSet : null,
                         maxRowBytes: _options.MaxRowBytes > 0 ? _options.MaxRowBytes : null,
                         stats: stats,
+                        onNotice: notice =>
+                        {
+                            // Counts and queues, nothing else: no await, no throw (it runs inside the read loop).
+                            if (Interlocked.Increment(ref noticeCount) <= MaxNotices)
+                            {
+                                notices!.Writer.TryWrite(notice);
+                            }
+                        },
                         ct: linkedCts.Token)
                     : database.Queries.StreamPlan(
                         command.CmdQuery,
@@ -107,6 +129,18 @@ namespace MDBNavigator.Workbench.Application.Queries
                                 StatementIndex = started.StatementIndex,
                                 StatementCount = started.StatementCount,
                                 Line = started.Line
+                            }, command.SessionId);
+                            break;
+                        case StatementFinished finished:
+                            await _notifier.SendStatementFinished(new StatementFinishedDto
+                            {
+                                ExecutionId = command.ExecutionId,
+                                StatementIndex = finished.StatementIndex,
+                                Line = finished.Line,
+                                Offset = finished.Offset,
+                                RowCount = finished.RowCount,
+                                RecordsAffected = finished.RecordsAffected,
+                                ElapsedMs = finished.ElapsedMs
                             }, command.SessionId);
                             break;
                         case QueryBatch batch:
@@ -166,6 +200,24 @@ namespace MDBNavigator.Workbench.Application.Queries
                 _registry.Complete(command.SessionId, command.ExecutionId, cancellation);
             }
 
+            // In every outcome (completed, failed, cancelled, a limit), and before CommandFinished: the notices the
+            // statement raised before it failed are still shown, and the browser sees them ahead of the end of the run.
+            if (notices is not null)
+            {
+                notices.Writer.Complete();
+                await noticePump;
+                if (noticeCount > MaxNotices)
+                {
+                    await SendNoticeSafelyAsync(new NoticeDto
+                    {
+                        ExecutionId = command.ExecutionId,
+                        StatementIndex = current?.StatementIndex ?? 0,
+                        Severity = "INFO",
+                        Message = string.Create(CultureInfo.InvariantCulture, $"{noticeCount - MaxNotices:N0} more notices were not shown.")
+                    }, command.SessionId);
+                }
+            }
+
             // After the run is completed in the registry: ending the session deletes the account, which stops its runs.
             if (violation is { } kind && _violations is not null
                 && await _violations.RecordAsync(SessionKey.UserIdOf(command.SessionId), kind))
@@ -184,6 +236,43 @@ namespace MDBNavigator.Workbench.Application.Queries
                 Error = error,
                 ErrorOffset = errorOffset
             }, command.SessionId);
+        }
+
+        // Sends the queued notices in order until the channel is completed. A notice the hub can't take (the browser is
+        // gone) ends the pump: it is logged without the notice, which can hold data, and never fails the run.
+        private async Task PumpNoticesAsync(ChannelReader<QueryNotice> reader, RunQueryCommand command)
+        {
+            try
+            {
+                await foreach (var notice in reader.ReadAllAsync())
+                {
+                    await _notifier.SendNotice(new NoticeDto
+                    {
+                        ExecutionId = command.ExecutionId,
+                        StatementIndex = notice.StatementIndex,
+                        Severity = notice.Severity,
+                        Message = notice.Message,
+                        Detail = notice.Detail,
+                        Hint = notice.Hint
+                    }, command.SessionId);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Query execution {ExecutionId} could not send its notices: {Error}", command.ExecutionId, ex.GetType().Name);
+            }
+        }
+
+        private async Task SendNoticeSafelyAsync(NoticeDto notice, string sessionId)
+        {
+            try
+            {
+                await _notifier.SendNotice(notice, sessionId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Query execution {ExecutionId} could not send its notices: {Error}", notice.ExecutionId, ex.GetType().Name);
+            }
         }
 
         // Refused on purpose (rights, the guard, the database's limits); not an expired connection or a mistake.

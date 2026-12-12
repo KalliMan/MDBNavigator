@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseCommandBatchResult } from '../../models/databaseCommand/result/databaseCommandBatchResult'
+import { RunMessage } from '../../models/databaseCommand/result/runMessage'
 import { StatementStartedResult } from '../../models/databaseCommand/result/statementStartedResult'
 import { createBatchBuffer } from './batchBuffer'
 import { DatabaseCommandActions, DatabaseCommandActionTypes } from './DatabaseCommandActionType'
@@ -24,6 +25,13 @@ function batch(overrides: Partial<DatabaseCommandBatchResult> = {}): DatabaseCom
 
 function started(overrides: Partial<StatementStartedResult> = {}): StatementStartedResult {
   return { executionId: 'run-1', statementIndex: 0, statementCount: 3, line: 1, ...overrides }
+}
+
+function message(kind: 'notice' | 'statement' = 'notice'): RunMessage {
+  if (kind === 'statement') {
+    return { kind: 'statement', statementIndex: 0, line: 1, offset: 0, rowCount: 1, recordsAffected: -1, elapsedMs: 2 }
+  }
+  return { kind: 'notice', statementIndex: 0, severity: 'NOTICE', message: 'hello', detail: null, hint: null }
 }
 
 function setup() {
@@ -99,6 +107,48 @@ describe('createBatchBuffer', () => {
 
     const types = dispatch.mock.calls.map(call => call[0].type)
     expect(types).toEqual([DatabaseCommandActionTypes.RowsAppended, DatabaseCommandActionTypes.StatementStarted])
+  })
+
+  it('sends the messages of a run in one action, in order, with the rows in the same flush', () => {
+    const { dispatch, buffer } = setup()
+    const line = message('statement')
+    const notice = message('notice')
+
+    buffer.pushMessage('cmd-1', 'run-1', notice)
+    buffer.push(batch())
+    buffer.pushMessage('cmd-1', 'run-1', line)
+    vi.advanceTimersByTime(FLUSH_MS)
+
+    const types = dispatch.mock.calls.map(call => call[0].type)
+    expect(types).toEqual([DatabaseCommandActionTypes.RowsAppended, DatabaseCommandActionTypes.MessagesAppended])
+    expect(dispatch).toHaveBeenLastCalledWith({
+      type: DatabaseCommandActionTypes.MessagesAppended,
+      payload: { id: 'cmd-1', executionId: 'run-1', messages: [notice, line] },
+    })
+  })
+
+  it('keeps the messages of two commands apart, one action each', () => {
+    const { dispatch, buffer } = setup()
+
+    buffer.pushMessage('cmd-1', 'run-1', message())
+    buffer.pushMessage('cmd-2', 'run-2', message())
+    buffer.pushMessage('cmd-1', 'run-1', message())
+    vi.advanceTimersByTime(FLUSH_MS)
+
+    expect(dispatch).toHaveBeenCalledTimes(2)
+    const sizes = dispatch.mock.calls.map(call => (call[0] as { payload: { id: string; messages: unknown[] } }).payload)
+    expect(sizes.map(p => [p.id, p.messages.length])).toEqual([['cmd-1', 2], ['cmd-2', 1]])
+  })
+
+  it('flushes messages at once on flush, so they come before the end of the run', () => {
+    const { dispatch, buffer } = setup()
+
+    buffer.pushMessage('cmd-1', 'run-1', message())
+    buffer.flush()
+
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(dispatch).toHaveBeenCalledTimes(1)
   })
 
   it('flush dispatches at once and cancels the timer', () => {

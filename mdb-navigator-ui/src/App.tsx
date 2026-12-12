@@ -34,10 +34,10 @@ function App({ active }: Props) {
     reconnect,
     cancelConnectDialog
   } = useDatabaseServerConnectContext();
-  const { onBatchCommandResult, onStatementStarted, onCommandFinished, onHubStatusChanged } = useDatabaseCommandContext();
+  const { onBatchCommandResult, onStatementStarted, onStatementFinished, onNotice, onCommandFinished, onHubStatusChanged } = useDatabaseCommandContext();
   const { user, settings } = useAuth();
 
-  useCommandBatchResultNotifications({ onBatchCommandResult, onStatementStarted, onCommandFinished, onHubStatusChanged });
+  useCommandBatchResultNotifications({ onBatchCommandResult, onStatementStarted, onStatementFinished, onNotice, onCommandFinished, onHubStatusChanged });
   const hasConnections = databaseServerConnections.length > 0;
 
   // A demo guest starts connected to the sample database, opened by the server. Only if that fails does the connect

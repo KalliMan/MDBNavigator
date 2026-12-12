@@ -76,7 +76,9 @@ Add `"plan": "Estimate"` or `"plan": "Analyze"` to get the plan of one statement
 { "executionId": "...", "statementIndex": 0, "statementCount": 2, "line": 1 }
 ```
 
-Then `BatchCommandResult` messages, zero or more per statement:
+Then `BatchCommandResult` messages, zero or more per statement, and the messages for the Messages tab: a `StatementFinished` after each statement and a `Notice` for what the server said while it ran (see below).
+
+`BatchCommandResult`:
 
 ```jsonc
 {
@@ -100,6 +102,15 @@ Then `BatchCommandResult` messages, zero or more per statement:
 - `truncated` and `skippingRest` are set only on a result set's last batch. `truncated`: the result has more rows than `MaxRowsPerResultSet` and stops here. `skippingRest`: the server is still reading the statement's remaining rows and throwing them away, so the next statement starts when that is done (see [how a script runs](#how-a-script-runs)).
 - Messages of one run arrive in order.
 
+**Statement results and notices** feed the UI's Messages tab. They are sent for normal runs, not for plan runs (`plan` set), and all of them arrive before `CommandFinished`, also when the run fails or is cancelled.
+
+| Message | Payload | When |
+|---|---|---|
+| `StatementFinished` | `{ "executionId", "statementIndex", "line", "offset", "rowCount", "recordsAffected", "elapsedMs" }` | After each statement that ran to its end. A statement that fails has none; its error is in `CommandFinished`. `line` is the `line` of the statement's `StatementStarted`, and `offset` is where the statement starts in `cmdQuery`, counted in UTF-16 code units. `rowCount` is the rows the statement returned (as sent, so a result cut at the row limit counts the rows that were sent). `recordsAffected` is `-1` when the statement changes no rows, as for a `SELECT`. `elapsedMs` is measured from just before the statement is sent to after its result was read. |
+| `Notice` | `{ "executionId", "statementIndex", "severity", "message", "detail", "hint" }` | While a statement runs (`RAISE NOTICE`, a warning), so a long function that reports progress shows it as it goes. `severity` is PostgreSQL's untranslated word (`NOTICE`, `WARNING`, `INFO`, `LOG`, `DEBUG`), whatever language the server speaks. `detail` and `hint` are `null` when the server gave none. At most 1,000 notices are sent per run; after that, one more `Notice` with severity `INFO` says `N more notices were not shown.` |
+
+A `Notice` can arrive before or after the `StatementFinished` of its statement; they are sent separately, so the client orders them by `statementIndex`. Notices are never written to the server's log (they can hold data).
+
 **Column types** are the same for every database server. `category` is one of `Number`, `Text`, `Boolean`, `DateTime`, `Json`, `Binary` and `Other`, and decides how the UI sorts and formats the column. `dataTypeName` is what the database calls the type (`jsonb`, `numeric(10, 2)`); the UI shows it and never interprets it. A shared mapper (`DbTypeCategories`) derives the category from the .NET type, and a provider corrects only what its database knows better (PostgreSQL: `json` and `jsonb` arrive as strings). The enum is `DbTypeCategory.cs`, and the UI type is `dbTypeCategory.ts`. Change them together.
 
 **Cell values** are JSON values chosen so nothing is lost in JavaScript:
@@ -121,7 +132,7 @@ The server side is `JsonCellValue.cs` and the client type is `CellValue` in `mdb
 
 **Cut values:** with `MaxRowBytes` set, a value that would take its row past that many bytes arrives as a string: text and JSON as their first 1,000 characters followed by `… [cut: 196 KB in total]`, anything else as `[too large to show: 98 KB]`. Values of 1 KB or less are never cut. The size is the value's size as the database sent it. This is `CutCellText.cs`.
 
-**4. Receive exactly one `CommandFinished` message**, which always comes after the run's last batch:
+**4. Receive exactly one `CommandFinished` message**, which always comes after the run's last batch, `StatementFinished` and `Notice`:
 
 ```json
 { "executionId": "...", "status": "Completed", "rowCount": 1234, "recordsAffected": 0, "elapsedMs": 87, "truncated": false, "error": null, "errorOffset": null }

@@ -24,8 +24,11 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
   // Set by the editor once it is mounted: puts the cursor on the failed run's mark. The Error tab's button calls it.
   const goToErrorRef = useRef<(() => void) | null>(null);
 
-  // The tab of the result strip the user clicked last; null until then.
-  const [pickedTabId, setPickedTabId] = useState<string | null>(null);
+  // The tab of the result strip the user clicked last, and the run it was clicked in; null until then. A tab picked in
+  // an earlier run counts for nothing: result and Error tabs of that run are gone, but the Messages tab has the same id
+  // in every run and would otherwise pull a new run away from its first result as soon as its first message arrives.
+  const [picked, setPicked] = useState<{ tabId: string; executionId: string | null } | null>(null);
+  const pickedTabId = picked && picked.executionId === (command?.executionId ?? null) ? picked.tabId : null;
 
   // The size of the grid selection of each result set, so each tab shows its own in the status bar. Entries of
   // result sets from earlier runs are never read again (their ids are gone); they are a few numbers each.
@@ -45,8 +48,8 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
 
   // The tab on screen. A new run replaces the result sets, so a picked id that is gone falls back to the first
   // result, or to the Error tab when the run failed.
-  const activeTabId = activeResultTabId(resultSets.map(rs => rs.id), pickedTabId, !!error);
-  // No fallback: the Error tab has no selection.
+  const activeTabId = activeResultTabId(resultSets.map(rs => rs.id), pickedTabId, !!error, (command?.messages.length ?? 0) > 0);
+  // No fallback: the Error and Messages tabs have no selection.
   const activeResult = resultSets.find(rs => rs.id === activeTabId);
   const selectionSize = (activeResult && selections[activeResult.id]) || null;
 
@@ -74,7 +77,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
         <DatabaseCommandResultView
           databaseCommandQueryId={databaseCommandQuery.id}
           activeTabId={activeTabId}
-          onActiveTabChange={setPickedTabId}
+          onActiveTabChange={tabId => setPicked({ tabId, executionId: command?.executionId ?? null })}
           onSelectionChange={handleSelectionChange}
           executingLabel={runningLabel}
           onGoToError={() => goToErrorRef.current?.()}

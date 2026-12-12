@@ -38,12 +38,22 @@ export function recordsAffectedText(count: number): string {
 // The id of the Error tab in a result strip; result sets have their own ids.
 export const ERROR_TAB_ID = 'error';
 
+// The id of the Messages tab, always the last in the strip.
+export const MESSAGES_TAB_ID = '__messages';
+
 // Which tab of the result strip shows. picked: the tab the user clicked last (null: none yet).
 // A failed run opens its Error tab by itself: its result sets are new, so a tab picked in an earlier run no
-// longer exists. Without an error, a tab that is gone falls back to the first result. null: nothing to show.
-export function activeResultTabId(resultSetIds: string[], picked: string | null, hasError: boolean): string | null {
+// longer exists. Without an error, a tab that is gone falls back to the first result. The Messages tab never takes
+// the place of a result or an error: it shows by itself only when the run has neither (an UPDATE, a DO block).
+// null: nothing to show.
+export function activeResultTabId(
+  resultSetIds: string[], picked: string | null, hasError: boolean, hasMessages: boolean
+): string | null {
   if (picked === ERROR_TAB_ID && hasError) {
     return ERROR_TAB_ID;
+  }
+  if (picked === MESSAGES_TAB_ID && hasMessages) {
+    return MESSAGES_TAB_ID;
   }
   if (picked !== null && resultSetIds.includes(picked)) {
     return picked;
@@ -51,7 +61,10 @@ export function activeResultTabId(resultSetIds: string[], picked: string | null,
   if (hasError) {
     return ERROR_TAB_ID;
   }
-  return resultSetIds[0] ?? null;
+  if (resultSetIds.length > 0) {
+    return resultSetIds[0];
+  }
+  return hasMessages ? MESSAGES_TAB_ID : null;
 }
 
 export interface RunError {

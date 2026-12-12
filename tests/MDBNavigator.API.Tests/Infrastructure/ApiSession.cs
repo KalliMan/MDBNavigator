@@ -4,7 +4,10 @@ using System.Text.Json;
 
 namespace MDBNavigator.API.Tests.Infrastructure
 {
-    public sealed record QueryRun(string ExecutionId, IReadOnlyList<JsonElement> Statements, IReadOnlyList<JsonElement> Batches, JsonElement Finished);
+    // StatementResults, Notices and Arrival (the hub messages by name, in arrival order) come after the original members and
+    // default to empty, so a QueryRun built from the first four still compiles.
+    public sealed record QueryRun(string ExecutionId, IReadOnlyList<JsonElement> Statements, IReadOnlyList<JsonElement> Batches, JsonElement Finished,
+        IReadOnlyList<JsonElement>? StatementResults = null, IReadOnlyList<JsonElement>? Notices = null, IReadOnlyList<string>? Arrival = null);
 
     // One signed-in browser tab. The session cookie is kept here and sent by hand, because outside Development it is
     // Secure and the test server's cookie handling would not send it, and the SignalR client needs it too.
@@ -71,7 +74,8 @@ namespace MDBNavigator.API.Tests.Infrastructure
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 
             var finished = await hub.WaitForFinishedAsync(executionId, FinishTimeout);
-            return new QueryRun(executionId, hub.Statements(executionId), hub.Batches(executionId), finished);
+            return new QueryRun(executionId, hub.Statements(executionId), hub.Batches(executionId), finished,
+                hub.StatementResults(executionId), hub.Notices(executionId), hub.Arrival(executionId));
         }
 
         public void Dispose() => Client.Dispose();

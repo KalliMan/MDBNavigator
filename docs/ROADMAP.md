@@ -121,12 +121,12 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **1.4b** UI polish: form controls | One style for inputs, selects, checkboxes, buttons and notices, used by the connect dialog, the account page and the sign-in pages. The connect dialog is tighter (Host and Port on one row), and the account page has the top bar. Plan: [plans/1.4b-form-controls.md](plans/1.4b-form-controls.md). | M |
 | **1.4c** UI polish: surfaces and identity | Light theme tones that can be told apart, the tab's server and database first in the status bar, and empty states: no query open (with a New query button), no results yet, statements without rows, and an Error tab for a failed statement. Plan: [plans/1.4c-surfaces-empty-states.md](plans/1.4c-surfaces-empty-states.md). | S–M |
 | **1.5** Error position | The place PostgreSQL reports for a failed statement is marked in the editor, and the Error tab (from 1.4c) names the line and column, shows the line and jumps to it. Errors inside a function show PostgreSQL's `QUERY` and `CONTEXT` lines. Plan: [plans/1.5-error-position.md](plans/1.5-error-position.md). | S–M |
+| **1.7** Messages panel | A Messages tab after the result tabs: per statement the rows returned or changed and the time it took, and the notices and warnings PostgreSQL sent while it ran, shown while the statement is still running. Two new hub messages, `StatementFinished` and `Notice`. Plan: [plans/1.7-messages-panel.md](plans/1.7-messages-panel.md). | S–M |
 
 ### Later
 
 | Feature | Size | Notes |
 |---|---|---|
-| Messages panel | S–M | Per statement: rows affected, notices and timing. |
 | Query history | S–M | Per connection. |
 | Saved queries / snippets | S–M | |
 | Autocomplete for table and column names | M–L | Uses the schema already loaded for the tree. |

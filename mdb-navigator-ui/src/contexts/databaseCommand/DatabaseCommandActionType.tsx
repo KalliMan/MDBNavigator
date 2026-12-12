@@ -3,6 +3,7 @@ import { CommandFinishedResult } from "../../models/databaseCommand/result/comma
 import { HubStatus } from "../../services/commandResultHub";
 import { DatabaseCommandBatchResult } from "../../models/databaseCommand/result/databaseCommandBatchResult";
 import { StatementStartedResult } from "../../models/databaseCommand/result/statementStartedResult";
+import type { RunMessage } from "../../models/databaseCommand/result/runMessage";
 import type { RanOn } from "./DatabaseCommandReducer";
 import type { PlanMode } from "../../models/databaseCommand/query/planMode";
 import type { RunSource } from "../../models/databaseCommand/query/runSource";
@@ -12,6 +13,7 @@ export enum DatabaseCommandActionTypes {
   Queried = 'command/queried',
   RowsAppended = 'command/rowsAppended',
   StatementStarted = 'command/statementStarted',
+  MessagesAppended = 'command/messagesAppended',
   CommandFinished = 'command/finished',
   CommandRemoved = 'command/removed',
   HubStatusChanged = 'command/hubStatusChanged',
@@ -43,6 +45,12 @@ export type StatementStartedAction = {
   payload: StatementStartedResult;
 }
 
+// Statement lines and notices of one run, collected by batchBuffer. Ignored unless executionId is the command's current run.
+export type MessagesAppendedAction = {
+  type: DatabaseCommandActionTypes.MessagesAppended;
+  payload: { id: string; executionId: string; messages: RunMessage[] };
+}
+
 export type CommandFinishedAction = {
   type: DatabaseCommandActionTypes.CommandFinished;
   payload: CommandFinishedResult;
@@ -67,6 +75,7 @@ export type DatabaseCommandActions = ExecutingAction
 | CommandQueriedAction
 | RowsAppendedAction
 | StatementStartedAction
+| MessagesAppendedAction
 | CommandFinishedAction
 | CommandRemovedAction
 | HubStatusChangedAction
