@@ -33,6 +33,7 @@ function connection(overrides: Partial<DatabaseServerConnection> = {}): Database
     error: null,
     expired: false,
     autoReconnecting: false,
+    demo: false,
     ...overrides,
   }
 }
@@ -56,6 +57,33 @@ describe('Connecting', () => {
     const next = reduce(state, { type: DatabaseServerConnectActionTypes.Connecting, payload: null })
 
     expect(next).toMatchObject({ isConnecting: true, error: null, connectNewDatabaseServer: true })
+  })
+})
+
+describe('Demo connection', () => {
+  it('is marked when opened by the demo endpoint, and not otherwise', () => {
+    const demo = reduce(stateOf(), {
+      type: DatabaseServerConnectActionTypes.Connected,
+      payload: connected(),
+      display: { name: 'Sample database', color: null },
+      demo: true,
+    })
+    const normal = reduce(stateOf(), {
+      type: DatabaseServerConnectActionTypes.Connected,
+      payload: connected(),
+      display: { name: null, color: null },
+    })
+
+    expect(demo.databaseServerConnections[0].demo).toBe(true)
+    expect(normal.databaseServerConnections[0].demo).toBe(false)
+  })
+
+  it('stays marked after a reconnect, which clears the expiry', () => {
+    const state = stateOf({ databaseServerConnections: [connection({ demo: true, expired: true, autoReconnecting: true })] })
+
+    const next = reduce(state, { type: DatabaseServerConnectActionTypes.Reconnected, payload: connected() })
+
+    expect(next.databaseServerConnections[0]).toMatchObject({ demo: true, expired: false, autoReconnecting: false })
   })
 })
 

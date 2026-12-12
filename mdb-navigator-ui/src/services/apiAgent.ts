@@ -231,6 +231,8 @@ const serverActivityApi = {
 // the browser.
 const demoApi = {
   connect: (): Promise<ConnectedResult> => requests.post<ConnectedResult>('/demo/connect', {}),
+  // The same connection again, under its id, after the server forgot it.
+  reconnect: (connectionId: string): Promise<ConnectedResult> => requests.post<ConnectedResult>(`/demo/reconnect/${id(connectionId)}`, {}),
 };
 
 const agent = {

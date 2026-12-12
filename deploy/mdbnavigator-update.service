@@ -4,6 +4,8 @@ Documentation=https://github.com/KalliMan/MDBNavigator/blob/master/docs/hosting.
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+# A failed rebuild leaves the old containers running, so nothing else would show it: email the owner.
+OnFailure=mdbnavigator-update-failed.service
 
 [Service]
 Type=oneshot

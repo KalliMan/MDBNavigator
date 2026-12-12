@@ -1,0 +1,12 @@
+[Unit]
+Description=Email the owner that the MDBNavigator demo's rebuild failed
+Documentation=https://github.com/KalliMan/MDBNavigator/blob/master/docs/hosting.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=mdbnav
+ExecStart=/bin/sh /opt/mdbnavigator/deploy/notify-failure.sh
+# One attempt; a mail server that doesn't answer shouldn't keep it waiting.
+TimeoutStartSec=5min

@@ -16,8 +16,11 @@ export type DatabaseServerConnection = {
   error: string | null;
   // The server no longer has this connection: the banner offers to reconnect it. Cleared by a reconnect.
   expired: boolean;
-  // The app is reconnecting an expired connection by itself (it has a remembered password).
+  // The app is reconnecting an expired connection by itself (it has a remembered password, or is the demo's).
   autoReconnecting: boolean;
+  // A demo guest's connection to the sample database, opened by the server with a password the guest never sees.
+  // It is reconnected through the demo endpoint, never with the dialog.
+  demo: boolean;
 }
 
 export type DatabaseConnectState = {
@@ -75,6 +78,7 @@ export function databaseConnectReducer(state: DatabaseConnectState, action: Data
           connectedResult: action.payload,
           expired: false,
           autoReconnecting: false,
+          demo: action.demo ?? false,
         }]
       };
     case DatabaseServerConnectActionTypes.Reconnected: {
@@ -90,6 +94,7 @@ export function databaseConnectReducer(state: DatabaseConnectState, action: Data
               connectedResult: action.payload,
               expired: false,
               autoReconnecting: false,
+              demo: conn.demo,
             }
           : conn
       );

@@ -193,7 +193,7 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_DEMO_READER_PASSWORD` | random |
 | `MDBNAV_PASSWORD_KEY` | empty (no remembered passwords on an instance strangers use) |
 | `MDBNAV_DEMO_CODE_LINKEDIN`, `MDBNAV_DEMO_CODE_CV`, `MDBNAV_DEMO_CODE_FRIENDS`, `MDBNAV_DEMO_CODE_GITHUB` | random, one each (the GitHub one goes into the README's demo link, so it is public) |
-| `MDBNAV_DEMO_OWNER_EMAIL` | your own inbox |
+| `MDBNAV_DEMO_OWNER_EMAIL` | your own inbox (new visitors, and a failed weekly rebuild) |
 | `MDBNAV_DEMO_CONTACT_EMAIL` | `support@<domain>` |
 | `MDBNAV_DOMAIN` | `demo.<domain>` |
 | `MDBNAV_REDIRECT_DOMAINS` | `<domain> www.<domain>` (the names that redirect to the demo, separated by spaces) |
@@ -240,19 +240,21 @@ Optional: https://www.ssllabs.com/ssltest/ with "Do not show the results on the 
 ## 9. The weekly rebuild
 
 ```sh
-sudo cp /opt/mdbnavigator/deploy/mdbnavigator-update.service /opt/mdbnavigator/deploy/mdbnavigator-update.timer /etc/systemd/system/
-sudo systemd-analyze verify /etc/systemd/system/mdbnavigator-update.service
+sudo cp /opt/mdbnavigator/deploy/mdbnavigator-update.service /opt/mdbnavigator/deploy/mdbnavigator-update-failed.service /opt/mdbnavigator/deploy/mdbnavigator-update.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/mdbnavigator-update.service /etc/systemd/system/mdbnavigator-update-failed.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now mdbnavigator-update.timer
 systemctl list-timers mdbnavigator-update.timer        # NEXT: the coming Sunday 03:30 UTC
 sudo systemctl start mdbnavigator-update.service       # once now, to see it work; takes minutes
 journalctl -u mdbnavigator-update -n 30 --no-pager     # ends without errors
+sh /opt/mdbnavigator/deploy/notify-failure.sh --test   # a test email arrives at MDBNAV_DEMO_OWNER_EMAIL
 ```
 
 Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample database on fresh base images (.NET, Node, PostgreSQL 17), restarts only what changed, and removes old images and build cache.
 
 - It **never runs `git pull`**: new code goes live only when you pull it yourself (section 11).
-- A failed build leaves the running containers as they were.
+- A failed build leaves the running containers as they were, **and you get an email** with the last lines of the run (`deploy/notify-failure.sh`, sent through the app's SMTP account to `MDBNAV_DEMO_OWNER_EMAIL`). Nothing else would show it: the old containers still answer, so the uptime monitor stays green while the security fixes stop arriving. What to do then: section 12.
+- `sh deploy/update.sh` run by hand sends no email: you see its output.
 - A guest in a session at that moment loses it.
 - If something stays down, the uptime monitor (section 10) tells you.
 
@@ -275,7 +277,7 @@ In `/opt/mdbnavigator`:
 | After a reboot | nothing: the containers start by themselves |
 | Start over | `docker compose down -v` deletes the visitor list, the admin account and the certificates; mind Let's Encrypt's limit of 5 identical certificates a week |
 | Packages (NuGet, npm) | updated in the repository, then "Put new code live" |
-| Brevo's SMTP key expires (yearly) | generate a new one (section 4), put it in `.env` as `MDBNAV_SMTP_PASSWORD`, `docker compose up -d`, then delete the old key in Brevo |
+| Brevo's SMTP key expires (yearly) | generate a new one (section 4), put it in `.env` as `MDBNAV_SMTP_PASSWORD`, `docker compose up -d`, then delete the old key in Brevo; `sh deploy/notify-failure.sh --test` shows that the failed-rebuild notice still gets through |
 
 ## 12. When something is wrong
 
@@ -283,4 +285,6 @@ In `/opt/mdbnavigator`:
 - **Every visitor seems to share one address, or `strict-transport-security` is missing:** the app's log must have the line "Forwarded headers are trusted from loopback and 1 configured networks: 172.30.254.0/24" (`docker compose logs app | grep Forwarded`). `ReverseProxy__TrustedNetworks__0` and `proxy-net` must use the same `MDBNAV_PROXY_SUBNET`.
 - **Emails don't arrive:** `docker compose logs app | grep -i smtp`, and Brevo → Transactional → Logs.
 - **One visitor gets no more links:** Brevo adds a one-click "unsubscribe" to every email, sign-in links included (it can't be switched off below its Enterprise plan, and Gmail and Yahoo expect it). A visitor who used it, or whose mailbox reported the email as spam, is on Brevo's transactional blocklist for that sender: Brevo → the visitor's address in Transactional → Logs shows it; Contacts → Blocklisted contacts (or Transactional → Settings, depending on Brevo's menus) unblocks it. Do that only when the visitor asks.
+- **The rebuild failed (an email says so):** the demo keeps running on the old images meanwhile. The email has the last lines; `journalctl -u mdbnavigator-update -n 100 --no-pager` shows more. `error NU1901` to `NU1904`: a NuGet package has a new security advisory, and the Release build refuses it. Update the version in `Directory.Packages.props`, push, then "Put new code live" (section 11). A download or registry that didn't answer: run `sh deploy/update.sh` by hand, or wait for next Sunday. `no space left on device`: `df -h /`, then `docker system prune`.
+- **No email after a failed rebuild:** `journalctl -u mdbnavigator-update-failed -n 20 --no-pager` shows why (a setting missing from `.env`, or the mail server's answer). `sh deploy/notify-failure.sh --test` tries again.
 - **The build is killed (out of memory):** `free -h` must show the swap (section 5).

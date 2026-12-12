@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import { toast } from "react-toastify";
 import { DatabaseServerConnectContextType } from "./DatabaseServerConnectReducer";
 import { ConnectionSettings } from "../../models/connect/connectionSettings";
+import { ConnectedResult } from "../../models/connect/connectedResult";
 import { ConnectionDisplay, DatabaseServerConnectActionTypes } from "./DatabaseServerConnectActionTypes";
 import agent, { isCaptchaRequired } from "../../services/apiAgent";
 import { getErrorMessage } from "../../utils/errorMessage";
@@ -55,7 +56,7 @@ export default function useDatabaseServerConnectContext() {
     context!.dispatch({ type: DatabaseServerConnectActionTypes.Connecting, payload: null });
     try {
       const result = await agent.demoApi.connect();
-      context!.dispatch({ type: DatabaseServerConnectActionTypes.Connected, payload: result, display: { name, color: null } });
+      context!.dispatch({ type: DatabaseServerConnectActionTypes.Connected, payload: result, display: { name, color: null }, demo: true });
       return true;
     } catch (error: unknown) {
       context!.dispatch({ type: DatabaseServerConnectActionTypes.Error, payload: getErrorMessage(error) });
@@ -63,8 +64,18 @@ export default function useDatabaseServerConnectContext() {
     }
   }
 
-  // Only opens the reconnect dialog; the request happens in reconnect().
+  // Opens the reconnect dialog; the request happens in reconnect(). A demo connection has no password to type, so
+  // it is reconnected at once instead (the tree's Reconnect and the expired-connection banner both come here).
   function promptReconnectWithSettings(connectionId: string) {
+    const connection = context!.state.databaseServerConnections.find(conn => conn.connectedResult?.connectionId === connectionId);
+    if (connection?.demo) {
+      if (connection.expired) {
+        // The banner says "Reconnecting…" instead of offering the buttons again.
+        context!.dispatch({ type: DatabaseServerConnectActionTypes.ConnectionExpired, payload: { connectionId, autoReconnecting: true } });
+      }
+      void reconnectSilently(connectionId, connection.name, () => agent.demoApi.reconnect(connectionId), connection.expired);
+      return;
+    }
     context!.dispatch({
       type: DatabaseServerConnectActionTypes.PromptReconnectWithSettings,
       payload: connectionId
@@ -149,9 +160,15 @@ export default function useDatabaseServerConnectContext() {
       return;
     }
 
-    // The server used a remembered password for this connection, so it can use it again: nothing to type.
+    // Nothing to type: a demo connection is reopened by the server from its own settings, and for a remembered
+    // password the server uses it again (an empty password and the saved connection's id, as the dialog sends).
     const rememberedId = connected.savedConnectionId ?? null;
-    if (!rememberedId) {
+    const request = connection.demo
+      ? () => agent.demoApi.reconnect(connectionId)
+      : rememberedId
+        ? () => agent.databaseConnectionApi.reconnect(connectionId, toConnectionSettings(formFromConnected(connected), rememberedId))
+        : null;
+    if (!request) {
       context!.dispatch({
         type: DatabaseServerConnectActionTypes.ConnectionExpired,
         payload: { connectionId, autoReconnecting: false }
@@ -159,22 +176,30 @@ export default function useDatabaseServerConnectContext() {
       return;
     }
 
-    silentlyReconnecting.current.add(connectionId);
     context!.dispatch({
       type: DatabaseServerConnectActionTypes.ConnectionExpired,
       payload: { connectionId, autoReconnecting: true }
     });
+    await reconnectSilently(connectionId, connection.name, request, true);
+  }
+
+  // Reconnects without the dialog. Success says so, and after an expiry asks to run it again: the action that failed
+  // is never repeated by itself. A failure leaves the connection expired, and the banner offers the buttons.
+  async function reconnectSilently(connectionId: string, name: string, request: () => Promise<ConnectedResult>, afterExpiry: boolean) {
+    if (silentlyReconnecting.current.has(connectionId)) {
+      return;
+    }
+    silentlyReconnecting.current.add(connectionId);
     try {
-      // An empty password and the saved connection's id, as the reconnect dialog sends for a remembered password.
-      const result = await agent.databaseConnectionApi.reconnect(connectionId, toConnectionSettings(formFromConnected(connected), rememberedId));
+      const result = await request();
       // Disconnected while the request was under way: nothing left to update.
       if (!latestState.current.databaseServerConnections.some(conn => conn.connectedResult?.connectionId === connectionId)) {
         return;
       }
       context!.dispatch({ type: DatabaseServerConnectActionTypes.Reconnected, payload: result });
-      toast.success(`Reconnected to ${connection.name}. Run it again.`);
+      toast.success(afterExpiry ? `Reconnected to ${name}. Run it again.` : `Reconnected to ${name}.`);
     } catch {
-      // The interceptor has shown the error; the banner now offers the dialog.
+      // The interceptor has shown the error; the banner now offers the buttons.
       context!.dispatch({ type: DatabaseServerConnectActionTypes.AutoReconnectFailed, payload: connectionId });
     } finally {
       silentlyReconnecting.current.delete(connectionId);

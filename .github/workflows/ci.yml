@@ -61,6 +61,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check the server scripts
+        # They run only on the demo's server, the notice only after a failed rebuild: a syntax error would show there first.
+        run: |
+          sh -n deploy/update.sh
+          sh -n deploy/notify-failure.sh
       - name: Build the app image
         run: docker build -t mdbnavigator:ci .
       - name: Build the sample database image

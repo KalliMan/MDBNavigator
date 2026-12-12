@@ -32,6 +32,8 @@ export type DatabaseConnectedAction = {
   type: DatabaseServerConnectActionTypes.Connected;
   payload: ConnectedResult;
   display: ConnectionDisplay;
+  // Opened by the demo endpoint (connectDemo).
+  demo?: boolean;
 };
 
 export type DatabaseConnectNewDatabaseServerAction = {

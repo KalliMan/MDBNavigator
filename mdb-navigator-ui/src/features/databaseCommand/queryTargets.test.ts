@@ -13,6 +13,7 @@ function connection(id: string, name: string, color: string, defaultDatabase: st
     connectionSettings: null,
     expired: false,
     autoReconnecting: false,
+    demo: false,
     connectedResult: {
       connectionId: id,
       connectionName: name,

@@ -314,6 +314,9 @@ export default function ConnectToServer({
           label="User"
           type="text"
           placeholder="User name"
+          // The database's user, not this site's: without these two the browser fills in the email and password
+          // saved for MDBNavigator's own sign-in. "new-password" is what browsers respect on a password field.
+          autoComplete="off"
           error={errors.userName}
           value={form.userName}
           onChange={val => update({ userName: val })}
@@ -325,6 +328,7 @@ export default function ConnectToServer({
           // Dots for a remembered password: it never comes back to the browser, so they are only the placeholder (the
           // field stays empty and nothing extra is sent). A fixed length, so they say nothing about the real one.
           placeholder={rememberedId ? '••••••••' : 'Password'}
+          autoComplete="new-password"
           error={errors.password}
           value={form.password}
           onChange={val => update({ password: val })}
