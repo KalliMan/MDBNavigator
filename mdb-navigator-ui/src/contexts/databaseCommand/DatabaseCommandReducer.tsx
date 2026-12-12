@@ -45,6 +45,8 @@ export type DatabaseCommand = {
   source: RunSource | null;
   // A failed run: index into source.text of the place the database reported; null when it gave none.
   errorOffset: number | null;
+  // A failed run: 'NotConnected' when the server no longer had the connection, so the app offers to reconnect.
+  errorCode: string | null;
 
   query: DatabaseSQLCommandQuery | null;
   resultSets: ResultSet[];
@@ -81,6 +83,7 @@ function createCommand(id: string): DatabaseCommand {
     plan: null,
     source: null,
     errorOffset: null,
+    errorCode: null,
     query: null,
     resultSets: []
   };
@@ -140,6 +143,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
         plan,
         source,
         errorOffset: null,
+        errorCode: null,
         resultSets: [],
         error: null
       };
@@ -169,7 +173,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
           ...state,
           commands: state.commands.map(c =>
             c.id === query.id
-              ? { ...c, query, resultSets: [], error: null, errorOffset: null }
+              ? { ...c, query, resultSets: [], error: null, errorOffset: null, errorCode: null }
               : c
           )
         };
@@ -218,6 +222,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
                 status: finished.status,
                 error: finished.status === 'Failed' ? finished.error ?? 'Query execution failed' : null,
                 errorOffset: finished.status === 'Failed' ? finished.errorOffset ?? null : null,
+                errorCode: finished.status === 'Failed' ? finished.errorCode ?? null : null,
                 stats: {
                   rowCount: finished.rowCount,
                   recordsAffected: finished.recordsAffected,
@@ -248,7 +253,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
         commands: connectionLost
           ? state.commands.map(c =>
               c.isExecuting && c.executionId !== null
-                ? { ...c, isExecuting: false, runningStatement: null, status: 'Failed', error: CONNECTION_LOST_MESSAGE, errorOffset: null }
+                ? { ...c, isExecuting: false, runningStatement: null, status: 'Failed', error: CONNECTION_LOST_MESSAGE, errorOffset: null, errorCode: null }
                 : c
             )
           : state.commands
@@ -261,7 +266,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
         ...state,
         commands: state.commands.map(c =>
           c.id === commandId
-            ? { ...c, isExecuting: false, runningStatement: null, status: 'Failed', error: message, errorOffset: null }
+            ? { ...c, isExecuting: false, runningStatement: null, status: 'Failed', error: message, errorOffset: null, errorCode: null }
             : c
         )
       };

@@ -12,6 +12,7 @@ import { ViewDetails } from '../models/schema/view/viewsDetails';
 import { TableDefinitionDetails } from '../models/schema/table/tableDefinitionDetails';
 import { captchaHeaders } from './authApi';
 import { SavedConnection, SavedConnectionInput } from '../models/connect/savedConnection';
+import { NOT_CONNECTED_CODE, reportNotConnected } from './connectionExpiry';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
@@ -31,6 +32,13 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
 }
 
+// The id of the connection the server no longer has, when the error answer says so by its code.
+function notConnectedId(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const { code, connectionId } = data as { code?: unknown; connectionId?: unknown };
+  return code === NOT_CONNECTED_CODE && typeof connectionId === 'string' ? connectionId : null;
+}
+
 axios.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
@@ -44,6 +52,15 @@ axios.interceptors.response.use(
     }
 
     const { data, status } = error.response;
+
+    // The server no longer has this connection (it restarted, or the connection sat unused). One banner says so and
+    // offers to reconnect; a toast per failed request would repeat it for every click.
+    const expiredId = notConnectedId(data);
+    if (expiredId !== null) {
+      reportNotConnected(expiredId);
+      return Promise.reject(error);
+    }
+
     switch (status) {
       case 401:
         // No toast: the sign-in page explains it.

@@ -1,9 +1,11 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
+import { toast } from "react-toastify";
 import { DatabaseServerConnectContextType } from "./DatabaseServerConnectReducer";
 import { ConnectionSettings } from "../../models/connect/connectionSettings";
 import { ConnectionDisplay, DatabaseServerConnectActionTypes } from "./DatabaseServerConnectActionTypes";
 import agent, { isCaptchaRequired } from "../../services/apiAgent";
 import { getErrorMessage } from "../../utils/errorMessage";
+import { formFromConnected, toConnectionSettings } from "../../features/connect/savedConnectionForm";
 
 export const DatabaseServerConnectContext = createContext<DatabaseServerConnectContextType | null>(null);
 
@@ -127,6 +129,58 @@ export default function useDatabaseServerConnectContext() {
     }
   }
 
+  // The latest state for code that runs after an await: the user may have disconnected meanwhile.
+  const latestState = useRef(context.state);
+  useEffect(() => {
+    latestState.current = context.state;
+  }, [context.state]);
+  // Connections being reconnected silently right now. Reports for one connection come in bursts (the tree loads
+  // several nodes at once), and the state only shows the first one after the next render.
+  const silentlyReconnecting = useRef(new Set<string>());
+
+  // The server no longer has this connection (reported by the API layer or by a query tab). With a remembered
+  // password the app reconnects at once; otherwise the banner offers the reconnect dialog. It opens no dialog by
+  // itself (the user may be typing) and never repeats the action that failed: a statement that changes data must not
+  // be sent a second time unless the user asks.
+  async function connectionExpired(connectionId: string) {
+    const connection = context!.state.databaseServerConnections.find(conn => conn.connectedResult?.connectionId === connectionId);
+    const connected = connection?.connectedResult;
+    if (!connection || !connected || connection.expired || connection.isConnecting || silentlyReconnecting.current.has(connectionId)) {
+      return;
+    }
+
+    // The server used a remembered password for this connection, so it can use it again: nothing to type.
+    const rememberedId = connected.savedConnectionId ?? null;
+    if (!rememberedId) {
+      context!.dispatch({
+        type: DatabaseServerConnectActionTypes.ConnectionExpired,
+        payload: { connectionId, autoReconnecting: false }
+      });
+      return;
+    }
+
+    silentlyReconnecting.current.add(connectionId);
+    context!.dispatch({
+      type: DatabaseServerConnectActionTypes.ConnectionExpired,
+      payload: { connectionId, autoReconnecting: true }
+    });
+    try {
+      // An empty password and the saved connection's id, as the reconnect dialog sends for a remembered password.
+      const result = await agent.databaseConnectionApi.reconnect(connectionId, toConnectionSettings(formFromConnected(connected), rememberedId));
+      // Disconnected while the request was under way: nothing left to update.
+      if (!latestState.current.databaseServerConnections.some(conn => conn.connectedResult?.connectionId === connectionId)) {
+        return;
+      }
+      context!.dispatch({ type: DatabaseServerConnectActionTypes.Reconnected, payload: result });
+      toast.success(`Reconnected to ${connection.name}. Run it again.`);
+    } catch {
+      // The interceptor has shown the error; the banner now offers the dialog.
+      context!.dispatch({ type: DatabaseServerConnectActionTypes.AutoReconnectFailed, payload: connectionId });
+    } finally {
+      silentlyReconnecting.current.delete(connectionId);
+    }
+  }
+
   const {isConnecting, error, captchaRequired, connectNewDatabaseServer, databaseServerConnections, reconnectDatabaseServer, reconnectDatabaseServerId } = context.state;
 
   return {
@@ -144,5 +198,6 @@ export default function useDatabaseServerConnectContext() {
     disconnect,
     promptReconnectWithSettings,
     reconnect,
+    connectionExpired,
   };
 };
