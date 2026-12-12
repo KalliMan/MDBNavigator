@@ -31,6 +31,7 @@ A database client that runs in the browser: connect to a database server, browse
 - Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures.
 - SQL editor (Monaco) with PostgreSQL highlighting, one tab per query.
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
+- **Query history.** Every run is remembered in the browser, never on the server: the last 200 per user, with where and when it ran and how it ended. The History button in the top bar searches them, shows one in full, copies it or opens it in a new tab.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.

@@ -6,7 +6,12 @@ import useAuth from "../contexts/auth/useAuth";
 import useTheme from "../contexts/theme/useTheme";
 import DemoCountdown from "../features/demo/DemoCountdown";
 
-export default function TopBar() {
+interface Props {
+  // The workspace's own buttons (history, saved queries). The account page has none.
+  tools?: React.ReactNode;
+}
+
+export default function TopBar({ tools }: Props) {
   const { status, user, signOut } = useAuth();
   // Time up: sign out like Log out, which ends the session on the server and leads to /demo/ended.
   const endDemo = useCallback(() => void signOut(), [signOut]);
@@ -21,6 +26,7 @@ export default function TopBar() {
         <span className="font-semibold">MDBNavigator</span>
       </Link>
       <div className="flex-1" />
+      {tools}
       {status === 'local' && (
         <span className="rounded-[3px] border border-line bg-surface px-1.5 py-0.5 text-xs text-fg-muted" title="Running without sign-in (Auth:Mode = None)">
           Local mode

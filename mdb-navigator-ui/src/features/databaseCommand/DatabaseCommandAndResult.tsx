@@ -10,6 +10,7 @@ import useDatabaseServerConnectContext from '../../contexts/databaseServerConnec
 import { findConnection } from './queryTargets';
 import { SelectionSize } from '../../ui/dataGrid/selection';
 import { activeResultTabId, executingLabel } from './runStatus';
+import useRecordRun from '../queryHistory/useRecordRun';
 
 interface Props {
   databaseCommandQuery: DatabaseSQLCommandQuery;
@@ -20,6 +21,7 @@ interface Props {
 export default function DatabaseCommandAndResult({ databaseCommandQuery, target, onTargetChange }: Props) {
   const { command, isExecuting, error, status, stats, hubStatus, resultSets } = useDatabaseCommandSelector(databaseCommandQuery.id);
   const { databaseServerConnections } = useDatabaseServerConnectContext();
+  useRecordRun(command, target);
 
   // Set by the editor once it is mounted: puts the cursor on the failed run's mark. The Error tab's button calls it.
   const goToErrorRef = useRef<(() => void) | null>(null);

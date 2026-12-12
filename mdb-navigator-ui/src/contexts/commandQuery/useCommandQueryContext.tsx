@@ -92,6 +92,7 @@ export default function useCommandQueryContext(){
     rememberTreeDatabase,
     queryCommandGetTopNTableRecords: catchErrors(queryCommandGetTopNTableRecords),
     queryForDatabase,
+    openQueryTab,
     queryCommandProcedureDefinition: catchErrors(queryCommandProcedureDefinition),
     queryCommandCreateStoredProcedureScript: catchErrors(queryCommandCreateStoredProcedureScript),
     queryCommandCreateFunctionScript: catchErrors(queryCommandCreateFunctionScript),
