@@ -84,12 +84,15 @@ namespace MDBNavigator.Providers.PostgreSQL
                 // The statement's own clock, for the Messages panel: from sending it to its result read to the end.
                 var statementClock = Stopwatch.StartNew();
                 long statementRows = 0;
+                var resultSetCount = 0;
                 var recordsAffected = -1;
                 await using var reader = await batch.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
 
                 var cancelled = false;
                 if (reader.FieldCount > 0)
                 {
+                    // The same test that gives the statement a result set (a tab) in the browser.
+                    resultSetCount = 1;
                     var columns = Enumerable.Range(0, reader.FieldCount)
                         .Select(i =>
                         {
@@ -193,6 +196,7 @@ namespace MDBNavigator.Providers.PostgreSQL
                     Line = statement.Line,
                     Offset = statement.Offset,
                     RowCount = statementRows,
+                    ResultSetCount = resultSetCount,
                     RecordsAffected = recordsAffected,
                     ElapsedMs = statementClock.ElapsedMilliseconds
                 };

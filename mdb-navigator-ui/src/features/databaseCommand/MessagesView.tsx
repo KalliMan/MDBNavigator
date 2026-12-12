@@ -1,18 +1,20 @@
 import { useMemo } from 'react';
 import { NoticeMessage, RunMessage } from '../../models/databaseCommand/result/runMessage';
-import { elapsedText, orderMessages, statementPreview, statementResultText } from './runMessages';
+import { elapsedText, orderMessages, showStatementNumber, statementPreview, statementResultText } from './runMessages';
 
 interface Props {
   messages: RunMessage[];
   // How many messages arrived after the tab's limit and were not kept.
   messagesDropped: number;
+  // How many statements the run's script has; null when the server has not said (no StatementStarted yet).
+  statementCount: number | null;
   // The text that ran, for the preview of each statement.
   sourceText: string;
 }
 
 // What each statement of the run did (rows or records, time) and what the database said while it ran (RAISE NOTICE,
 // warnings), one block per statement. Plain text, all of it selectable.
-export default function MessagesView({ messages, messagesDropped, sourceText }: Props) {
+export default function MessagesView({ messages, messagesDropped, statementCount, sourceText }: Props) {
   // Messages only ever get appended, so this runs once per flush of the buffer.
   const blocks = useMemo(() => {
     const ordered = orderMessages(messages);
@@ -33,7 +35,7 @@ export default function MessagesView({ messages, messagesDropped, sourceText }: 
   }, [messages]);
 
   // A script of one statement needs no "Statement 1" in front of its line.
-  const single = blocks.every(block => block.statementIndex === 0);
+  const numbered = showStatementNumber(statementCount, messages);
 
   return (
     <div className="h-full select-text overflow-auto px-5 py-3 font-mono text-[13px] leading-5">
@@ -41,7 +43,7 @@ export default function MessagesView({ messages, messagesDropped, sourceText }: 
         const { finished } = block;
         const header = finished
           ? [
-              single ? null : `Statement ${block.statementIndex + 1}`,
+              numbered ? `Statement ${block.statementIndex + 1}` : null,
               `line ${finished.line}`,
               statementResultText(finished),
               elapsedText(finished.elapsedMs),

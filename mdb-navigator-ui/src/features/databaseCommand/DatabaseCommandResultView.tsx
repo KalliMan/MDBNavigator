@@ -83,7 +83,7 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
         <>
           <div className="flex h-8 flex-none items-center border-b border-line bg-chrome text-xs">{tabs}</div>
           <div className="min-h-0 flex-1">
-            <MessagesView messages={messages} messagesDropped={command?.messagesDropped ?? 0} sourceText={source?.text ?? ''} />
+            <MessagesView messages={messages} messagesDropped={command?.messagesDropped ?? 0} statementCount={command?.statementCount ?? null} sourceText={source?.text ?? ''} />
           </div>
         </>
       )}

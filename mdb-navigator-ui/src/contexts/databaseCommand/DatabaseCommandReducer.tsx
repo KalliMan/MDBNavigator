@@ -53,6 +53,8 @@ export type DatabaseCommand = {
   // and how many more arrived than were kept.
   messages: RunMessage[];
   messagesDropped: number;
+  // How many statements the current run's script has, from its StatementStarted messages; null until the first one.
+  statementCount: number | null;
 }
 
 export type DatabaseCommandState = {
@@ -89,7 +91,8 @@ function createCommand(id: string): DatabaseCommand {
     query: null,
     resultSets: [],
     messages: [],
-    messagesDropped: 0
+    messagesDropped: 0,
+    statementCount: null
   };
 }
 
@@ -150,6 +153,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
         resultSets: [],
         messages: [],
         messagesDropped: 0,
+        statementCount: null,
         error: null
       };
       const existingCommand = state.commands.find(c => c.id === commandId);
@@ -178,7 +182,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
           ...state,
           commands: state.commands.map(c =>
             c.id === query.id
-              ? { ...c, query, resultSets: [], messages: [], messagesDropped: 0, error: null, errorOffset: null }
+              ? { ...c, query, resultSets: [], messages: [], messagesDropped: 0, statementCount: null, error: null, errorOffset: null }
               : c
           )
         };
@@ -208,7 +212,7 @@ export function databaseCommandReducer(state: DatabaseCommandState, action: Data
         ...state,
         commands: state.commands.map(c =>
           isCurrentExecution(c, started.executionId)
-            ? { ...c, runningStatement: { index: started.statementIndex, count: started.statementCount } }
+            ? { ...c, runningStatement: { index: started.statementIndex, count: started.statementCount }, statementCount: started.statementCount }
             : c
         )
       };

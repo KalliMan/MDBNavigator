@@ -8,6 +8,8 @@ export interface StatementFinishedResult {
   // Where the statement starts in the text that ran: a 0-based index in UTF-16 units, as a JS string counts.
   offset: number;
   rowCount: number;
+  // Result sets the statement sent: 0 for DDL or an update without RETURNING, 1 for a select (even with no rows).
+  resultSetCount: number;
   // -1 when the statement changes no rows (a select).
   recordsAffected: number;
   elapsedMs: number;

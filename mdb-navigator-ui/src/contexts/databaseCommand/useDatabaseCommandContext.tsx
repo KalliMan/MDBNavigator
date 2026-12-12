@@ -112,6 +112,7 @@ export default function useDatabaseCommandContext(){
         line: result.line,
         offset: result.offset,
         rowCount: result.rowCount,
+        resultSetCount: result.resultSetCount,
         recordsAffected: result.recordsAffected,
         elapsedMs: result.elapsedMs
       });

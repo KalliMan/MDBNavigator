@@ -6,6 +6,8 @@ export type StatementMessage = {
   // Index into the text that ran (RunSource.text).
   offset: number;
   rowCount: number;
+  // 0 for a statement that sent no result set (DDL, an update without RETURNING).
+  resultSetCount: number;
   // -1 when the statement changes no rows.
   recordsAffected: number;
   elapsedMs: number;

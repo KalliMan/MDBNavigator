@@ -30,6 +30,9 @@ namespace MDBNavigator.Providers.Abstractions.Queries
         public required int Offset { get; init; }
         // Rows this statement returned, all its result sets together.
         public required long RowCount { get; init; }
+        // How many result sets the statement sent: 1 when it returned columns (a select, also one with no rows), 0 for
+        // DDL or an update without RETURNING. Tells "0 rows" from "nothing to show".
+        public required int ResultSetCount { get; init; }
         // -1 when the statement changes no rows (a select), as ADO.NET reports it.
         public required int RecordsAffected { get; init; }
         // From just before the statement was sent to after its result was read to the end.

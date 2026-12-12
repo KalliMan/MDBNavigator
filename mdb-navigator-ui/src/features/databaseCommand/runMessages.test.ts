@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { NoticeMessage, RunMessage, StatementMessage } from '../../models/databaseCommand/result/runMessage'
-import { elapsedText, orderMessages, PREVIEW_MAX, statementPreview, statementResultText } from './runMessages'
+import { elapsedText, orderMessages, PREVIEW_MAX, showStatementNumber, statementPreview, statementResultText } from './runMessages'
 
 function statement(statementIndex: number, overrides: Partial<StatementMessage> = {}): StatementMessage {
-  return { kind: 'statement', statementIndex, line: 1, offset: 0, rowCount: 0, recordsAffected: -1, elapsedMs: 1, ...overrides }
+  return { kind: 'statement', statementIndex, line: 1, offset: 0, rowCount: 0, resultSetCount: 1, recordsAffected: -1, elapsedMs: 1, ...overrides }
 }
 
 function notice(statementIndex: number, message: string): NoticeMessage {
@@ -43,23 +43,47 @@ describe('orderMessages', () => {
 
 describe('statementResultText', () => {
   it('counts rows, in the singular for one', () => {
-    expect(statementResultText({ rowCount: 3, recordsAffected: -1 })).toBe('3 rows')
-    expect(statementResultText({ rowCount: 1, recordsAffected: -1 })).toBe('1 row')
-    expect(statementResultText({ rowCount: 1234, recordsAffected: -1 })).toBe('1,234 rows')
+    expect(statementResultText({ rowCount: 3, resultSetCount: 1, recordsAffected: -1 })).toBe('3 rows')
+    expect(statementResultText({ rowCount: 1, resultSetCount: 1, recordsAffected: -1 })).toBe('1 row')
+    expect(statementResultText({ rowCount: 1234, resultSetCount: 1, recordsAffected: -1 })).toBe('1,234 rows')
   })
 
-  it('counts records affected when there are no rows', () => {
-    expect(statementResultText({ rowCount: 0, recordsAffected: 5 })).toBe('5 records affected')
-    expect(statementResultText({ rowCount: 0, recordsAffected: 1 })).toBe('1 record affected')
-    expect(statementResultText({ rowCount: 0, recordsAffected: 0 })).toBe('0 records affected')
+  it('says "0 rows" for a select that returned none', () => {
+    expect(statementResultText({ rowCount: 0, resultSetCount: 1, recordsAffected: -1 })).toBe('0 rows')
+  })
+
+  it('counts records affected when the statement sent no result set', () => {
+    expect(statementResultText({ rowCount: 0, resultSetCount: 0, recordsAffected: 5 })).toBe('5 records affected')
+    expect(statementResultText({ rowCount: 0, resultSetCount: 0, recordsAffected: 1 })).toBe('1 record affected')
+    expect(statementResultText({ rowCount: 0, resultSetCount: 0, recordsAffected: 0 })).toBe('0 records affected')
   })
 
   it('prefers the rows when a statement has both (INSERT ... RETURNING)', () => {
-    expect(statementResultText({ rowCount: 2, recordsAffected: 2 })).toBe('2 rows')
+    expect(statementResultText({ rowCount: 2, resultSetCount: 1, recordsAffected: 2 })).toBe('2 rows')
   })
 
-  it('says "Done" when it reports neither', () => {
-    expect(statementResultText({ rowCount: 0, recordsAffected: -1 })).toBe('Done')
+  it('says "Done" when a statement without a result set reports no count (DDL)', () => {
+    expect(statementResultText({ rowCount: 0, resultSetCount: 0, recordsAffected: -1 })).toBe('Done')
+  })
+})
+
+describe('showStatementNumber', () => {
+  const indexes = (...list: number[]) => list.map(statementIndex => ({ statementIndex }))
+
+  it('leaves the number out only for a script of one statement', () => {
+    expect(showStatementNumber(1, indexes(0))).toBe(false)
+    expect(showStatementNumber(2, indexes(0))).toBe(true)
+    expect(showStatementNumber(5, indexes(0, 1, 4))).toBe(true)
+  })
+
+  it('shows it for the first statement of a script whose second one failed', () => {
+    expect(showStatementNumber(2, indexes(0))).toBe(true)
+  })
+
+  it('falls back to the messages when the count is not known: only statement 0 means one statement', () => {
+    expect(showStatementNumber(null, indexes(0, 0))).toBe(false)
+    expect(showStatementNumber(null, indexes(0, 1))).toBe(true)
+    expect(showStatementNumber(null, [])).toBe(false)
   })
 })
 

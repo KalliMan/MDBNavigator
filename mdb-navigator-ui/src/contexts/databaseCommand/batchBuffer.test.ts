@@ -29,7 +29,7 @@ function started(overrides: Partial<StatementStartedResult> = {}): StatementStar
 
 function message(kind: 'notice' | 'statement' = 'notice'): RunMessage {
   if (kind === 'statement') {
-    return { kind: 'statement', statementIndex: 0, line: 1, offset: 0, rowCount: 1, recordsAffected: -1, elapsedMs: 2 }
+    return { kind: 'statement', statementIndex: 0, line: 1, offset: 0, rowCount: 1, resultSetCount: 1, recordsAffected: -1, elapsedMs: 2 }
   }
   return { kind: 'notice', statementIndex: 0, severity: 'NOTICE', message: 'hello', detail: null, hint: null }
 }

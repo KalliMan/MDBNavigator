@@ -34,6 +34,7 @@ function command(overrides: Partial<DatabaseCommand> = {}): DatabaseCommand {
     resultSets: [],
     messages: [],
     messagesDropped: 0,
+    statementCount: null,
     ...overrides,
   }
 }
@@ -313,6 +314,52 @@ describe('RowsAppended', () => {
   })
 })
 
+describe('statementCount', () => {
+  it('is kept from StatementStarted of the current run only', () => {
+    const state = stateOf(
+      command({ id: 'a', executionId: 'run-1', isExecuting: true }),
+      command({ id: 'b', executionId: 'run-2', isExecuting: true }),
+    )
+
+    const next = reduce(state, {
+      type: DatabaseCommandActionTypes.StatementStarted,
+      payload: started({ executionId: 'run-1', statementIndex: 1, statementCount: 3 }),
+    })
+
+    expect(next.commands[0].statementCount).toBe(3)
+    expect(next.commands[1].statementCount).toBeNull()
+  })
+
+  it('stays after the run finished, so the Messages tab still knows it', () => {
+    const running = reduce(stateOf(command({ executionId: 'run-1', isExecuting: true })), {
+      type: DatabaseCommandActionTypes.StatementStarted,
+      payload: started({ statementCount: 2 }),
+    })
+
+    const next = reduce(running, { type: DatabaseCommandActionTypes.CommandFinished, payload: finished() })
+
+    expect(next.commands[0].statementCount).toBe(2)
+  })
+
+  it('is reset when a new run starts', () => {
+    const next = reduce(stateOf(command({ executionId: 'run-1', statementCount: 3 })), {
+      type: DatabaseCommandActionTypes.Executing,
+      payload: { commandId: 'cmd-1', executionId: 'run-2', ranOn, plan: null, source },
+    })
+
+    expect(next.commands[0].statementCount).toBeNull()
+  })
+
+  it('is reset together with the messages when the query is set again', () => {
+    const next = reduce(stateOf(command({ messages: [], statementCount: 3 })), {
+      type: DatabaseCommandActionTypes.Queried,
+      payload: query('cmd-1'),
+    })
+
+    expect(next.commands[0].statementCount).toBeNull()
+  })
+})
+
 describe('StatementStarted', () => {
   it('sets the running statement of the current run only', () => {
     const state = stateOf(
@@ -331,7 +378,7 @@ describe('StatementStarted', () => {
 })
 
 describe('MessagesAppended', () => {
-  const statementMessage: RunMessage = { kind: 'statement', statementIndex: 0, line: 1, offset: 0, rowCount: 1, recordsAffected: -1, elapsedMs: 3 }
+  const statementMessage: RunMessage = { kind: 'statement', statementIndex: 0, line: 1, offset: 0, rowCount: 1, resultSetCount: 1, recordsAffected: -1, elapsedMs: 3 }
   const noticeMessage: RunMessage = { kind: 'notice', statementIndex: 0, severity: 'NOTICE', message: 'hello', detail: null, hint: null }
 
   it('appends to the current run, in order, across actions', () => {

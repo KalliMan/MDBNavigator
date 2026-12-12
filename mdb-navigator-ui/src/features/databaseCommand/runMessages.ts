@@ -10,16 +10,28 @@ export function orderMessages(messages: RunMessage[]): RunMessage[] {
   return [...messages].sort((a, b) => a.statementIndex - b.statementIndex || rank(a) - rank(b));
 }
 
-// What a statement did: "3 rows", "1 row", "5 records affected", or "Done" when it reports neither (DDL, an empty select).
-// Rows win over records affected, as in the status bar.
-export function statementResultText(message: Pick<StatementMessage, 'rowCount' | 'recordsAffected'>): string {
-  if (message.rowCount > 0) {
+// What a statement did: "3 rows", "1 row", "0 rows", "5 records affected", or "Done" when it reports neither (DDL).
+// A result set wins over records affected (INSERT ... RETURNING); the server's resultSetCount is what gives the statement
+// a result tab, so this text and the tabs agree.
+export function statementResultText(message: Pick<StatementMessage, 'rowCount' | 'recordsAffected' | 'resultSetCount'>): string {
+  // A statement that sent a result set returned rows, even if none ("0 rows"); one that sent none changed rows or just ran.
+  if (message.resultSetCount > 0) {
     return `${message.rowCount.toLocaleString('en-US')} ${message.rowCount === 1 ? 'row' : 'rows'}`;
   }
   if (message.recordsAffected >= 0) {
     return recordsAffectedText(message.recordsAffected);
   }
   return 'Done';
+}
+
+// Whether a statement's header says which statement it is ("Statement 2 · ..."). A script of one statement needs no
+// number. statementCount is from the run's StatementStarted messages; null when none was seen, and then a list that
+// mentions only statement 0 is taken as one statement.
+export function showStatementNumber(statementCount: number | null, messages: Pick<RunMessage, 'statementIndex'>[]): boolean {
+  if (statementCount !== null) {
+    return statementCount !== 1;
+  }
+  return messages.some(message => message.statementIndex !== 0);
 }
 
 // "12 ms" below a second, "1.24 s" below a minute, "2 min 5 s" above. Cut, never rounded up, so 59,999 ms is

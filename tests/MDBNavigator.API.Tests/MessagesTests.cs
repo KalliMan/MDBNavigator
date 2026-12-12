@@ -26,6 +26,7 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(2, results.Count);
             Assert.Equal([0, 1], results.Select(result => result.GetProperty("statementIndex").GetInt32()));
             Assert.Equal([1L, 2L], results.Select(result => result.GetProperty("rowCount").GetInt64()));
+            Assert.All(results, result => Assert.Equal(1, result.GetProperty("resultSetCount").GetInt32()));
             Assert.All(results, result => Assert.True(result.GetProperty("elapsedMs").GetInt64() >= 0));
             // The line (and offset) are the ones StatementStarted gave the same statement.
             Assert.Equal(
@@ -55,6 +56,24 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(2, results[1].GetProperty("recordsAffected").GetInt32());
             Assert.Equal(1, results[2].GetProperty("recordsAffected").GetInt32());
             Assert.All(results, result => Assert.Equal(0, result.GetProperty("rowCount").GetInt64()));
+            // DDL and updates without RETURNING send no result set.
+            Assert.All(results, result => Assert.Equal(0, result.GetProperty("resultSetCount").GetInt32()));
+        }
+
+        [Fact]
+        public async Task A_select_without_rows_still_has_a_result_set()
+        {
+            var (session, _, _) = await _fixture.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await session.ConnectAsync();
+            await using var hub = await session.ListenAsync();
+
+            var run = await session.RunAsync(connectionId, "select 1 where false", hub);
+
+            Assert.Equal("Completed", run.Finished.GetProperty("status").GetString());
+            var result = Assert.Single(run.StatementResults!);
+            Assert.Equal(0, result.GetProperty("rowCount").GetInt64());
+            Assert.Equal(1, result.GetProperty("resultSetCount").GetInt32());
         }
 
         [Fact]

@@ -139,6 +139,7 @@ namespace MDBNavigator.Workbench.Application.Queries
                                 Line = finished.Line,
                                 Offset = finished.Offset,
                                 RowCount = finished.RowCount,
+                                ResultSetCount = finished.ResultSetCount,
                                 RecordsAffected = finished.RecordsAffected,
                                 ElapsedMs = finished.ElapsedMs
                             }, command.SessionId);
