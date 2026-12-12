@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import DatabaseCommand from './DatabaseCommand';
 import { DatabaseCommandResultView } from './DatabaseCommandResultView';
 import HorisontalSidebar from '../../ui/sidebar/HorisontalSidebar';
@@ -11,6 +11,7 @@ import { findConnection } from './queryTargets';
 import { SelectionSize } from '../../ui/dataGrid/selection';
 import { activeResultTabId, executingLabel } from './runStatus';
 import useRecordRun from '../queryHistory/useRecordRun';
+import { NOT_CONNECTED_CODE, reportNotConnected } from '../../services/connectionExpiry';
 
 interface Props {
   databaseCommandQuery: DatabaseSQLCommandQuery;
@@ -62,6 +63,18 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
     ? `${findConnection(databaseServerConnections, ranOn.connectionId)?.name ?? target.serverName} · ${ranOn.databaseName}`
     : null;
   const runningLabel = executingLabel(command?.runningStatement ?? null, resultSets, command?.plan ?? null);
+
+  // A run the server could not start because it no longer has the connection: tell the app, which shows one banner
+  // and offers to reconnect (or reconnects by itself). Once per run, whatever re-renders follow. The Error tab still
+  // shows the message.
+  const reportedRunRef = useRef<string | null>(null);
+  const expiredRunId = command?.errorCode === NOT_CONNECTED_CODE ? command.executionId : null;
+  const expiredConnectionId = ranOn?.connectionId ?? target.connectionId;
+  useEffect(() => {
+    if (expiredRunId === null || reportedRunRef.current === expiredRunId) return;
+    reportedRunRef.current = expiredRunId;
+    reportNotConnected(expiredConnectionId);
+  }, [expiredRunId, expiredConnectionId]);
 
   if (!databaseCommandQuery) {
     return null;

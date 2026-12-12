@@ -14,6 +14,10 @@ export type DatabaseServerConnection = {
   connectionSettings: ConnectionSettings | null;
   connectedResult: ConnectedResult | null;
   error: string | null;
+  // The server no longer has this connection: the banner offers to reconnect it. Cleared by a reconnect.
+  expired: boolean;
+  // The app is reconnecting an expired connection by itself (it has a remembered password).
+  autoReconnecting: boolean;
 }
 
 export type DatabaseConnectState = {
@@ -69,6 +73,8 @@ export function databaseConnectReducer(state: DatabaseConnectState, action: Data
           connectionSettings: null,
           error: null,
           connectedResult: action.payload,
+          expired: false,
+          autoReconnecting: false,
         }]
       };
     case DatabaseServerConnectActionTypes.Reconnected: {
@@ -82,6 +88,8 @@ export function databaseConnectReducer(state: DatabaseConnectState, action: Data
               connectionSettings: null,
               error: null,
               connectedResult: action.payload,
+              expired: false,
+              autoReconnecting: false,
             }
           : conn
       );
@@ -96,6 +104,22 @@ export function databaseConnectReducer(state: DatabaseConnectState, action: Data
         databaseServerConnections: updatedConnections,
       };
     }
+    case DatabaseServerConnectActionTypes.ConnectionExpired:
+      return {
+        ...state,
+        databaseServerConnections: state.databaseServerConnections.map(conn =>
+          conn.connectedResult?.connectionId === action.payload.connectionId
+            ? { ...conn, expired: true, autoReconnecting: action.payload.autoReconnecting }
+            : conn
+        )
+      };
+    case DatabaseServerConnectActionTypes.AutoReconnectFailed:
+      return {
+        ...state,
+        databaseServerConnections: state.databaseServerConnections.map(conn =>
+          conn.connectedResult?.connectionId === action.payload ? { ...conn, autoReconnecting: false } : conn
+        )
+      };
     case DatabaseServerConnectActionTypes.ConnectNewDatabaseServer:
       return {
         ...state,

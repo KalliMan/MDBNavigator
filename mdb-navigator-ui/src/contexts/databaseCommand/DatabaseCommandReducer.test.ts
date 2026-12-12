@@ -30,6 +30,7 @@ function command(overrides: Partial<DatabaseCommand> = {}): DatabaseCommand {
     plan: null,
     source: null,
     errorOffset: null,
+    errorCode: null,
     query: null,
     resultSets: [],
     messages: [],
@@ -511,6 +512,44 @@ describe('CommandFinished', () => {
     })
 
     expect(next.commands[0].errorOffset).toBeNull()
+  })
+
+  it('Failed keeps the code of the error', () => {
+    const next = reduce(stateOf(running()), {
+      type: DatabaseCommandActionTypes.CommandFinished,
+      payload: finished({ status: 'Failed', error: 'Not Connected! Please reconnect.', errorCode: 'NotConnected' }),
+    })
+
+    expect(next.commands[0].errorCode).toBe('NotConnected')
+  })
+
+  it('Failed without a code stores null', () => {
+    const next = reduce(stateOf(running()), {
+      type: DatabaseCommandActionTypes.CommandFinished,
+      payload: finished({ status: 'Failed', error: 'division by zero' }),
+    })
+
+    expect(next.commands[0].errorCode).toBeNull()
+  })
+
+  it('Completed stores no code', () => {
+    const next = reduce(stateOf(running()), {
+      type: DatabaseCommandActionTypes.CommandFinished,
+      payload: finished({ errorCode: 'NotConnected' }),
+    })
+
+    expect(next.commands[0].errorCode).toBeNull()
+  })
+
+  it('a new run resets the code of the last one', () => {
+    const state = stateOf(command({ status: 'Failed', error: 'Not Connected! Please reconnect.', errorCode: 'NotConnected' }))
+
+    const next = reduce(state, {
+      type: DatabaseCommandActionTypes.Executing,
+      payload: { commandId: 'cmd-1', executionId: 'run-2', ranOn, plan: null, source },
+    })
+
+    expect(next.commands[0].errorCode).toBeNull()
   })
 
   it('Completed stores no place even if the message has one', () => {

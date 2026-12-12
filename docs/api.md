@@ -29,7 +29,7 @@ Errors are returned as JSON:
 { "statusCode": 400, "message": "Connection failed: password authentication failed for user \"admin\"", "details": null }
 ```
 
-`details` contains the stack trace in Development only. Database and validation errors are `400`, a missing object is `404`, a conflict with stored data (a saved connection or saved query name already taken, the list full) is `409`, a [rate limit](security.md#rate-limits-and-captcha) is `429`, a missing or invalid CAPTCHA is `428`, and anything else is `500`.
+`details` contains the stack trace in Development only. `code` and `connectionId` are present only for errors a client can act on, and left out otherwise. Today that is `NotConnected` (status `400`, the message is unchanged), with the id of the connection the server no longer has (the API restarted, or the connection was unused past `ConnectionCache:SlidingExpirationMinutes`): `{ "statusCode": 400, "message": "Not Connected! Please reconnect.", "details": null, "code": "NotConnected", "connectionId": "..." }`. The UI reads the code, never the message, and shows one banner that offers to reconnect. Database and validation errors are `400`, a missing object is `404`, a conflict with stored data (a saved connection or saved query name already taken, the list full) is `409`, a [rate limit](security.md#rate-limits-and-captcha) is `429`, a missing or invalid CAPTCHA is `428`, and anything else is `500`.
 
 | Method and path | Purpose |
 |---|---|
@@ -140,7 +140,7 @@ The server side is `JsonCellValue.cs` and the client type is `CellValue` in `mdb
 **4. Receive exactly one `CommandFinished` message**, which always comes after the run's last batch, `StatementFinished` and `Notice`:
 
 ```json
-{ "executionId": "...", "status": "Completed", "rowCount": 1234, "recordsAffected": 0, "elapsedMs": 87, "truncated": false, "error": null, "errorOffset": null }
+{ "executionId": "...", "status": "Completed", "rowCount": 1234, "recordsAffected": 0, "elapsedMs": 87, "truncated": false, "error": null, "errorOffset": null, "errorCode": null }
 ```
 
 | Field | Meaning |
@@ -152,6 +152,7 @@ The server side is `JsonCellValue.cs` and the client type is `CellValue` in `mdb
 | `truncated` | `true` when at least one result set stopped at `MaxRowsPerResultSet`. |
 | `error` | Message for `Failed` runs, including the server's detail and hint (and, for an error inside a function, its `QUERY` and `CONTEXT` lines). For a script with several statements it starts with the failing one: `Statement 2 of 5 (line 14): ...`. Batches sent before the error stay valid. A run stopped by one of the server's run limits is also `Failed`, with the reason: `Stopped after 60 seconds, this server's time limit for one run.` or `Stopped after more than 50,000 rows in total, this server's row limit for one run; the rest of the script was not run.` |
 | `errorOffset` | For a `Failed` run whose error the database placed in the script: the 0-based index of that place in `cmdQuery`, counted in UTF-16 code units, so it can be used on the JavaScript string as it is. For a plan request it points into the statement, not into the `EXPLAIN` the server put in front. `null` when there is no place: runtime errors such as a division by zero, errors inside a function, a lost connection, a run limit. |
+| `errorCode` | `NotConnected` when the run could not start because the server no longer has the connection; otherwise `null`. `error` still holds the message. |
 
 **Cancelling:** `POST /api/databaseCommand/cancel/{executionId}`. The outcome arrives as the run's `CommandFinished` with status `Cancelled`. Disconnecting a connection cancels all of its runs. Starting a run with an `executionId` that is already running cancels the earlier one.
 

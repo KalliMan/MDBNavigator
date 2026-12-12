@@ -124,13 +124,13 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **1.7** Messages panel | A Messages tab after the result tabs: per statement the rows returned or changed and the time it took, and the notices and warnings PostgreSQL sent while it ran, shown while the statement is still running. Two new hub messages, `StatementFinished` and `Notice`. Plan: [plans/1.7-messages-panel.md](plans/1.7-messages-panel.md). | S–M |
 | **1.8** Query history | Every run is remembered in the browser (not on the server): the last 200 per user, with where and when it ran and how it ended. A History dialog in the top bar searches them, filters by server, shows one in full, copies it and opens it in a new tab. Plan: [plans/1.8-query-history.md](plans/1.8-query-history.md). | S–M |
 | **1.10** Saved queries | Save the editor's text under a name (Save in the query bar) and open it in a new tab from "Saved queries" in the top bar. Kept in the app's database with the account (a `WorkbenchDbContext` of its own), up to 200 per user. Plan: [plans/1.10-saved-queries.md](plans/1.10-saved-queries.md). | S–M |
+| **1.9** Auto-reconnect prompt | When the server no longer has a connection the browser still shows as open (it restarted, or the connection sat unused past its lifetime), one banner under the top bar says so and offers Reconnect and Disconnect, instead of a red toast for every click. A connection with a remembered password reconnects by itself. The server marks this error with the code `NotConnected`. Plan: [plans/1.9-auto-reconnect.md](plans/1.9-auto-reconnect.md). | S |
 
 ### Later
 
 | Feature | Size | Notes |
 |---|---|---|
 | Autocomplete for table and column names | M–L | Uses the schema already loaded for the tree. |
-| Auto-reconnect prompt | S | After the server restarts or a connection expires. |
 | Accessibility | M | Keyboard navigation, screen reader support. |
 
 ## Phase 2: Standing out

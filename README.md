@@ -37,6 +37,7 @@ A database client that runs in the browser: connect to a database server, browse
 - Saved queries: save the editor's text under a name (Save in the query bar) and open it again in a new tab from "Saved queries" in the top bar, in any browser where you sign in. They are kept with the account, up to 200 per user.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
+- When the server no longer has a connection (it restarted, or the connection sat unused), one banner offers to reconnect instead of an error for every click; a connection with a remembered password reconnects by itself.
 - Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, and the place of the error marked in the editor.
 
 **Supported servers:** PostgreSQL. The provider layer is pluggable; MS SQL Server is planned.

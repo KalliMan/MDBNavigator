@@ -19,5 +19,7 @@ namespace MDBNavigator.Workbench.Application.Queries
         // A failed run whose error the database placed in the script: the 0-based index of that place in the script as
         // the browser sent it, in UTF-16 code units. null otherwise.
         public int? ErrorOffset { get; init; }
+        // NotConnected when the run could not start because the server no longer has the connection; otherwise null.
+        public string? ErrorCode { get; init; }
     }
 }

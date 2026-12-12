@@ -11,6 +11,8 @@ function connection(id: string, name: string, color: string, defaultDatabase: st
     color,
     name,
     connectionSettings: null,
+    expired: false,
+    autoReconnecting: false,
     connectedResult: {
       connectionId: id,
       connectionName: name,

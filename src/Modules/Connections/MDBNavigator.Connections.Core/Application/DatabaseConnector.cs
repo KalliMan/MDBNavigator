@@ -23,7 +23,7 @@ namespace MDBNavigator.Connections.Application
         {
             if (!_cache.TryGet(sessionId, connectionId, out var settings))
             {
-                throw new NotConnectedException("Not Connected! Please reconnect.");
+                throw new NotConnectedException("Not Connected! Please reconnect.", connectionId);
             }
 
             return OpenAsync(settings, databaseName, ct);

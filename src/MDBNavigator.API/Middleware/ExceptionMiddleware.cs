@@ -69,6 +69,13 @@ namespace MDBNavigator.API.Middleware
                     ? new ErrorResponse(statusCode, message, ex.StackTrace?.ToString() ?? string.Empty)
                     : new ErrorResponse(statusCode, message);
 
+                // Lets the browser tell an expired connection from any other error without reading the message.
+                if (ex is NotConnectedException notConnected)
+                {
+                    response.Code = NotConnectedException.Code;
+                    response.ConnectionId = notConnected.ConnectionId;
+                }
+
                 var options = new JsonSerializerOptions
                 {
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

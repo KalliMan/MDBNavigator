@@ -31,6 +31,8 @@ function connection(overrides: Partial<DatabaseServerConnection> = {}): Database
     connectionSettings: null,
     connectedResult: connected(),
     error: null,
+    expired: false,
+    autoReconnecting: false,
     ...overrides,
   }
 }
@@ -158,6 +160,73 @@ describe('Reconnected', () => {
     })
     expect(next.databaseServerConnections[1]).toBe(state.databaseServerConnections[1])
     expect(next).toMatchObject({ reconnectDatabaseServer: false, reconnectDatabaseServerId: null, isConnecting: false })
+  })
+})
+
+describe('ConnectionExpired', () => {
+  it('marks only that connection', () => {
+    const state = stateOf({
+      databaseServerConnections: [
+        connection({ connectedResult: connected({ connectionId: 'c1' }) }),
+        connection({ connectedResult: connected({ connectionId: 'c2' }) }),
+      ],
+    })
+
+    const next = reduce(state, {
+      type: DatabaseServerConnectActionTypes.ConnectionExpired,
+      payload: { connectionId: 'c2', autoReconnecting: true },
+    })
+
+    expect(next.databaseServerConnections[0]).toBe(state.databaseServerConnections[0])
+    expect(next.databaseServerConnections[1]).toMatchObject({ expired: true, autoReconnecting: true })
+  })
+
+  it('records that the app is not reconnecting by itself', () => {
+    const state = stateOf({ databaseServerConnections: [connection()] })
+
+    const next = reduce(state, {
+      type: DatabaseServerConnectActionTypes.ConnectionExpired,
+      payload: { connectionId: 'c1', autoReconnecting: false },
+    })
+
+    expect(next.databaseServerConnections[0]).toMatchObject({ expired: true, autoReconnecting: false })
+  })
+
+  it('ignores an unknown connection', () => {
+    const state = stateOf({ databaseServerConnections: [connection()] })
+
+    const next = reduce(state, {
+      type: DatabaseServerConnectActionTypes.ConnectionExpired,
+      payload: { connectionId: 'gone', autoReconnecting: true },
+    })
+
+    expect(next.databaseServerConnections).toEqual(state.databaseServerConnections)
+  })
+})
+
+describe('AutoReconnectFailed', () => {
+  it('stops the silent reconnect and keeps the connection expired', () => {
+    const state = stateOf({
+      databaseServerConnections: [
+        connection({ expired: true, autoReconnecting: true }),
+        connection({ connectedResult: connected({ connectionId: 'c2' }), expired: true, autoReconnecting: true }),
+      ],
+    })
+
+    const next = reduce(state, { type: DatabaseServerConnectActionTypes.AutoReconnectFailed, payload: 'c1' })
+
+    expect(next.databaseServerConnections[0]).toMatchObject({ expired: true, autoReconnecting: false })
+    expect(next.databaseServerConnections[1]).toMatchObject({ expired: true, autoReconnecting: true })
+  })
+})
+
+describe('Reconnected after expiry', () => {
+  it('clears both flags', () => {
+    const state = stateOf({ databaseServerConnections: [connection({ expired: true, autoReconnecting: true })] })
+
+    const next = reduce(state, { type: DatabaseServerConnectActionTypes.Reconnected, payload: connected() })
+
+    expect(next.databaseServerConnections[0]).toMatchObject({ expired: false, autoReconnecting: false })
   })
 })
 

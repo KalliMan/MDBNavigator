@@ -63,6 +63,7 @@ namespace MDBNavigator.Workbench.Application.Queries
             var status = CommandExecutionStatus.Completed;
             string? error = null;
             int? errorOffset = null;
+            string? errorCode = null;
             StatementStarted? current = null;
             // What the server refused, if anything; a mistake in the SQL is not counted.
             ViolationKind? violation = null;
@@ -189,6 +190,11 @@ namespace MDBNavigator.Workbench.Application.Queries
                     errorOffset = _errorDescriber?.OffsetInScript(ex, command.CmdQuery, current);
                 }
                 violation = ToViolation(ex);
+                // The browser offers to reconnect instead of only showing the message.
+                if (ex is NotConnectedException)
+                {
+                    errorCode = NotConnectedException.Code;
+                }
             }
             catch (Exception ex)
             {
@@ -235,7 +241,8 @@ namespace MDBNavigator.Workbench.Application.Queries
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
                 Truncated = stats.Truncated,
                 Error = error,
-                ErrorOffset = errorOffset
+                ErrorOffset = errorOffset,
+                ErrorCode = errorCode
             }, command.SessionId);
         }
 

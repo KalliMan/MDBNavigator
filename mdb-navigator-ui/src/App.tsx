@@ -14,6 +14,8 @@ import VerticalSidebar from "./ui/sidebar/VerticalSidebar";
 import useDatabaseCommandContext from "./contexts/databaseCommand/useDatabaseCommandContext";
 import useCommandBatchResultNotifications from "./common/sharedHooks/useCommandBatchResultNotifications";
 import { ServerType } from "./types/serverTypeOptions";
+import ExpiredConnectionsBanner from "./features/connect/ExpiredConnectionsBanner";
+import { setNotConnectedHandler } from "./services/connectionExpiry";
 
 interface Props {
   // False while another page (sign-in, account) is shown. The workspace then stays mounted but hidden, and its
@@ -34,6 +36,7 @@ function App({ active }: Props) {
     connect,
     connectDemo,
     reconnect,
+    connectionExpired,
     cancelConnectDialog
   } = useDatabaseServerConnectContext();
   const { onBatchCommandResult, onStatementStarted, onStatementFinished, onNotice, onCommandFinished, onHubStatusChanged } = useDatabaseCommandContext();
@@ -56,6 +59,19 @@ function App({ active }: Props) {
     demoConnectStarted.current = true;
     void connectDemo(demoConnectionName).then(() => setDemoConnect('done'));
   }, [isGuest, connectDemo, demoConnectionName]);
+
+  // The API layer and the query tabs report connections the server no longer has; this is where they land. The handler
+  // is registered once and calls the latest connectionExpired through a ref. Registering it again on every render would
+  // leave a gap in each commit (React runs every cleanup before any new effect, and a query tab reports from its own
+  // effect), so a report could find no handler.
+  const connectionExpiredRef = useRef(connectionExpired);
+  useEffect(() => {
+    connectionExpiredRef.current = connectionExpired;
+  });
+  useEffect(() => {
+    setNotConnectedHandler(connectionId => void connectionExpiredRef.current(connectionId));
+    return () => setNotConnectedHandler(null);
+  }, []);
 
   // Without any connection the connect dialog is mandatory; otherwise it can be cancelled.
   const showConnectModal = active && (connectNewDatabaseServer || (!hasConnections && demoConnect !== 'pending'));
@@ -102,6 +118,8 @@ function App({ active }: Props) {
 
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-fg">
         <TopBar tools={<><QueryHistoryButton /><SavedQueriesButton /></>} />
+
+        <ExpiredConnectionsBanner />
         {/* The row is pinned to the available height (minmax(0, 1fr)). An implicit auto row grows to fit a long tree,
             so the sidebar was clipped here instead of scrolling inside NavBar. */}
         <div className="grid min-h-0 flex-1 grid-cols-[max-content_auto] grid-rows-[minmax(0,1fr)] overflow-hidden">
