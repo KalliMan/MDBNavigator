@@ -91,6 +91,10 @@ Generate a key with `openssl rand -base64 32` (PowerShell: `[Convert]::ToBase64S
 
 On an instance with open sign-up, setting the key means the server holds strangers' database passwords. Leave it unset there unless that is intended.
 
+## Query history
+
+The history of runs is kept in the browser only (`localStorage`, one list per signed-in user; `sessionStorage` for a demo guest). The server stores no query text. A list holds at most 200 runs and 2 MB; a run longer than 50,000 characters is not recorded. Anyone who can use the browser profile can read it, as with any site data, so on a shared computer use **Clear history**. Deleting the account clears the list in the browser where the account is deleted; another browser keeps its list until it is cleared there or the site's data is removed.
+
 ## Public demo
 
 `compose.demo.yaml` turns the Compose setup into an instance strangers may use: they run any SQL they like, but only against the bundled sample database, and only to read (`docker compose -f docker-compose.yml -f compose.demo.yaml up -d --build`). Caddy in front gives it HTTPS; how the project's own demo is hosted: [hosting.md](hosting.md).

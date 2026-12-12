@@ -12,6 +12,7 @@ import Notice from "../../ui/common/Notice";
 import TextField from "../../ui/common/TextField";
 import { hasErrors, PASSWORD_MIN_LENGTH, validateAuthFields } from "../auth/authValidation";
 import ProviderLogo from "../auth/ProviderLogo";
+import { clearHistory, historyKey } from "../queryHistory/historyStore";
 
 // The signed-in user's own account: password, sign-in providers, deletion.
 // ?linked= and ?error= come back from linking a provider (a round trip through the provider).
@@ -216,6 +217,13 @@ function DeleteSection({ account }: { account: AccountInfo }) {
     setErrors({});
     try {
       await authApi.deleteAccount(account.hasPassword ? { password: proof } : { email: proof });
+      // The query history is kept in this browser under the account's email; it goes with the account. Other
+      // browsers keep theirs until it is cleared there (docs/security.md says so).
+      try {
+        clearHistory(window.localStorage, historyKey(account.email.toLowerCase()));
+      } catch {
+        // The browser refuses its storage: then there is no history to clear.
+      }
       // A full reload: nothing of the deleted account stays in memory.
       window.location.assign('/login?deleted=1');
     } catch (error) {
