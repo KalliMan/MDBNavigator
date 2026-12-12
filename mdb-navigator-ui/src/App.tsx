@@ -118,7 +118,6 @@ function App({ active }: Props) {
 
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-fg">
         <TopBar tools={<><QueryHistoryButton /><SavedQueriesButton /></>} />
-
         <ExpiredConnectionsBanner />
         {/* The row is pinned to the available height (minmax(0, 1fr)). An implicit auto row grows to fit a long tree,
             so the sidebar was clipped here instead of scrolling inside NavBar. */}

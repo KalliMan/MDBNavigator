@@ -21,6 +21,8 @@ import QueryTargetPicker from "./QueryTargetPicker";
 import SaveQueryDialog from "../savedQueries/SaveQueryDialog";
 import { errorSpan, escapeMarkdown } from "./errorLocation";
 import { parseRunError } from "./runStatus";
+import { getCompletionSchema, invalidateCompletionSchema } from "./completion/completionSchemaCache";
+import { clearEditorTarget, setEditorTarget } from "./completion/editorTargets";
 
 interface Props {
   databaseCommandQuery: DatabaseSQLCommandQuery;
@@ -34,6 +36,9 @@ interface Props {
 // Where a run's text starts in the editor, 1-based as Monaco counts. Run and Ctrl+Enter send the whole editor.
 type StartsAt = { line: number; column: number };
 const WHOLE_EDITOR: StartsAt = { line: 1, column: 1 };
+
+// A run that contains one of these words may change which tables, columns or functions exist.
+const SCHEMA_CHANGING = /\b(create|alter|drop|rename)\b/i;
 
 // How the place the database reported for a failed run looks in the editor (classes in index.css).
 const ERROR_MARK: editor.IModelDecorationOptions = {
@@ -83,6 +88,10 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   const [pendingAnalyze, setPendingAnalyze] = useState<{ text: string; startsAt: StartsAt } | null>(null);
   // The Save dialog is open. It saves the whole editor text, as it is when the button is pressed.
   const [saving, setSaving] = useState(false);
+  // The editor's model URI: autocomplete finds this tab's connection and database by it (see completion/editorTargets).
+  const modelUri = useRef<string | null>(null);
+  // The target of the latest run that may have changed the schema, until that run is over and the names are dropped.
+  const schemaChangeRun = useRef<{ connectionId: string; databaseName: string; seenRunning: boolean } | null>(null);
   // Queries opened with executeImmediately (e.g. "Select Top 100") run once when their tab opens.
   const autoRunDone = useRef(false);
 
@@ -126,6 +135,37 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
     }]);
   }, [editorMounted, source, errorOffset, error]);
 
+  // Tells autocomplete where this editor's tab runs, and starts loading the names so the first list is instant. A tab
+  // of a disconnected server or without a database gets no target: it only completes keywords.
+  const hasDatabase = target.databaseName !== '';
+  useEffect(() => {
+    const uri = modelUri.current;
+    if (!editorMounted || !uri) return;
+    if (isServerConnected && hasDatabase) {
+      setEditorTarget(uri, { connectionId: target.connectionId, databaseName: target.databaseName });
+      // Nobody waits for this, and a failure is not an error: completion falls back to keywords and tries again.
+      getCompletionSchema(target.connectionId, target.databaseName).catch(() => undefined);
+    } else {
+      clearEditorTarget(uri);
+    }
+  }, [editorMounted, isServerConnected, hasDatabase, target.connectionId, target.databaseName]);
+
+  useEffect(() => () => {
+    if (modelUri.current) clearEditorTarget(modelUri.current);
+  }, []);
+
+  // After a run that may have changed the schema is over, the cached names are dropped, so the next list is fresh.
+  useEffect(() => {
+    const run = schemaChangeRun.current;
+    if (!run) return;
+    if (isExecuting) {
+      run.seenRunning = true;
+    } else if (run.seenRunning) {
+      schemaChangeRun.current = null;
+      invalidateCompletionSchema(run.connectionId, run.databaseName);
+    }
+  }, [isExecuting]);
+
   // The Error tab can't call into a disposed editor.
   useEffect(() => () => {
     goToErrorRef.current = null;
@@ -141,6 +181,9 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   function run(cmdQuery: string, plan: PlanMode | null = null, startsAt: StartsAt = WHOLE_EDITOR) {
     const { query, target: where, execute } = latest.current;
     setTargetNote(null);
+    schemaChangeRun.current = SCHEMA_CHANGING.test(cmdQuery)
+      ? { connectionId: where.connectionId, databaseName: where.databaseName, seenRunning: false }
+      : null;
     void execute({ ...query, connectionId: where.connectionId, databaseName: where.databaseName, cmdQuery }, plan, startsAt);
   }
 
@@ -179,6 +222,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
 
   const handleEditorMount: OnMount = (mounted) => {
     editorRef.current = mounted;
+    modelUri.current = mounted.getModel()?.uri.toString() ?? null;
     errorMarks.current = mounted.createDecorationsCollection();
     goToErrorRef.current = () => {
       const range = errorMarks.current?.getRange(0);

@@ -1,5 +1,6 @@
 using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.Schema;
+using MDBNavigator.Workbench.Application.Schema.GetCompletionSchema;
 using MDBNavigator.Workbench.Application.Schema.GetDatabases;
 using MDBNavigator.Workbench.Application.Schema.GetFunctions;
 using MDBNavigator.Workbench.Application.Schema.GetStoredProcedures;
@@ -41,5 +42,10 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> Views(string connectionId, [FromQuery] string database,
             [FromServices] IQueryHandler<GetViewsQuery, ViewDetailsDto> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetViewsQuery(SessionId, connectionId, database), cancellationToken));
+
+        [HttpGet("completion/{connectionId}")]
+        public async Task<IActionResult> Completion(string connectionId, [FromQuery] string database,
+            [FromServices] IQueryHandler<GetCompletionSchemaQuery, CompletionSchemaDto> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetCompletionSchemaQuery(SessionId, connectionId, database), cancellationToken));
     }
 }

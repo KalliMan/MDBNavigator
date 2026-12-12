@@ -14,5 +14,8 @@ namespace MDBNavigator.Providers.Abstractions
         Task<IEnumerable<DbProcedure>> GetFunctions(CancellationToken ct = default);
 
         Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default);
+
+        // Every table, view, column and function name of the database in one answer, for the editor's completion.
+        Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default);
     }
 }

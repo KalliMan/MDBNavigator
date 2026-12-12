@@ -30,7 +30,7 @@ A database client that runs in the browser: connect to a database server, browse
 - **Messages tab.** After the result tabs: for each statement, how many rows it returned or changed and how long it took, and what PostgreSQL said while it ran (`RAISE NOTICE`, warnings), shown as it happens. It opens by itself only when a run has no result and no error, such as an `UPDATE`.
 - Several connections at once, each with a schema tree (databases, schemas, tables with columns and indexes, views, functions, procedures).
 - Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures.
-- SQL editor (Monaco) with PostgreSQL highlighting, one tab per query.
+- SQL editor (Monaco) with PostgreSQL highlighting, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions. Names are quoted where PostgreSQL needs it.
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - **Query history.** Every run is remembered in the browser, never on the server: the last 200 per user, with where and when it ran and how it ended. The History button in the top bar searches them, shows one in full, copies it or opens it in a new tab.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.

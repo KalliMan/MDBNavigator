@@ -8,6 +8,8 @@ import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import PgSQLWorker from 'monaco-sql-languages/esm/languages/pgsql/pgsql.worker?worker';
 import 'monaco-sql-languages/esm/languages/pgsql/pgsql.contribution';
+import { LanguageIdEnum, setupLanguageFeatures } from 'monaco-sql-languages';
+import { completionService } from './completion/completionService';
 // Monaco's own adapter for the old worker options (moduleId, label, createData); its JSON language uses it.
 import { createWebWorker as createLegacyWebWorker } from 'monaco-editor/esm/vs/common/workers.js';
 
@@ -57,6 +59,16 @@ monaco.editor.defineTheme(MONACO_THEMES.dark, {
     'editor.lineHighlightBackground': '#26282b',
     'editor.lineHighlightBorder': '#00000000',
   },
+});
+
+// The pgsql contribution above already set the language's features up with the library's keyword-only completion.
+// Setting them up again replaces that registration (it disposes the old providers first, so no keyword is listed
+// twice) with ours, which adds the connected database's names; the other features are repeated as they were.
+setupLanguageFeatures(LanguageIdEnum.PG, {
+  completionItems: { enable: true, completionService, triggerCharacters: ['.', ' '] },
+  diagnostics: true,
+  references: true,
+  definitions: true,
 });
 
 loader.config({ monaco });

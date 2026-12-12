@@ -106,5 +106,89 @@ WHERE nsp.nspname = @SCHEMA AND rel.relname = @TABLE;";
                 }
             });
         }
+
+        // Caps keep the answer small for a huge database; the editor works with what it gets and the answer says so.
+        private const int MaxCompletionColumns = 50_000;
+        private const int MaxCompletionFunctions = 5_000;
+
+        public async Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
+        {
+            // array_to_string, not a string[]: it needs no Npgsql array mapping through Dapper. chr(31) cannot occur in a schema name that matters here.
+            var searchPathText = await _connection.ExecuteScalarAsync<string?>(PostgresCommands.Command(
+                "select array_to_string(current_schemas(false), chr(31));", ct: ct));
+            var searchPath = string.IsNullOrEmpty(searchPathText) ? new List<string>() : searchPathText.Split('\u001f').ToList();
+
+            // System schemas are left out on purpose: they hold the built-in functions and catalogs, which are noise in a list of one's own names.
+            var schemas = (await _connection.QueryAsync<string>(PostgresCommands.Command(
+                @"select n.nspname
+                  from pg_catalog.pg_namespace n
+                  where n.nspname not in ('pg_catalog', 'information_schema')
+                    and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'
+                  order by n.nspname;", ct: ct))).ToList();
+
+            // One row per column; a relation without columns still gives one row (null column), so it is listed.
+            var rows = (await _connection.QueryAsync<CompletionRow>(PostgresCommands.Command(
+                @"select n.nspname as schema, c.relname as name,
+                         case when c.relkind in ('v', 'm') then 'view' else 'table' end as kind,
+                         a.attname as columnname, pg_catalog.format_type(a.atttypid, a.atttypmod) as datatype
+                  from pg_catalog.pg_class c
+                  join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+                  left join pg_catalog.pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                  where c.relkind in ('r', 'p', 'v', 'm', 'f')
+                    and n.nspname not in ('pg_catalog', 'information_schema')
+                    and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'
+                  order by n.nspname, c.relname, a.attnum
+                  limit @Limit;", new { Limit = MaxCompletionColumns + 1 }, ct))).ToList();
+
+            // DISTINCT: overloads are listed once.
+            var functionRows = (await _connection.QueryAsync<CompletionFunction>(PostgresCommands.Command(
+                @"select distinct n.nspname as schema, p.proname as name,
+                         case when p.prokind = 'p' then 'procedure' else 'function' end as kind
+                  from pg_catalog.pg_proc p
+                  join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+                  where n.nspname not in ('pg_catalog', 'information_schema')
+                    and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'
+                  order by 1, 2
+                  limit @Limit;", new { Limit = MaxCompletionFunctions + 1 }, ct))).ToList();
+
+            var truncated = rows.Count > MaxCompletionColumns || functionRows.Count > MaxCompletionFunctions;
+            if (rows.Count > MaxCompletionColumns) rows.RemoveAt(rows.Count - 1);
+            if (functionRows.Count > MaxCompletionFunctions) functionRows.RemoveAt(functionRows.Count - 1);
+
+            // The rows arrive ordered, so a relation's rows are neighbours.
+            var relations = new List<CompletionRelation>();
+            string? currentSchema = null, currentName = null;
+            List<CompletionColumn>? columns = null;
+            foreach (var row in rows)
+            {
+                if (columns == null || row.Schema != currentSchema || row.Name != currentName)
+                {
+                    columns = new List<CompletionColumn>();
+                    relations.Add(new CompletionRelation { Schema = row.Schema, Name = row.Name, Kind = row.Kind, Columns = columns });
+                    currentSchema = row.Schema;
+                    currentName = row.Name;
+                }
+                if (row.ColumnName != null)
+                    columns.Add(new CompletionColumn { Name = row.ColumnName, DataType = row.DataType ?? "" });
+            }
+
+            return new CompletionSchema
+            {
+                SearchPath = searchPath,
+                Schemas = schemas,
+                Relations = relations,
+                Functions = functionRows,
+                Truncated = truncated
+            };
+        }
+
+        private sealed class CompletionRow
+        {
+            public string Schema { get; set; } = "";
+            public string Name { get; set; } = "";
+            public string Kind { get; set; } = "";
+            public string? ColumnName { get; set; }
+            public string? DataType { get; set; }
+        }
     }
 }

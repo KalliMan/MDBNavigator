@@ -14,10 +14,19 @@ import { captchaHeaders } from './authApi';
 import { SavedConnection, SavedConnectionInput } from '../models/connect/savedConnection';
 import { SavedQuery, SavedQueryInput, SavedQuerySummary } from '../models/savedQuery/savedQuery';
 import { NOT_CONNECTED_CODE, reportNotConnected } from './connectionExpiry';
+import { CompletionSchema } from '../models/schema/completion/completionSchema';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
 axios.defaults.timeout = 60_000;
+
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    // For background requests nobody asked for (autocomplete's names): a failure is rejected without a toast, and
+    // the caller decides what to do. A 401 still ends the session, as for any request.
+    quiet?: boolean;
+  }
+}
 
 axios.interceptors.request.use((config) => {
   if (config.headers) {
@@ -43,6 +52,18 @@ function notConnectedId(data: unknown): string | null {
 axios.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
+    if (error.config?.quiet) {
+      if (error.response?.status === 401) {
+        onUnauthorized?.();
+      }
+      // Quiet means no toast. An expired connection is still reported, so the banner appears when autocomplete is
+      // the first to find out.
+      const quietExpiredId = notConnectedId(error.response?.data);
+      if (quietExpiredId !== null) {
+        reportNotConnected(quietExpiredId);
+      }
+      return Promise.reject(error);
+    }
     if (error.code === AxiosError.ECONNABORTED || error.code === AxiosError.ETIMEDOUT) {
       toast.error("The server did not respond in time.");
       return Promise.reject(error);
@@ -146,6 +167,10 @@ const databaseSchemaApi = {
     requests.get<ProceduresDetails>(`/databaseSchema/functions/${id(connectionId)}`, { database }),
   fetchViews: (connectionId: string, database: string): Promise<ViewDetails> =>
     requests.get<ViewDetails>(`/databaseSchema/views/${id(connectionId)}`, { database }),
+
+  // Quiet: the editor asks for these names in the background, and completion just falls back to keywords on failure.
+  fetchCompletionSchema: (connectionId: string, database: string): Promise<CompletionSchema> =>
+    axios.get<CompletionSchema>(`/databaseSchema/completion/${id(connectionId)}`, { params: { database }, quiet: true }).then(responseBody),
 };
 
 const databaseCommandApi = {

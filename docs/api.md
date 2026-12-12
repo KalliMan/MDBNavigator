@@ -49,6 +49,7 @@ Errors are returned as JSON:
 | `DELETE savedQueries/{id}` | `204`, or `404`. Deleting an account deletes its saved queries. |
 | `GET databaseSchema/{databases\|tables\|storedProcedures\|functions\|views}/{connectionId}` | Schema objects. All except `databases` take `?database=`. |
 | `GET databaseSchema/tableDefinition/{connectionId}?database=&schema=&table=` | Columns, indexes and constraints of a table. |
+| `GET databaseSchema/completion/{connectionId}?database=` | Every name the editor's autocomplete needs, in one answer: `searchPath`, `schemas`, `relations` (tables and views, each with `schema`, `name`, `kind` and its `columns` with `dataType`), `functions` (`schema`, `name`, `kind`: function or procedure) and `truncated`. System schemas (`pg_catalog`, `information_schema`, `pg_toast*`, `pg_temp*`) are left out. Capped at 50,000 columns and 5,000 functions; `truncated` is true when a cap cut the lists. Errors as for `tables`. |
 | `GET databaseCommand/{script}/{connectionId}?database=&schema=&...` | Generated SQL text: `tableRecordsScript`, `createTableScript`, `insertTableScript`, `procedureDefinition`, `viewDefinition`, and so on. Object names are always query parameters, never path segments. |
 | `POST databaseCommand` | Starts a streamed query (see below). |
 | `POST databaseCommand/cancel/{executionId}` | Cancels a run. Returns `204` whether or not the run still exists. |
