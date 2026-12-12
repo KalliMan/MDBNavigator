@@ -7,6 +7,8 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
+import { LuActivity } from "react-icons/lu";
+import useAuth from "../../contexts/auth/useAuth";
 
 interface DatabaseContextMenuProps {
   targetPosition: CoordPosition;
@@ -17,6 +19,7 @@ interface DatabaseContextMenuProps {
     handleNewServerConnection: (node: TreeViewNodeData | undefined) => void;
     handleDisconnect: (node: TreeViewNodeData | undefined) => void;
     handleReconnect: (node: TreeViewNodeData | undefined) => void;
+    handleServerActivity: (node: TreeViewNodeData | undefined) => void;
     handleNewQueryForDatabase: (node: TreeViewNodeData | undefined) => void;
     handleCreateNewTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleCreateTableScript: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -41,6 +44,9 @@ interface DatabaseContextMenuProps {
 
 export default function DatabaseContextMenu({ targetPosition, currentNode, isLoading, handlers }: DatabaseContextMenuProps) {
   const currentNodeType = currentNode?.type as NodeType;
+  // Off for demo guests: they share one database role, so each would see the others' queries (the API refuses too).
+  const { user } = useAuth();
+  const isGuest = !!user?.guest;
 
   return (
     <Menus targetPosition={targetPosition}  id="DatabaseMenu" clickedOutside={handlers.handleCloseContextMenu}>
@@ -60,6 +66,11 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
           <Menus.MenuItem disabled={isLoading} icon={<TbPlugConnected />} onClick={() => handlers.handleReconnect(currentNode)}>
             Reconnect
           </Menus.MenuItem>
+          {!isGuest && (
+            <Menus.MenuItem disabled={isLoading} icon={<LuActivity />} onClick={() => handlers.handleServerActivity(currentNode)}>
+              Server activity
+            </Menus.MenuItem>
+          )}
         </>
       )}
 

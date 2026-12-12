@@ -140,7 +140,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **2.1** EXPLAIN plan viewer | M | The query plan as a tree, with the expensive steps highlighted. Explain (F7) and Explain Analyze (Shift+F7, rolled back), as an indented tree with expensive steps and bad row estimates marked. Plan: [plans/2.1-explain-plan-viewer.md](plans/2.1-explain-plan-viewer.md). |
 | Edit table data in the grid | L | Generates `UPDATE`/`INSERT`/`DELETE` from the primary key, shows a preview, then applies it. |
 | ER diagram | M–L | Built from the foreign keys. |
-| Server activity view | M | Running sessions, cancel or kill a query, locks, table sizes (`pg_stat_activity` and related views). |
+| **2.3** Server activity view | M | Running sessions, cancel or kill a query, locks, table sizes (`pg_stat_activity` and related views). A tab per server (Sessions, Locks, Table sizes); not for demo guests. Plan: [plans/2.3-server-activity.md](plans/2.3-server-activity.md). |
 | AI assistant | M | Plain language to SQL, explain a query. Opt-in, using the user's own API key, because it sends the schema to a third party. |
 | Import CSV into a table | M | |
 | Copy a table between PostgreSQL databases | M | One table, to another server or database, started from a dialog. Rows go server to server with a bulk write, with progress and cancel. No type mapping needed, so it comes before the MS SQL provider. |

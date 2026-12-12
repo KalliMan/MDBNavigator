@@ -91,6 +91,10 @@ Generate a key with `openssl rand -base64 32` (PowerShell: `[Convert]::ToBase64S
 
 On an instance with open sign-up, setting the key means the server holds strangers' database passwords. Leave it unset there unless that is intended.
 
+## Server activity
+
+The activity view reads `pg_stat_activity`, `pg_locks` and table sizes, and can cancel a query or end a session, all as the connection's own database user. The app adds nothing to what that user may see or do: PostgreSQL hides other users' query text from a user without the right to see it and refuses to signal sessions the user may not signal. The app only signals client sessions, never its own request or a background process. In the public demo the view is off (the endpoints answer 403 to a guest): all guests share one database role, so each would see the others' queries. The list refreshes itself only while it is on screen and stops after 15 minutes without use, so an open tab does not keep the connection's cached password alive for ever.
+
 ## Public demo
 
 `compose.demo.yaml` turns the Compose setup into an instance strangers may use: they run any SQL they like, but only against the bundled sample database, and only to read (`docker compose -f docker-compose.yml -f compose.demo.yaml up -d --build`). Caddy in front gives it HTTPS; how the project's own demo is hosted: [hosting.md](hosting.md).

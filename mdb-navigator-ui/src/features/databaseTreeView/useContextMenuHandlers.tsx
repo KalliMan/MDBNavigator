@@ -7,6 +7,8 @@ import { NodeType } from "./NodeType";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
 import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
+import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
+import ServerActivityView from "../serverActivity/ServerActivityView";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -54,6 +56,8 @@ export default function useContextMenuHandlers({
     queryCommandDropProcedureScript,
     queryCommandDropViewScript
   } = useCommandQueryContext();
+
+  const { openWorkspaceView } = useWorkspaceViews();
 
 
   function handleOnNodeClick(node: TreeViewNodeData, e: CoordPosition) {
@@ -125,6 +129,21 @@ export default function useContextMenuHandlers({
     setContextMenuTarget(EmptyPosition);
     if (targetNode) {
       promptReconnectWithSettings(targetNode.id);
+    }
+  }
+
+  // One Activity tab per server; asking again shows the one that is open.
+  function handleServerActivity(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    if (targetNode) {
+      const connectionId = targetNode.id;
+      openWorkspaceView({
+        key: `activity:${connectionId}`,
+        title: 'Activity',
+        connectionId,
+        databaseName: null,
+        content: <ServerActivityView connectionId={connectionId} />,
+      });
     }
   }
 
@@ -373,6 +392,7 @@ export default function useContextMenuHandlers({
     handleNewServerConnection,
     handleDisconnect,
     handleReconnect,
+    handleServerActivity,
     handleNewQueryForDatabase,
     handleSelectTop100Records,
     handleSelectAllRecords,

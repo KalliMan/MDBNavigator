@@ -7,5 +7,6 @@ namespace MDBNavigator.Providers.Abstractions
         ISchemaReader Schema { get; }
         IScriptGenerator Scripts { get; }
         IQueryRunner Queries { get; }
+        IActivityReader Activity { get; }
     }
 }

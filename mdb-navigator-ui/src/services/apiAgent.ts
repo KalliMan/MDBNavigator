@@ -12,6 +12,7 @@ import { ViewDetails } from '../models/schema/view/viewsDetails';
 import { TableDefinitionDetails } from '../models/schema/table/tableDefinitionDetails';
 import { captchaHeaders } from './authApi';
 import { SavedConnection, SavedConnectionInput } from '../models/connect/savedConnection';
+import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } from '../models/activity/serverActivity';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
@@ -155,6 +156,21 @@ const databaseCommandApi = {
     requests.get<string>(`/databaseCommand/insertTableScript/${id(connectionId)}`, { database, schema, table }),
 }
 
+// What a server is doing (2.3). Not for demo guests: the API answers 403. A failed call toasts once through the
+// interceptor; the view then stops refreshing by itself, so the toast isn't repeated every few seconds.
+const serverActivityApi = {
+  sessions: (connectionId: string): Promise<SessionsResult> =>
+    requests.get<SessionsResult>(`/serverActivity/sessions/${id(connectionId)}`),
+  locks: (connectionId: string): Promise<LocksResult> =>
+    requests.get<LocksResult>(`/serverActivity/locks/${id(connectionId)}`),
+  tableSizes: (connectionId: string, database: string): Promise<TableSizesResult> =>
+    requests.get<TableSizesResult>(`/serverActivity/tableSizes/${id(connectionId)}`, { database }),
+  cancel: (connectionId: string, pid: number): Promise<ActivityActionResult> =>
+    requests.post<ActivityActionResult>(`/serverActivity/cancel/${id(connectionId)}`, { pid }),
+  terminate: (connectionId: string, pid: number): Promise<ActivityActionResult> =>
+    requests.post<ActivityActionResult>(`/serverActivity/terminate/${id(connectionId)}`, { pid }),
+};
+
 // A demo guest's connection to the sample database: the server fills in the settings, so the password never reaches
 // the browser.
 const demoApi = {
@@ -166,7 +182,8 @@ const agent = {
   savedConnectionsApi,
   demoApi,
   databaseSchemaApi,
-  databaseCommandApi
+  databaseCommandApi,
+  serverActivityApi
 };
 
 export default agent;
