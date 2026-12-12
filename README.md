@@ -29,7 +29,7 @@ A database client that runs in the browser: connect to a database server, browse
 - Scripts run statement by statement, as in psql. Each result set gets its own tab; a failing statement stops the script and gets an Error tab with its number and line.
 - Several connections at once, each with a schema tree (databases, schemas, tables with columns and indexes, views, functions, procedures).
 - Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures.
-- SQL editor (Monaco) with PostgreSQL highlighting, one tab per query.
+- SQL editor (Monaco) with PostgreSQL highlighting, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions. Names are quoted where PostgreSQL needs it.
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.

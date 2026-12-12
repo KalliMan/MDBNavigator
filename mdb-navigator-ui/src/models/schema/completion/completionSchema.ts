@@ -1,0 +1,31 @@
+// Every name the editor's completion needs for one database (GET /databaseSchema/completion/{connectionId}).
+export interface CompletionColumn {
+  name: string;
+  dataType: string;
+}
+
+export interface CompletionRelation {
+  schema: string;
+  name: string;
+  // Tables include partitioned and foreign tables; views include materialized views.
+  kind: 'table' | 'view';
+  columns: CompletionColumn[];
+}
+
+export interface CompletionFunction {
+  schema: string;
+  name: string;
+  kind: 'function' | 'procedure';
+}
+
+export interface CompletionSchema {
+  connectionId: string;
+  databaseName: string;
+  // The schemas an unqualified name is looked up in, in order.
+  searchPath: string[];
+  schemas: string[];
+  relations: CompletionRelation[];
+  functions: CompletionFunction[];
+  // True when the server cut the lists at its caps.
+  truncated: boolean;
+}
