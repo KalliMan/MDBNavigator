@@ -8,9 +8,31 @@ const GITHUB_URL = 'https://github.com/KalliMan/MDBNavigator';
 
 const FEATURES = [
   { title: 'Streamed results', text: 'The first rows of a million-row result show at once; cancel at any time.' },
-  { title: 'Schema browser', text: 'Databases, tables, views, functions and procedures, with generated scripts.' },
-  { title: 'Editor and grid', text: 'SQL highlighting, one tab per query; sort, filter, copy and export results.' },
+  { title: 'Autocomplete', text: 'The connected database\'s own tables and columns as you type, and a failed statement\'s error marked in place.' },
+  { title: 'ER diagram', text: 'Tables and their foreign keys, laid out automatically; zoom, pan and drag.' },
+  { title: 'Query plans', text: 'Explain and Explain Analyze as a tree, with the expensive steps and bad row estimates marked.' },
+  { title: 'Grid, history, saved queries', text: 'One tab per result set with sort, filter and export; every run remembered; queries saved by name.' },
   { title: 'Open source', text: 'ASP.NET Core, React and PostgreSQL, under the Apache 2.0 licence.' },
+];
+
+// Taken as a demo guest on the sample database, so they show what a visitor gets (and no one's own servers or
+// email). width/height are the files' pixel sizes (2x screenshots); they reserve the space before the image loads.
+const SHOWCASE = [
+  {
+    src: '/start/diagram.png', width: 1852, height: 1056, maxWidth: '',
+    alt: 'The ER diagram of the sample database: tables with their columns, foreign keys as lines',
+    caption: 'The ER diagram, built from the foreign keys.',
+  },
+  {
+    src: '/start/plan.png', width: 2492, height: 620, maxWidth: '',
+    alt: 'An Explain Analyze plan as a tree, with rows estimated and actual and each step\'s share of the time',
+    caption: 'Explain Analyze: where the time goes, and where the row estimates were off.',
+  },
+  {
+    src: '/start/autocomplete.png', width: 1470, height: 640, maxWidth: 'max-w-xl',
+    alt: 'Autocomplete listing the columns of the film table after "f."',
+    caption: 'Autocomplete with the database\'s own tables and columns.',
+  },
 ];
 
 // "/" for anyone who isn't signed in, when the demo is on (see Root): what MDBNavigator is, for visitors who won't sign
@@ -72,15 +94,15 @@ export default function StartPage() {
           ) : (
             <img
               src="/start/app.png"
-              alt="MDBNavigator with a query and its streamed result"
-              width={2556}
-              height={1228}
+              alt="MDBNavigator with the sample database's tables, a query and its result"
+              width={2560}
+              height={1280}
               className="h-auto w-full rounded-md border border-line"
             />
           )}
         </section>
 
-        <section className="grid gap-6 sm:grid-cols-2">
+        <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(feature => (
             <div key={feature.title}>
               <h2 className="font-semibold">{feature.title}</h2>
@@ -89,16 +111,19 @@ export default function StartPage() {
           ))}
         </section>
 
-        <figure className="grid justify-items-center gap-2">
-          <img
-            src="/start/connection.png"
-            alt="The saved connections dialog"
-            width={807}
-            height={565}
-            className="h-auto w-full max-w-xl rounded-md border border-line"
-          />
-          <figcaption className="text-sm text-fg-muted">Saved connections, with passwords kept on the server.</figcaption>
-        </figure>
+        {SHOWCASE.map(shot => (
+          <figure key={shot.src} className="grid justify-items-center gap-2">
+            <img
+              src={shot.src}
+              alt={shot.alt}
+              width={shot.width}
+              height={shot.height}
+              loading="lazy"
+              className={`h-auto w-full rounded-md border border-line ${shot.maxWidth}`}
+            />
+            <figcaption className="text-sm text-fg-muted">{shot.caption}</figcaption>
+          </figure>
+        ))}
       </main>
 
       <footer className="mx-auto w-full max-w-5xl px-4 pb-8 text-center text-sm text-fg-muted">

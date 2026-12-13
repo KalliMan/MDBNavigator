@@ -10,16 +10,30 @@ A database client that runs in the browser: connect to a database server, browse
 
 ## Screenshots
 
-### Application view
+Taken in the live demo, on the sample database. The same images are on the demo's start page (`mdb-navigator-ui/public/start`).
+
+### A query and its result
 
 <p align="center">
-  <img width="2556" height="1228" alt="Application view" src="https://github.com/user-attachments/assets/19403bbf-c538-4aa2-8cfe-d26d84f1ab67" />
+  <img width="1280" alt="The sample database's tables, a query and its result" src="mdb-navigator-ui/public/start/app.png" />
 </p>
 
-### Connection view
+### ER diagram
 
 <p align="center">
-  <img width="807" height="565" alt="Connection view" src="https://github.com/user-attachments/assets/32adf021-a4a4-4273-87d1-285ed8baa335" />
+  <img width="926" alt="The ER diagram of the sample database" src="mdb-navigator-ui/public/start/diagram.png" />
+</p>
+
+### Query plan
+
+<p align="center">
+  <img width="1246" alt="An Explain Analyze plan as a tree" src="mdb-navigator-ui/public/start/plan.png" />
+</p>
+
+### Autocomplete
+
+<p align="center">
+  <img width="735" alt="Autocomplete listing a table's columns" src="mdb-navigator-ui/public/start/autocomplete.png" />
 </p>
 
 ## Features
