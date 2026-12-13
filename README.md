@@ -271,6 +271,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
+- How this project is built with AI (Claude Code, one model planning and another building, and the checks every step passes): [docs/how-it-was-built.md](docs/how-it-was-built.md). The rules the AI works by are in [CLAUDE.md](CLAUDE.md), and the plans in [docs/plans](docs/plans).
 
 ## Repository layout
 

@@ -1,0 +1,68 @@
+# MDBNavigator: notes for Claude Code
+
+What the project is, its layout and settings: [README.md](README.md). Endpoints and the streaming contract: [docs/api.md](docs/api.md). Guardrails, rate limits, CAPTCHA, headers, remembered passwords: [docs/security.md](docs/security.md). What's planned: [docs/ROADMAP.md](docs/ROADMAP.md). Running the public demo on a server: [docs/hosting.md](docs/hosting.md). Sign-in design: [docs/specs/authentication.md](docs/specs/authentication.md).
+
+## Working rules
+
+- **Never commit or push.** The owner commits. After each step, give a short summary, what was verified, and a commit message.
+- **Discuss bigger changes first:** options, a recommendation, a short plan. That includes anything that changes how the app is deployed or configured. Small fixes can go straight in.
+- Explain the *why* of non-obvious changes, in code comments and in the summary.
+- Keep README.md, `docs/api.md`, `docs/security.md` and the spec in step with behavior changes, in the same change.
+
+## Plans (Opus plans, Sonnet implements)
+
+To keep cost down without lowering quality, bigger steps are planned by a stronger model (Opus) and built by a cheaper one (Sonnet), usually in a fresh session. The plan makes every design decision, so the implementer never has to.
+
+- Save approved plans to `docs/plans/<step>-<topic>.md` (e.g. `0.2d-security-headers.md`).
+- Plan sections, in order:
+  1. **Goal**: one or two sentences, plus the roadmap step, and the README/spec sections it changes.
+  2. **Decisions**: choices already made with the owner, and why.
+  3. **Files**: every file to create, change or delete, by path, grouped backend / frontend / docs, in implementation order.
+  4. **Patterns to copy**: an existing file to mirror for each new kind of file.
+  5. **Contracts**: exact signatures, settings, routes and status codes, header values, migration names, doc text to add.
+  6. **Edge cases & don'ts**: error cases, and things that look tempting but break the rules here.
+  7. **Steps**: small numbered steps, each ending in a buildable state.
+  8. **Verification**: exact commands and what output proves it works, following "Building and checking" below.
+- Implementer: follow the plan. If something is missing, wrong, or would force a design decision, **stop and ask** instead of improvising. Finish with the usual summary, what was verified, and a commit message; never commit.
+
+## Building and checking
+
+- **The API is usually running from Visual Studio, which locks `bin/`.** Build into a scratch folder: `dotnet build src/MDBNavigator.API/MDBNavigator.API.csproj -o <scratch>/build`, and run the DLL from there on another port (e.g. `ASPNETCORE_URLS=http://localhost:5199`).
+- **Backend tests:** `dotnet test tests/MDBNavigator.Providers.PostgreSQL.Tests -o <scratch>/tests` (xUnit). `-o` for the same reason as the build.
+- **API smoke tests:** `dotnet test tests/MDBNavigator.API.Tests -o <scratch>/api-tests` (xUnit, needs Docker running). They start their own PostgreSQL container and a temporary SQLite file; they never use the owner's PostgreSQL or `src/MDBNavigator.API/data`. They must pass unchanged after every step of 0.7.
+- **Architecture tests:** `dotnet test tests/MDBNavigator.Architecture.Tests -o <scratch>/arch-tests`. A new project or project reference must be added to the table in `ProjectReferenceTests.cs`, on purpose.
+- **EF Core migrations:** three contexts share the SQLite file, so every command names one with `--context`. They need a build of the API; while VS runs it, generate them in a copy of the source and copy the files back. From `src/MDBNavigator.API`:
+  accounts: `dotnet ef migrations add <Name> --context AccountsDbContext --project ../Modules/Accounts/MDBNavigator.Accounts --startup-project . --output-dir Persistence/Migrations/Sqlite`
+  connections: `dotnet ef migrations add <Name> --context ConnectionsDbContext --project ../Modules/Connections/MDBNavigator.Connections.Infrastructure --startup-project . --output-dir Persistence/Migrations`
+  workbench: `dotnet ef migrations add <Name> --context WorkbenchDbContext --project ../Modules/Workbench/MDBNavigator.Workbench.Infrastructure --startup-project . --output-dir Persistence/Migrations`
+- **UI:** `npm run check` (type check plus lint with zero warnings), `npm test` (unit tests) and `npm run build` in `mdb-navigator-ui` before every commit.
+- **Docker image:** `docker build -t mdbnavigator:local .` from the repository root (UI and API in one image, port 8080, data in `/app/data`). Test runs use a throwaway volume and another host port, never `src/MDBNavigator.API/data`.
+- **Compose:** `docker compose up --build` starts the app (port 8080, this machine only) and `sample-db` (Pagila plus `demo.measurements`, a million rows). For a test run use another project name and port (`docker compose -p <name>` with `MDBNAV_PORT`), and `down -v` afterwards. A third `-f` file in the scratch folder that only sets other `image:` names keeps the test build from replacing the owner's `mdbnavigator:local` images.
+- **Demo Compose:** `docker compose -p <name> -f docker-compose.yml -f compose.demo.yaml up -d --build` is the public demo's setup: `demo_reader` only, run limits, the database on an internal network, Caddy in front on ports 80 and 443. A test run sets `MDBNAV_PORT`, `MDBNAV_HTTP_PORT`, `MDBNAV_HTTPS_PORT` and `MDBNAV_PROXY_SUBNET` to free values, passes its own `--env-file`, and uses test names (e.g. `MDBNAV_DOMAIN=demo.example.test`, `MDBNAV_REDIRECT_DOMAINS="example.test www.example.test"`, reached with `curl --resolve`) with a copy of the real Caddyfile that adds `local_certs` to its global block, mounted over `/etc/caddy/Caddyfile` (an import can't work: global options must come first). See `docs/plans/0.5c-hosting.md`, Verification and "Changed after building". `down -v` afterwards.
+- **CI:** `.github/workflows/ci.yml` runs the Release build, all backend tests, the UI's check, tests and build, and builds and starts the Docker images, on every push to `master` and every pull request. Keep it in step when a build or test command changes.
+- **Accessibility scan:** `tools/a11y-scan` (axe-core plus keyboard checks) against the start-video stack: see its README. CI runs it in the image job; it must report no violations.
+- **Verify like the owner runs it:** Visual Studio's `https` profile (port 3001, HTTP 3002, Development, `ASPNETCORE_HTTPS_PORT` set), with the Vite dev server on 3000 proxying to 3002. A test run that differs from this can hide bugs.
+
+## Databases
+
+- **The owner's PostgreSQL is read-only for checks.** Connecting, listing and `select` are fine; never change data or schema. Credentials are in the UI's local, git-ignored `.env.development.local`, never in a tracked file.
+- The app's own database is SQLite: `src/MDBNavigator.API/data/mdbnavigator.db` (git-ignored). Use a throwaway copy or path for tests.
+
+## Backend structure
+
+- **Modules** in `src/Modules/{Accounts,Connections,Workbench}`. Connections and Workbench have `.Core` (`Domain/`, `Application/<use case>/`) and `.Infrastructure`; Connections also has `.Contracts`. Accounts is one project (Identity wiring). Workbench.Infrastructure has its own `WorkbenchDbContext` (table `saved_queries`), as Connections.Infrastructure has `ConnectionsDbContext`.
+- Inside a module: Infrastructure → Core → Contracts → SharedKernel. Core names no ASP.NET Core, EF Core, SignalR or `IServiceProvider`.
+- **Between modules only `.Contracts`** (Workbench → Connections.Contracts). Nothing references Accounts. Never reach into another module's Core, Infrastructure or tables.
+- Providers (`src/Providers`) reference only `Providers.Abstractions`.
+- Each module registers itself (`AddConnectionsModule`, `AddWorkbenchModule`, `AddAppDatabase` + `AddAccounts`); `Program.cs` calls them and `AddHandlerDecorators()` once.
+- Something every module needs goes into `src/Shared/MDBNavigator.SharedKernel`; something no module owns (rate limits, CAPTCHA, headers) stays in the API.
+
+## Conventions
+
+- **Licences:** permissive dependencies only (MIT, Apache-2.0, BSD, PostgreSQL), no commercial tiers. One exception, decided 2026-12-13: axe-core (MPL-2.0) as a development tool only, never bundled into the app or its image: in `tools/a11y-scan`, and as the dependency of the UI's dev dependency `eslint-plugin-jsx-a11y`. react-router stays on 7 until React is at 19.2.7 or later.
+- **Gatehouse.Accounts** (the owner's [NuGet package](https://www.nuget.org/packages/Gatehouse.Accounts), source in a separate repository, checked out next to this one as `../Gatehouse`, read only from here) does provider sign-in and sends Identity's account emails. If it is wrong or missing something, stop and say so: a fix is a new package version, never a local copy or a workaround.
+- **No MediatR:** a use case is a command or query with one handler (`ICommandHandler`, `IQueryHandler` from `MDBNavigator.SharedKernel`). Controllers take the handler as a `[FromServices]` action parameter; there is no dispatcher. Logging and validation are decorators, added once in `Program.cs`.
+- **Values kept in sync across server and UI:** `JsonCellValue.cs` ↔ `cellValue.ts`, `DbTypeCategory.cs` ↔ `dbTypeCategory.ts`, `PasswordMinLength` ↔ `PASSWORD_MIN_LENGTH`, `SavedConnectionLimits.cs` ↔ `savedConnectionLimits.ts` (`MaxPerUser`, `NameMaxLength`), `SavedQueryLimits.cs` ↔ `savedQueryLimits.ts` (`NameMaxLength`, `TextMaxLength`), `TableDataLimits.cs` ↔ `tableDataLimits.ts` (`MaxRows`, `MaxChanges`, `MaxValueChars`, `MaxFilterLength`), `TableCopyLimits.cs` ↔ `tableCopyLimits.ts` (`NameMaxLength`), and `DemoTerms.Version` ↔ `DEMO_TERMS_VERSION` (`demoTermsVersion.ts`; change both with the terms text in `DemoTerms.tsx`).
+- Match the surrounding code: block-scoped namespaces and constructor fields in the C# projects, comments that explain why, plain English.
+- No personal data in logs (no emails), no secrets in `appsettings*.json` (use user secrets or environment variables).
+- **Packages and warnings:** NuGet versions only in `Directory.Packages.props`; a `.csproj` has `<PackageReference Include="X" />` without a version. A Release build treats warnings as errors.
