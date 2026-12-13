@@ -96,6 +96,7 @@ namespace MDBNavigator.API.Middleware
             CaptchaRequiredException => ((int)HttpStatusCode.PreconditionRequired, ex.Message),
             DbException => ((int)HttpStatusCode.BadRequest, errorDescriber?.Describe(ex) ?? ex.Message),
             ValidationException
+                or InvalidScriptException
                 or NotConnectedException
                 or ConnectionFailedException
                 or ConnectionNotAllowedException

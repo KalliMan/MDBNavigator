@@ -7,7 +7,7 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuNetwork } from "react-icons/lu";
+import { LuActivity, LuNetwork, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 
 interface DatabaseContextMenuProps {
@@ -29,6 +29,7 @@ interface DatabaseContextMenuProps {
     handleRefreshTables: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleSelectTop100Records: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleSelectAllRecords: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleEditTableData: (node: TreeViewNodeData | undefined) => void;
     handleDropTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshProcedures: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshFunctions: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -111,6 +112,12 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
           <Menus.MenuItem disabled={isLoading} icon={<PiRows />} onClick={() => handlers.handleSelectAllRecords(currentNode)}>
             Select All Records
           </Menus.MenuItem>
+          {/* Off for demo guests, as Server activity is: the API refuses too, and the demo's database role can't write. */}
+          {!isGuest && (
+            <Menus.MenuItem disabled={isLoading} icon={<LuTableProperties />} onClick={() => handlers.handleEditTableData(currentNode)}>
+              Edit Data
+            </Menus.MenuItem>
+          )}
 
           <Menus.MenuItemSeparator />
           <Menus.MenuItem disabled={isLoading} icon={<TbTablePlus />} onClick={() => handlers.handleCreateTableScript(currentNode)}>

@@ -99,6 +99,10 @@ The history of runs is kept in the browser only (`localStorage`, one list per si
 
 The activity view reads `pg_stat_activity`, `pg_locks` and table sizes, and can cancel a query or end a session, all as the connection's own database user. The app adds nothing to what that user may see or do: PostgreSQL hides other users' query text from a user without the right to see it and refuses to signal sessions the user may not signal. The app only signals client sessions, never its own request or a background process, and it names its own connections `MDBNavigator` (`application_name`) so a DBA can tell them from others. In the public demo the view is off (the endpoints answer 403 to a guest): all guests share one database role, so each would see the others' queries. The list refreshes itself only while it is on screen and stops after 15 minutes without use, so an open tab does not keep the connection's cached password alive for ever.
 
+## Editing table data
+
+The Edit Data tab changes rows as the connection's own database user; the database decides what is allowed. Values are sent to the server as parameters and converted by PostgreSQL to each column's type, never written into the SQL text, and table and column names come from the database's own catalog and are quoted. All changes of one apply run in one transaction: if one fails, or an update or delete no longer finds its row as it was loaded, nothing is written. The optional filter is the user's own SQL condition, as in a query tab; it runs in a read-only transaction with a 60-second statement timeout. Rows and values are not logged. In the public demo the tab is off (the endpoints answer 403 to a guest): the demo's database user can't write anyway.
+
 ## Public demo
 
 `compose.demo.yaml` turns the Compose setup into an instance strangers may use: they run any SQL they like, but only against the bundled sample database, and only to read (`docker compose -f docker-compose.yml -f compose.demo.yaml up -d --build`). Caddy in front gives it HTTPS; how the project's own demo is hosted: [hosting.md](hosting.md).

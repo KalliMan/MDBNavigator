@@ -5,7 +5,7 @@ using System.Net.Sockets;
 
 namespace MDBNavigator.Providers.PostgreSQL
 {
-    // Owns the connection. The four parts share it.
+    // Owns the connection. The five parts share it.
     public sealed class PostgresClient : IDatabaseClient
     {
         // Sent to the server with every connection, so a DBA (and this app's own activity view) can tell its sessions from others.
@@ -20,6 +20,7 @@ namespace MDBNavigator.Providers.PostgreSQL
             Scripts = new PostgresScriptGenerator(connection);
             Queries = new PostgresQueryRunner(connection);
             Activity = new PostgresActivityReader(connection);
+            TableData = new PostgresTableEditor(connection);
         }
 
         public string DataSource => _connection.DataSource;
@@ -27,6 +28,7 @@ namespace MDBNavigator.Providers.PostgreSQL
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }
         public IActivityReader Activity { get; }
+        public ITableEditor TableData { get; }
 
         // The addresses come from IConnectionGuard; settings.ServerName is never handed to Npgsql (see IDatabaseProvider).
         internal static async Task<PostgresClient> OpenAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName, CancellationToken ct)

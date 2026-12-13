@@ -22,6 +22,9 @@ export interface WorkspaceViewsContextValue {
   lastOpened: { id: string; seq: number } | null;
   openWorkspaceView: (view: WorkspaceViewInput) => void;
   closeWorkspaceView: (id: string) => void;
+  // Keys of views with changes that closing would lose. MainBar asks before closing one.
+  dirtyKeys: ReadonlySet<string>;
+  setViewDirty: (key: string, dirty: boolean) => void;
 }
 
 export const WorkspaceViewsContext = createContext<WorkspaceViewsContextValue | null>(null);

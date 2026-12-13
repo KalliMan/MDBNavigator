@@ -10,6 +10,8 @@ import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useD
 import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
 import ErDiagramView from "../erDiagram/ErDiagramView";
 import ServerActivityView from "../serverActivity/ServerActivityView";
+import TableDataView from "../tableData/TableDataView";
+import { tableDataViewKey } from "../tableData/tableDataViewKey";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -188,6 +190,30 @@ export default function useContextMenuHandlers({
   async function handleSelectAllRecords(targetNode: TreeViewNodeData | undefined) {
     setContextMenuTarget(EmptyPosition);
     await selectTopNRecords(targetNode, -1);
+  }
+
+  // Edit Data is a tab of its own (a workspace view), one per table; asking again shows the tab that is open.
+  function handleEditTableData(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+
+    if (!targetNode) {
+      return;
+    }
+
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      const connectionId = nodes.serverNode.id;
+      const databaseName = nodes.databaseNode.nodeName;
+      const schema = targetNode.metaData || "";
+      const table = targetNode.nodeName;
+      openWorkspaceView({
+        key: tableDataViewKey(connectionId, databaseName, schema, table),
+        title: `Edit · ${table}`,
+        connectionId,
+        databaseName,
+        content: <TableDataView connectionId={connectionId} databaseName={databaseName} schema={schema} table={table} />,
+      });
+    }
   }
 
   async function selectTopNRecords(targetNode: TreeViewNodeData | undefined, recordsNumber: number) {
@@ -418,6 +444,7 @@ export default function useContextMenuHandlers({
     handleShowDiagram,
     handleSelectTop100Records,
     handleSelectAllRecords,
+    handleEditTableData,
     handleNewQueryForTables,
     handleQueryProcedureDefinition,
     handleQueryCreateStoredProcedureScript,

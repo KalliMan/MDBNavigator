@@ -12,6 +12,7 @@ import useWorkspaceViews from '../contexts/workspaceViews/useWorkspaceViews';
 import { WorkspaceView } from '../contexts/workspaceViews/WorkspaceViewsContext';
 import { QueryTarget } from '../models/databaseCommand/query/queryTarget';
 import { queryTargetFor } from '../features/databaseCommand/queryTargets';
+import DiscardChangesConfirm from './DiscardChangesConfirm';
 
 interface TabData {
   id: string;
@@ -32,7 +33,7 @@ function Mainbar() {
   const { databaseCommandQueries } = useCommandQueryContext();
   const { commands, removeDatabaseSQLCommand } = useDatabaseCommandContext();
   const { databaseServerConnections } = useDatabaseServerConnectContext();
-  const { views, lastOpened, closeWorkspaceView } = useWorkspaceViews();
+  const { views, lastOpened, closeWorkspaceView, dirtyKeys } = useWorkspaceViews();
 
   const [tabsData, setTabsData] = useState<TabData[]>([]);
   // Single source of truth for the active tab (Tabs is controlled).
@@ -40,6 +41,8 @@ function Mainbar() {
   const processedQueryIds = useRef<Set<string>>(new Set());
   // Keeps tab numbers unique even after tabs are closed.
   const tabCounter = useRef(0);
+  // The view tab the user asked to close while it has changes that closing would lose; waiting for their answer.
+  const [closeAsk, setCloseAsk] = useState<string | null>(null);
 
   // Every new query in the CommandQuery context opens a new tab and activates it.
   useEffect(() => {
@@ -108,6 +111,16 @@ function Mainbar() {
     setTabsData(prev => prev.map(t => (t.id === tabId ? { ...t, target } : t)));
   }
 
+  // The close button, the Delete key. A view with unsaved changes asks first.
+  function requestCloseTab(id: string): void {
+    const view = views.find(v => v.id === id);
+    if (view && dirtyKeys.has(view.key)) {
+      setCloseAsk(id);
+      return;
+    }
+    handleCloseTab(id);
+  }
+
   function handleCloseTab (id: string): void {
     const index = strip.findIndex(t => t.id === id);
     if (index === -1) {
@@ -172,11 +185,22 @@ function Mainbar() {
       {strip.length > 0 ? (
         <Tabs activeId={activeId}
           onSetActiveTab={setActiveTabId}
-          onClose={(id) => handleCloseTab(id)} >
+          onClose={requestCloseTab} >
           {strip.map(t => (t.kind === 'query' ? renderQueryTab(t.tab) : renderViewTab(t.view)))}
         </Tabs>
       ) : (
         <NoQueryOpen />
+      )}
+      {closeAsk && (
+        <DiscardChangesConfirm
+          text="Close this tab? Its changes have not been saved."
+          confirmLabel="Close tab"
+          onConfirm={() => {
+            handleCloseTab(closeAsk);
+            setCloseAsk(null);
+          }}
+          onClose={() => setCloseAsk(null)}
+        />
       )}
     </div>
   );

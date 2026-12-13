@@ -17,6 +17,7 @@ import { SavedQuery, SavedQueryInput, SavedQuerySummary } from '../models/savedQ
 import { NOT_CONNECTED_CODE, reportNotConnected } from './connectionExpiry';
 import { CompletionSchema } from '../models/schema/completion/completionSchema';
 import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } from '../models/activity/serverActivity';
+import type { ApplyResult, TableChange, TableData } from '../models/tableData/tableData';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
@@ -227,6 +228,18 @@ const serverActivityApi = {
     requests.post<ActivityActionResult>(`/serverActivity/terminate/${id(connectionId)}`, { pid }),
 };
 
+// Edit Data (2.4): a table's rows, the statements of a set of changes, and applying them. Not for demo guests: the API
+// answers 403. POSTs, so a filter's text and the values never appear in a URL.
+const tableDataApi = {
+  rows: (connectionId: string, database: string, schema: string, table: string, filter: string): Promise<TableData> =>
+    requests.post<TableData>(`/tableData/rows/${id(connectionId)}`, { database, schema, table, filter }),
+  script: (connectionId: string, database: string, schema: string, table: string, changes: TableChange[]): Promise<{ script: string }> =>
+    requests.post<{ script: string }>(`/tableData/script/${id(connectionId)}`, { database, schema, table, changes }),
+  // 200 also when a change failed (applied is false): the caller shows which one.
+  apply: (connectionId: string, database: string, schema: string, table: string, changes: TableChange[]): Promise<ApplyResult> =>
+    requests.post<ApplyResult>(`/tableData/apply/${id(connectionId)}`, { database, schema, table, changes }),
+};
+
 // A demo guest's connection to the sample database: the server fills in the settings, so the password never reaches
 // the browser.
 const demoApi = {
@@ -242,7 +255,8 @@ const agent = {
   demoApi,
   databaseSchemaApi,
   databaseCommandApi,
-  serverActivityApi
+  serverActivityApi,
+  tableDataApi
 };
 
 export default agent;
