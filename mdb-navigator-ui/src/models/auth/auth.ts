@@ -16,6 +16,8 @@ export interface AuthSettings {
   rememberPasswords: boolean;
   // The public demo (Demo:Enabled); null when it is off.
   demo: DemoSettings | null;
+  // The AI assistant (Assistant:Providers); null when it is off. providers: where the user's text is sent, in order.
+  assistant: { providers: string[] } | null;
 }
 
 export interface DemoSettings {

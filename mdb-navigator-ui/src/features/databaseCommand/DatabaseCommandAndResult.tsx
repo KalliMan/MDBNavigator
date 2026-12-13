@@ -12,6 +12,7 @@ import { SelectionSize } from '../../ui/dataGrid/selection';
 import { activeResultTabId, executingLabel } from './runStatus';
 import useRecordRun from '../queryHistory/useRecordRun';
 import { NOT_CONNECTED_CODE, reportNotConnected } from '../../services/connectionExpiry';
+import useAuth from '../../contexts/auth/useAuth';
 
 interface Props {
   databaseCommandQuery: DatabaseSQLCommandQuery;
@@ -26,6 +27,9 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
 
   // Set by the editor once it is mounted: puts the cursor on the failed run's mark. The Error tab's button calls it.
   const goToErrorRef = useRef<(() => void) | null>(null);
+  // The same for the Error tab's "Suggest a fix": the editor opens the AI assistant for the failed run.
+  const suggestFixRef = useRef<(() => void) | null>(null);
+  const { settings } = useAuth();
 
   // The tab of the result strip the user clicked last, and the run it was clicked in; null until then. A tab picked in
   // an earlier run counts for nothing: result and Error tabs of that run are gone, but the Messages tab has the same id
@@ -84,7 +88,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
     <div className="flex h-full flex-col">
       <HorisontalSidebar>
         <div className="h-full">
-          <DatabaseCommand databaseCommandQuery={databaseCommandQuery} target={target} onTargetChange={onTargetChange} goToErrorRef={goToErrorRef} />
+          <DatabaseCommand databaseCommandQuery={databaseCommandQuery} target={target} onTargetChange={onTargetChange} goToErrorRef={goToErrorRef} suggestFixRef={suggestFixRef} />
         </div>
       </HorisontalSidebar>
       {/* min-h-0: the result grid scrolls itself instead of growing the page */}
@@ -96,6 +100,8 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
           onSelectionChange={handleSelectionChange}
           executingLabel={runningLabel}
           onGoToError={() => goToErrorRef.current?.()}
+          // Only when the assistant is set up, and the failed run's text is known (a failed start has none).
+          onSuggestFix={settings?.assistant && command?.source ? () => suggestFixRef.current?.() : undefined}
         />
       </div>
       <DatabaseCommandStatusBar 

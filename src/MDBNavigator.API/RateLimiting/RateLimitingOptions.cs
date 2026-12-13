@@ -13,5 +13,8 @@ namespace MDBNavigator.API.RateLimiting
 
         // Query runs started per minute.
         public int QueriesPerMinute { get; set; } = 60;
+
+        // AI assistant requests per minute (each one uses the free daily allowance of an AI service).
+        public int AssistantRequestsPerMinute { get; set; } = 6;
     }
 }

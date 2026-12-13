@@ -23,6 +23,10 @@ export default function DemoTerms({ contactEmail, agreed, error, onChange }: Pro
           Your name and email are kept for 90 days after your last visit, then deleted. To have them deleted sooner,
           write to <a href={`mailto:${contactEmail}`} className="font-medium text-accent-strong hover:underline">{contactEmail}</a>.
         </p>
+        <p className="mt-1">
+          If you use the AI assistant, what you type into it, the SQL you send it and the sample database&apos;s table
+          and column names go to the AI service it names.
+        </p>
       </div>
       <Checkbox checked={agreed} onChange={onChange}>
         <span className="text-sm text-fg">I agree to the demo terms</span>

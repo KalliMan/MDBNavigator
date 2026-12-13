@@ -31,7 +31,7 @@ The server opens database connections itself, so on an instance where strangers 
 The server opens database connections and runs queries for its users, so without limits one user could use it to guess database passwords, scan hosts and ports, or keep every query worker busy. A refused request gets `429` with a message and, where the wait is known, a `Retry-After` header. Every `RateLimiting` value can be set to `0` to switch that limit off.
 
 - **Per user:** the limits count per signed-in user, so people behind one shared address (an office, a VPN) don't share them. Sign-in requests count per IP address, since there is no user yet. With `Auth:Mode = None` there is no user either, and the address stands in. Behind a reverse proxy, set `ReverseProxy:TrustedNetworks`, or every visitor counts as the proxy's one address.
-- **Requests per minute:** connects, query runs and sign-in requests, in fixed one-minute windows.
+- **Requests per minute:** connects, query runs, AI assistant requests and sign-in requests, in fixed one-minute windows.
 - **Running queries:** the `QueryExecution:MaxConcurrentQueries` workers are shared by everyone, so one user may have only `MaxRunningQueriesPerUser` runs going at once. Runs still waiting in the queue count too, otherwise the queue itself could be filled.
 - **Failed connects:** after `FailedConnectsBeforeWait` failures within `FailedConnectWaitMinutes`, connects are refused for `FailedConnectWaitMinutes`, without trying the connection. Every failure counts, including a host the guardrails refuse. A successful connect doesn't reset the count, or a script could connect to a database of its own between guesses.
 - The counts are kept in memory, per server instance, and start over on a restart. That is enough for one instance; several instances behind a load balancer would need a shared store.
@@ -106,6 +106,16 @@ The Edit Data tab changes rows as the connection's own database user; the databa
 ## Copying tables
 
 Copy Table runs as the two connections' own database users: the source user must be able to read the table, the target user to create it or insert into it. Rows go from one server to the other through the API with PostgreSQL's `COPY`, as text, and are not stored or logged. Table and column names come from the catalogs and are quoted; types and default expressions are copied as the source's catalog writes them, so the target database decides whether it accepts them. On the target everything runs in one transaction, so a failed or stopped copy writes nothing. A copy counts against the per-user limit of running queries. In the public demo it is off (the endpoints answer 403 to a guest): the demo's database user can't write anyway.
+
+## AI assistant
+
+The assistant in the query bar (Write SQL, Explain, Fix) is off unless `Assistant:Providers` names at least one AI service. It sends that service the user's own text (the request, the SQL, the PostgreSQL error) and the **names and types** of the database's tables, views and columns, cut to `Assistant:MaxSchemaChars`. Never rows, results, function bodies or passwords. The schema comes from the same read the editor's autocomplete uses, as the connection's own database user, so it holds only what that user may see.
+
+- **To whom:** the services in `Assistant:Providers`, tried in order; the dialog names them, and the demo terms say that text goes to them. The planned setup is Cloudflare Workers AI first and Groq second, both running `gpt-oss-120b`; both state that they don't train on API data, which is why they were chosen. Any service with an OpenAI-compatible chat API fits.
+- **Keys are secrets** (user secrets or environment variables), the server's own: users never bring or see one. A service's address (Cloudflare's contains the account id), the prompt, the answer and an error body are never logged; a failed service is logged by name and reason only.
+- **Answers are never run.** They only go into the editor, where the user reads them first. Text in a table name that tries to steer the model can at worst produce SQL the user sees before anything happens.
+- **Limits:** per minute (`RateLimiting:AssistantRequestsPerMinute`, per user), and per UTC day for the whole server, per user and per guest session (`Assistant:RequestsPerDay`, `RequestsPerUserPerDay`, `GuestRequestsPerDay`), counted in memory, so a restart starts them again. They exist because the free services have daily allowances of their own; the server-wide limit is set below them, so users see this message rather than a provider's error. A request no service answered doesn't count. A refused assistant request is not a demo violation: it is no attack on the database.
+- **The demo:** guests may use it, with the smaller guest allowance. The demo terms (`DemoTerms.Version`) say what is sent.
 
 ## Public demo
 

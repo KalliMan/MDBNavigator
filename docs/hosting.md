@@ -199,6 +199,8 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_REDIRECT_DOMAINS` | `<domain> www.<domain>` (the names that redirect to the demo, separated by spaces) |
 | `MDBNAV_EMAIL_FROM` | `support@<domain>` |
 | `MDBNAV_SMTP_USERNAME`, `MDBNAV_SMTP_PASSWORD` | Brevo's SMTP login and key |
+| `MDBNAV_AI_CLOUDFLARE_URL`, `MDBNAV_AI_CLOUDFLARE_TOKEN` | optional, the AI assistant: `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`, and a Workers AI token (Read and Edit) made for this server only, limited to its IP address if you like, so it can be revoked without touching your local one |
+| `MDBNAV_AI_GROQ_URL`, `MDBNAV_AI_GROQ_KEY` | optional, the assistant's fallback: `https://api.groq.com/openai/v1` and a Groq API key. With all four blank the assistant is off |
 
 Copy the finished `.env` into the password manager. Then, once the `nslookup` checks of section 3 pass:
 

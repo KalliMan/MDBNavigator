@@ -3,6 +3,7 @@ using MDBNavigator.API.Core;
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.SharedKernel.Errors;
+using MDBNavigator.Workbench.Application.Assistant;
 using System.Data.Common;
 using System.Globalization;
 using System.Net;
@@ -41,7 +42,8 @@ namespace MDBNavigator.API.Middleware
             {
                 var (statusCode, message) = MapException(ex, context.RequestServices.GetService<IDatabaseErrorDescriber>());
 
-                if (statusCode >= 500)
+                // A provider being down is no bug of ours: a warning, like the 4xx answers.
+                if (statusCode >= 500 && ex is not AssistantUnavailableException)
                 {
                     _logger.LogError(ex, "Unhandled exception for {Method} {Path}", context.Request.Method, context.Request.Path);
                 }
@@ -94,6 +96,7 @@ namespace MDBNavigator.API.Middleware
             ConflictException => ((int)HttpStatusCode.Conflict, ex.Message),
             TooManyRequestsException => ((int)HttpStatusCode.TooManyRequests, ex.Message),
             CaptchaRequiredException => ((int)HttpStatusCode.PreconditionRequired, ex.Message),
+            AssistantUnavailableException => ((int)HttpStatusCode.ServiceUnavailable, ex.Message),
             DbException => ((int)HttpStatusCode.BadRequest, errorDescriber?.Describe(ex) ?? ex.Message),
             ValidationException
                 or InvalidScriptException

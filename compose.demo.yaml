@@ -54,6 +54,17 @@ services:
       Demo__Connection__UserName: demo_reader
       Demo__Connection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
       Demo__Connection__DatabaseName: pagila
+      # The AI assistant (README, "Configuration", Assistant). A provider without an address is left out, so with neither
+      # MDBNAV_AI_* address set in .env the assistant is off. Guests may use it: it only reads table and column names.
+      Assistant__Providers__0__Name: Cloudflare Workers AI
+      Assistant__Providers__0__BaseUrl: ${MDBNAV_AI_CLOUDFLARE_URL:-}
+      Assistant__Providers__0__Model: "@cf/openai/gpt-oss-120b"
+      Assistant__Providers__0__ApiKey: ${MDBNAV_AI_CLOUDFLARE_TOKEN:-}
+      Assistant__Providers__0__ReasoningEffort: low
+      Assistant__Providers__1__Name: Groq
+      Assistant__Providers__1__BaseUrl: ${MDBNAV_AI_GROQ_URL:-}
+      Assistant__Providers__1__Model: openai/gpt-oss-120b
+      Assistant__Providers__1__ApiKey: ${MDBNAV_AI_GROQ_KEY:-}
       # The sign-in links go out by email.
       Email__Delivery: Smtp
       Email__FrontendBaseUrl: https://${MDBNAV_DOMAIN:?set MDBNAV_DOMAIN in .env}

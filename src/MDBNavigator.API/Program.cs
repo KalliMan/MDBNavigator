@@ -13,6 +13,7 @@ using MDBNavigator.Accounts;
 using MDBNavigator.Accounts.Demo;
 using MDBNavigator.Providers.PostgreSQL;
 using MDBNavigator.SharedKernel;
+using MDBNavigator.Workbench.Application.Assistant;
 using MDBNavigator.Workbench.Infrastructure;
 using MDBNavigator.Workbench.Infrastructure.Persistence;
 using MDBNavigator.Workbench.Infrastructure.SignalR;
@@ -66,6 +67,9 @@ app.Services.GetRequiredService<IConnectionGuard>();
 
 // Created now, so the log says whether remembered passwords are on.
 app.Services.GetRequiredService<ISavedPasswordProtector>();
+
+// Created now, so the log says whether the AI assistant is on and which providers it tries.
+app.Services.GetRequiredService<IAssistantClient>();
 
 // Both auth modes use the app database: the accounts' tables first (it creates the file and seeds the admin), then the
 // connections module's and the workbench module's.

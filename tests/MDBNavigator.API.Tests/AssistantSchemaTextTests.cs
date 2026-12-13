@@ -1,0 +1,148 @@
+using MDBNavigator.Providers.Abstractions.Schema;
+using MDBNavigator.Workbench.Application.Assistant;
+
+namespace MDBNavigator.API.Tests
+{
+    // The text of the schema that goes into the assistant's prompt: pure, no app and no database.
+    public class AssistantSchemaTextTests
+    {
+        private static CompletionRelation Relation(string schema, string name, string kind = "table", params (string Name, string Type)[] columns)
+            => new()
+            {
+                Schema = schema,
+                Name = name,
+                Kind = kind,
+                Columns = (columns.Length == 0 ? [("id", "integer")] : columns).Select(c => new CompletionColumn { Name = c.Name, DataType = c.Type }).ToList()
+            };
+
+        private static CompletionSchema Schema(IReadOnlyList<CompletionRelation> relations, string[]? searchPath = null, bool truncated = false)
+            => new()
+            {
+                SearchPath = searchPath ?? ["public"],
+                Schemas = relations.Select(r => r.Schema).Distinct().ToList(),
+                Relations = relations,
+                Functions = [new CompletionFunction { Schema = "public", Name = "secret_function", Kind = "function" }],
+                Truncated = truncated
+            };
+
+        private static string[] Lines(SchemaText text) => text.Text.Split('\n');
+
+        [Fact]
+        public void A_small_schema_is_written_whole_with_the_search_path_first()
+        {
+            var schema = Schema([
+                Relation("public", "film", "table", ("film_id", "integer"), ("title", "text")),
+                Relation("public", "film_list", "view", ("fid", "integer"))],
+                searchPath: ["public", "extra"]);
+
+            var text = AssistantSchemaText.Build(schema, "", 5000);
+
+            Assert.Equal(["search_path: public, extra", "table public.film(film_id integer, title text)", "view public.film_list(fid integer)"], Lines(text));
+            Assert.False(text.Truncated);
+        }
+
+        [Fact]
+        public void Functions_are_not_sent()
+        {
+            var text = AssistantSchemaText.Build(Schema([Relation("public", "film")]), "", 5000);
+
+            Assert.DoesNotContain("secret_function", text.Text);
+        }
+
+        [Fact]
+        public void Relations_the_text_names_come_first_as_whole_words_in_any_case()
+        {
+            var schema = Schema([
+                Relation("public", "actor"),
+                Relation("public", "film"),
+                Relation("public", "films_archive"),
+                Relation("public", "payment")]);
+
+            var text = AssistantSchemaText.Build(schema, "SELECT * FROM FILM join payment", 5000);
+
+            // film and payment are named; films_archive only contains "film" and actor is not named.
+            Assert.Equal(["public.film", "public.payment", "public.actor", "public.films_archive"],
+                Lines(text).Skip(1).Select(line => line.Split(' ')[1].Split('(')[0]));
+        }
+
+        [Fact]
+        public void Relations_in_the_search_path_come_before_the_rest_and_each_group_is_sorted()
+        {
+            var schema = Schema([
+                Relation("zeta", "a"),
+                Relation("extra", "b"),
+                Relation("public", "z"),
+                Relation("public", "A"),
+                Relation("archive", "c")],
+                searchPath: ["public", "extra"]);
+
+            var text = AssistantSchemaText.Build(schema, "", 5000);
+
+            Assert.Equal(["public.A", "public.z", "extra.b", "archive.c", "zeta.a"],
+                Lines(text).Skip(1).Select(line => line.Split(' ')[1].Split('(')[0]));
+        }
+
+        [Fact]
+        public void When_the_lines_do_not_fit_the_rest_is_listed_by_name_and_the_cut_is_said()
+        {
+            var relations = Enumerable.Range(1, 40).Select(i => Relation("public", $"table_{i:00}", "table", ("id", "integer"), ("name", "text"))).ToList();
+
+            var text = AssistantSchemaText.Build(Schema(relations), "", 400);
+
+            var lines = Lines(text);
+            var header = Array.IndexOf(lines, "-- more tables and views, names only:");
+            Assert.True(header > 1, "some whole lines come first");
+            Assert.StartsWith("public.table_", lines[header + 1]);
+            Assert.Equal("-- the list is cut here: the database has more", lines[^1]);
+            Assert.True(text.Truncated);
+            Assert.True(text.Text.Length <= 400, $"The text is {text.Text.Length} characters.");
+        }
+
+        [Fact]
+        public void The_names_only_line_holds_what_fits_and_stops_there()
+        {
+            var relations = Enumerable.Range(1, 200).Select(i => Relation("public", $"payment_p{i:000}")).ToList();
+
+            var text = AssistantSchemaText.Build(Schema(relations), "", 600);
+
+            Assert.True(text.Text.Length <= 600);
+            Assert.True(text.Truncated);
+            Assert.DoesNotContain("payment_p200", text.Text);
+        }
+
+        [Fact]
+        public void A_database_that_fits_by_name_only_is_not_called_cut()
+        {
+            // Too wide for whole lines, small enough for the names.
+            var relations = Enumerable.Range(1, 3).Select(i => Relation("public", $"t{i}", "table",
+                Enumerable.Range(1, 30).Select(c => ($"column_{c}", "integer")).ToArray())).ToList();
+
+            var text = AssistantSchemaText.Build(Schema(relations), "", 400);
+
+            Assert.Contains("-- more tables and views, names only:", text.Text);
+            Assert.Contains("public.t1, public.t2, public.t3", text.Text);
+            Assert.False(text.Truncated);
+            Assert.DoesNotContain("the list is cut here", text.Text);
+        }
+
+        [Fact]
+        public void A_cut_the_database_reader_made_is_passed_on()
+        {
+            var text = AssistantSchemaText.Build(Schema([Relation("public", "film")], truncated: true), "", 5000);
+
+            Assert.True(text.Truncated);
+            Assert.Equal("-- the list is cut here: the database has more", Lines(text)[^1]);
+            Assert.Contains("table public.film(id integer)", text.Text);
+        }
+
+        [Fact]
+        public void Names_are_written_as_they_are_without_quoting()
+        {
+            var schema = Schema([Relation("Smoke \"Quoted\"", "Mixed Case", "table", ("Order Id", "integer"))], searchPath: ["Smoke \"Quoted\""]);
+
+            var text = AssistantSchemaText.Build(schema, "", 5000);
+
+            Assert.Contains("table Smoke \"Quoted\".Mixed Case(Order Id integer)", text.Text);
+        }
+    }
+}

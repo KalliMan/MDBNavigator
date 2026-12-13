@@ -25,9 +25,11 @@ interface Props {
   executingLabel: string;
   // The Error tab's "Go to error": the parent passes it on to the editor.
   onGoToError: () => void;
+  // The Error tab's "Suggest a fix", passed on to the editor; undefined when the assistant is off or can't help.
+  onSuggestFix?: () => void;
 }
 
-export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId, onActiveTabChange, onSelectionChange, executingLabel, onGoToError }: Props) {
+export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId, onActiveTabChange, onSelectionChange, executingLabel, onGoToError, onSuggestFix }: Props) {
   const { command, isExecuting, error, status, stats, resultSets } = useDatabaseCommandSelector(databaseCommandQueryId);
   // Table or CSV, for all of this query tab's results. It stays when a new run replaces them.
   const [mode, setMode] = useState<ResultMode>('table');
@@ -75,7 +77,7 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
           {/* The strip the result toolbar draws, with the tabs only: an error has nothing to filter or export. */}
           <div className="flex h-8 flex-none items-center border-b border-line bg-chrome text-xs">{tabs}</div>
           <div className="min-h-0 flex-1">
-            <ResultError error={error} location={location} onGoToError={onGoToError} />
+            <ResultError error={error} location={location} onGoToError={onGoToError} onSuggestFix={onSuggestFix} />
           </div>
         </>
       )}

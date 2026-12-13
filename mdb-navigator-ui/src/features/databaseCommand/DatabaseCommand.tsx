@@ -1,16 +1,19 @@
 import Editor, { OnMount } from "@monaco-editor/react";
 import { MONACO_THEMES } from "./monacoSetup";
 // editor is a value here for its enums (OverviewRulerLane, TrackedRangeStickiness); it is also the type namespace.
-import { KeyCode, KeyMod, editor } from "monaco-editor";
+import { KeyCode, KeyMod, editor, type IRange } from "monaco-editor";
 import { LanguageIdEnum } from "monaco-sql-languages";
 
 import { RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
-import { LuBookmarkPlus, LuGauge, LuListTree, LuPlay, LuSquare } from "react-icons/lu";
+import { LuBookmarkPlus, LuGauge, LuListTree, LuPlay, LuSparkles, LuSquare } from "react-icons/lu";
 import { DatabaseSQLCommandQuery } from "../../models/databaseCommand/query/databaseSQLCommandQuery";
 import useDatabaseCommandContext from "../../contexts/databaseCommand/useDatabaseCommandContext";
 import useDatabaseCommandSelector from "../../contexts/databaseCommand/useDatabaseCommandSelector";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
+import useAuth from "../../contexts/auth/useAuth";
+import { ASSISTANT_ERROR_MAX_LENGTH } from "../../models/assistant/assistantLimits";
+import type { AssistantTask } from "../../models/assistant/assistant";
 import { QueryTarget } from "../../models/databaseCommand/query/queryTarget";
 import useTheme from "../../contexts/theme/useTheme";
 import { MONO_FONT } from "../../utils/fonts";
@@ -19,6 +22,7 @@ import { mayChangeData } from "../queryPlan/queryPlan";
 import AnalyzeConfirm from "./AnalyzeConfirm";
 import QueryTargetPicker from "./QueryTargetPicker";
 import SaveQueryDialog from "../savedQueries/SaveQueryDialog";
+import AssistantDialog from "../assistant/AssistantDialog";
 import { errorSpan, escapeMarkdown } from "./errorLocation";
 import { parseRunError } from "./runStatus";
 import { getCompletionSchema, invalidateCompletionSchema } from "./completion/completionSchemaCache";
@@ -30,6 +34,9 @@ interface Props {
   onTargetChange: (target: QueryTarget) => void;
   // Set here once the editor is mounted: puts the cursor on the failed run's mark (the Error tab's "Go to error").
   goToErrorRef: RefObject<(() => void) | null>;
+  // Set here once the editor is mounted: opens the AI assistant in Fix mode for the failed run (the Error tab's
+  // "Suggest a fix").
+  suggestFixRef: RefObject<(() => void) | null>;
   execute?(query: string): void;
 }
 
@@ -41,6 +48,19 @@ const WHOLE_EDITOR: StartsAt = { line: 1, column: 1 };
 const SCHEMA_CHANGING = /\b(create|alter|drop|rename)\b/i;
 
 // How the place the database reported for a failed run looks in the editor (classes in index.css).
+// What the assistant dialog was opened for. explainSql and explainFromSelection are what Explain works on, read when
+// the dialog opened. For Fix, the request goes where the run failed, which can differ from where the tab points now,
+// and replaceAt is where the failed text still is in the editor (null: the editor's text changed since the run).
+interface AssistantOpen {
+  initialTask: AssistantTask;
+  connectionId: string;
+  databaseName: string;
+  explainSql: string;
+  explainFromSelection: boolean;
+  fix: { sql: string; error: string } | null;
+  replaceAt: { offset: number; length: number } | null;
+}
+
 const ERROR_MARK: editor.IModelDecorationOptions = {
   inlineClassName: 'run-error-mark',
   linesDecorationsClassName: 'run-error-gutter',
@@ -49,11 +69,14 @@ const ERROR_MARK: editor.IModelDecorationOptions = {
   stickiness: editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
 };
 
-export default function DatabaseCommand({ databaseCommandQuery, target, onTargetChange, goToErrorRef }: Props) {
+export default function DatabaseCommand({ databaseCommandQuery, target, onTargetChange, goToErrorRef, suggestFixRef }: Props) {
   const { executeDatabaseSQLCommand, cancelDatabaseSQLCommand } = useDatabaseCommandContext();
   const { command, isExecuting, error, hubStatus } = useDatabaseCommandSelector(databaseCommandQuery.id);
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   const { theme } = useTheme();
+  const { settings } = useAuth();
+  // The AI assistant (null when the server has none set up): its button and dialog only exist then.
+  const assistant = settings?.assistant ?? null;
   // A tab of a disconnected server stays open (its SQL is kept) but can't run.
   const isServerConnected = databaseServerConnections.some(
     c => c.connectedResult?.connectionId === target.connectionId
@@ -72,9 +95,9 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
     : isHubBusy ? 'Connecting to the server...' : undefined;
   // The editor's Ctrl+Enter command is bound once on mount, so it reads the current values through a ref
   // (otherwise it would keep calling the execute function and state of the first render).
-  const latest = useRef({ canExecute, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand });
+  const latest = useRef({ canExecute, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
   useEffect(() => {
-    latest.current = { canExecute, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand };
+    latest.current = { canExecute, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
   });
   const [sqlQuery, setSqlQuery] = useState<string>(databaseCommandQuery.cmdQuery);
   // The editor, for the selection: Explain works on the selected statement.
@@ -88,6 +111,8 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   const [pendingAnalyze, setPendingAnalyze] = useState<{ text: string; startsAt: StartsAt } | null>(null);
   // The Save dialog is open. It saves the whole editor text, as it is when the button is pressed.
   const [saving, setSaving] = useState(false);
+  // The AI assistant dialog, when open.
+  const [assistantOpen, setAssistantOpen] = useState<AssistantOpen | null>(null);
   // The editor's model URI: autocomplete finds this tab's connection and database by it (see completion/editorTargets).
   const modelUri = useRef<string | null>(null);
   // The target of the latest run that may have changed the schema, until that run is over and the names are dropped.
@@ -169,7 +194,8 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   // The Error tab can't call into a disposed editor.
   useEffect(() => () => {
     goToErrorRef.current = null;
-  }, [goToErrorRef]);
+    suggestFixRef.current = null;
+  }, [goToErrorRef, suggestFixRef]);
 
   function handleEditorChange(value: string | undefined) {
     setSqlQuery(value || "");
@@ -198,6 +224,77 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       };
     }
     return { text: editorInstance?.getValue() ?? sqlQuery, startsAt: WHOLE_EDITOR };
+  }
+
+  // Ask AI: Write SQL, or Explain what the editor has (the selection, or all of it).
+  function openAssistant() {
+    const selection = editorRef.current?.getSelection();
+    const fromSelection = !!selection && !selection.isEmpty();
+    setAssistantOpen({
+      initialTask: 'Write',
+      connectionId: target.connectionId,
+      databaseName: target.databaseName,
+      explainSql: explainText().text,
+      explainFromSelection: fromSelection,
+      fix: null,
+      replaceAt: null,
+    });
+  }
+
+  // The Error tab's Suggest a fix: the failed run's text and error go to the assistant, which asks at once. Called
+  // through `latest` from the ref the Error tab holds, so it sees the run on screen now.
+  function suggestFix() {
+    const model = editorRef.current?.getModel();
+    const ranOn = command?.ranOn;
+    if (!source || !ranOn || !error || !model) return;
+    // The same check the error mark makes: the failed text must still be where it ran.
+    const offset = model.getOffsetAt({ lineNumber: source.line, column: source.column });
+    const unchanged = model.getValue().substring(offset, offset + source.text.length) === source.text;
+    setAssistantOpen({
+      initialTask: 'Fix',
+      connectionId: ranOn.connectionId,
+      databaseName: ranOn.databaseName,
+      explainSql: '',
+      explainFromSelection: false,
+      fix: { sql: source.text, error: parseRunError(error).message.slice(0, ASSISTANT_ERROR_MAX_LENGTH) },
+      replaceAt: unchanged ? { offset, length: source.text.length } : null,
+    });
+  }
+
+  // An edit the user can undo with one Ctrl+Z: the undo stops keep it from merging with typing before or after it.
+  function applyAssistantEdit(range: IRange, sql: string) {
+    const instance = editorRef.current;
+    if (!instance) return;
+    instance.pushUndoStop();
+    instance.executeEdits('assistant', [{ range, text: sql, forceMoveMarkers: true }]);
+    instance.pushUndoStop();
+    instance.focus();
+  }
+
+  // Insert into editor: replaces the selection, or goes in at the cursor (an empty selection is the cursor). When the
+  // cursor's line already has text, the SQL goes on a new line after it instead: in the middle of a line, or after a
+  // "-- comment", it would be glued to that text (and a comment would swallow its first line).
+  function insertAnswer(sql: string) {
+    const selection = editorRef.current?.getSelection();
+    const model = editorRef.current?.getModel();
+    if (!selection || !model) return;
+    const line = selection.positionLineNumber;
+    if (selection.isEmpty() && model.getLineContent(line).trim() !== '') {
+      const end = model.getLineMaxColumn(line);
+      applyAssistantEdit({ startLineNumber: line, startColumn: end, endLineNumber: line, endColumn: end }, '\n' + sql);
+      return;
+    }
+    applyAssistantEdit(selection, sql);
+  }
+
+  // Replace in editor (Fix): the failed run's text, where it was found when the dialog opened.
+  function replaceFailedText(sql: string) {
+    const model = editorRef.current?.getModel();
+    const at = assistantOpen?.replaceAt;
+    if (!model || !at) return;
+    const start = model.getPositionAt(at.offset);
+    const end = model.getPositionAt(at.offset + at.length);
+    applyAssistantEdit({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column }, sql);
   }
 
   // Reads through `latest` like the editor's keys do, so F7 never works with an older render's state.
@@ -236,6 +333,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       mounted.revealPositionInCenterIfOutsideViewport(position);
       mounted.focus();
     };
+    suggestFixRef.current = () => latest.current.suggestFix();
     setEditorMounted(true);
     mounted.addCommand(KeyMod.CtrlCmd | KeyCode.Enter, () => {
       if (!latest.current.canExecute) return;
@@ -304,6 +402,19 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
             Save
           </button>
         </span>
+        {assistant && (
+          <span className="flex" title={executeDisabledReason ?? (hasDatabase ? 'Ask AI: write SQL from a description, or explain a query' : 'Pick a database first.')}>
+            <button
+              type="button"
+              onClick={openAssistant}
+              disabled={executeDisabledReason !== undefined || !hasDatabase}
+              className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
+            >
+              <LuSparkles size={14} aria-hidden="true" />
+              Ask AI
+            </button>
+          </span>
+        )}
         <span className="mx-1 h-[18px] w-px bg-line" aria-hidden="true" />
         <QueryTargetPicker
           target={target}
@@ -343,6 +454,21 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       </div>
       {saving && (
         <SaveQueryDialog text={sqlQuery} tabName={databaseCommandQuery.name} onClose={() => setSaving(false)} />
+      )}
+      {assistant && assistantOpen && (
+        <AssistantDialog
+          connectionId={assistantOpen.connectionId}
+          databaseName={assistantOpen.databaseName}
+          providers={assistant.providers}
+          initialTask={assistantOpen.initialTask}
+          explainSql={assistantOpen.explainSql}
+          explainFromSelection={assistantOpen.explainFromSelection}
+          fix={assistantOpen.fix}
+          canReplace={assistantOpen.replaceAt !== null}
+          onInsert={insertAnswer}
+          onReplace={replaceFailedText}
+          onClose={() => setAssistantOpen(null)}
+        />
       )}
       {pendingAnalyze !== null && (
         <AnalyzeConfirm

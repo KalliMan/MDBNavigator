@@ -19,6 +19,7 @@ import { CompletionSchema } from '../models/schema/completion/completionSchema';
 import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } from '../models/activity/serverActivity';
 import type { ApplyResult, TableChange, TableData } from '../models/tableData/tableData';
 import type { StartTableCopyRequest } from '../models/tableCopy/tableCopy';
+import type { AssistantAnswer, AssistantRequest } from '../models/assistant/assistant';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
@@ -251,6 +252,14 @@ const tableCopyApi = {
     requests.post<void>(`/tableCopy/cancel/${encodeURIComponent(copyId)}`, {}),
 };
 
+// The AI assistant (2.6): writes, explains or fixes SQL. The answer is text for the editor; nothing is run. The server
+// answers 404 when the assistant is off, 429 for a used-up allowance and 503 when no AI service answered. The dialog
+// that asks shows that message itself, so the request is quiet (no toast): a toast on top would say it twice.
+const assistantApi = {
+  ask: (connectionId: string, request: AssistantRequest): Promise<AssistantAnswer> =>
+    axios.post<AssistantAnswer>(`/assistant/${id(connectionId)}`, request, { quiet: true }).then(responseBody),
+};
+
 // A demo guest's connection to the sample database: the server fills in the settings, so the password never reaches
 // the browser.
 const demoApi = {
@@ -266,6 +275,7 @@ const agent = {
   demoApi,
   databaseSchemaApi,
   databaseCommandApi,
+  assistantApi,
   serverActivityApi,
   tableDataApi,
   tableCopyApi

@@ -15,6 +15,7 @@ namespace MDBNavigator.API.RateLimiting
         public const string Auth = "auth";
         public const string Connect = "connect";
         public const string Query = "query";
+        public const string Assistant = "assistant";
         public const string Captcha = "captcha";
         public const string DemoLink = "demo-link";
 
@@ -54,6 +55,9 @@ namespace MDBNavigator.API.RateLimiting
                 // Per user: each connect opens a connection to a host the user picks, and each query occupies a worker.
                 limiter.AddPolicy(Connect, http => PerMinute(GetUserOrIpAddress(http), options.ConnectsPerMinute));
                 limiter.AddPolicy(Query, http => PerMinute(GetUserOrIpAddress(http), options.QueriesPerMinute));
+                // Per user too: each request uses the free daily allowance of an AI service. Not counted as a demo
+                // violation (see RecordViolationAsync): it is no attack on the database.
+                limiter.AddPolicy(Assistant, http => PerMinute(GetUserOrIpAddress(http), options.AssistantRequestsPerMinute));
             });
 
             return services;
