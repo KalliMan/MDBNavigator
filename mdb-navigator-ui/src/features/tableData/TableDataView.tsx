@@ -45,7 +45,11 @@ function failureText(result: ApplyResult, total: number): string {
   const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
   // The server's own text for a row changed since it was loaded already says nothing was saved.
   const saved = /nothing was saved/i.test(reason) ? '' : ' Nothing was saved.';
-  return `Change ${(result.failedChange ?? 0) + 1} of ${total} failed: ${sentence}${saved}`;
+  // No index: the commit failed on a deferred constraint, which PostgreSQL checks for all the changes together.
+  if (result.failedChange === null) {
+    return `The changes failed when they were committed: ${sentence}${saved}`;
+  }
+  return `Change ${result.failedChange + 1} of ${total} failed: ${sentence}${saved}`;
 }
 
 // Edit Data (2.4): a table's rows (up to 1,000, optionally filtered) in a grid where cells can be changed, rows added
@@ -224,7 +228,7 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
     } else {
       setFailure({
         text: failureText(result, sent.changes.length),
-        row: sent.origins[result.failedChange ?? 0] ?? null,
+        row: result.failedChange === null ? null : sent.origins[result.failedChange] ?? null,
       });
     }
   }

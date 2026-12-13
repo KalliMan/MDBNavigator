@@ -125,6 +125,9 @@ export default function EditGrid({
   data, edits, active, onActiveChange, onCommit, onEditInDialog, onSetNull, onRevert, onToggleDelete, failedRow,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Set while a click focuses the grid. The grid's focus handler runs inside the click's own handler, before React has
+  // rendered the clicked cell as active, so without this it would see no active cell and make the first one active.
+  const clickFocus = useRef(false);
   const gridId = useId();
   const [editing, setEditing] = useState<CellPosition | null>(null);
   const [menu, setMenu] = useState<CoordPosition | null>(null);
@@ -316,7 +319,9 @@ export default function EditGrid({
       return;
     }
     onActiveChange({ row: cell.row, column: cell.column ?? active?.column ?? 0 });
+    clickFocus.current = true;
     focusGrid();
+    clickFocus.current = false;
   }
 
   function handleDoubleClick(e: MouseEvent<HTMLDivElement>) {
@@ -418,7 +423,7 @@ export default function EditGrid({
       onKeyDown={handleKeyDown}
       onFocus={e => {
         // Reaching the grid with Tab makes the first visible cell active, so the arrow keys have somewhere to start.
-        if (e.target === e.currentTarget && !active && rowCount > 0 && columns.length > 0) {
+        if (e.target === e.currentTarget && !active && !clickFocus.current && rowCount > 0 && columns.length > 0) {
           onActiveChange({ row: virtualizer.range?.startIndex ?? 0, column: 0 });
         }
       }}

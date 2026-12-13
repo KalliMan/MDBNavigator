@@ -230,7 +230,17 @@ order by a.attnum;";
                     affected += count;
                 }
 
-                await transaction.CommitAsync(ct);
+                try
+                {
+                    await transaction.CommitAsync(ct);
+                }
+                catch (DbException ex)
+                {
+                    // A DEFERRABLE INITIALLY DEFERRED constraint (or a deferred constraint trigger) is only checked here,
+                    // for all statements at once. PostgreSQL has already rolled the transaction back; which change broke
+                    // it can't be told, so no index.
+                    throw new TableChangeFailedException(null, ex.Message, ex);
+                }
                 return affected;
             }
             catch (OperationCanceledException)

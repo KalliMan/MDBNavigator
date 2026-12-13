@@ -436,6 +436,26 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(new[] { "one", "two", "three" }, rows.Select(r => r[Name]));
         }
 
+        // A deferred constraint is checked at commit, for all changes at once: the apply answers without a change index,
+        // and the deferral itself is kept (a row may point to one added after it in the same apply).
+        [Fact]
+        public async Task A_deferred_constraint_that_fails_at_commit_writes_nothing_and_names_no_change()
+        {
+            await using var env = await NewEnvAsync();
+            var table = await env.NewTableAsync("create table @T (id int primary key, parent int references @T (id) deferrable initially deferred, name text); insert into @T values (1, null, 'one');");
+
+            var response = await env.ApplyAsync(table, [Update(["1"], Cell("name", "uno", "one")), Insert(Cell("id", "2"), Cell("parent", "99"))]).ShouldBeAsync(HttpStatusCode.OK);
+
+            var body = await response.JsonAsync();
+            Assert.False(body.GetProperty("applied").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, body.GetProperty("failedChange").ValueKind);
+            Assert.Contains("foreign key constraint", body.GetProperty("error").GetString());
+            Assert.Equal(new[] { "1", null, "one" }, Assert.Single(await env.ValuesAsync(table)));
+
+            var forward = await (await env.ApplyAsync(table, [Insert(Cell("id", "3"), Cell("parent", "4")), Insert(Cell("id", "4"))]).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            Assert.True(forward.GetProperty("applied").GetBoolean());
+        }
+
         // format_type names char(n) and bit(n) just "character" and "bit", which a cast reads as one character or bit.
         [Fact]
         public async Task Fixed_length_char_and_bit_columns_keep_the_whole_value()

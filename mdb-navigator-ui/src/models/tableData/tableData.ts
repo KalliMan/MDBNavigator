@@ -59,7 +59,7 @@ export interface TableChange {
 export interface ApplyResult {
   applied: boolean;
   rowsAffected: number;
-  // Index in the list as it was sent; null when applied.
+  // Index in the list as it was sent; null when applied, and when the commit itself failed (a deferred constraint).
   failedChange: number | null;
   error: string | null;
 }
