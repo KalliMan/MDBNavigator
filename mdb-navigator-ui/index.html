@@ -22,6 +22,25 @@
     <meta property="og:image:height" content="1280" />
     <meta property="og:image:alt" content="MDB Navigator showing a SQL query and its results" />
     <meta name="twitter:card" content="summary_large_image" />
+    <!-- Tells search engines plainly what MDB Navigator is, so its name isn't taken for a typo of a similar one.
+         A data block: the browser never runs it, so the Content Security Policy doesn't apply. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "MDB Navigator",
+        "alternateName": "MDBNavigator",
+        "description": "Open-source database client that runs in the web browser: connect to PostgreSQL, browse databases, and run SQL with results that stream in while the query runs. Nothing to install.",
+        "url": "https://demo.mdbnavigator.com/",
+        "image": "https://demo.mdbnavigator.com/start/app.png",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any (web browser)",
+        "browserRequirements": "Requires JavaScript",
+        "isAccessibleForFree": true,
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "sameAs": ["https://github.com/KalliMan/MDBNavigator"]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
