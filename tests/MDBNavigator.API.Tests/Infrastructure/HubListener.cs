@@ -11,6 +11,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
     {
         private readonly HubConnection _connection;
         private readonly ConcurrentDictionary<string, ExecutionMessages> _executions = new();
+        private readonly ConcurrentDictionary<string, CopyMessages> _copies = new();
 
         private HubListener(HubConnection connection)
         {
@@ -25,6 +26,8 @@ namespace MDBNavigator.API.Tests.Infrastructure
             _connection.On<JsonElement>("StatementFinished", message => Seen(message, "StatementFinished").StatementResults.Enqueue(message));
             _connection.On<JsonElement>("Notice", message => Seen(message, "Notice").Notices.Enqueue(message));
             _connection.On<JsonElement>("CommandFinished", message => Seen(message, "CommandFinished").Finished.TrySetResult(message));
+            _connection.On<JsonElement>("TableCopyProgress", message => CopySeen(message, "TableCopyProgress").Progress.Enqueue(message));
+            _connection.On<JsonElement>("TableCopyFinished", message => CopySeen(message, "TableCopyFinished").Finished.TrySetResult(message));
         }
 
         // Long polling through the test server's own handler: WebSockets would need a real port.
@@ -83,6 +86,52 @@ namespace MDBNavigator.API.Tests.Infrastructure
             }
 
             return await source.Task;
+        }
+
+        // ---- Table copies (messages are filed under "copyId") ----
+
+        public Task<JsonElement> WaitForCopyFinishedAsync(string copyId, TimeSpan timeout)
+            => WaitAsync(CopyMessagesOf(copyId).Finished, copyId, "TableCopyFinished", timeout);
+
+        public IReadOnlyList<JsonElement> CopyProgress(string copyId) => CopyMessagesOf(copyId).Progress.ToArray();
+
+        // The hub's messages of one copy by name, in the order they arrived.
+        public IReadOnlyList<string> CopyArrival(string copyId) => CopyMessagesOf(copyId).Arrival.ToArray();
+
+        // The first TableCopyProgress that matches, or null when none arrives within the timeout.
+        public async Task<JsonElement?> WaitForCopyProgressAsync(string copyId, Func<JsonElement, bool> match, TimeSpan timeout)
+        {
+            var deadline = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < deadline)
+            {
+                foreach (var progress in CopyMessagesOf(copyId).Progress)
+                {
+                    if (match(progress))
+                    {
+                        return progress;
+                    }
+                }
+
+                await Task.Delay(50);
+            }
+
+            return null;
+        }
+
+        private CopyMessages CopyMessagesOf(string copyId) => _copies.GetOrAdd(copyId, _ => new CopyMessages());
+
+        private CopyMessages CopySeen(JsonElement message, string name)
+        {
+            var copy = CopyMessagesOf(message.GetProperty("copyId").GetString()!);
+            copy.Arrival.Enqueue(name);
+            return copy;
+        }
+
+        private sealed class CopyMessages
+        {
+            public ConcurrentQueue<JsonElement> Progress { get; } = new();
+            public ConcurrentQueue<string> Arrival { get; } = new();
+            public TaskCompletionSource<JsonElement> Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         // Messages arrive on another thread, so everything here is thread-safe, and the completion sources run their

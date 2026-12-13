@@ -7,7 +7,14 @@ export const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled])
 // rather than offsetParent, because a fixed element has no offsetParent but is on screen.
 export function focusableIn(root: Element | null): HTMLElement[] {
   if (!root) return [];
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+  const found = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     el => el.getClientRects().length > 0 && !el.closest('[inert]')
   );
+  // A radio group is one tab stop, as in the browser: its checked radio (or its first when none is checked), and the
+  // arrow keys move inside it. Without this the dialog's own Tab cycle would stop on every radio of the group.
+  return found.filter(el => {
+    if (!(el instanceof HTMLInputElement) || el.type !== 'radio' || !el.name) return true;
+    const group = found.filter((o): o is HTMLInputElement => o instanceof HTMLInputElement && o.type === 'radio' && o.name === el.name && o.form === el.form);
+    return el === (group.find(o => o.checked) ?? group[0]);
+  });
 }

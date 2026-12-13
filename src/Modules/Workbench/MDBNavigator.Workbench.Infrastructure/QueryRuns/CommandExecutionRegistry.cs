@@ -6,7 +6,7 @@ namespace MDBNavigator.Workbench.Infrastructure.QueryRuns
 {
     public class CommandExecutionRegistry : ICommandExecutionRegistry
     {
-        private sealed record Execution(string SessionId, string ConnectionId, CancellationTokenSource Cts);
+        private sealed record Execution(string SessionId, IReadOnlyCollection<string> ConnectionIds, CancellationTokenSource Cts);
 
         private readonly ConcurrentDictionary<string, Execution> _executions = new();
         // Makes counting a user's runs and adding one a single step, so two requests at once can't both get the
@@ -16,6 +16,9 @@ namespace MDBNavigator.Workbench.Infrastructure.QueryRuns
         private static string GetKey(string sessionId, string executionId) => $"{sessionId}_{executionId}";
 
         public CancellationTokenSource? TryRegister(string sessionId, string connectionId, string executionId, int maxPerUser)
+            => TryRegister(sessionId, [connectionId], executionId, maxPerUser);
+
+        public CancellationTokenSource? TryRegister(string sessionId, IReadOnlyCollection<string> connectionIds, string executionId, int maxPerUser)
         {
             var key = GetKey(sessionId, executionId);
             var prefix = SessionKey.UserPrefix(SessionKey.UserIdOf(sessionId));
@@ -29,7 +32,7 @@ namespace MDBNavigator.Workbench.Infrastructure.QueryRuns
                     return null;
                 }
 
-                var execution = new Execution(sessionId, connectionId, new CancellationTokenSource());
+                var execution = new Execution(sessionId, connectionIds, new CancellationTokenSource());
                 _executions.AddOrUpdate(key, execution, (_, previous) =>
                 {
                     TryCancel(previous.Cts);
@@ -52,7 +55,7 @@ namespace MDBNavigator.Workbench.Infrastructure.QueryRuns
         {
             foreach (var execution in _executions.Values)
             {
-                if (execution.SessionId == sessionId && execution.ConnectionId == connectionId)
+                if (execution.SessionId == sessionId && execution.ConnectionIds.Contains(connectionId))
                 {
                     TryCancel(execution.Cts);
                 }

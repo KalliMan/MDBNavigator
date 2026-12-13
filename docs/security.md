@@ -103,6 +103,10 @@ The activity view reads `pg_stat_activity`, `pg_locks` and table sizes, and can 
 
 The Edit Data tab changes rows as the connection's own database user; the database decides what is allowed. Values are sent to the server as parameters and converted by PostgreSQL to each column's type, never written into the SQL text, and table and column names come from the database's own catalog and are quoted. All changes of one apply run in one transaction: if one fails, or an update or delete no longer finds its row as it was loaded, nothing is written. The optional filter is the user's own SQL condition, as in a query tab; it runs in a read-only transaction with a 60-second statement timeout. Rows and values are not logged. In the public demo the tab is off (the endpoints answer 403 to a guest): the demo's database user can't write anyway.
 
+## Copying tables
+
+Copy Table runs as the two connections' own database users: the source user must be able to read the table, the target user to create it or insert into it. Rows go from one server to the other through the API with PostgreSQL's `COPY`, as text, and are not stored or logged. Table and column names come from the catalogs and are quoted; types and default expressions are copied as the source's catalog writes them, so the target database decides whether it accepts them. On the target everything runs in one transaction, so a failed or stopped copy writes nothing. A copy counts against the per-user limit of running queries. In the public demo it is off (the endpoints answer 403 to a guest): the demo's database user can't write anyway.
+
 ## Public demo
 
 `compose.demo.yaml` turns the Compose setup into an instance strangers may use: they run any SQL they like, but only against the bundled sample database, and only to read (`docker compose -f docker-compose.yml -f compose.demo.yaml up -d --build`). Caddy in front gives it HTTPS; how the project's own demo is hosted: [hosting.md](hosting.md).

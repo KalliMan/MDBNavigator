@@ -12,17 +12,21 @@ import ErDiagramView from "../erDiagram/ErDiagramView";
 import ServerActivityView from "../serverActivity/ServerActivityView";
 import TableDataView from "../tableData/TableDataView";
 import { tableDataViewKey } from "../tableData/tableDataViewKey";
+import type { TableRef } from "../../models/tableCopy/tableCopy";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
   setContextMenuTarget: (target: CoordPosition) => void;
   setCurrentNode: (node: TreeViewNodeData | undefined) => void;
+  // Opens the Copy Table dialog for this table (the tree view renders it).
+  openCopyTable: (source: TableRef) => void;
 }
 
 export default function useContextMenuHandlers({
   root,
   setContextMenuTarget,
   setCurrentNode,
+  openCopyTable,
 }: UseContextMenuHandlersProps) {
 
   const {
@@ -212,6 +216,24 @@ export default function useContextMenuHandlers({
         connectionId,
         databaseName,
         content: <TableDataView connectionId={connectionId} databaseName={databaseName} schema={schema} table={table} />,
+      });
+    }
+  }
+
+  function handleCopyTable(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+
+    if (!targetNode) {
+      return;
+    }
+
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      openCopyTable({
+        connectionId: nodes.serverNode.id,
+        databaseName: nodes.databaseNode.nodeName,
+        schema: targetNode.metaData || "",
+        table: targetNode.nodeName,
       });
     }
   }
@@ -445,6 +467,7 @@ export default function useContextMenuHandlers({
     handleSelectTop100Records,
     handleSelectAllRecords,
     handleEditTableData,
+    handleCopyTable,
     handleNewQueryForTables,
     handleQueryProcedureDefinition,
     handleQueryCreateStoredProcedureScript,

@@ -14,13 +14,14 @@ interface Props {
   size?: ControlSize;
   // An accessible name for a select that has no visible <label for>.
   label?: string;
+  disabled?: boolean;
 }
 
-export default function Select({ id, value, values, onChange, size = 'md', label }: Props) {
+export default function Select({ id, value, values, onChange, size = 'md', label, disabled }: Props) {
   return (
     // A native select (keyboard, phones and screen readers know it) with our own chevron in place of the browser's.
     <div className="relative">
-      <select id={id} value={value} onChange={e => onChange(e.target.value)} aria-label={label}
+      <select id={id} value={value} onChange={e => onChange(e.target.value)} aria-label={label} disabled={disabled}
         className={`${fieldClass(size, false)} appearance-none pr-7`}>
         {values.map(v => <option value={v.value} key={v.value}>{v.text}</option>)}
       </select>

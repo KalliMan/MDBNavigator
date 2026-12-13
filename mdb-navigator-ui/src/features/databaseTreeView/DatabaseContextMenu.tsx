@@ -7,7 +7,7 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuNetwork, LuTableProperties } from "react-icons/lu";
+import { LuActivity, LuCopy, LuNetwork, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 
 interface DatabaseContextMenuProps {
@@ -30,6 +30,7 @@ interface DatabaseContextMenuProps {
     handleSelectTop100Records: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleSelectAllRecords: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleEditTableData: (node: TreeViewNodeData | undefined) => void;
+    handleCopyTable: (node: TreeViewNodeData | undefined) => void;
     handleDropTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshProcedures: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshFunctions: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -116,6 +117,12 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
           {!isGuest && (
             <Menus.MenuItem disabled={isLoading} icon={<LuTableProperties />} onClick={() => handlers.handleEditTableData(currentNode)}>
               Edit Data
+            </Menus.MenuItem>
+          )}
+          {/* Off for guests too: the demo's role can't create tables, and the API answers 403. */}
+          {!isGuest && (
+            <Menus.MenuItem disabled={isLoading} icon={<LuCopy />} onClick={() => handlers.handleCopyTable(currentNode)}>
+              Copy Table…
             </Menus.MenuItem>
           )}
 

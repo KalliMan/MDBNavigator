@@ -2,9 +2,11 @@ using MDBNavigator.Connections.Contracts;
 using MDBNavigator.SharedKernel.UserData;
 using MDBNavigator.Workbench.Application.Queries;
 using MDBNavigator.Workbench.Application.SavedQueries;
+using MDBNavigator.Workbench.Application.TableCopy;
 using MDBNavigator.Workbench.Infrastructure.Persistence;
 using MDBNavigator.Workbench.Infrastructure.QueryRuns;
 using MDBNavigator.Workbench.Infrastructure.SignalR;
+using MDBNavigator.Workbench.Infrastructure.TableCopies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +34,9 @@ namespace MDBNavigator.Workbench.Infrastructure
             services.AddSingleton<IUserDataEraser>(sp => sp.GetRequiredService<RunningQueriesCleanup>());
             services.AddScoped<IBatchNotifier, BatchNotifier>();
             services.AddHostedService<QueryRunHostedService>();
+            services.AddSingleton<ITableCopyQueue, TableCopyQueue>();
+            services.AddScoped<ITableCopyNotifier, TableCopyNotifier>();
+            services.AddHostedService<TableCopyHostedService>();
 
             services.AddDbContext<WorkbenchDbContext>(options => WorkbenchDbContext.Configure(options, appDbConnectionString));
             // Read by GET /health, next to the other modules' checks: each module reports on its own context.

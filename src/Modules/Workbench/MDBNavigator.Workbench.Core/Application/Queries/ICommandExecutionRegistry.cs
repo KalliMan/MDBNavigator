@@ -8,6 +8,9 @@ namespace MDBNavigator.Workbench.Application.Queries
         // A run counts from here until Complete, so runs still waiting for a worker count too.
         CancellationTokenSource? TryRegister(string sessionId, string connectionId, string executionId, int maxPerUser);
 
+        // The same, for a run that uses several connections (a table copy): closing any of them cancels it.
+        CancellationTokenSource? TryRegister(string sessionId, IReadOnlyCollection<string> connectionIds, string executionId, int maxPerUser);
+
         void Cancel(string sessionId, string executionId);
 
         void CancelAllForConnection(string sessionId, string connectionId);

@@ -18,6 +18,7 @@ import { NOT_CONNECTED_CODE, reportNotConnected } from './connectionExpiry';
 import { CompletionSchema } from '../models/schema/completion/completionSchema';
 import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } from '../models/activity/serverActivity';
 import type { ApplyResult, TableChange, TableData } from '../models/tableData/tableData';
+import type { StartTableCopyRequest } from '../models/tableCopy/tableCopy';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
@@ -240,6 +241,16 @@ const tableDataApi = {
     requests.post<ApplyResult>(`/tableData/apply/${id(connectionId)}`, { database, schema, table, changes }),
 };
 
+// Copy Table (2.5): starts a copy in the background (202 at once; progress and the outcome come over the hub) and stops
+// it. Not for demo guests: the API answers 403.
+const tableCopyApi = {
+  start: (request: StartTableCopyRequest): Promise<{ id: string }> =>
+    requests.post<{ id: string }>('/tableCopy', request),
+  // The outcome arrives as TableCopyFinished (Cancelled).
+  cancel: (copyId: string): Promise<void> =>
+    requests.post<void>(`/tableCopy/cancel/${encodeURIComponent(copyId)}`, {}),
+};
+
 // A demo guest's connection to the sample database: the server fills in the settings, so the password never reaches
 // the browser.
 const demoApi = {
@@ -256,7 +267,8 @@ const agent = {
   databaseSchemaApi,
   databaseCommandApi,
   serverActivityApi,
-  tableDataApi
+  tableDataApi,
+  tableCopyApi
 };
 
 export default agent;

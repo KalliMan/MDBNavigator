@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
+import type { TableRef } from '../../models/tableCopy/tableCopy';
+import { cannotStartReason, defaultCopyName, defaultSchema, tablesIn, targetSchemas, type CopyForm } from './tableCopyForm';
+
+const source: TableRef = { connectionId: 'c1', databaseName: 'pagila', schema: 'public', table: 'film' };
+
+const form = (overrides: Partial<CopyForm> = {}): CopyForm => ({
+  connectionId: 'c1', databaseName: 'pagila', schema: 'public', mode: 'Create',
+  newTable: 'film_copy', existingTable: 'actor', ...overrides,
+});
+
+const relation = (schema: string, name: string, kind: 'table' | 'view' = 'table'): CompletionRelation =>
+  ({ schema, name, kind, columns: [] });
+
+describe('targetSchemas', () => {
+  it('drops the system schemas', () => {
+    expect(targetSchemas(['public', 'pg_catalog', 'information_schema', 'pg_toast', 'pg_toast_temp_1', 'pg_temp_3', 'sales']))
+      .toEqual(['public', 'sales']);
+  });
+});
+
+describe('defaultSchema', () => {
+  it('prefers the source schema when the target has it', () => {
+    expect(defaultSchema(['public', 'sales'], ['public'], 'sales')).toBe('sales');
+  });
+
+  it('then the first search path schema the target has', () => {
+    expect(defaultSchema(['other', 'public'], ['"$user"', 'public'], 'sales')).toBe('public');
+  });
+
+  it('then the first schema', () => {
+    expect(defaultSchema(['other', 'more'], ['public'], 'sales')).toBe('other');
+    expect(defaultSchema([], ['public'], 'sales')).toBe('');
+  });
+});
+
+describe('tablesIn', () => {
+  it('keeps the tables of one schema, sorted by name', () => {
+    const relations = [
+      relation('public', 'film'), relation('public', 'actor'), relation('public', 'film_list', 'view'), relation('sales', 'order'),
+    ];
+    expect(tablesIn(relations, 'public')).toEqual(['actor', 'film']);
+    expect(tablesIn(relations, 'sales')).toEqual(['order']);
+    expect(tablesIn(relations, 'none')).toEqual([]);
+  });
+});
+
+describe('defaultCopyName', () => {
+  it('adds _copy', () => {
+    expect(defaultCopyName('film')).toBe('film_copy');
+  });
+
+  it('cuts at 63 characters', () => {
+    const name = defaultCopyName('x'.repeat(70));
+    expect(name).toHaveLength(63);
+    expect(name).toBe('x'.repeat(63));
+  });
+});
+
+describe('cannotStartReason', () => {
+  it('is null for a copy that can start', () => {
+    expect(cannotStartReason(form(), source, ['film', 'actor'])).toBeNull();
+    expect(cannotStartReason(form({ mode: 'Append', existingTable: 'actor' }), source, ['film', 'actor'])).toBeNull();
+  });
+
+  it('asks for a database and a schema', () => {
+    expect(cannotStartReason(form({ databaseName: '' }), source, null)).toBe('Pick a database.');
+    expect(cannotStartReason(form({ connectionId: '' }), source, null)).toBe('Pick a database.');
+    expect(cannotStartReason(form({ schema: '' }), source, null)).toBe('Pick a schema.');
+  });
+
+  it('asks for a name when creating', () => {
+    expect(cannotStartReason(form({ newTable: '' }), source, [])).toBe('Enter a table name.');
+    expect(cannotStartReason(form({ newTable: '   ' }), source, [])).toBe('Enter a table name.');
+  });
+
+  it('refuses a name over the limit', () => {
+    expect(cannotStartReason(form({ newTable: 'x'.repeat(64) }), source, []))
+      .toBe('The table name can be at most 63 characters.');
+    expect(cannotStartReason(form({ newTable: 'x'.repeat(63) }), source, [])).toBeNull();
+  });
+
+  it('asks for a table when appending', () => {
+    expect(cannotStartReason(form({ mode: 'Append', existingTable: '' }), source, [])).toBe('Pick a table.');
+  });
+
+  it('refuses a copy into itself, in both modes', () => {
+    expect(cannotStartReason(form({ newTable: 'film' }), source, ['film'])).toBe("A table can't be copied into itself.");
+    expect(cannotStartReason(form({ mode: 'Append', existingTable: 'film' }), source, ['film']))
+      .toBe("A table can't be copied into itself.");
+  });
+
+  it('allows the same table name in another database', () => {
+    expect(cannotStartReason(form({ databaseName: 'archive', newTable: 'film' }), source, [])).toBeNull();
+  });
+
+  it('refuses a new name that exists, but not when appending', () => {
+    expect(cannotStartReason(form({ newTable: 'actor' }), source, ['film', 'actor']))
+      .toBe('That table already exists here. Choose another name, or add the rows to it.');
+    expect(cannotStartReason(form({ mode: 'Append', existingTable: 'actor' }), source, ['film', 'actor'])).toBeNull();
+  });
+
+  it('lets the server decide while the tables are not known', () => {
+    expect(cannotStartReason(form({ newTable: 'actor' }), source, null)).toBeNull();
+  });
+});
