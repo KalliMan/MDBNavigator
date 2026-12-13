@@ -1,0 +1,56 @@
+// Runs the API built by build.mjs. Stop it with Ctrl+C.
+//   node api.mjs          for the take: port 5199, sign-in with accounts, no email or CAPTCHA, its own SQLite in work/
+//   node api.mjs --demo   for check-page.mjs: port 5198 with the demo on, so the public start page shows
+//
+// Production in both: the owner's user secrets (real SMTP, CAPTCHA keys, providers) load only in Development.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { BUILD, DB, DEMO_CHECK_PORT, RECORD_PORT, workPath } from './common.mjs';
+
+const demo = process.argv.includes('--demo');
+const dll = path.join(BUILD, 'MDBNavigator.API.dll');
+if (!fs.existsSync(dll)) throw new Error('No build yet: run node build.mjs first.');
+
+// A fixed key, so the connection's remembered password still opens after a restart.
+const keyFile = workPath('password-key.txt');
+if (!fs.existsSync(keyFile)) fs.writeFileSync(keyFile, crypto.randomBytes(32).toString('base64'));
+
+const port = demo ? DEMO_CHECK_PORT : RECORD_PORT;
+const env = {
+  ...process.env,
+  ASPNETCORE_ENVIRONMENT: 'Production',
+  ASPNETCORE_URLS: `http://localhost:${port}`,
+  ConnectionStrings__AppDb: `Data Source=${workPath(demo ? 'demo-check.db' : 'app.db')}`,
+  Auth__Mode: 'Accounts',
+  Auth__SignUp: 'Open',
+  Captcha__Provider: 'None',
+  // Production with open sign-up blocks local addresses; like the public demo, allow the sample database alone.
+  ConnectionGuard__Mode: 'AllowList',
+  ConnectionGuard__Allow__0: 'localhost',
+  SavedConnections__PasswordKey: fs.readFileSync(keyFile, 'utf8').trim(),
+};
+
+if (demo) {
+  // The demo needs email delivery and an invite code to start; nothing is sent just by showing the start page.
+  Object.assign(env, {
+    Email__Delivery: 'Smtp', Email__FromAddress: 'test@example.test', Email__FrontendBaseUrl: `http://localhost:${port}`,
+    Email__Smtp__Host: '127.0.0.1', Email__Smtp__Port: '2525',
+    Demo__Enabled: 'true', Demo__InviteCodes__0__Name: 'Test', Demo__InviteCodes__0__Code: 'video-check-code-123456',
+    Demo__OwnerEmail: 'owner@example.test', Demo__ContactEmail: 'support@example.test',
+    Demo__Connection__ServerName: 'localhost', Demo__Connection__Port: String(DB.port),
+    Demo__Connection__UserName: DB.user, Demo__Connection__Password: DB.password, Demo__Connection__DatabaseName: DB.database,
+  });
+} else {
+  Object.assign(env, {
+    Email__Delivery: 'None',
+    // The default limit (100,000) is reached in about 2.5 s on this machine, before the pointer can press Stop; with
+    // a million the rows are still streaming in when it does. (The public demo stops each run at 50,000.)
+    QueryExecution__MaxRowsPerResultSet: '1000000',
+  });
+}
+
+console.log(`API on http://localhost:${port}${demo ? ' (demo on)' : ''}. Ctrl+C stops it.`);
+const child = spawn('dotnet', [dll], { cwd: BUILD, env, stdio: 'inherit' });
+child.on('exit', code => process.exit(code ?? 0));

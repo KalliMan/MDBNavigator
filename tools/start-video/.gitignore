@@ -1,0 +1,3 @@
+# Everything the scripts produce: the build, the scratch SQLite, the password key, frames, takes.
+work/
+node_modules/

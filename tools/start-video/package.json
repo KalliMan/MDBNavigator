@@ -1,0 +1,22 @@
+{
+  "name": "mdbnavigator-start-video",
+  "private": true,
+  "description": "Records the start page's video by script: see README.md.",
+  "type": "module",
+  "scripts": {
+    "db": "node db.mjs up",
+    "db:down": "node db.mjs down",
+    "build-app": "node build.mjs",
+    "api": "node api.mjs",
+    "api:demo": "node api.mjs --demo",
+    "setup": "node setup.mjs",
+    "dry": "node record.mjs --dry",
+    "record": "node record.mjs",
+    "encode": "node encode.mjs",
+    "install-video": "node encode.mjs --install",
+    "check-page": "node check-page.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

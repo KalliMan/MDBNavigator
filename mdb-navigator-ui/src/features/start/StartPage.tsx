@@ -89,7 +89,9 @@ export default function StartPage() {
               controls muted playsInline preload="metadata"
               src={START_PAGE_VIDEO.src}
               poster={START_PAGE_VIDEO.poster}
-              className="w-full rounded-md border border-line"
+              width={START_PAGE_VIDEO.width}
+              height={START_PAGE_VIDEO.height}
+              className="h-auto w-full rounded-md border border-line"
             />
           ) : (
             <img

@@ -7,6 +7,8 @@ docs
 docker
 deploy
 tests
+# The video scripts' work folder holds a build and thousands of frames: none of it belongs in the build context.
+tools
 **/bin
 **/obj
 **/node_modules
