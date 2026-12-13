@@ -1,5 +1,6 @@
 using MDBNavigator.Workbench.Application.SavedQueries;
 using MDBNavigator.Workbench.Domain;
+using MDBNavigator.SharedKernel.Errors;
 using Microsoft.EntityFrameworkCore;
 
 namespace MDBNavigator.Workbench.Infrastructure.Persistence
@@ -34,10 +35,30 @@ namespace MDBNavigator.Workbench.Infrastructure.Persistence
         public async Task AddAsync(SavedQuery query, CancellationToken cancellationToken)
         {
             _db.SavedQueries.Add(query);
-            await _db.SaveChangesAsync(cancellationToken);
+            await SaveChangesAsync(cancellationToken);
         }
 
-        public Task SaveChangesAsync(CancellationToken cancellationToken) => _db.SaveChangesAsync(cancellationToken);
+        // The handlers check the name first, but two requests can pass that check at the same moment; the unique index on
+        // (owner, normalized name) then refuses the second. Asking again tells that apart from any other failure without
+        // reading the database's error codes, and the handler turns it into its usual 409.
+        public async Task SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex)
+            {
+                foreach (var saved in ex.Entries.Select(e => e.Entity).OfType<SavedQuery>())
+                {
+                    if (await NameExistsAsync(saved.OwnerId, saved.NormalizedName, saved.Id, cancellationToken))
+                    {
+                        throw new NameTakenException(ex);
+                    }
+                }
+                throw;
+            }
+        }
 
         public async Task<bool> DeleteAsync(string ownerId, Guid id, CancellationToken cancellationToken)
             => await _db.SavedQueries.Where(q => q.Id == id && q.OwnerId == ownerId).ExecuteDeleteAsync(cancellationToken) > 0;

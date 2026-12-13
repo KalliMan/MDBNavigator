@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { LuChevronRight } from 'react-icons/lu';
 import { formatPlanValue, formatShare, visiblePlanRows } from './queryPlan';
@@ -30,6 +30,9 @@ function fillClass(level: PlanNode['level']): string {
 export default function PlanTree({ plan, selectedId, collapsed, onSelect, onToggle, onKey }: Props) {
   const rows = visiblePlanRows(plan.root, collapsed);
   const treeRef = useRef<HTMLDivElement>(null);
+  // Each row gets a DOM id, so the tree can name the selected row as its active descendant: the focus stays on the
+  // tree, and a screen reader follows the selection through aria-activedescendant.
+  const planTreeId = useId();
   // True after a key moved the selection, so the new row is scrolled into view. A click needs no scrolling.
   const keyboardMove = useRef(false);
 
@@ -66,6 +69,9 @@ export default function PlanTree({ plan, selectedId, collapsed, onSelect, onTogg
           role="tree"
           aria-label="Query plan"
           tabIndex={0}
+          // Only while the selected row is shown: collapsing a parent with the mouse hides it, and the attribute must
+          // never name an element that isn't there.
+          aria-activedescendant={rows.some(row => row.id === selectedId) ? `${planTreeId}-${selectedId}` : undefined}
           onKeyDown={handleKeyDown}
           className="outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         >
@@ -74,9 +80,11 @@ export default function PlanTree({ plan, selectedId, collapsed, onSelect, onTogg
             const hasChildren = node.children.length > 0;
             const open = !collapsed.has(node.id);
             return (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- the tree takes the keys (planKeyAction) and the focus; a row click only selects
               <div
                 key={node.id}
                 role="treeitem"
+                id={`${planTreeId}-${node.id}`}
                 aria-level={node.depth + 1}
                 aria-expanded={hasChildren ? open : undefined}
                 aria-selected={selected}

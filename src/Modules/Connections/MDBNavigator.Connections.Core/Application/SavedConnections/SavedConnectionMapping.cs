@@ -1,4 +1,5 @@
 using MDBNavigator.Connections.Domain;
+using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Providers.Abstractions;
 
 namespace MDBNavigator.Connections.Application.SavedConnections
@@ -8,6 +9,8 @@ namespace MDBNavigator.Connections.Application.SavedConnections
     public static class SavedConnectionMapping
     {
         public static string NormalizeName(string name) => name.Trim().ToUpperInvariant();
+
+        public static ConflictException NameTaken(string name) => new($"A saved connection named \"{name.Trim()}\" already exists.");
 
         // Sets everything the user controls and UpdatedAtUtc. Id, OwnerId and CreatedAtUtc are left alone, and so is
         // ProtectedPassword: the create and update handlers decide what happens to it.

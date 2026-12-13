@@ -7,8 +7,14 @@ import { ConnectionDisplay, DatabaseServerConnectActionTypes } from "./DatabaseS
 import agent, { isCaptchaRequired } from "../../services/apiAgent";
 import { getErrorMessage } from "../../utils/errorMessage";
 import { formFromConnected, toConnectionSettings } from "../../features/connect/savedConnectionForm";
+import { invalidateCompletionSchema } from "../../features/databaseCommand/completion/completionSchemaCache";
 
 export const DatabaseServerConnectContext = createContext<DatabaseServerConnectContextType | null>(null);
+
+// Connections being reconnected silently right now. Reports for one connection come in bursts (the tree loads several
+// nodes at once, a query tab may report too), and the state only shows the first one after the next render. Kept here,
+// not in each component's hook, so that reports from different components still start only one reconnect.
+const silentlyReconnecting = new Set<string>();
 
 export default function useDatabaseServerConnectContext() {
   const context = useContext(DatabaseServerConnectContext);
@@ -91,6 +97,8 @@ export default function useDatabaseServerConnectContext() {
 
       const result = await agent.databaseConnectionApi.reconnect(connectionId, connectionSettings, captchaToken);
       if (result) {
+        // Completion may hold a failed load from while the connection was gone: it works again at once.
+        invalidateCompletionSchema(connectionId);
         context!.dispatch({
           type: DatabaseServerConnectActionTypes.Reconnected,
           payload: result
@@ -145,9 +153,6 @@ export default function useDatabaseServerConnectContext() {
   useEffect(() => {
     latestState.current = context.state;
   }, [context.state]);
-  // Connections being reconnected silently right now. Reports for one connection come in bursts (the tree loads
-  // several nodes at once), and the state only shows the first one after the next render.
-  const silentlyReconnecting = useRef(new Set<string>());
 
   // The server no longer has this connection (reported by the API layer or by a query tab). With a remembered
   // password the app reconnects at once; otherwise the banner offers the reconnect dialog. It opens no dialog by
@@ -156,7 +161,7 @@ export default function useDatabaseServerConnectContext() {
   async function connectionExpired(connectionId: string) {
     const connection = context!.state.databaseServerConnections.find(conn => conn.connectedResult?.connectionId === connectionId);
     const connected = connection?.connectedResult;
-    if (!connection || !connected || connection.expired || connection.isConnecting || silentlyReconnecting.current.has(connectionId)) {
+    if (!connection || !connected || connection.expired || connection.isConnecting || silentlyReconnecting.has(connectionId)) {
       return;
     }
 
@@ -186,23 +191,24 @@ export default function useDatabaseServerConnectContext() {
   // Reconnects without the dialog. Success says so, and after an expiry asks to run it again: the action that failed
   // is never repeated by itself. A failure leaves the connection expired, and the banner offers the buttons.
   async function reconnectSilently(connectionId: string, name: string, request: () => Promise<ConnectedResult>, afterExpiry: boolean) {
-    if (silentlyReconnecting.current.has(connectionId)) {
+    if (silentlyReconnecting.has(connectionId)) {
       return;
     }
-    silentlyReconnecting.current.add(connectionId);
+    silentlyReconnecting.add(connectionId);
     try {
       const result = await request();
       // Disconnected while the request was under way: nothing left to update.
       if (!latestState.current.databaseServerConnections.some(conn => conn.connectedResult?.connectionId === connectionId)) {
         return;
       }
-      context!.dispatch({ type: DatabaseServerConnectActionTypes.Reconnected, payload: result });
+      invalidateCompletionSchema(connectionId);
+      context!.dispatch({ type: DatabaseServerConnectActionTypes.ReconnectedSilently, payload: result });
       toast.success(afterExpiry ? `Reconnected to ${name}. Run it again.` : `Reconnected to ${name}.`);
     } catch {
       // The interceptor has shown the error; the banner now offers the buttons.
       context!.dispatch({ type: DatabaseServerConnectActionTypes.AutoReconnectFailed, payload: connectionId });
     } finally {
-      silentlyReconnecting.current.delete(connectionId);
+      silentlyReconnecting.delete(connectionId);
     }
   }
 

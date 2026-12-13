@@ -82,7 +82,6 @@ function App({ active }: Props) {
 
   return (
     <div>
-      <ToastContainer position='bottom-right' hideProgressBar theme='colored' />
       {/* An open dialog shows its own "Connecting…" state */}
       {isConnecting && !showConnectModal && !showReconnectModal && <Loader />}
       {showConnectModal &&
@@ -117,6 +116,15 @@ function App({ active }: Props) {
       }
 
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-fg">
+        {/* The first Tab stop: past the top bar and the tree, straight to the editor and results. */}
+        <a
+          href="#main-content"
+          // preventDefault: no #main-content in the address; the router would see a location change.
+          onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}
+          className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded focus:bg-canvas focus:px-3 focus:py-2 focus:shadow-lg focus:outline-2 focus:outline-accent"
+        >
+          Skip to the query area
+        </a>
         <TopBar tools={<><QueryHistoryButton /><SavedQueriesButton /></>} />
         <ExpiredConnectionsBanner />
         {/* The row is pinned to the available height (minmax(0, 1fr)). An implicit auto row grows to fit a long tree,
@@ -125,11 +133,16 @@ function App({ active }: Props) {
           <VerticalSidebar>
             <NavBar />
           </VerticalSidebar>
-          <div className="h-full min-h-0 overflow-hidden">
+          <main id="main-content" tabIndex={-1} className="h-full min-h-0 overflow-hidden outline-none">
+            <h1 className="sr-only">MDBNavigator</h1>
             <Mainbar />
-          </div>
+          </main>
         </div>
       </div>
+      {/* Last in the page, so the toasts (they take focus) come after the skip link and the rest in Tab order. */}
+      <section aria-label="Notifications">
+        <ToastContainer position='bottom-right' hideProgressBar theme='colored' />
+      </section>
     </div>
   );
 }

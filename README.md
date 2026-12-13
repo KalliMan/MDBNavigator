@@ -68,6 +68,7 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
 - When the server no longer has a connection (it restarted, or the connection sat unused), one banner offers to reconnect instead of an error for every click; a connection with a remembered password reconnects by itself.
 - Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, and the place of the error marked in the editor.
+- **Keyboard and screen reader basics**: the connection tree, its menus, the workspace tabs and the dialogs work with the keyboard; landmarks, a skip link and ARIA names for screen readers. An axe-core scan of the main screens runs in CI.
 
 **Supported servers:** PostgreSQL. The provider layer is pluggable; MS SQL Server is planned.
 
@@ -266,6 +267,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
 - Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL provider, API smoke tests against PostgreSQL in a throwaway container (they need Docker running), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
+- Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
 
 ## Repository layout
@@ -284,6 +286,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
 | `Dockerfile`, `docker-compose.yml`, `docker/sample-db` | The app as one image, and a local try-out with sample data. |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
+| `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `Directory.Build.props`, `Directory.Packages.props`, `global.json` | Shared build settings, NuGet package versions, the .NET SDK version. |
 
 ## Contributing

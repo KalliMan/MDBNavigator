@@ -25,12 +25,26 @@
   --on-selected: #1e3a8a;
   --match: #fde68a;
   --hover: #dfe3e9;
-  --success: #15803d;
+  /* Darker than the toast green below: it is text and icons on --hover and --chrome (5.54:1 on --hover). */
+  --success: #166534;
   --success-soft: #dcfce7;
   --danger: #b91c1c;
   --danger-soft: #fef2f2;
   --danger-solid: #b91c1c;
   --warning: #b45309;
+
+  /* react-toastify's colored toasts: white text needs darker fills than the library's (4.5:1 at least).
+     The library (v11) injects its own `:root { --toastify-... }` rules as a <style> at the very start of <head> when
+     it is imported, so this stylesheet, which comes after it, wins at the same specificity. One block in :root: the
+     values are the same in both themes. */
+  --toastify-color-success: #15803d;
+  --toastify-color-error: #b91c1c;
+  --toastify-color-warning: #b45309;
+  --toastify-color-info: #1d4ed8;
+  --toastify-text-color-success: #ffffff;
+  --toastify-text-color-error: #ffffff;
+  --toastify-text-color-warning: #ffffff;
+  --toastify-text-color-info: #ffffff;
 }
 
 :root.dark {

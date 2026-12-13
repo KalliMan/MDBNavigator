@@ -29,7 +29,7 @@ namespace MDBNavigator.Connections.Application.SavedConnections.UpdateSavedConne
             // The connection may keep its own name (exceptId), so saving it unchanged is not a conflict.
             if (await _store.NameExistsAsync(request.UserId, SavedConnectionMapping.NormalizeName(request.Input.Name), request.Id, cancellationToken))
             {
-                throw new ConflictException($"A saved connection named \"{request.Input.Name.Trim()}\" already exists.");
+                throw SavedConnectionMapping.NameTaken(request.Input.Name);
             }
 
             // Compared before Apply overwrites the stored values.
@@ -53,7 +53,14 @@ namespace MDBNavigator.Connections.Application.SavedConnections.UpdateSavedConne
             }
             // else: kept as it is.
 
-            await _store.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _store.SaveChangesAsync(cancellationToken);
+            }
+            catch (NameTakenException)
+            {
+                throw SavedConnectionMapping.NameTaken(request.Input.Name);
+            }
             return SavedConnectionMapping.ToDto(entity, _passwords);
         }
     }

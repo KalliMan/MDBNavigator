@@ -5,6 +5,7 @@ import authApi from "../../services/authApi";
 import Notice from "../../ui/common/Notice";
 import AuthLayout from "../auth/AuthLayout";
 import { SubmitButton } from "../auth/AuthControls";
+import { forgetGuestHistory } from "../queryHistory/guestHistory";
 import { toDemoErrors } from "./demoErrors";
 
 // /demo/start?token=...: the emailed link opens this page. Nothing happens until Start is pressed: a mail scanner that
@@ -25,6 +26,8 @@ export default function DemoStartPage() {
     setError(undefined);
     try {
       await authApi.demoStart(token);
+      // An earlier session's history in this tab (one that ended without its end page being shown) goes too.
+      forgetGuestHistory();
       // A full load: whatever this tab had open (another guest, another account) is gone, and the workspace starts
       // fresh for the guest.
       window.location.assign('/');
@@ -46,6 +49,14 @@ export default function DemoStartPage() {
             Refused actions (writes, permission errors, refused connections, limits reached) are counted: after{' '}
             {violationsBeforeBlock}, the session ends and demo access is paused for {blockHours} hours.
           </p>
+          {/* The workspace needs a wide screen (the tree alone takes 350 px), and invite links are often opened on a
+              phone. Said here, before Start: until then nothing is used, and the same link opens on a computer. */}
+          <div className="lg:hidden">
+            <Notice tone="info">
+              MDBNavigator needs a computer-sized screen. On a phone or a small window, open this link on a computer
+              instead: your session has not started yet, and the link still works there.
+            </Notice>
+          </div>
           {error && <Notice tone="error">{error}</Notice>}
           <SubmitButton busy={busy}>Start</SubmitButton>
         </form>

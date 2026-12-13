@@ -19,6 +19,7 @@ import StartPage from "./features/start/StartPage";
 import Button from "./ui/common/Button";
 import { ButtonType } from "./ui/common/ButtonType.enum";
 import Loader from "./ui/loader/Loader";
+import { WorkspaceVisibleContext } from "./ui/modalWindow/workspaceVisible";
 
 // The sign-in pages, or the workspace (App) at "/".
 // The workspace is mounted once someone is signed in and then stays mounted, only hidden while another page shows.
@@ -53,9 +54,11 @@ export default function Root() {
     <>
       {workspaceOpened && (
         <div className={showWorkspace ? 'contents' : 'hidden'}>
-          <DatabaseContextProvider>
-            <App active={showWorkspace} />
-          </DatabaseContextProvider>
+          <WorkspaceVisibleContext.Provider value={showWorkspace}>
+            <DatabaseContextProvider>
+              <App active={showWorkspace} />
+            </DatabaseContextProvider>
+          </WorkspaceVisibleContext.Provider>
         </div>
       )}
       <Routes>

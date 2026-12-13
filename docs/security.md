@@ -93,7 +93,7 @@ On an instance with open sign-up, setting the key means the server holds strange
 
 ## Query history
 
-The history of runs is kept in the browser only (`localStorage`, one list per signed-in user; `sessionStorage` for a demo guest). The server stores no query text. A list holds at most 200 runs and 2 MB; a run longer than 50,000 characters is not recorded. Anyone who can use the browser profile can read it, as with any site data, so on a shared computer use **Clear history**. Deleting the account clears the list in the browser where the account is deleted; another browser keeps its list until it is cleared there or the site's data is removed.
+The history of runs is kept in the browser only (`localStorage`, one list per signed-in user; `sessionStorage` for a demo guest). The server stores no query text. A list holds at most 200 runs and 2 MB; a run longer than 50,000 characters is not recorded. Anyone who can use the browser profile can read it, as with any site data, so on a shared computer use **Clear history**. A demo guest's list is removed when the session ends and before the next one starts, so a later guest in the same browser tab never sees it. Deleting the account clears the list in the browser where the account is deleted; another browser keeps its list until it is cleared there or the site's data is removed.
 
 ## Server activity
 

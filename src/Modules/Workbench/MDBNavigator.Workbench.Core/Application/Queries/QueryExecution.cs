@@ -97,7 +97,9 @@ namespace MDBNavigator.Workbench.Application.Queries
                         onNotice: notice =>
                         {
                             // Counts and queues, nothing else: no await, no throw (it runs inside the read loop).
-                            if (Interlocked.Increment(ref noticeCount) <= MaxNotices)
+                            // Once a limit has stopped the run nothing more goes to the browser, as in the loop below;
+                            // nor is it counted as "not shown".
+                            if (!runLimit.IsCancellationRequested && Interlocked.Increment(ref noticeCount) <= MaxNotices)
                             {
                                 notices!.Writer.TryWrite(notice);
                             }

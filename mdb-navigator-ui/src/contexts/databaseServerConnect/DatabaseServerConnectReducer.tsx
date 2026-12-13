@@ -36,6 +36,26 @@ export type DatabaseConnectState = {
   databaseServerConnections: DatabaseServerConnection[];
 }
 
+// The connection with this id is open again: new server details, no error or expiry; name, color and demo stay.
+function withReconnected(connections: DatabaseServerConnection[], result: ConnectedResult): DatabaseServerConnection[] {
+  return connections.map(conn =>
+    conn.connectedResult?.connectionId === result.connectionId
+      ? {
+          isConnectedToDB: true,
+          isConnecting: false,
+          name: conn.name,
+          color: conn.color,
+          connectionSettings: null,
+          error: null,
+          connectedResult: result,
+          expired: false,
+          autoReconnecting: false,
+          demo: conn.demo,
+        }
+      : conn
+  );
+}
+
 export const initialDatabaseConnectState: DatabaseConnectState = {
   isConnecting: false,
   connectNewDatabaseServer: false,
@@ -81,24 +101,7 @@ export function databaseConnectReducer(state: DatabaseConnectState, action: Data
           demo: action.demo ?? false,
         }]
       };
-    case DatabaseServerConnectActionTypes.Reconnected: {
-      const updatedConnections = state.databaseServerConnections.map(conn =>
-        conn.connectedResult?.connectionId === action.payload.connectionId
-          ? {
-              isConnectedToDB: true,
-              isConnecting: false,
-              name: conn.name,
-              color: conn.color,
-              connectionSettings: null,
-              error: null,
-              connectedResult: action.payload,
-              expired: false,
-              autoReconnecting: false,
-              demo: conn.demo,
-            }
-          : conn
-      );
-
+    case DatabaseServerConnectActionTypes.Reconnected:
       return {
         ...state,
         isConnecting: false,
@@ -106,9 +109,15 @@ export function databaseConnectReducer(state: DatabaseConnectState, action: Data
         reconnectDatabaseServer: false,
         reconnectDatabaseServerId: null,
         captchaRequired: false,
-        databaseServerConnections: updatedConnections,
+        databaseServerConnections: withReconnected(state.databaseServerConnections, action.payload),
       };
-    }
+    case DatabaseServerConnectActionTypes.ReconnectedSilently:
+      // No dialog belongs to this reconnect, so the dialog flags stay: closing the user's open connect dialog, or
+      // ending its "Connecting…", because another connection came back in the background would be wrong.
+      return {
+        ...state,
+        databaseServerConnections: withReconnected(state.databaseServerConnections, action.payload),
+      };
     case DatabaseServerConnectActionTypes.ConnectionExpired:
       return {
         ...state,

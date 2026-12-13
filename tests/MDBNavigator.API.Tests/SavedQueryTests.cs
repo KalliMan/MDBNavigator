@@ -91,6 +91,43 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("A saved query named 'top FILMS' already exists.", await conflict.ErrorMessageAsync());
         }
 
+        // Requests that pass the name check at the same moment: the unique index lets one in, and the others get the
+        // same 409 as above, not a 500. Many at once, so that some really do overlap.
+        [Fact]
+        public async Task The_same_name_saved_at_the_same_moment_is_kept_once_and_refused_with_409()
+        {
+            var (session, _, _) = await _fixture.NewUserAsync();
+            using var signedIn = session;
+
+            var responses = await Task.WhenAll(Enumerable.Range(0, 20)
+                .Select(_ => session.Client.PostAsJsonAsync("/api/savedQueries", Body("Raced", "select 1"))));
+
+            Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.Created, HttpStatusCode.Conflict }));
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+            foreach (var conflict in responses.Where(r => r.StatusCode == HttpStatusCode.Conflict))
+            {
+                Assert.Equal("A saved query named 'Raced' already exists.", await conflict.ErrorMessageAsync());
+            }
+        }
+
+        [Fact]
+        public async Task Two_queries_renamed_to_the_same_name_at_the_same_moment_get_it_once()
+        {
+            var (session, _, _) = await _fixture.NewUserAsync();
+            using var signedIn = session;
+            var ids = new List<Guid>();
+            for (var i = 0; i < 10; i++)
+            {
+                ids.Add(await CreateAsync(session, $"Query {i}", "select 1"));
+            }
+
+            var responses = await Task.WhenAll(ids
+                .Select(id => session.Client.PutAsJsonAsync($"/api/savedQueries/{id}", Body("Renamed", "select 1"))));
+
+            Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        }
+
         [Fact]
         public async Task Another_user_can_use_the_same_name()
         {

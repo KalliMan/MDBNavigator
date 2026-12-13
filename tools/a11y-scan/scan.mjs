@@ -1,0 +1,281 @@
+// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K7). See README.md.
+// Exit code 1 when a scan has a violation or a check fails, 0 otherwise. Results and screenshots of failed steps go
+// into out/ (git-ignored).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const OUT = path.join(HERE, 'out');
+
+// Every setting can come from the environment; the defaults are the local stack of tools/start-video.
+const env = (name, fallback) => process.env[name] || fallback;
+const BASE = env('A11Y_BASE_URL', 'http://localhost:5199');
+const ACCOUNT = { email: env('A11Y_EMAIL', 'alex@example.com'), password: env('A11Y_PASSWORD', 'video-password-123') };
+const DB = {
+  host: env('A11Y_DB_HOST', 'localhost'),
+  port: env('A11Y_DB_PORT', '55432'),
+  name: env('A11Y_DB_NAME', 'pagila'),
+  user: env('A11Y_DB_USER', 'demo_reader'),
+  password: env('A11Y_DB_PASSWORD', 'demo-reader'),
+};
+const CONNECTION_NAME = 'Accessibility scan';
+const BROWSER_CHANNEL = env('A11Y_BROWSER_CHANNEL', 'msedge');
+const QUERY = 'select film_id, title, rating, length from film order by title limit 40';
+
+const axeSource = fs.readFileSync(path.join(HERE, 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
+
+fs.rmSync(OUT, { recursive: true, force: true });
+fs.mkdirSync(OUT, { recursive: true });
+
+const scans = [];   // { name, violations: [{ id, impact, help, count, nodes }] }
+const checks = [];  // { name, ok, detail }
+let failed = false;
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`) }).catch(() => {});
+
+// --- axe -----------------------------------------------------------------------------------------------------------
+
+async function scan(page, name) {
+  await page.evaluate(axeSource);
+  // The editor is left out: it is Monaco's, with an accessibility mode of its own (Alt+F1). Nothing else is.
+  const result = await page.evaluate(() => window.axe.run({ exclude: [['.monaco-editor']] }, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] },
+  }));
+  const violations = result.violations.map(v => ({
+    id: v.id,
+    impact: v.impact,
+    help: v.help,
+    count: v.nodes.length,
+    nodes: v.nodes.slice(0, 6).map(n => ({ target: n.target.join(' '), html: n.html.slice(0, 200), summary: n.failureSummary })),
+  }));
+  scans.push({ name, violations });
+  if (violations.length === 0) {
+    console.log(`A  ${name}: ok`);
+  } else {
+    failed = true;
+    console.log(`A  ${name}: ${violations.map(v => `${v.id} x${v.count}`).join(', ')}`);
+    await shot(page, name);
+  }
+}
+
+// --- keyboard checks -----------------------------------------------------------------------------------------------
+
+function record(name, ok, detail = '') {
+  checks.push({ name, ok, detail });
+  console.log(`K  ${name}: ${ok ? 'ok' : `FAIL ${detail}`}`);
+  if (!ok) failed = true;
+}
+
+// A check that polls a condition in the page for up to `timeout` ms (the app renders after the key).
+async function eventually(page, fn, arg, timeout = 3000) {
+  try {
+    await page.waitForFunction(fn, arg, { timeout, polling: 50 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const describeFocus = page => page.evaluate(() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return 'nothing (body)';
+  const text = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40);
+  return `<${el.tagName.toLowerCase()}${el.getAttribute('role') ? ` role=${el.getAttribute('role')}` : ''}> "${text}"`;
+});
+
+// The text of the tree's active node: aria-activedescendant -> that node's aria-labelledby text.
+const activeNodeLabel = page => page.evaluate(() => {
+  const tree = document.querySelector('[role=tree][aria-label="Connections"]');
+  const active = tree && document.getElementById(tree.getAttribute('aria-activedescendant') ?? '');
+  const labelId = active?.getAttribute('aria-labelledby');
+  return labelId ? document.getElementById(labelId)?.textContent?.trim() ?? null : null;
+});
+
+const activeNodeExpanded = page => page.evaluate(() => {
+  const tree = document.querySelector('[role=tree][aria-label="Connections"]');
+  return document.getElementById(tree?.getAttribute('aria-activedescendant') ?? '')?.getAttribute('aria-expanded') ?? null;
+});
+
+// Puts the keyboard's starting point at the very top of the page, as if the page had just loaded.
+const toPageTop = page => page.evaluate(() => {
+  document.activeElement?.blur();
+  document.body.tabIndex = -1;
+  document.body.focus();
+  document.body.removeAttribute('tabindex');
+  window.scrollTo(0, 0);
+});
+
+// ArrowDown, or ArrowRight on a collapsed node of the path to the target, until the target is the active node.
+// Lazy loading makes a node's children appear a moment after ArrowRight, so each key waits for the tree to settle.
+async function walkTreeTo(page, label, pathLabels) {
+  for (let i = 0; i < 20; i++) {
+    const current = await activeNodeLabel(page);
+    if (current === label) return true;
+    const key = (await activeNodeExpanded(page)) === 'false' && pathLabels.includes(current) ? 'ArrowRight' : 'ArrowDown';
+    await page.keyboard.press(key);
+    await sleep(key === 'ArrowRight' ? 1200 : 150);
+  }
+  return (await activeNodeLabel(page)) === label;
+}
+
+// --- the walk ------------------------------------------------------------------------------------------------------
+
+const browser = await chromium.launch({ channel: BROWSER_CHANNEL, headless: true });
+const context = await browser.newContext({ viewport: { width: 1536, height: 864 } });
+const page = await context.newPage();
+let step = 'start';
+
+try {
+  // 1. The sign-in pages, signed out.
+  step = 'login';
+  await page.goto(`${BASE}/login`);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
+  await scan(page, 'login');
+
+  step = 'register';
+  await page.goto(`${BASE}/register`);
+  await page.getByRole('heading').first().waitFor();
+  await sleep(500);
+  await scan(page, 'register');
+
+  // 2. Sign in. The connect dialog opens by itself on an empty workspace.
+  step = 'sign-in';
+  await page.goto(`${BASE}/login`);
+  await page.getByLabel('Email').fill(ACCOUNT.email);
+  await page.getByLabel('Password', { exact: true }).fill(ACCOUNT.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const host = page.getByLabel('Host', { exact: true });
+  await host.waitFor({ timeout: 30000 });
+  await sleep(500);
+
+  step = 'connect-dialog';
+  await scan(page, 'connect-dialog');
+  record('K1 the focus is inside the dialog', await eventually(page, () => !!document.activeElement?.closest('[role=dialog]')),
+    await describeFocus(page));
+
+  step = 'K2';
+  let leftAt = null;
+  for (let i = 1; i <= 30 && leftAt === null; i++) {
+    await page.keyboard.press('Tab');
+    const inside = await page.evaluate(() => !!document.activeElement?.closest('[role=dialog], [data-above-dialogs]'));
+    if (!inside) leftAt = `Tab ${i}: focus on ${await describeFocus(page)}`;
+  }
+  record('K2 30 Tabs never leave the dialog or the top bar', leftAt === null, leftAt ?? '');
+
+  // 3. Connect. A saved connection of an earlier run (the local stack keeps its account) is reused by overwriting.
+  step = 'connect';
+  await page.getByLabel('Name').fill(CONNECTION_NAME);
+  await host.fill(DB.host);
+  await page.getByLabel('Port', { exact: true }).fill(DB.port);
+  await page.getByLabel('Database').fill(DB.name);
+  await page.getByLabel('User', { exact: true }).fill(DB.user);
+  await page.getByLabel('Password', { exact: true }).fill(DB.password);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Databases', exact: true }).waitFor({ timeout: 30000 });
+  await sleep(1000);
+
+  // 4. The skip link, the tree, its menu.
+  step = 'K3';
+  await toPageTop(page);
+  await page.keyboard.press('Tab');
+  record('K3 the first Tab focuses the skip link', await page.evaluate(() =>
+    document.activeElement?.tagName === 'A' && document.activeElement.textContent?.trim() === 'Skip to the query area'),
+    await describeFocus(page));
+
+  step = 'K4';
+  await toPageTop(page);
+  let reachedTree = false;
+  for (let i = 1; i <= 15 && !reachedTree; i++) {
+    await page.keyboard.press('Tab');
+    reachedTree = await page.evaluate(() => document.activeElement?.getAttribute('role') === 'tree');
+  }
+  record('K4 the tree is reached within 15 Tabs', reachedTree, await describeFocus(page));
+  if (!reachedTree) throw new Error('The tree never got the focus');
+
+  step = 'K5';
+  const atDatabase = await walkTreeTo(page, DB.name, [CONNECTION_NAME, 'Databases']);
+  record(`K5 the arrow keys reach the node ${DB.name}`, atDatabase, `active node: ${await activeNodeLabel(page)}`);
+  if (!atDatabase) throw new Error('Could not reach the database node by keyboard');
+  await page.keyboard.press('Enter');
+  record('K5 Enter opens the node menu on its first item',
+    await eventually(page, () => document.activeElement?.getAttribute('role') === 'menuitem'), await describeFocus(page));
+  await page.keyboard.press('Escape');
+  record('K5 Escape closes the menu and the focus is back on the tree',
+    await eventually(page, () => document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
+  await scan(page, 'workspace');
+
+  // 5. A query with a result.
+  step = 'query';
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'New Query for this database' }).waitFor();
+  record('K5 the first menu item is "New Query for this database"',
+    await eventually(page, () => document.activeElement?.textContent?.trim() === 'New Query for this database'),
+    await describeFocus(page));
+  await page.keyboard.press('Enter');
+  const editor = page.locator('.monaco-editor .view-lines').filter({ visible: true }).first();
+  await editor.waitFor({ timeout: 15000 });
+  await editor.click();
+  // A new query tab starts with template text.
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type(QUERY);
+  await page.keyboard.press('Escape');       // closes the suggestion list, which would take Ctrl+Enter's Enter
+  await page.keyboard.press('Control+Enter');
+  await page.locator('[role=grid]').filter({ visible: true }).first().waitFor({ timeout: 30000 });
+  await sleep(500);
+  await scan(page, 'result-grid');
+
+  // 6. A dialog: the history.
+  step = 'history';
+  const historyButton = page.getByRole('button', { name: 'History', exact: true });
+  await historyButton.click();
+  await page.getByRole('dialog').first().waitFor();
+  record('K6 the focus is inside the History dialog', await eventually(page, () => !!document.activeElement?.closest('[role=dialog]')),
+    await describeFocus(page));
+  await scan(page, 'history-dialog');
+  await page.keyboard.press('Escape');
+  record('K7 Escape closes the dialog and the focus is back on History',
+    await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.textContent?.trim() === 'History'),
+    await describeFocus(page));
+
+  // 7. The query plan.
+  step = 'plan';
+  await page.getByRole('button', { name: 'Explain', exact: true }).filter({ visible: true }).click();
+  await page.locator('[role=tree][aria-label="Query plan"]').filter({ visible: true }).waitFor({ timeout: 30000 });
+  await sleep(500);
+  await scan(page, 'plan');
+
+  // 8. The diagram, opened from the database's menu by keyboard.
+  step = 'diagram';
+  await page.locator('[role=tree][aria-label="Connections"]').focus();
+  if (!(await walkTreeTo(page, DB.name, [CONNECTION_NAME, 'Databases']))) throw new Error('Could not reach the database node again');
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Show diagram' }).click();
+  await sleep(3000);
+  await scan(page, 'diagram');
+
+  // 9. The dark theme.
+  step = 'dark';
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await sleep(600);
+  await scan(page, 'diagram-dark');
+  await page.getByRole('tab').first().click();
+  await sleep(600);
+  await scan(page, 'workspace-dark');
+} catch (error) {
+  // A step that can't go on (an element never showed up) fails the run; the screenshot shows where it stood.
+  failed = true;
+  record(`step "${step}" completed`, false, String(error?.message ?? error).split('\n')[0]);
+  await shot(page, `step-${step}`);
+}
+
+fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ scans, checks }, null, 2));
+await browser.close();
+
+const scansWithViolations = scans.filter(s => s.violations.length > 0).length;
+const failedChecks = checks.filter(c => !c.ok).length;
+console.log(`\n${scans.length} scans (${scansWithViolations} with violations), ${checks.length} checks (${failedChecks} failed). Results: ${path.join(OUT, 'results.json')}`);
+process.exit(failed ? 1 : 0);

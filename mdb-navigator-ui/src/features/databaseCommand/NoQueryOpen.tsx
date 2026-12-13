@@ -39,6 +39,7 @@ export default function NoQueryOpen() {
         <span className="justify-self-end"><Kbd>Ctrl+Enter</Kbd></span><span>Run the query</span>
         <span className="justify-self-end"><Kbd>Double-click</Kbd></span><span>See a cell's full value</span>
         <span className="justify-self-end"><Kbd>Ctrl+C</Kbd></span><span>Copy the selected cells</span>
+        <span className="justify-self-end"><Kbd>Ctrl+M</Kbd></span><span>Tab leaves the editor (again: Tab indents)</span>
       </div>
     </EmptyState>
   );

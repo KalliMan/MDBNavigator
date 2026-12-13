@@ -17,6 +17,8 @@ namespace MDBNavigator.Workbench.Application.SavedQueries
         // exceptId: the query being renamed, which may keep its own name.
         Task<bool> NameExistsAsync(string ownerId, string normalizedName, Guid? exceptId, CancellationToken cancellationToken);
 
+        // Both throw NameTakenException when the owner already has one with this name (another request saved it after
+        // the handler's NameExistsAsync).
         Task AddAsync(SavedQuery query, CancellationToken cancellationToken);
 
         Task SaveChangesAsync(CancellationToken cancellationToken);

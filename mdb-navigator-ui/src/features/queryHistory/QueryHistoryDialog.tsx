@@ -137,7 +137,12 @@ function QueryHistoryBody({ onClose }: BodyProps) {
           <Select id="history-server" value={address} onChange={handleServer}
             values={[{ text: 'All servers', value: ALL_SERVERS }, ...servers.map(s => ({ text: s.serverName, value: s.address }))]} />
         </div>
-        <span className="flex-none text-fg-muted">{shown.length} of {HISTORY_MAX_ENTRIES}</span>
+        {/* Of the runs kept, not of the limit: "1 of 200" read as 200 runs with one match. */}
+        <span className="flex-none text-fg-muted">
+          {shown.length === entries.length
+            ? `${entries.length} ${entries.length === 1 ? 'run' : 'runs'}`
+            : `${shown.length} of ${entries.length}`}
+        </span>
       </div>
 
       <div className="flex min-h-0 flex-1">

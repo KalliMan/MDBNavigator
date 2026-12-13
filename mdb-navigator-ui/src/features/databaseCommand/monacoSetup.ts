@@ -1,5 +1,5 @@
 // Makes @monaco-editor/react use the bundled Monaco instead of downloading another copy from a CDN.
-// The pgsql language (highlighting, completion, diagnostics) from monaco-sql-languages registers into
+// The pgsql language (highlighting, completion) from monaco-sql-languages registers into
 // this bundled instance; with the CDN copy the editor fell back to Monaco's basic pgsql mode, which
 // only highlights reserved words (TABLE yes, DROP/VIEW no). It also removes the runtime CDN dependency.
 import { loader } from '@monaco-editor/react';
@@ -36,7 +36,8 @@ export const MONACO_THEMES = { light: 'mdbnavigator-light', dark: 'mdbnavigator-
 monaco.editor.defineTheme(MONACO_THEMES.light, {
   base: 'vs',
   inherit: true,
-  rules: [],
+  // The default number colour is 4.33:1 on the current-line colour below; this one is 5.05:1. Light theme only.
+  rules: [{ token: 'number', foreground: '0a7a4f' }],
   colors: {
     'editor.background': '#ffffff',
     'editorGutter.background': '#ffffff',
@@ -64,9 +65,12 @@ monaco.editor.defineTheme(MONACO_THEMES.dark, {
 // The pgsql contribution above already set the language's features up with the library's keyword-only completion.
 // Setting them up again replaces that registration (it disposes the old providers first, so no keyword is listed
 // twice) with ours, which adds the connected database's names; the other features are repeated as they were.
+// No diagnostics: the library's parser (dt-sql-parser 4.3) marks valid PostgreSQL as wrong, e.g. the "as" in
+// `sum(p.amount) as revenue` or `round(avg(x), 2) as a`, and a red line under correct SQL looks like a bug in the
+// app. PostgreSQL's own error is marked at its exact place after a run (errorLocation.ts), which is never wrong.
 setupLanguageFeatures(LanguageIdEnum.PG, {
   completionItems: { enable: true, completionService, triggerCharacters: ['.', ' '] },
-  diagnostics: true,
+  diagnostics: false,
   references: true,
   definitions: true,
 });

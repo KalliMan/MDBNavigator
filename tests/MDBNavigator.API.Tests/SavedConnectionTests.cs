@@ -59,6 +59,21 @@ namespace MDBNavigator.API.Tests
             await session.Client.PostAsJsonAsync("/api/savedConnections", Body("SMOKE")).ShouldBeAsync(HttpStatusCode.Conflict);
         }
 
+        // Requests that pass the name check at the same moment: the unique index lets one in, and the others get a
+        // 409, not a 500. Many at once, so that some really do overlap.
+        [Fact]
+        public async Task The_same_name_saved_at_the_same_moment_is_kept_once_and_refused_with_409()
+        {
+            var (session, _, _) = await _fixture.NewUserAsync();
+            using var signedIn = session;
+
+            var responses = await Task.WhenAll(Enumerable.Range(0, 20)
+                .Select(_ => session.Client.PostAsJsonAsync("/api/savedConnections", Body("Raced"))));
+
+            Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.Created, HttpStatusCode.Conflict }));
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+        }
+
         [Fact]
         public async Task Another_user_can_use_the_same_name()
         {

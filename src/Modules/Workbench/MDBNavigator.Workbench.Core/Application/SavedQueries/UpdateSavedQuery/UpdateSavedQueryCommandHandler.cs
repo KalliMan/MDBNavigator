@@ -20,12 +20,19 @@ namespace MDBNavigator.Workbench.Application.SavedQueries.UpdateSavedQuery
             // The query may keep its own name (exceptId), so saving it unchanged is not a conflict.
             if (await _store.NameExistsAsync(request.UserId, SavedQueryMapping.NormalizeName(request.Input.Name), request.Id, cancellationToken))
             {
-                throw new ConflictException($"A saved query named '{request.Input.Name.Trim()}' already exists.");
+                throw SavedQueryMapping.NameTaken(request.Input.Name);
             }
 
             SavedQueryMapping.Apply(request.Input, entity, DateTime.UtcNow);
 
-            await _store.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _store.SaveChangesAsync(cancellationToken);
+            }
+            catch (NameTakenException)
+            {
+                throw SavedQueryMapping.NameTaken(request.Input.Name);
+            }
             return SavedQueryMapping.ToDto(entity);
         }
     }

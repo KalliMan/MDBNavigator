@@ -97,3 +97,47 @@ jobs:
           done
           docker logs app
           exit 1
+      # Accessibility: the scan signs in to a second app container and connects to the sample database. Sign-up
+      # closed, so the connection guard allows a private host such as sample-db.
+      - name: Start the scan's app and sample database
+        run: |
+          docker network create a11y
+          docker run -d --name sample-db --network a11y \
+            -e POSTGRES_USER=sample -e POSTGRES_PASSWORD=sample -e POSTGRES_DB=pagila \
+            -e DEMO_READER_PASSWORD=demo-reader mdbnavigator-sample-db:ci
+          docker run -d --name a11y-app --network a11y -p 8081:8080 \
+            -e Auth__SignUp=Closed \
+            -e Auth__Admin__Email=a11y@example.test -e Auth__Admin__Password=a11y-only-password \
+            mdbnavigator:ci
+          for i in $(seq 1 90); do
+            if docker exec sample-db pg_isready -h 127.0.0.1 -U sample -d pagila >/dev/null 2>&1 \
+               && curl -fsS http://localhost:8081/health >/dev/null; then exit 0; fi
+            sleep 5
+          done
+          docker logs sample-db | tail -50
+          docker logs a11y-app
+          exit 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/a11y-scan/package-lock.json
+      - name: Accessibility scan
+        working-directory: tools/a11y-scan
+        env:
+          A11Y_BASE_URL: http://localhost:8081
+          A11Y_EMAIL: a11y@example.test
+          A11Y_PASSWORD: a11y-only-password
+          A11Y_DB_HOST: sample-db
+          A11Y_DB_PORT: '5432'
+          A11Y_BROWSER_CHANNEL: chrome
+        run: |
+          npm ci
+          npm run scan
+      - name: Keep the scan's results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: a11y-scan
+          path: tools/a11y-scan/out
+          if-no-files-found: ignore

@@ -127,12 +127,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **1.8** Query history | Every run is remembered in the browser (not on the server): the last 200 per user, with where and when it ran and how it ended. A History dialog in the top bar searches them, filters by server, shows one in full, copies it and opens it in a new tab. Plan: [plans/1.8-query-history.md](plans/1.8-query-history.md). | S–M |
 | **1.9** Auto-reconnect prompt | When the server no longer has a connection the browser still shows as open (it restarted, or the connection sat unused past its lifetime), one banner under the top bar says so and offers Reconnect and Disconnect, instead of a red toast for every click. A connection with a remembered password reconnects by itself. The server marks this error with the code `NotConnected`. Plan: [plans/1.9-auto-reconnect.md](plans/1.9-auto-reconnect.md). | S |
 | **1.10** Saved queries | Save the editor's text under a name (Save in the query bar) and open it in a new tab from "Saved queries" in the top bar. Kept in the app's database with the account (a `WorkbenchDbContext` of its own), up to 200 per user. Plan: [plans/1.10-saved-queries.md](plans/1.10-saved-queries.md). | S–M |
-
-### Later
-
-| Feature | Size | Notes |
-|---|---|---|
-| Accessibility | M | Keyboard navigation, screen reader support. |
+| **1.11** Accessibility basics | The tree, its menus, the workspace tabs and the dialogs work with the keyboard (arrow keys in the tree, Enter or the menu key for a node's menu, focus held in dialogs, Delete closes a tab); landmarks, a skip link, ARIA fixes and contrast. jsx-a11y lint rules, and an axe-core scan with keyboard checks in CI. The ER diagram stays mouse-only. Plan: [plans/1.11-accessibility.md](plans/1.11-accessibility.md). | M |
 
 ## Phase 2: Standing out
 

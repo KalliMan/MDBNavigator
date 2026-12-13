@@ -1,0 +1,13 @@
+{
+  "name": "mdbnavigator-a11y-scan",
+  "private": true,
+  "description": "Accessibility scan of the main screens (axe-core) and keyboard checks: see README.md.",
+  "type": "module",
+  "scripts": {
+    "scan": "node scan.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright-core": "1.66.0"
+  }
+}

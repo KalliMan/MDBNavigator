@@ -8,7 +8,7 @@ function NavBar() {
   const { connectNewDatabase } = useDatabaseServerConnectContext();
 
   return (
-    <div className="flex h-full flex-col bg-surface">
+    <nav aria-label="Connections" className="flex h-full flex-col bg-surface">
       <div className="flex h-[30px] flex-none items-center pl-3 pr-1 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
         Connections
         <button
@@ -24,7 +24,7 @@ function NavBar() {
       <div className="rounded-scrollbar min-h-0 flex-1 overflow-auto">
         <DatabaseTreeView />
       </div>
-    </div>
+    </nav>
   )
 }
 

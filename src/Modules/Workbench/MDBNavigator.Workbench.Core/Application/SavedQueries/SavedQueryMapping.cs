@@ -1,3 +1,4 @@
+using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Workbench.Domain;
 using System.Text.RegularExpressions;
 
@@ -10,6 +11,8 @@ namespace MDBNavigator.Workbench.Application.SavedQueries
         private static partial Regex Whitespace();
 
         public static string NormalizeName(string name) => name.Trim().ToUpperInvariant();
+
+        public static ConflictException NameTaken(string name) => new($"A saved query named '{name.Trim()}' already exists.");
 
         // Sets everything the user controls and UpdatedAtUtc. Id, OwnerId and CreatedAtUtc are left alone. The text is
         // stored exactly as sent: leading and trailing blank lines are the user's.

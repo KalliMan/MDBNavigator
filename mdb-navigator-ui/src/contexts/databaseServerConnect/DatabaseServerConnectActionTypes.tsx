@@ -7,6 +7,7 @@ export enum DatabaseServerConnectActionTypes {
   ConnectNewDatabaseServer = 'database/connectNewDatabaseServer',
   PromptReconnectWithSettings = 'database/promptReconnectWithSettings',
   Reconnected = 'database/reconnected',
+  ReconnectedSilently = 'database/reconnectedSilently',
   ConnectionExpired = 'database/connectionExpired',
   AutoReconnectFailed = 'database/autoReconnectFailed',
   Disconnected = 'database/disconnected',
@@ -55,6 +56,13 @@ export type DatabaseReconnectedAction = {
   payload: ConnectedResult;
 };
 
+// Reconnected in the background (a remembered password, a demo connection): only that connection changes. A connect
+// or reconnect dialog the user may have open meanwhile, and its "Connecting…" state, stay as they are.
+export type DatabaseReconnectedSilentlyAction = {
+  type: DatabaseServerConnectActionTypes.ReconnectedSilently;
+  payload: ConnectedResult;
+};
+
 // The server no longer has this connection (it restarted, or the connection sat unused). autoReconnecting: the app
 // is reconnecting it with its remembered password; the banner then says so instead of offering buttons.
 export type DatabaseConnectionExpiredAction = {
@@ -82,6 +90,7 @@ export type DatabaseConnectActions = DatabaseConnectingAction
 | DatabaseErrorAction
 | DatabasePromptReconnectWithSettingsAction
 | DatabaseReconnectedAction
+| DatabaseReconnectedSilentlyAction
 | DatabaseConnectionExpiredAction
 | DatabaseAutoReconnectFailedAction
 | DatabaseConnectDialogCancelledAction;

@@ -23,7 +23,7 @@ export default function GridContextMenu({ position, onClose, onCopy, onCopyWithH
   };
 
   return (
-    <Menus id="gridContextMenu" targetPosition={position} clickedOutside={onClose}>
+    <Menus id="gridContextMenu" label="Cell actions" targetPosition={position} clickedOutside={onClose}>
       <Menus.MenuItem onClick={run(onCopy)}>
         Copy<Shortcut keys="Ctrl+C" />
       </Menus.MenuItem>

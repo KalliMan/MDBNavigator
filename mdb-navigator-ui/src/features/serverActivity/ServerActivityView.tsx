@@ -156,6 +156,7 @@ export default function ServerActivityView({ connectionId }: Props) {
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- only notices activity (pauses the refresh); not a control
     <div
       ref={rootRef}
       className="flex h-full flex-col"

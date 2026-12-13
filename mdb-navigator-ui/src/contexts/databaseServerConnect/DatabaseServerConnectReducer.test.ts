@@ -191,6 +191,49 @@ describe('Reconnected', () => {
   })
 })
 
+describe('ReconnectedSilently', () => {
+  it('reopens the connection like Reconnected', () => {
+    const state = stateOf({
+      databaseServerConnections: [connection({ name: 'Mine', expired: true, autoReconnecting: true, demo: true })],
+    })
+    const result = connected({ serverName: 'new-host.example.test' })
+
+    const next = reduce(state, { type: DatabaseServerConnectActionTypes.ReconnectedSilently, payload: result })
+
+    expect(next.databaseServerConnections[0]).toMatchObject({
+      name: 'Mine',
+      demo: true,
+      expired: false,
+      autoReconnecting: false,
+      connectedResult: result,
+    })
+  })
+
+  it('leaves a dialog the user has open, and its connecting state, alone', () => {
+    const state = stateOf({
+      databaseServerConnections: [
+        connection({ expired: true, autoReconnecting: true }),
+        connection({ connectedResult: connected({ connectionId: 'c2' }), expired: true }),
+      ],
+      isConnecting: true,
+      reconnectDatabaseServer: true,
+      reconnectDatabaseServerId: 'c2',
+      captchaRequired: true,
+      error: 'wrong password',
+    })
+
+    const next = reduce(state, { type: DatabaseServerConnectActionTypes.ReconnectedSilently, payload: connected() })
+
+    expect(next).toMatchObject({
+      isConnecting: true,
+      reconnectDatabaseServer: true,
+      reconnectDatabaseServerId: 'c2',
+      captchaRequired: true,
+      error: 'wrong password',
+    })
+  })
+})
+
 describe('ConnectionExpired', () => {
   it('marks only that connection', () => {
     const state = stateOf({

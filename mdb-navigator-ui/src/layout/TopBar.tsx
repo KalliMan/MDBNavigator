@@ -1,10 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LuChevronDown, LuMoon, LuSun } from "react-icons/lu";
 import { Link, useNavigate } from "react-router";
 import useOutsideClick from "../common/sharedHooks/useOutsideClick";
 import useAuth from "../contexts/auth/useAuth";
 import useTheme from "../contexts/theme/useTheme";
 import DemoCountdown from "../features/demo/DemoCountdown";
+import { menuItems, moveMenuFocus } from "../ui/contextMenu/menuKeys";
 
 interface Props {
   // The workspace's own buttons (history, saved queries). The account page has none.
@@ -17,9 +18,10 @@ export default function TopBar({ tools }: Props) {
   const endDemo = useCallback(() => void signOut(), [signOut]);
 
   // Above dialogs (ModalWindow is z-50): the connect dialog is mandatory while there is no connection, and
-  // Log out must stay reachable.
+  // Log out must stay reachable. data-above-dialogs: it sits above dialogs, so the keyboard may reach it as the mouse
+  // can; a dialog's Tab cycle includes it (see ModalWindow).
   return (
-    <header className="relative z-[60] flex h-9 flex-none items-center gap-2 border-b border-line bg-chrome px-2">
+    <header data-above-dialogs className="relative z-[60] flex h-9 flex-none items-center gap-2 border-b border-line bg-chrome px-2">
       {/* Back to the workspace from the account page; in the workspace it leads where you already are. */}
       <Link to="/" className="flex items-center gap-2 pl-1 pr-2">
         <img src="/icon.svg" alt="" className="h-5 w-5" />
@@ -80,10 +82,37 @@ function UserMenu({ label, detail, signOutText, showAccount = false }: UserMenuP
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useOutsideClick(close);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Opening by keyboard (or mouse) puts the focus on the first item, as the ARIA menu pattern asks.
+  useEffect(() => {
+    if (open && menuRef.current) {
+      menuItems(menuRef.current)[0]?.focus();
+    }
+  }, [open]);
+
+  // On each item, not on the menu div: jsx-a11y wants a focusable element behind a key handler on role="menu", and the
+  // menu itself is never focused (the items are). The keys bubble up from the focused item either way.
+  function handleMenuKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (menuRef.current && moveMenuFocus(menuRef.current, e.key)) {
+      e.preventDefault();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+    } else if (e.key === 'Tab') {
+      // The focus goes back to the button first: the menu is removed, and Tab then carries on from the button
+      // instead of from a vanished element.
+      setOpen(false);
+      buttonRef.current?.focus();
+    }
+  }
 
   return (
     <div ref={ref} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -98,7 +127,7 @@ function UserMenu({ label, detail, signOutText, showAccount = false }: UserMenuP
       </button>
 
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-64 rounded border border-line bg-canvas py-1 shadow-lg">
+        <div ref={menuRef} role="menu" className="absolute right-0 top-full z-50 mt-1 w-64 rounded border border-line bg-canvas py-1 shadow-lg">
           <div className="border-b border-line-subtle px-3 py-2">
             <p className="truncate font-medium text-fg">{label}</p>
             {detail && <p className="text-xs text-fg-muted">{detail}</p>}
@@ -107,6 +136,8 @@ function UserMenu({ label, detail, signOutText, showAccount = false }: UserMenuP
             <button
               type="button"
               role="menuitem"
+              tabIndex={-1}
+              onKeyDown={handleMenuKeyDown}
               onClick={() => { setOpen(false); void navigate('/account'); }}
               className="h-8 w-full px-3 text-left text-fg hover:bg-hover cursor-pointer"
             >
@@ -116,6 +147,8 @@ function UserMenu({ label, detail, signOutText, showAccount = false }: UserMenuP
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
+            onKeyDown={handleMenuKeyDown}
             onClick={() => void signOut()}
             className="h-8 w-full px-3 text-left text-fg hover:bg-hover cursor-pointer"
           >

@@ -75,7 +75,7 @@ export const completionService: CompletionService = async (
   const target = editorTargetOf(model.uri.toString());
   let schema: CompletionSchema | null = null;
   if (target) {
-    // A failed load is not an error here: completion falls back to keywords, and the next call tries again.
+    // A failed load is not an error here: completion falls back to keywords until the cache tries again.
     schema = await getCompletionSchema(target.connectionId, target.databaseName).catch(() => null);
   }
 

@@ -2,6 +2,7 @@ import { createContext, useContext, useCallback } from "react";
 import { DatabaseConnectContextType } from "./DatabaseSchemaReducer";
 import { DatabaseSchemaActions, DatabaseSchemaActionTypes, DatabaseSchemaErrorScope } from "./DatabaseSchemaActionTypes";
 import agent from "../../services/apiAgent";
+import { getErrorMessage } from "../../utils/errorMessage";
 
 export const DatabaseSchemaContext = createContext<DatabaseConnectContextType | null>(null);
 
@@ -23,7 +24,7 @@ export async function loadDatabases(dispatch: React.Dispatch<DatabaseSchemaActio
     dispatch({
       type: DatabaseSchemaActionTypes.Error,
       payload: {
-        message: error instanceof Error ? error.message : "An error occurred",
+        message: getErrorMessage(error),
         connectionId,
         scope: DatabaseSchemaErrorScope.Databases,
       },
@@ -60,7 +61,7 @@ export default function useDatabaseSchemaContext() {
       dispatch({
         type: DatabaseSchemaActionTypes.Error,
         payload: {
-          message: error instanceof Error ? error.message : "An error occurred",
+          message: getErrorMessage(error),
           connectionId,
           databaseName,
           scope: DatabaseSchemaErrorScope.Tables,
@@ -84,7 +85,7 @@ export default function useDatabaseSchemaContext() {
       dispatch({
         type: DatabaseSchemaActionTypes.Error,
         payload: {
-          message: error instanceof Error ? error.message : "An error occurred",
+          message: getErrorMessage(error),
           connectionId,
           databaseName,
           tableName: table,
@@ -111,7 +112,7 @@ export default function useDatabaseSchemaContext() {
       dispatch({
         type: DatabaseSchemaActionTypes.Error,
         payload: {
-          message: error instanceof Error ? error.message : "An error occurred",
+          message: getErrorMessage(error),
           connectionId,
           databaseName,
           scope: DatabaseSchemaErrorScope.Procedures,
@@ -136,7 +137,7 @@ export default function useDatabaseSchemaContext() {
       dispatch({
         type: DatabaseSchemaActionTypes.Error,
         payload: {
-          message: error instanceof Error ? error.message : "An error occurred",
+          message: getErrorMessage(error),
           connectionId,
           databaseName,
           scope: DatabaseSchemaErrorScope.Functions,
@@ -160,7 +161,7 @@ export default function useDatabaseSchemaContext() {
       dispatch({
         type: DatabaseSchemaActionTypes.Error,
         payload: {
-          message: error instanceof Error ? error.message : "An error occurred",
+          message: getErrorMessage(error),
           connectionId,
           databaseName,
           scope: DatabaseSchemaErrorScope.Views,

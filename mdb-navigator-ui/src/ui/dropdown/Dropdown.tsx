@@ -227,6 +227,7 @@ export default function Dropdown({
         </button>
       </span>
       {open && createPortal(
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the popup takes the list's keys; its mousedown keeps the focus inside
         <div
           ref={menuRef}
           tabIndex={-1}
@@ -289,6 +290,7 @@ export default function Dropdown({
                       ? `cursor-pointer bg-selected text-on-selected${isHighlighted ? ' ring-1 ring-inset ring-accent' : ''}`
                       : `cursor-pointer${isHighlighted ? ' bg-hover' : ''}`;
                   return (
+                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the list's keys come through the popup (aria-activedescendant)
                     <li
                       key={o.key}
                       id={`${listId}-${index}`}

@@ -207,6 +207,28 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
     scrollRef.current?.focus({ preventScroll: true });
   }
 
+  // Opens the menu just under a cell, the way a right-click opens it under the pointer.
+  function openMenuAtCell(cell: CellPosition) {
+    const container = scrollRef.current;
+    if (!container) {
+      return;
+    }
+    const element = container.querySelector(`[data-row="${cell.row}"][data-col="${cell.column}"]`);
+    // A cell scrolled out of view isn't in the DOM (the grid is virtualized): use the grid's first cell instead.
+    const rect = element
+      ? element.getBoundingClientRect()
+      : (() => {
+        const grid = container.getBoundingClientRect();
+        return { left: grid.left + rowNumberWidth, bottom: grid.top + HEADER_HEIGHT };
+      })();
+    setMenu(clampMenuPosition(rect.left + window.scrollX, rect.bottom + window.scrollY, GRID_MENU_SIZE, {
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    }));
+  }
+
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     // The dialog owns the keyboard while it is open. (React sends the dialog's key events up through its portal
     // to this handler too.)
@@ -233,6 +255,17 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
         e.preventDefault();
         select(null);
       }
+    } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      // The keyboard's way to a right-click. With nothing selected the first visible cell is selected first, as an
+      // arrow key does, so the menu has a cell to act on.
+      e.preventDefault();
+      let current = selection;
+      if (!current) {
+        current = selectCell({ row: virtualizer.range?.startIndex ?? 0, column: 0 });
+        select(current);
+        revealCell(current.anchor);
+      }
+      openMenuAtCell(current.focus);
     } else if (isMoveKey(e.key)) {
       e.preventDefault();
       if (!selection) {
@@ -406,14 +439,17 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
           className="sticky top-0 z-10 h-7 min-w-full border-b border-line bg-chrome font-sans font-semibold"
           style={{ width: totalWidth }}
         >
+          {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- Ctrl+A on the grid does the same */}
           <div
             role="columnheader"
-            aria-label="Select all"
             // z-[3]: above the resize handles (z-[2]), so a handle scrolled under the corner can't be grabbed.
             className="sticky left-0 z-[3] h-full cursor-pointer border-r border-line bg-chrome"
             style={{ width: rowNumberWidth }}
             onClick={handleSelectAll}
-          ></div>
+          >
+            {/* Text in the cell: a header cell with only an aria-label has no content for a screen reader. */}
+            <span className="sr-only">Select all</span>
+          </div>
           {visibleColumns.map(c => {
             const sorted = sort?.column === c ? sort.direction : null;
             const numeric = columns[c].category === 'Number';
@@ -456,9 +492,8 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
           {visibleColumns.map(c => (
             <div
               key={c}
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={`Resize ${columns[c].name}`}
+              // Pointer-only, so out of the accessibility tree: a row may only hold cells.
+              aria-hidden="true"
               className={`absolute top-0 z-[2] h-full w-[7px] cursor-col-resize touch-none ${resizing === c ? 'bg-accent' : ''}`}
               style={{ left: offsets[c] + widths[c] - 4 }}
               onPointerDown={e => handleResizePointerDown(e, c)}

@@ -13,7 +13,9 @@ export default function ExpiredConnectionsBanner() {
   }
 
   return (
-    <div role="status" className="flex-none border-b border-warning/30 bg-warning/10">
+    // A labelled section is a landmark, so the banner is not content outside every landmark. aria-live replaces the
+    // old role="status", which would have turned the section back into a plain live region (no landmark).
+    <section aria-label="Expired connections" aria-live="polite" className="flex-none border-b border-warning/30 bg-warning/10">
       {expired.map(conn => {
         const connectionId = conn.connectedResult!.connectionId;
         return (
@@ -31,6 +33,6 @@ export default function ExpiredConnectionsBanner() {
           </div>
         );
       })}
-    </div>
+    </section>
   );
 }

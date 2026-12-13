@@ -23,7 +23,7 @@ namespace MDBNavigator.Workbench.Application.SavedQueries.CreateSavedQuery
             // Checked here for a clear 409; the unique index on (owner, normalized name) is the backstop.
             if (await _store.NameExistsAsync(request.UserId, SavedQueryMapping.NormalizeName(request.Input.Name), null, cancellationToken))
             {
-                throw new ConflictException($"A saved query named '{request.Input.Name.Trim()}' already exists.");
+                throw SavedQueryMapping.NameTaken(request.Input.Name);
             }
 
             var now = DateTime.UtcNow;
@@ -37,7 +37,14 @@ namespace MDBNavigator.Workbench.Application.SavedQueries.CreateSavedQuery
             };
             SavedQueryMapping.Apply(request.Input, entity, now);
 
-            await _store.AddAsync(entity, cancellationToken);
+            try
+            {
+                await _store.AddAsync(entity, cancellationToken);
+            }
+            catch (NameTakenException)
+            {
+                throw SavedQueryMapping.NameTaken(request.Input.Name);
+            }
             return SavedQueryMapping.ToDto(entity);
         }
     }

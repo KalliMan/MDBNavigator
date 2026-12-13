@@ -15,9 +15,13 @@ namespace MDBNavigator.Providers.PostgreSQL
             _connection = connection;
         }
 
+        // Only the databases this user may connect to: opening any other one fails (e.g. the demo's "postgres", where
+        // demo_reader has no CONNECT), and a tree node that can only show an error is no use. A superuser sees all.
         public async Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default)
             => await _connection.QueryAsync<DbDatabase>(PostgresCommands.Command(
-                "SELECT oid AS InternalId, datname AS Name FROM pg_database WHERE datistemplate = false ORDER BY oid DESC;", ct: ct));
+                @"SELECT oid AS InternalId, datname AS Name FROM pg_database
+                  WHERE datistemplate = false AND has_database_privilege(datname, 'CONNECT')
+                  ORDER BY oid DESC;", ct: ct));
 
         public async Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default)
             => await _connection.QueryAsync<DbTable>(PostgresCommands.Command(
@@ -25,16 +29,25 @@ namespace MDBNavigator.Providers.PostgreSQL
                   FROM INFORMATION_SCHEMA.TABLES
                   WHERE TABLE_SCHEMA NOT IN ('pg_catalog', 'information_schema')
                     AND TABLE_TYPE = 'BASE TABLE'
-                  ORDER BY TABLE_SCHEMA", ct: ct));
+                  ORDER BY TABLE_SCHEMA, TABLE_NAME", ct: ct));
 
         public async Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default)
         {
+            // DATA_TYPE says only 'USER-DEFINED' for an enum and 'ARRAY' for any array, and gives a domain's base type:
+            // those three get the type's own name instead (mpaa_rating, text[], year), as the diagram shows them.
             var query = @"
-SELECT COLUMN_NAME AS ColumnName, DATA_TYPE AS DataType,
-       CASE WHEN IS_NULLABLE = 'YES' THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS ISNULLABLE,
-       CHARACTER_MAXIMUM_LENGTH AS MAXLENGTH
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_SCHEMA = @SCHEMA AND TABLE_NAME = @TABLE ORDER BY ORDINAL_POSITION;
+SELECT C.COLUMN_NAME AS ColumnName,
+       CASE WHEN C.DOMAIN_NAME IS NOT NULL THEN C.DOMAIN_NAME
+            WHEN C.DATA_TYPE IN ('USER-DEFINED', 'ARRAY') THEN FORMAT_TYPE(A.ATTTYPID, NULL)
+            ELSE C.DATA_TYPE
+       END AS DataType,
+       CASE WHEN C.IS_NULLABLE = 'YES' THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS ISNULLABLE,
+       C.CHARACTER_MAXIMUM_LENGTH AS MAXLENGTH
+FROM INFORMATION_SCHEMA.COLUMNS C
+JOIN PG_NAMESPACE N ON N.NSPNAME = C.TABLE_SCHEMA
+JOIN PG_CLASS T ON T.RELNAMESPACE = N.OID AND T.RELNAME = C.TABLE_NAME
+JOIN PG_ATTRIBUTE A ON A.ATTRELID = T.OID AND A.ATTNAME = C.COLUMN_NAME
+WHERE C.TABLE_SCHEMA = @SCHEMA AND C.TABLE_NAME = @TABLE ORDER BY C.ORDINAL_POSITION;
 
 SELECT I.RELNAME AS IndexName,
        IDX.INDISUNIQUE AS IsUnique,
@@ -256,7 +269,7 @@ where c.relispartition;", ct: ct)))
                 "SELECT table_schema AS DatabaseSchema, table_name AS Name " +
                 "FROM information_schema.tables " +
                 "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type = 'VIEW' " +
-                "ORDER BY table_schema", ct: ct));
+                "ORDER BY table_schema, table_name", ct: ct));
 
         private async Task<IEnumerable<DbProcedure>> GetProceduresInternal(string type, CancellationToken ct)
         {

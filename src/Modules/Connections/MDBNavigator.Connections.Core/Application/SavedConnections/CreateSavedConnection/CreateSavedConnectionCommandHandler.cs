@@ -37,7 +37,7 @@ namespace MDBNavigator.Connections.Application.SavedConnections.CreateSavedConne
             // Checked here for a clear 409; the unique index on (owner, normalized name) is the backstop.
             if (await _store.NameExistsAsync(request.UserId, SavedConnectionMapping.NormalizeName(request.Input.Name), null, cancellationToken))
             {
-                throw new ConflictException($"A saved connection named \"{request.Input.Name.Trim()}\" already exists.");
+                throw SavedConnectionMapping.NameTaken(request.Input.Name);
             }
 
             var now = DateTime.UtcNow;
@@ -51,7 +51,14 @@ namespace MDBNavigator.Connections.Application.SavedConnections.CreateSavedConne
                 entity.ProtectedPassword = _passwords.Protect(request.Input.Password!, entity.Id, entity.OwnerId);
             }
 
-            await _store.AddAsync(entity, cancellationToken);
+            try
+            {
+                await _store.AddAsync(entity, cancellationToken);
+            }
+            catch (NameTakenException)
+            {
+                throw SavedConnectionMapping.NameTaken(request.Input.Name);
+            }
             return SavedConnectionMapping.ToDto(entity, _passwords);
         }
     }

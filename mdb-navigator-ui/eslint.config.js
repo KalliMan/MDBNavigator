@@ -1,5 +1,6 @@
 import js from '@eslint/js'
 import globals from 'globals'
+import jsxA11y from 'eslint-plugin-jsx-a11y'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
@@ -33,6 +34,16 @@ export default tseslint.config(
       // React ignores what an event handler returns, so `onClick={async () => ...}` is fine as long as the
       // handler catches its own errors. Everywhere else (callbacks, effects) a misused promise is still an error.
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { attributes: false } }],
+    },
+  },
+  {
+    // Accessibility rules for JSX. no-autofocus is off: focus moves into dialogs and onto a sign-in page's one form
+    // on purpose (ModalWindow builds on it).
+    files: ['**/*.tsx'],
+    plugins: jsxA11y.flatConfigs.recommended.plugins,
+    rules: {
+      ...jsxA11y.flatConfigs.recommended.rules,
+      'jsx-a11y/no-autofocus': 'off',
     },
   },
 )

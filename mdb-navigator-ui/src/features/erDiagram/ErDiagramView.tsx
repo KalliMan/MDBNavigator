@@ -158,7 +158,7 @@ export default function ErDiagramView({ connectionId, databaseName }: Props) {
           <div className="w-44 flex-none">
             <Select id={`diagram-schema-${connectionId}-${databaseName}`} value={schemaFilter ?? ALL_SCHEMAS}
               values={[{ text: 'All schemas', value: ALL_SCHEMAS }, ...schemas.map(s => ({ text: s, value: s }))]}
-              onChange={handleSchemaChange} />
+              onChange={handleSchemaChange} label="Schema" />
           </div>
         )}
         {model && (

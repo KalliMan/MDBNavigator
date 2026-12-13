@@ -1,8 +1,15 @@
+import { useEffect } from "react";
 import { Link } from "react-router";
 import AuthLayout from "../auth/AuthLayout";
+import { forgetGuestHistory } from "../queryHistory/guestHistory";
 
 // Where a guest lands when the session is over: time up, Log out, or the server ended it.
 export default function DemoEndedPage() {
+  // The page says everything is deleted: that includes the history this browser tab kept.
+  useEffect(() => {
+    forgetGuestHistory();
+  }, []);
+
   return (
     <AuthLayout title="Your demo session has ended">
       <p className="text-sm text-fg">

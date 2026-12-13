@@ -40,26 +40,13 @@ function CellViewerBody({ value, category, onCopyText, onClose }: BodyProps) {
     valueRef.current?.focus();
   }, []);
 
-  // Esc closes the dialog from wherever the focus is. The listener is bound once and reads the current onClose
-  // through a ref, so it never calls an old one.
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  });
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  // Esc closes the dialog from wherever the focus is: ModalWindow does that for every dialog.
 
   return (
     <div className="flex w-[min(720px,calc(100vw-4rem))] flex-col">
       <pre
         ref={valueRef}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable value: focusable so the keyboard can scroll it
         tabIndex={0}
         className={`max-h-[60vh] min-h-24 overflow-auto border-b border-line bg-surface px-4 py-3 font-mono text-[13px] leading-5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}`}
       >

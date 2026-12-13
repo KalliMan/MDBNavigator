@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CompletionSchema } from '../../../models/schema/completion/completionSchema'
-import { COMPLETION_SCHEMA_MAX_AGE_MS, getCompletionSchema, invalidateCompletionSchema } from './completionSchemaCache'
+import { COMPLETION_SCHEMA_MAX_AGE_MS, COMPLETION_SCHEMA_RETRY_AFTER_FAILURE_MS, getCompletionSchema, invalidateCompletionSchema } from './completionSchemaCache'
 
 const schemaOf = (databaseName: string): CompletionSchema => ({
   connectionId: 'c', databaseName, searchPath: [], schemas: [], relations: [], functions: [], truncated: false,
@@ -28,16 +28,35 @@ describe('completionSchemaCache', () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
-  it('forgets a failed load, so the next call tries again', async () => {
+  it('keeps a failed load for the retry pause, then tries again', async () => {
+    const load = vi.fn<(c: string, db: string) => Promise<CompletionSchema>>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce(schemaOf('db'))
+    let time = 1_000
+    const now = () => time
+
+    await expect(getCompletionSchema('fails', 'db', load, now)).rejects.toThrow('down')
+    // Let the cache's own handler on the rejected promise run first.
+    await Promise.resolve()
+    time += COMPLETION_SCHEMA_RETRY_AFTER_FAILURE_MS - 1
+    await expect(getCompletionSchema('fails', 'db', load, now)).rejects.toThrow('down')
+    expect(load).toHaveBeenCalledTimes(1)
+
+    time += 1
+    await expect(getCompletionSchema('fails', 'db', load, now)).resolves.toEqual(schemaOf('db'))
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('tries a failed load again at once after invalidate', async () => {
     const load = vi.fn<(c: string, db: string) => Promise<CompletionSchema>>()
       .mockRejectedValueOnce(new Error('down'))
       .mockResolvedValueOnce(schemaOf('db'))
 
-    await expect(getCompletionSchema('fails', 'db', load)).rejects.toThrow('down')
-    // Let the cache's own handler on the rejected promise run first.
+    await expect(getCompletionSchema('failsInval', 'db', load)).rejects.toThrow('down')
     await Promise.resolve()
-    await expect(getCompletionSchema('fails', 'db', load)).resolves.toEqual(schemaOf('db'))
+    invalidateCompletionSchema('failsInval')
 
+    await expect(getCompletionSchema('failsInval', 'db', load)).resolves.toEqual(schemaOf('db'))
     expect(load).toHaveBeenCalledTimes(2)
   })
 

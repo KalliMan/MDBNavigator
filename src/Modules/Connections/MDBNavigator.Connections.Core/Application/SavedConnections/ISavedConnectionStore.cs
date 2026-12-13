@@ -17,6 +17,8 @@ namespace MDBNavigator.Connections.Application.SavedConnections
         // exceptId: the connection being renamed, which may keep its own name.
         Task<bool> NameExistsAsync(string ownerId, string normalizedName, Guid? exceptId, CancellationToken cancellationToken);
 
+        // Both throw NameTakenException when the owner already has one with this name (another request saved it after
+        // the handler's NameExistsAsync).
         Task AddAsync(SavedConnection connection, CancellationToken cancellationToken);
 
         Task SaveChangesAsync(CancellationToken cancellationToken);

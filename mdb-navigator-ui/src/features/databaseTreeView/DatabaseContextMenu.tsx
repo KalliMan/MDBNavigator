@@ -50,7 +50,11 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   const isGuest = !!user?.guest;
 
   return (
-    <Menus targetPosition={targetPosition}  id="DatabaseMenu" clickedOutside={handlers.handleCloseContextMenu}>
+    <Menus
+      targetPosition={targetPosition}
+      id="DatabaseMenu"
+      label={currentNode ? `${currentNode.nodeName} actions` : 'Actions'}
+      clickedOutside={handlers.handleCloseContextMenu}>
       {currentNodeType === NodeType.Servers && (
         <Menus.MenuItem
         disabled={isLoading}

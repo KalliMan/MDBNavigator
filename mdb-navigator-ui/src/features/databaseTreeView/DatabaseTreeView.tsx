@@ -27,7 +27,8 @@ export default function DatabaseTreeView() {
       <TreeView root={root}
         settings={{
           allowKeepSelectedNode: true,
-          showRoot: false
+          showRoot: false,
+          label: 'Connections'
         }}
         onNodeClick={handlers.handleOnNodeClick}
         onExpand={handlers.handleExpand}
