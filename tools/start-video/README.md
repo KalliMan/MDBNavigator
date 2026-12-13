@@ -61,6 +61,17 @@ npm run check-page    # the video is there and plays, with no browser errors
 
 Afterwards: Ctrl+C the API, `npm run db:down`.
 
+## Putting it on GitHub
+
+The repository's README shows the same video under "A short tour". GitHub plays a video there only from a file
+uploaded on github.com, so the README holds an address of its own, not the path of `tour.mp4`, and a new take
+doesn't reach it by itself:
+
+1. On github.com, drag the new `tour.mp4` into any comment box of the repository (GitHub's limit is 10 MB). The
+   comment doesn't have to be posted.
+2. Replace the `https://github.com/user-attachments/assets/...` line in the root `README.md` with the address that
+   appears. It has to stay on a line of its own, or GitHub shows a link instead of a player.
+
 ## Things to know
 
 - **Row limit:** the API for the take allows a million rows per result. With the default 100,000 the stream finishes

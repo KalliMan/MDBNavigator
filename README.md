@@ -1,12 +1,25 @@
 # MDBNavigator
 
 [![CI](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml/badge.svg)](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live%20demo-try%20it-2ea44f)](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)
 
 A database client that runs in the browser: connect to a database server, browse its databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
 
 **Query results stream into the grid while the query is still running**: the first rows show at once, even for a million-row result, and the run can be cancelled at any time.
 
-**Try it:** the [live demo](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4) gives you a 10-minute session, already connected to a read-only sample database (Pagila, and a table of a million rows). Give your name and email, and the sign-in link comes by email.
+## Try the live demo
+
+**[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to a read-only sample database (Pagila, and a table of a million rows). Give your name and email, and the sign-in link comes by email.
+
+## A short tour
+
+75 seconds, no sound: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway, the ER diagram, and the dark theme. The same video is on the demo's start page.
+
+<!-- GitHub plays a video in a README only from a file uploaded on github.com, not from a path in the repository.
+     This is mdb-navigator-ui/public/start/tour.mp4; after a new take, upload it again and replace the address
+     (tools/start-video/README.md, "Putting it on GitHub"). -->
+
+https://github.com/user-attachments/assets/586f03bc-3d06-41ce-883f-fa7eb1e5f97f
 
 ## Screenshots
 
