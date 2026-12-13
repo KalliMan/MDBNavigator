@@ -20,7 +20,7 @@ Every bigger step has a plan in [`docs/plans`](plans), named after its roadmap s
 
 The **Decisions** section separates what I decided from the choices the AI made on its own, which are listed for me to confirm. When building changed something, the plan gets a "Changed while building" section, so the plan stays a true record. Two examples: [2.1 EXPLAIN plan viewer](plans/2.1-explain-plan-viewer.md), and [0.5b1 Guest access](plans/0.5b1-guest-access.md) for the public demo.
 
-UI work starts with mock-ups on a design canvas, agreed with me before any code is written.
+UI work starts with [mock-ups on a design canvas](mockups), agreed with me before any code is written.
 
 ## The rules the AI works by
 
