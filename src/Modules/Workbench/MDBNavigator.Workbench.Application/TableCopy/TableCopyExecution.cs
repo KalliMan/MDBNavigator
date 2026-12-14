@@ -89,15 +89,18 @@ namespace MDBNavigator.Workbench.Application.TableCopy
             }
             catch (Exception) when (token.IsCancellationRequested)
             {
-                // Npgsql may surface a cancelled command as OperationCanceledException or PostgresException (57014).
+                // The token decides, not the exception: once it is cancelled, whatever the driver throws (OperationCanceledException,
+                // or its own error for a cancelled command, see IDatabaseErrorDescriber.IsCancellation) ends the run as Cancelled.
+                // The exception alone can't tell a Stop from a statement timeout.
                 status = CommandExecutionStatus.Cancelled;
             }
             catch (Exception ex) when (ex is DbException or NotConnectedException or ConnectionNotAllowedException
-                or InvalidScriptException or DatabaseObjectNotFoundException)
+                or InvalidScriptException or DatabaseObjectNotFoundException or FeatureNotAvailableException)
             {
                 // A mistake in the request (no such table, no common column), a database that refused (a type that is
-                // missing, a value that doesn't fit, rights), a connection that is gone or a host the guard now refuses:
-                // expected, not a server fault. Only the message is logged, never row values or the database's detail.
+                // missing, a value that doesn't fit, rights), a connection that is gone, a host the guard now refuses or
+                // a feature the server type doesn't have (the UI doesn't offer it): expected, not a server fault. Only the
+                // message is logged, never row values or the database's detail.
                 _logger.LogWarning("Table copy {CopyId} failed: {Message}", command.CopyId, ex.Message);
                 status = CommandExecutionStatus.Failed;
                 error = _errorDescriber?.Describe(ex) ?? ex.Message;

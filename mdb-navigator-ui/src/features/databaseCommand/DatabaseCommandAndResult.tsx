@@ -8,6 +8,7 @@ import useDatabaseCommandSelector from '../../contexts/databaseCommand/useDataba
 import { QueryTarget } from '../../models/databaseCommand/query/queryTarget';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { findConnection } from './queryTargets';
+import { featuresOf, offersFeature } from '../connect/connectionFeatures';
 import { SelectionSize } from '../../ui/dataGrid/selection';
 import { activeResultTabId, executingLabel } from './runStatus';
 import useRecordRun from '../queryHistory/useRecordRun';
@@ -100,8 +101,11 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
           onSelectionChange={handleSelectionChange}
           executingLabel={runningLabel}
           onGoToError={() => goToErrorRef.current?.()}
-          // Only when the assistant is set up, and the failed run's text is known (a failed start has none).
-          onSuggestFix={settings?.assistant && command?.source ? () => suggestFixRef.current?.() : undefined}
+          // Only when the assistant is set up, and the failed run's text is known (a failed start has none), and the
+          // server type the run went to has the assistant (an unknown, disconnected one keeps it, as before).
+          onSuggestFix={settings?.assistant && command?.source && ranOn
+            && offersFeature(featuresOf(databaseServerConnections, ranOn.connectionId), 'Assistant')
+            ? () => suggestFixRef.current?.() : undefined}
         />
       </div>
       <DatabaseCommandStatusBar 

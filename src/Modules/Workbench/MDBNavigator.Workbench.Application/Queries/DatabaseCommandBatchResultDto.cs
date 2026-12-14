@@ -7,6 +7,9 @@ namespace MDBNavigator.Workbench.Application.Queries
         public required string ExecutionId { get; init; }
         public int Index { get; init; }
         public int ResultSetIndex { get; init; }
+        // The statement the result set belongs to (StatementStarted's statementIndex). The UI finds a statement's result
+        // sets by it; ResultSetIndex counts the run's result sets.
+        public int StatementIndex { get; init; }
         public bool IsFirstBatch { get; init; }
         public bool IsLastBatch { get; init; }
         public IEnumerable<DatabaseCommandResultFieldDto>? Fields { get; init; }

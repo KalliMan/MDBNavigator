@@ -7,6 +7,9 @@ namespace MDBNavigator.Providers.Abstractions
     {
         ServerType ServerType { get; }
 
+        // What this provider's clients can do beyond connecting and browsing (DatabaseFeature). The connect result lists them.
+        IReadOnlySet<DatabaseFeature> Features { get; }
+
         // Connects to one of the addresses (tried in order), never to settings.ServerName: the addresses are the ones
         // IConnectionGuard checked, and resolving the name again could give a different one.
         Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default);

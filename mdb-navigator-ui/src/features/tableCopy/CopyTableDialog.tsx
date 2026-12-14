@@ -16,7 +16,7 @@ import ModalWindow from '../../ui/modalWindow/ModalWindow';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
 import { databaseForServer, databaseList, queryTargetFor } from '../databaseCommand/queryTargets';
 import {
-  cannotStartReason, defaultCopyName, defaultSchema, tablesIn, targetSchemas, targetTableName, type CopyForm,
+  cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, targetTableName, type CopyForm,
 } from './tableCopyForm';
 import { formatElapsed, progressFraction, progressText, type CopyPhase } from './tableCopyState';
 import useTableCopy from './useTableCopy';
@@ -102,7 +102,8 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
   const [schemaState, setSchemaState] = useState<SchemaState>({ state: 'loading' });
   const [target, setTarget] = useState<CopyTarget | null>(null);
 
-  const connected = databaseServerConnections.flatMap(c => (c.connectedResult ? [{ connection: c, result: c.connectedResult }] : []));
+  const connected = copyTargetConnections(databaseServerConnections, source.connectionId)
+    .flatMap(c => (c.connectedResult ? [{ connection: c, result: c.connectedResult }] : []));
   const sourceTarget = queryTargetFor(source.connectionId, source.databaseName, databaseServerConnections);
 
   // The database: the one picked, unless the server's list is loaded and doesn't have it (after the server changed

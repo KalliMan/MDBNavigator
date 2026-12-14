@@ -11,6 +11,7 @@ using MDBNavigator.Connections.Infrastructure;
 using MDBNavigator.Connections.Infrastructure.Persistence;
 using MDBNavigator.Accounts;
 using MDBNavigator.Accounts.Demo;
+using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.PostgreSQL;
 using MDBNavigator.SharedKernel;
 using MDBNavigator.Workbench.Application.Assistant;
@@ -44,6 +45,8 @@ connectionGuardOptions.Mode ??= authOptions.Mode == AuthMode.Accounts && authOpt
 builder.Services.AddConnectionsModule(builder.Configuration, appDbConnectionString, connectionGuardOptions);
 builder.Services.AddWorkbenchModule(builder.Configuration, appDbConnectionString);
 builder.Services.AddPostgreSQLProvider();
+// The one describer the app uses: it asks each provider's own (each AddXProvider registers one) by the exception's type.
+builder.Services.AddSingleton<IDatabaseErrorDescriber, DatabaseErrorDescribers>();
 // Once, after every project has registered its handlers: logging and validation around each of them.
 builder.Services.AddHandlerDecorators();
 builder.Services.AddAuth(authOptions, demoOptions, builder.Configuration, builder.Environment, appDbConnectionString);

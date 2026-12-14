@@ -4,6 +4,7 @@ import { CoordPosition, EmptyPosition } from "../../types/coordPosition";
 import { findNode } from "../../ui/treeView/treeViewUtils";
 import { getDatabaseParentNode, getNodeHierarchy, getServerNodeFromDatabaseNode, hasLoaderNode } from "./databaseTreeViewUtils";
 import { NodeType } from "./NodeType";
+import { dialectOf } from "../connect/connectionFeatures";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
 import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
@@ -34,6 +35,7 @@ export default function useContextMenuHandlers({
 }: UseContextMenuHandlersProps) {
 
   const {
+    databaseServerConnections,
     connectNewDatabase,
     disconnect,
     promptReconnectWithSettings
@@ -315,7 +317,8 @@ export default function useContextMenuHandlers({
     if (nodes && targetNode) {
       await queryCommandCreateStoredProcedureScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }
@@ -326,7 +329,8 @@ export default function useContextMenuHandlers({
     if (nodes) {
       await queryCommandCreateFunctionScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }
@@ -350,7 +354,8 @@ export default function useContextMenuHandlers({
     if (nodes) {
       await queryCommandCreateViewScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }
@@ -395,7 +400,8 @@ export default function useContextMenuHandlers({
     if (nodes) {
       await queryCommandCreateNewTableScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }

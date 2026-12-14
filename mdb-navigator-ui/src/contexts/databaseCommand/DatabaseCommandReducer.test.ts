@@ -56,6 +56,7 @@ function batch(overrides: Partial<DatabaseCommandBatchResult> = {}): DatabaseCom
     executionId: 'run-1',
     index: 0,
     resultSetIndex: 0,
+    statementIndex: 0,
     isFirstBatch: false,
     isLastBatch: false,
     rows: [],
@@ -115,7 +116,7 @@ describe('Executing', () => {
       error: 'boom',
       stats: { rowCount: 1, recordsAffected: 0, elapsedMs: 5, truncated: false },
       runningStatement: { index: 1, count: 2 },
-      resultSets: [{ id: 'run-0_0', resultSetIndex: 0, fields: [], rows: [[1]], isComplete: true, truncated: false, skippingRest: false }],
+      resultSets: [{ id: 'run-0_0', resultSetIndex: 0, statementIndex: 0, fields: [], rows: [[1]], isComplete: true, truncated: false, skippingRest: false }],
     }))
 
     const next = reduce(state, {
@@ -179,7 +180,7 @@ describe('Queried', () => {
     const state = stateOf(command({
       query: query('cmd-1', 'select 1'),
       error: 'boom',
-      resultSets: [{ id: 'x_0', resultSetIndex: 0, fields: [], rows: [], isComplete: true, truncated: false, skippingRest: false }],
+      resultSets: [{ id: 'x_0', resultSetIndex: 0, statementIndex: 0, fields: [], rows: [], isComplete: true, truncated: false, skippingRest: false }],
     }))
     const q = query('cmd-1', 'select 2')
 
@@ -202,6 +203,7 @@ describe('RowsAppended', () => {
     expect(next.commands[0].resultSets).toEqual([{
       id: 'run-1_0',
       resultSetIndex: 0,
+      statementIndex: 0,
       fields: [field],
       rows: [[1]],
       isComplete: false,
@@ -246,6 +248,19 @@ describe('RowsAppended', () => {
     })
 
     expect(next.commands[0].resultSets[0]).toMatchObject({ isComplete: true, truncated: true, skippingRest: true })
+  })
+
+  it("keeps each result set's statement", () => {
+    const next = reduce(stateOf(running()), {
+      type: DatabaseCommandActionTypes.RowsAppended,
+      payload: [
+        batch({ id: 'run-1_0', resultSetIndex: 0, statementIndex: 0, isFirstBatch: true, fields: [field] }),
+        batch({ id: 'run-1_1', resultSetIndex: 1, statementIndex: 0, isFirstBatch: true, fields: [field] }),
+        batch({ id: 'run-1_2', resultSetIndex: 2, statementIndex: 2, isFirstBatch: true, fields: [field] }),
+      ],
+    })
+
+    expect(next.commands[0].resultSets.map(rs => rs.statementIndex)).toEqual([0, 0, 2])
   })
 
   it('keeps two result set indexes separate', () => {

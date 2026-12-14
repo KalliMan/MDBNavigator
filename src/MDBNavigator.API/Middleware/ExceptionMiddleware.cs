@@ -33,10 +33,11 @@ namespace MDBNavigator.API.Middleware
             {
                 await _next(context);
             }
-            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            catch (Exception ex) when (context.RequestAborted.IsCancellationRequested && IsCancellation(context, ex))
             {
-                // The client went away (tab closed, request aborted) and its CancellationToken stopped the work.
-                // Nobody is left to receive a response, so this is not an error.
+                // The client went away (tab closed, request aborted) and its CancellationToken stopped the work: an
+                // OperationCanceledException, or the driver's own error for a cancelled command. Nobody is left to
+                // receive a response, so this is not an error.
                 _logger.LogDebug("Request {Method} {Path} was aborted by the client", context.Request.Method, context.Request.Path);
             }
             catch (Exception ex)
@@ -89,6 +90,11 @@ namespace MDBNavigator.API.Middleware
             }
         }
 
+        // The providers' describers know their drivers' cancel errors (IDatabaseErrorDescriber.IsCancellation).
+        private static bool IsCancellation(HttpContext context, Exception ex)
+            => ex is OperationCanceledException
+                || context.RequestServices.GetService<IDatabaseErrorDescriber>()?.IsCancellation(ex) == true;
+
         // Errors caused by the request or the database (bad input, failed connection, SQL error) are 4xx
         // with their message; anything else is a bug: 500, with details only in Development.
         private (int StatusCode, string Message) MapException(Exception ex, IDatabaseErrorDescriber? errorDescriber) => ex switch
@@ -104,6 +110,8 @@ namespace MDBNavigator.API.Middleware
                 or NotConnectedException
                 or ConnectionFailedException
                 or ConnectionNotAllowedException
+                // NotSupportedException: a server type without a provider, or a feature the connection's server type doesn't
+                // have (FeatureNotAvailableException).
                 or NotSupportedException
                 or CsvFormatException
                 or ArgumentException => ((int)HttpStatusCode.BadRequest, ex.Message),

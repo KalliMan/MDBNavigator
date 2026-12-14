@@ -5,6 +5,7 @@ import type { LocksResult, SessionsResult, TableSizesResult } from '../../models
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { databaseList, findConnection } from '../databaseCommand/queryTargets';
+import { featuresOf, offersFeature } from '../connect/connectionFeatures';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Checkbox from '../../ui/common/Checkbox';
@@ -151,7 +152,8 @@ export default function ServerActivityView({ connectionId }: Props) {
       return error ? null : <div className="p-4 text-fg-muted">Loading…</div>;
     }
     return 'sessions' in data
-      ? <SessionsPanel connectionId={connectionId} sessions={data.sessions} onChanged={refreshCurrent} />
+      ? <SessionsPanel connectionId={connectionId} sessions={data.sessions} onChanged={refreshCurrent}
+          canCancelQuery={offersFeature(featuresOf(databaseServerConnections, connectionId), 'CancelQuery')} />
       : <LocksPanel locks={data.locks} />;
   }
 

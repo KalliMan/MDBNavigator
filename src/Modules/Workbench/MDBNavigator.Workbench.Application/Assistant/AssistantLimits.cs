@@ -7,7 +7,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
         public const int QuestionMaxLength = 2_000;
         // Explain and Fix: the SQL.
         public const int SqlMaxLength = 20_000;
-        // Fix: the PostgreSQL error.
+        // Fix: the database's error.
         public const int ErrorMaxLength = 4_000;
     }
 }

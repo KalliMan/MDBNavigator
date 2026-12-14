@@ -3,6 +3,7 @@ import { ConnectionBase } from '../../models/connect/connectionBase';
 import { ConnectionSettings } from '../../models/connect/connectionSettings';
 import { SavedConnection, SavedConnectionInput } from '../../models/connect/savedConnection';
 import { SAVED_CONNECTION_NAME_MAX_LENGTH, SAVED_CONNECTIONS_MAX } from '../../models/connect/savedConnectionLimits';
+import { sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType } from '../../types/serverTypeOptions';
 import { ConnectionDisplay } from '../../contexts/databaseServerConnect/DatabaseServerConnectActionTypes';
 
@@ -22,12 +23,13 @@ export interface ConnectForm {
 
 // "New connection": dev defaults from .env.development.local, as today, and empty name, database and color.
 export function newConnectForm(): ConnectForm {
+  const serverType = ServerType.PostgreSQL;
   return {
     name: '',
-    serverType: ServerType.PostgreSQL,
+    serverType,
     // Dev-only defaults from .env.development.local; production builds always start empty.
     serverName: import.meta.env.DEV ? import.meta.env.VITE_DEV_DB_SERVER ?? '' : '',
-    port: import.meta.env.DEV && import.meta.env.VITE_DEV_DB_PORT ? Number(import.meta.env.VITE_DEV_DB_PORT) : 5432,
+    port: import.meta.env.DEV && import.meta.env.VITE_DEV_DB_PORT ? Number(import.meta.env.VITE_DEV_DB_PORT) : sqlDialect(serverType).defaultPort,
     databaseName: '',
     userName: import.meta.env.DEV ? import.meta.env.VITE_DEV_DB_USER ?? '' : '',
     password: import.meta.env.DEV ? import.meta.env.VITE_DEV_DB_PASSWORD ?? '' : '',
@@ -57,7 +59,7 @@ export function formFromConnected(connected: ConnectedResult): ConnectForm {
     name: '',
     serverType: connected.serverType,
     serverName: connected.serverName,
-    port: connected.port ?? 5432,
+    port: connected.port ?? sqlDialect(connected.serverType).defaultPort,
     databaseName: connected.databaseName ?? '',
     userName: connected.userName,
     password: '',
@@ -90,7 +92,7 @@ function effectiveName(form: ConnectForm): string {
 export function sameTarget(form: ConnectForm, target: ConnectionBase): boolean {
   return form.serverType === target.serverType
     && form.serverName.trim().toLowerCase() === target.serverName.trim().toLowerCase()
-    && form.port === (target.port ?? 5432)
+    && form.port === (target.port ?? sqlDialect(target.serverType).defaultPort)
     && form.userName.trim() === target.userName.trim();
 }
 

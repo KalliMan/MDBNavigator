@@ -173,15 +173,18 @@ namespace MDBNavigator.Workbench.Application.Queries
                 }
                 else
                 {
-                    // Npgsql may surface a cancelled command as OperationCanceledException or PostgresException (57014).
+                    // The token decides, not the exception: once it is cancelled, whatever the driver throws (OperationCanceledException,
+                    // or its own error for a cancelled command, see IDatabaseErrorDescriber.IsCancellation) ends the run as Cancelled.
+                    // The exception alone can't tell a Stop from a statement timeout.
                     status = CommandExecutionStatus.Cancelled;
                 }
             }
-            catch (Exception ex) when (ex is DbException or NotConnectedException or ConnectionNotAllowedException or InvalidScriptException)
+            catch (Exception ex) when (ex is DbException or NotConnectedException or ConnectionNotAllowedException or InvalidScriptException or FeatureNotAvailableException)
             {
                 // An error in the user's SQL (syntax, missing table, constraint...), an expired connection, a
                 // host the connection guard now refuses (its name resolves elsewhere), or a script that can't be
-                // explained as asked (InvalidScriptException; its message is for the user) is expected, not a server fault.
+                // explained as asked (InvalidScriptException; its message is for the user), or a feature the server type
+                // doesn't have (FeatureNotAvailableException; the UI doesn't offer it) is expected, not a server fault.
                 _logger.LogWarning("Query execution {ExecutionId} failed: {Message}", command.ExecutionId, ex.Message);
                 status = CommandExecutionStatus.Failed;
                 // The provider's describer adds the server's detail/hint (e.g. which objects block a DROP).
@@ -304,6 +307,7 @@ namespace MDBNavigator.Workbench.Application.Queries
             ExecutionId = command.ExecutionId,
             Index = batch.BatchIndex,
             ResultSetIndex = batch.ResultSetIndex,
+            StatementIndex = batch.StatementIndex,
             IsFirstBatch = batch.IsFirstBatch,
             IsLastBatch = batch.IsLastBatch,
             Fields = batch.IsFirstBatch

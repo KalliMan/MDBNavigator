@@ -33,7 +33,7 @@ export default function useCommandQueryContext(){
     openQueryTab(connectionId, databaseName, '', `SELECT * FROM ${schema || '{Schema}'}.{TableName}`);
   }
 
-  async function queryCommandCreateNewTableScript(connectionId: string, databaseName: string, schema: string = 'public') {
+  async function queryCommandCreateNewTableScript(connectionId: string, databaseName: string, schema: string) {
     openQueryTab(connectionId, databaseName, `${schema}.TableName`, await api.getCreateNewTableScript(connectionId, databaseName, schema));
   }
 
@@ -54,11 +54,11 @@ export default function useCommandQueryContext(){
     openQueryTab(connectionId, databaseName, `${schema}.${name}`, await api.getProcedureDefinition(connectionId, databaseName, schema, name));
   }
 
-  async function queryCommandCreateStoredProcedureScript(connectionId: string, databaseName: string, schema: string = 'public') {
+  async function queryCommandCreateStoredProcedureScript(connectionId: string, databaseName: string, schema: string) {
     openQueryTab(connectionId, databaseName, `${schema}.ProcedureName`, await api.getCreateStoredProcedureScript(connectionId, databaseName, schema));
   }
 
-  async function queryCommandCreateFunctionScript(connectionId: string, databaseName: string, schema: string = 'public') {
+  async function queryCommandCreateFunctionScript(connectionId: string, databaseName: string, schema: string) {
     openQueryTab(connectionId, databaseName, `${schema}.FunctionName`, await api.getCreateFunctionScript(connectionId, databaseName, schema));
   }
 
@@ -71,7 +71,7 @@ export default function useCommandQueryContext(){
     openQueryTab(connectionId, databaseName, `${schema}.${name}`, await api.getViewDefinition(connectionId, databaseName, schema, name));
   }
 
-  async function queryCommandCreateViewScript(connectionId: string, databaseName: string, schema: string = 'public') {
+  async function queryCommandCreateViewScript(connectionId: string, databaseName: string, schema: string) {
     openQueryTab(connectionId, databaseName, `${schema}.ViewName`, await api.getCreateViewScript(connectionId, databaseName, schema));
   }
 

@@ -14,6 +14,7 @@ function batch(overrides: Partial<DatabaseCommandBatchResult> = {}): DatabaseCom
     executionId: 'run-1',
     index: 0,
     resultSetIndex: 0,
+    statementIndex: 0,
     isFirstBatch: true,
     isLastBatch: false,
     rows: [],

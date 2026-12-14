@@ -68,7 +68,8 @@ namespace MDBNavigator.Connections.Application
                 Port = settings.Port,
                 ServerType = ServerTypes.NameOf(settings.ServerType),
                 UserName = settings.UserName,
-                DatabaseName = settings.DatabaseName
+                DatabaseName = settings.DatabaseName,
+                Features = DatabaseFeatures.NamesOf(_connector.ProviderFor(settings.ServerType).Features)
             };
         }
 

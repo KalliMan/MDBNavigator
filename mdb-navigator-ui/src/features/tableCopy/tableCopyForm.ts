@@ -1,6 +1,8 @@
+import type { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import type { TableCopyMode, TableRef } from '../../models/tableCopy/tableCopy';
 import { TABLE_NAME_MAX_LENGTH } from '../../models/tableCopy/tableCopyLimits';
+import { featuresOf, serverTypeOf } from '../connect/connectionFeatures';
 
 // What the Copy Table dialog's form holds. Pure helpers, so the rules have unit tests.
 export interface CopyForm {
@@ -12,6 +14,20 @@ export interface CopyForm {
   // mode is switched back and forth.
   newTable: string;
   existingTable: string;
+}
+
+// The connections a table can be copied into: connected, able to copy tables (CopyTable), and of the source's server
+// type. Copying across server types is a roadmap item of its own; the API refuses it. The source's own connection
+// counts (another database, or another table in the same one).
+export function copyTargetConnections(connections: DatabaseServerConnection[], sourceConnectionId: string): DatabaseServerConnection[] {
+  const sourceType = serverTypeOf(connections, sourceConnectionId);
+  if (!sourceType) {
+    return [];
+  }
+  // A target is always a known connection, so featuresOf's "unknown" (null) is no target: no features, no target.
+  return connections.filter(c => c.connectedResult
+    && c.connectedResult.serverType === sourceType
+    && featuresOf(connections, c.connectedResult.connectionId)?.has('CopyTable') === true);
 }
 
 // Schemas a table can be copied into: not the system ones.

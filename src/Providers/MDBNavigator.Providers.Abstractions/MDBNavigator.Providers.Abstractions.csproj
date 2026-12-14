@@ -1,3 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- What a database provider must offer, and the types that cross between the app and a provider. No dependencies. -->
+  <!-- What a database provider must offer, and the types that cross between the app and a provider. Also the few
+       classes the app resolves over all the registered providers (DatabaseErrorDescribers: one error describer that
+       asks each provider's). No dependencies. -->
 </Project>

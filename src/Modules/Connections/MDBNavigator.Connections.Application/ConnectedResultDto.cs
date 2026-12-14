@@ -14,5 +14,8 @@ namespace MDBNavigator.Connections.Application
         // Set when this connection was opened with that saved connection's remembered password: a reconnect may send it
         // again instead of a password. Null for a typed password.
         public Guid? SavedConnectionId { get; set; }
+        // What the connection's server type can do beyond connecting and browsing, by DatabaseFeature name. The UI offers only
+        // these. PostgreSQL has them all.
+        public required IReadOnlyList<string> Features { get; set; }
     }
 }

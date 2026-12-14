@@ -8,6 +8,9 @@ import TerminateConfirm from './TerminateConfirm';
 interface Props {
   connectionId: string;
   sessions: ServerSession[];
+  // The server type can cancel another session's query (CancelQuery); otherwise only End session is offered. True while
+  // the connection is unknown, so a disconnected view keeps its disabled buttons.
+  canCancelQuery: boolean;
   // Called after Cancel or End session, to show the new state.
   onChanged: () => void;
 }
@@ -31,8 +34,9 @@ function summaryText(sessions: ServerSession[]): string {
   return `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${active} active, ${waiting} waiting`;
 }
 
-// The server's client sessions. Cancel stops the running query; End session closes the connection (after asking).
-export default function SessionsPanel({ connectionId, sessions, onChanged }: Props) {
+// The server's client sessions. Cancel stops the running query (where the server type can); End session closes the
+// connection (after asking).
+export default function SessionsPanel({ connectionId, sessions, canCancelQuery, onChanged }: Props) {
   const [openPid, setOpenPid] = useState<number | null>(null);
   const [ending, setEnding] = useState<ServerSession | null>(null);
   const blocking = useMemo(() => blockingPids(sessions), [sessions]);
@@ -102,15 +106,17 @@ export default function SessionsPanel({ connectionId, sessions, onChanged }: Pro
                     </td>
                     <td className="whitespace-nowrap px-2 py-1">
                       <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          disabled={s.state !== 'active'}
-                          title={s.state === 'active' ? 'Cancel the running query' : 'This session is not running a query'}
-                          onClick={e => { e.stopPropagation(); void signal(s.pid, 'cancel'); }}
-                          className="h-6 rounded-[3px] border border-line px-2 text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
-                        >
-                          Cancel
-                        </button>
+                        {canCancelQuery && (
+                          <button
+                            type="button"
+                            disabled={s.state !== 'active'}
+                            title={s.state === 'active' ? 'Cancel the running query' : 'This session is not running a query'}
+                            onClick={e => { e.stopPropagation(); void signal(s.pid, 'cancel'); }}
+                            className="h-6 rounded-[3px] border border-line px-2 text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        )}
                         <button
                           type="button"
                           title="End the session: its transaction is rolled back and its connection closed"

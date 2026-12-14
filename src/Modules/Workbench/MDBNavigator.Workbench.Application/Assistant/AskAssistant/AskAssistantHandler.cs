@@ -1,4 +1,5 @@
 using MDBNavigator.Connections.Contracts;
+using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Schema;
 using MDBNavigator.SharedKernel;
 using MDBNavigator.SharedKernel.Errors;
@@ -32,9 +33,12 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             // Only the names and types of tables, views and columns are read, never rows. Errors pass through as for any
             // schema request (NotConnected, refusals).
             CompletionSchema schema;
+            // The prompt names the database type, so the model writes its dialect.
+            ServerType serverType;
             await using (var database = await _connector.OpenAsync(request.SessionId, request.ConnectionId, request.DatabaseName, cancellationToken))
             {
                 schema = await database.Schema.GetCompletionSchema(cancellationToken);
+                serverType = database.ServerType;
             }
 
             // Tables the user's own text names come first, in case the schema is cut.
@@ -49,7 +53,7 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             try
             {
                 completion = await _client.Complete(
-                    AssistantPrompts.For(request.Task, schemaText.Text, request.Question, request.Sql, request.Error), cancellationToken);
+                    AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error), cancellationToken);
             }
             catch (Exception ex) when (ex is AssistantUnavailableException or OperationCanceledException)
             {

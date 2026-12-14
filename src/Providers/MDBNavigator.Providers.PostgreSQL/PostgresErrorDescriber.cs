@@ -9,8 +9,14 @@ namespace MDBNavigator.Providers.PostgreSQL
     //  HINT: Use DROP ... CASCADE to drop the dependent objects too.
     //  QUERY: the statement a function was running, when the error is inside a function
     //  CONTEXT: the chain of calls, as psql shows it"
-    public class PostgresErrorDescriber : IDatabaseErrorDescriber
+    public class PostgresErrorDescriber : IProviderErrorDescriber
     {
+        public bool Recognises(Exception exception) => exception is NpgsqlException;
+
+        // 57014 is also a statement_timeout: see IDatabaseErrorDescriber.IsCancellation.
+        public bool IsCancellation(Exception exception) =>
+            exception is OperationCanceledException or PostgresException { SqlState: PostgresErrorCodes.QueryCanceled };
+
         public string Describe(Exception exception)
         {
             return exception is PostgresException pg ? Describe(pg, withContext: true) : exception.Message;

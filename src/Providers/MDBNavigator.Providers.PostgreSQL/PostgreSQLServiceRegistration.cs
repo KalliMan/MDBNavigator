@@ -8,7 +8,7 @@ namespace MDBNavigator.Providers.PostgreSQL
         public static IServiceCollection AddPostgreSQLProvider(this IServiceCollection services)
         {
             services.AddScoped<IDatabaseProvider, PostgresProvider>();
-            services.AddSingleton<IDatabaseErrorDescriber, PostgresErrorDescriber>();
+            services.AddSingleton<IProviderErrorDescriber, PostgresErrorDescriber>();
             return services;
         }
     }

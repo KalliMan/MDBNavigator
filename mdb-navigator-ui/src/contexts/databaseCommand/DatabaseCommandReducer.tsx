@@ -114,6 +114,7 @@ function appendBatches(resultSets: ResultSet[], batches: DatabaseCommandBatchRes
       next.push({
         id: batch.id,
         resultSetIndex: batch.resultSetIndex,
+        statementIndex: batch.statementIndex,
         fields: batch.fields ?? [],
         rows: [],
         isComplete: false,

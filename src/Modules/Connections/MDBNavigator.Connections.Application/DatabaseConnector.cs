@@ -29,11 +29,15 @@ namespace MDBNavigator.Connections.Application
             return OpenAsync(settings, databaseName, ct);
         }
 
+        // The provider of a server type. NotSupportedException when none is registered (the API answers 400).
+        public IDatabaseProvider ProviderFor(ServerType serverType)
+            => _providers.FirstOrDefault(p => p.ServerType == serverType)
+                ?? throw new NotSupportedException($"No provider registered for server type '{serverType}'.");
+
         // For settings that are not cached yet (the connect test).
         public async Task<IDatabaseClient> OpenAsync(ConnectionSettings settings, string? databaseName = null, CancellationToken ct = default)
         {
-            var provider = _providers.FirstOrDefault(p => p.ServerType == settings.ServerType)
-                ?? throw new NotSupportedException($"No provider registered for server type '{settings.ServerType}'.");
+            var provider = ProviderFor(settings.ServerType);
 
             var addresses = await _connectionGuard.GetAllowedAddressesAsync(settings.ServerName, ct);
             // A request without a database (the connect test, the database list) opens the connection's default one.

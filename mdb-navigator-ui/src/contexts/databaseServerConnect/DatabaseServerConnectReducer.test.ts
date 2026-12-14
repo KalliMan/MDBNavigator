@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ConnectedResult } from '../../models/connect/connectedResult'
+import { DATABASE_FEATURES } from '../../models/connect/databaseFeature'
 import { ServerType } from '../../types/serverTypeOptions'
 import { CONNECTION_COLORS } from '../../utils/connectionColor'
 import { DatabaseConnectActions, DatabaseServerConnectActionTypes } from './DatabaseServerConnectActionTypes'
@@ -18,6 +19,7 @@ function connected(overrides: Partial<ConnectedResult> = {}): ConnectedResult {
     serverName: 'db.example.test',
     port: 5432,
     userName: 'reader',
+    features: [...DATABASE_FEATURES],
     ...overrides,
   }
 }

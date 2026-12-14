@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import type { TableRef } from '../../models/tableCopy/tableCopy';
-import { cannotStartReason, defaultCopyName, defaultSchema, tablesIn, targetSchemas, type CopyForm } from './tableCopyForm';
+import type { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
+import { DATABASE_FEATURES, type DatabaseFeature } from '../../models/connect/databaseFeature';
+import { ServerType } from '../../types/serverTypeOptions';
+import { cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, type CopyForm } from './tableCopyForm';
 
 const source: TableRef = { connectionId: 'c1', databaseName: 'pagila', schema: 'public', table: 'film' };
 
@@ -103,5 +106,33 @@ describe('cannotStartReason', () => {
 
   it('lets the server decide while the tables are not known', () => {
     expect(cannotStartReason(form({ newTable: 'actor' }), source, null)).toBeNull();
+  });
+});
+
+function connection(id: string, serverType: ServerType, features: DatabaseFeature[] | null): DatabaseServerConnection {
+  return {
+    isConnectedToDB: true, isConnecting: false, color: '#000000', name: id, connectionSettings: null,
+    expired: false, autoReconnecting: false, demo: false, error: null,
+    connectedResult: features && {
+      connectionId: id, connectionName: id, serverType, serverName: 'localhost', port: 5432, userName: 'user',
+      databaseName: 'db', features,
+    },
+  };
+}
+
+describe('copyTargetConnections', () => {
+  const all = [...DATABASE_FEATURES];
+  const c1 = connection('c1', ServerType.PostgreSQL, all);
+  const c2 = connection('c2', ServerType.PostgreSQL, all);
+  const c3 = connection('c3', ServerType.PostgreSQL, all.filter(f => f !== 'CopyTable'));
+  const c4 = connection('c4', ServerType.MSSQLServer, all);
+  const c5 = connection('c5', ServerType.PostgreSQL, null);
+
+  it("keeps the connected servers of the source's type that can copy tables, the source's own included", () => {
+    expect(copyTargetConnections([c1, c2, c3, c4, c5], 'c1')).toEqual([c1, c2]);
+  });
+
+  it('gives nothing for an unknown source', () => {
+    expect(copyTargetConnections([c1, c2], 'other')).toEqual([]);
   });
 });

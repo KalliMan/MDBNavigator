@@ -4,6 +4,8 @@ namespace MDBNavigator.Providers.Abstractions
     public interface IDatabaseClient : IAsyncDisposable
     {
         string DataSource { get; }
+        // The server type this client talks to, for what outside the provider depends on it (the assistant's prompt).
+        ServerType ServerType { get; }
         ISchemaReader Schema { get; }
         IScriptGenerator Scripts { get; }
         IQueryRunner Queries { get; }

@@ -76,24 +76,25 @@ Decisions 1–8 are the owner's (2026-12-14). Decisions 9 onwards are the planne
     - no MARS.
     The "default database" field works as for PostgreSQL: empty means the login's default database (usually `master`).
 12. **A provider declares its features; the UI shows what the connection's provider declares.**
-    - The connect and reconnect results gain `features`: a list of names such as `Plan`, `ServerActivity`, `CancelQuery`, `EditData`, `CopyTable`, `ImportCsv`.
+    - The connect and reconnect results gain `features`: a list of names, in this order: `RunQueries`, `Scripts`, `Autocomplete`, `Assistant`, `Diagram`, `Plan`, `ServerActivity`, `CancelQuery`, `EditData`, `CopyTable`, `ImportCsv`. Connecting and browsing the tree (databases, tables, views, procedures, functions, a table's definition) is no feature: every provider does it.
     - PostgreSQL declares all of them.
-    - SQL Server declares a feature in the step that builds it, so the UI never offers a half-built feature in between.
+    - SQL Server declares a feature in the step that builds it, so the UI never offers a half-built feature in between: `RunQueries` in 2.8c, `Scripts` in 2.8f, `Autocomplete` and `Assistant` in 2.8g, `Diagram` in 2.8h, `Plan` in 2.8i, `ServerActivity` in 2.8j, `EditData` in 2.8k, `CopyTable` in 2.8l, `ImportCsv` in 2.8m.
+    - The Copy Table and Import CSV dialogs and the assistant read the completion schema, so a provider declares `Autocomplete` before or with `CopyTable`, `ImportCsv` and `Assistant`.
+    - The UI hides the menu items, Explain and Analyze, Ask AI, Suggest a fix and Sessions' Cancel that the connection's server type lacks, and disables Run with "Not available for MS SQL Server.". A tab whose server is disconnected has no connect result, so it hides nothing and keeps its buttons disabled, as before.
     - When it is done, SQL Server lacks only `CancelQuery` (see [server activity](#server-activity)).
-    - Why the server declares them rather than the UI keeping its own table: one source of truth, and the API refuses a call to a missing feature with `400` "Not available for MS SQL Server." The client part behind a missing feature throws `NotSupportedException`, which the API maps to that answer.
+    - Why the server declares them rather than the UI keeping its own table: one source of truth, and the API refuses a call to a missing feature with `400` "Not available for MS SQL Server." Every member of a client part behind a missing feature throws `FeatureNotAvailableException` (a `NotSupportedException`), which the API maps to that answer (a run or a table copy, which work in the background, report it as a failed run over the hub, with that message).
 13. **The UI knows the dialect from the connection's `serverType`.** It looks it up by `connectionId` (`findConnection(...).connectedResult.serverType`), because the tree, the workspace views and the editor target carry only the connection id. A query tab switched to another server (1.2d) follows its new server's dialect.
-    - One small module, `sqlDialect.ts`, holds per server type:
-      - default port (5432, 1433);
-      - default schema (`public`, `dbo`);
-      - identifier quoting and the reserved words;
-      - name length limit (63, 128);
-      - the editor language;
-      - the import type labels.
+    - One small module, `sqlDialect.ts`, holds per server type the following. Each value joins it with the first caller that needs it; a server type gets its own values in the step that uses them, and until then PostgreSQL's (what the app did before it knew a second type).
+      - default port (5432, 1433), default schema (`public`, `dbo`) and the editor language: in 2.8a, with PostgreSQL's values; SQL Server's port in 2.8b, editor language in 2.8d, schema in 2.8f;
+      - identifier quoting and the reserved words: 2.8g;
+      - name length limit (63, 128) and the system schemas a copy target leaves out: 2.8l, and for the import 2.8m;
+      - the import type labels: 2.8m.
     - Everything else asks it, and nothing compares `serverType` by hand.
 14. **Error describers: one per provider, chosen by the exception.**
     - Each provider registers its own describer.
     - The single `IDatabaseErrorDescriber` the app resolves asks each provider's describer in turn, and the first that recognises the exception's type answers.
-    - The interface gains `IsCancellation(Exception)`. `QueryExecution` and `TableCopyExecution` use it instead of knowing Npgsql's error 57014.
+    - The interface gains `IsCancellation(Exception)`: whether the exception reports a cancelled command (an `OperationCanceledException`, or the driver's own error for it, such as PostgreSQL's 57014). The API's error middleware uses it for a request the client has given up on.
+    - `QueryExecution` and `TableCopyExecution` decide `Cancelled` by their own cancellation token, whatever the driver threw, and name no driver's error: 57014 is also what a `statement_timeout` gives, so the exception alone can't tell the user's Stop from a time limit.
 15. **Result sets are numbered per run.** A T-SQL batch can return several result sets, so "a result set's index is its statement's index" can't hold. See [Contract changes](#contract-changes). This is done in 2.8a for both server types, before any SQL Server code exists.
 16. **An error stops the script after its batch, unlike SSMS.** SSMS goes on to the next batch after a failed one, but MDBNavigator stops the whole script at the first failing statement, as `sqlcmd -b` does. The same rule holds for PostgreSQL, and it is the safer default for scripts that change data.
     - Within a batch, SQL Server itself decides what an error does. Some errors end only their statement, and the batch goes on in the server.
@@ -159,7 +160,7 @@ Each section says what a SQL Server connection does and names its step. Where no
 
 **Stop:**
 - Stop sends SqlClient's cancel, which aborts the batch on the server.
-- A cancelled run ends as `Cancelled`, recognised through the describer's `IsCancellation` (decision 14).
+- A cancelled run ends as `Cancelled`, because the run's own cancellation token is cancelled, whatever SqlClient throws (decision 14).
 
 ### Results and cell values (2.8c)
 
@@ -310,7 +311,7 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 ### Copy a table (2.8l)
 
 - **SQL Server to SQL Server**, between any two databases on connected SQL Servers.
-- **The target list shows only servers of the source's type**, for PostgreSQL sources too. Copying across types stays its own roadmap item, and the API keeps answering with "Copying between different database types is not supported yet."
+- **The target list shows only servers of the source's type that declare `CopyTable`**, for PostgreSQL sources too (built in 2.8a). Copying across types stays its own roadmap item, and the API keeps answering with "Copying between different database types is not supported yet."
 - **Reading the source:**
   - When the source database allows snapshot isolation, the catalog and the rows are read in one `SNAPSHOT` transaction, so the copy is a consistent picture.
   - Otherwise the rows are read with one `SELECT`. Rows that change during the copy may or may not be included, and the docs say so. Locking the whole source table to avoid that would block its users.
@@ -363,6 +364,7 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 
 - **The prompts name the connection's database type:** "The database is Microsoft SQL Server; write T-SQL" or the PostgreSQL text as today. The Fix prompt says "the SQL Server error".
 - The answer parser already takes any language word after the opening fence (` ```tsql `).
+- **SQL Server's assistant answers from 2.8g.** The assistant reads the completion schema, so SQL Server declares `Assistant` together with `Autocomplete` (decision 12); until then Ask AI and Suggest a fix are hidden for its tabs.
 
 ### Sample database and Compose (2.8e)
 
@@ -381,9 +383,10 @@ All of these are additive for existing clients, except the meaning of `resultSet
 | Hub `BatchCommandResult` | New field `statementIndex`. `resultSetIndex` counts the result sets of a run from 0 without gaps (no longer equal to the statement's index); `id` stays `{executionId}_{resultSetIndex}`. The UI finds a statement's tabs by `statementIndex`. | 2.8a |
 | `QueryBatch` (Abstractions) | New `StatementIndex`. | 2.8a |
 | `POST databaseConnection/connect`, `reconnect`, `demo/connect`, `demo/reconnect` | The result gains `features: string[]`. | 2.8a |
-| `IDatabaseProvider` | New `Features` (the same names). | 2.8a |
-| `IDatabaseErrorDescriber` | New `IsCancellation(Exception)`. | 2.8a |
-| `serverActivity/cancel`, any endpoint of an undeclared feature | `400` "Not available for MS SQL Server." | 2.8a |
+| `IDatabaseProvider` | New `Features` (`DatabaseFeature` values; the same names). | 2.8a |
+| `IDatabaseErrorDescriber` | New `IsCancellation(Exception)`. Each provider registers an `IProviderErrorDescriber` (adds `Recognises(Exception)`); the app resolves `DatabaseErrorDescribers` (Abstractions), which asks them. | 2.8a |
+| `IDatabaseClient` | New `ServerType` (the assistant names the database type by it). | 2.8a |
+| `serverActivity/cancel`, any endpoint of an undeclared feature | `400` "Not available for MS SQL Server." (`FeatureNotAvailableException`, a `NotSupportedException`); a run or a table copy reports it as a failed run over the hub, with that message. | 2.8a |
 | `CutCellText` | Moved from the PostgreSQL provider to `Providers.Abstractions`; behaviour unchanged. | 2.8c |
 | `TableCopyLimits.NameMaxLength` | 63 → 128; providers check their own limit. | 2.8l |
 | `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. | 2.8m |
@@ -426,18 +429,18 @@ Each step ends with a working app, green tests and its docs updated. One commit 
 
 | Step | Contents | Size | Needs |
 |---|---|---|---|
-| **2.8a** Groundwork | No SQL Server code yet.<br>• result sets numbered per run with `statementIndex`;<br>• provider features in the connect result and in the UI;<br>• one describer per provider, with `IsCancellation`;<br>• `sqlDialect.ts` (PostgreSQL only for now);<br>• assistant prompts by server type;<br>• the reconnect dialog for any server type.<br>PostgreSQL behaves exactly as before. | M | – |
+| **2.8a** Groundwork | No SQL Server code yet.<br>• result sets numbered per run with `statementIndex`;<br>• provider features in the connect result and in the UI;<br>• the Copy Table target list by server type;<br>• one describer per provider, with `IsCancellation`;<br>• `sqlDialect.ts` (PostgreSQL only for now);<br>• assistant prompts by server type;<br>• the reconnect dialog for any server type.<br>PostgreSQL behaves exactly as before. | M | – |
 | **2.8b** Connect and tree | The provider project, connect, databases, tables, views, procedures, functions, table definition.<br>Test project, SQL Server fixture, CI, architecture rows.<br>"MS SQL Server" in the connect dialog, port 1433.<br>Licence exception in CLAUDE.md and `Directory.Packages.props`. | M | 2.8a |
 | **2.8c** Run scripts | `GO` splitter, streaming, several result sets per batch, cell values, the row, byte and run limits, Stop.<br>`CutCellText` to Abstractions. | M | 2.8b |
 | **2.8d** Errors, messages, editor | Error describer (message, place, classification); `PRINT`/`RAISERROR` as notices.<br>The T-SQL editor language for SQL Server tabs. | M | 2.8c |
 | **2.8e** Sample database | `sample-db-mssql` with Sakila and `demo.measurements`, the `mssql` Compose profile, CI builds it. | S–M | 2.8b |
 | **2.8f** Scripts | Script generator and templates; `dbo` as the default schema. | M | 2.8c |
-| **2.8g** Autocomplete | Completion schema; the T-SQL cursor-context reader and `[ ]` quoting. | M | 2.8d |
+| **2.8g** Autocomplete | Completion schema; the T-SQL cursor-context reader and `[ ]` quoting. Declares `Autocomplete` and `Assistant`. | M | 2.8d |
 | **2.8h** ER diagram | Diagram tables and foreign keys. | S | 2.8b |
 | **2.8i** Plan viewer | Showplan XML, Explain and Explain Analyze; the UI's showplan parser. | M | 2.8d |
 | **2.8j** Server activity | Sessions, locks, table sizes, End session; no Cancel. | M | 2.8c |
 | **2.8k** Edit data | Rows as text, filter, review script, apply with the concurrency check. | M | 2.8c |
-| **2.8l** Copy a table | SQL Server to SQL Server with `SqlBulkCopy`; target list by server type; name limits per provider. | M | 2.8f |
+| **2.8l** Copy a table | SQL Server to SQL Server with `SqlBulkCopy`; name limits per provider. | M | 2.8f, 2.8g |
 | **2.8m** Import CSV | Staging table and server-side conversion, failing line and column, SQL Server type labels, limits per provider. | M | 2.8l |
 | **2.8n** Public demo | Asks the owner first (decision 7); then the demo's SQL Server, a read-only login, limits, guard, start page. | M | all |
 
