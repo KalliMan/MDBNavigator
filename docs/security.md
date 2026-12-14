@@ -107,6 +107,10 @@ The Edit Data tab changes rows as the connection's own database user; the databa
 
 Copy Table runs as the two connections' own database users: the source user must be able to read the table, the target user to create it or insert into it. Rows go from one server to the other through the API with PostgreSQL's `COPY`, as text, and are not stored or logged. Table and column names come from the catalogs and are quoted; types and default expressions are copied as the source's catalog writes them, so the target database decides whether it accepts them. On the target everything runs in one transaction, so a failed or stopped copy writes nothing. A copy counts against the per-user limit of running queries. In the public demo it is off (the endpoints answer 403 to a guest): the demo's database user can't write anyway.
 
+## Importing CSV files
+
+Import CSV writes as the connection's own database user; the database decides what is allowed. The file is read as it arrives and written with PostgreSQL's `COPY`: it is never stored on disk, kept whole in memory, or logged, and neither is its name. Types come from a fixed list, never from text in the request, and table and column names are always quoted. Everything runs in one transaction, so a bad row, a refused value or a stopped upload writes nothing. A file can have at most 100 MB and one row at most 1 MB. The upload is a multipart request carrying the tab's `id` header like every API call, so another site can't send one without a CORS preflight, which the API doesn't grant. In the public demo, guests may preview a file and see the script, which only parses the first 1 MB and reads the catalog; the import itself answers 403 to a guest before any of the file is read.
+
 ## AI assistant
 
 The assistant in the query bar (Write SQL, Explain, Fix) is off unless `Assistant:Providers` names at least one AI service. It sends that service the user's own text (the request, the SQL, the PostgreSQL error) and the **names and types** of the database's tables, views and columns, cut to `Assistant:MaxSchemaChars`. Never rows, results, function bodies or passwords. The schema comes from the same read the editor's autocomplete uses, as the connection's own database user, so it holds only what that user may see.
@@ -133,6 +137,7 @@ Why not let guests use their own databases instead: the server would then connec
 - `temp_file_limit = 1GB` caps the disk one session's sorts and hashes may use; guests can't change it.
 - The database is on an internal Docker network: only the app reaches it, and it has no way out to the internet.
 - There is nothing to reset: guests can't change anything.
+- Import CSV's preview and script work for guests (they parse an upload of at most 1 MB and read the catalog); the import is refused before the file is read.
 
 **The app**
 

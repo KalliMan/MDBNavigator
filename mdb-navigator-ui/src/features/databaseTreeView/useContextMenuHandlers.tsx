@@ -13,6 +13,7 @@ import ServerActivityView from "../serverActivity/ServerActivityView";
 import TableDataView from "../tableData/TableDataView";
 import { tableDataViewKey } from "../tableData/tableDataViewKey";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
+import type { ImportCsvTarget } from "../../models/csvImport/csvImport";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -20,6 +21,8 @@ interface UseContextMenuHandlersProps {
   setCurrentNode: (node: TreeViewNodeData | undefined) => void;
   // Opens the Copy Table dialog for this table (the tree view renders it).
   openCopyTable: (source: TableRef) => void;
+  // Opens the Import CSV dialog (the tree view renders it).
+  openImportCsv: (target: ImportCsvTarget) => void;
 }
 
 export default function useContextMenuHandlers({
@@ -27,6 +30,7 @@ export default function useContextMenuHandlers({
   setContextMenuTarget,
   setCurrentNode,
   openCopyTable,
+  openImportCsv,
 }: UseContextMenuHandlersProps) {
 
   const {
@@ -234,6 +238,26 @@ export default function useContextMenuHandlers({
         databaseName: nodes.databaseNode.nodeName,
         schema: targetNode.metaData || "",
         table: targetNode.nodeName,
+      });
+    }
+  }
+
+  // A table's menu imports into that table; the Tables node's menu makes a new table (no schema or table yet).
+  function handleImportCsv(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+
+    if (!targetNode) {
+      return;
+    }
+
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      const isTable = (targetNode.type as NodeType) === NodeType.Table;
+      openImportCsv({
+        connectionId: nodes.serverNode.id,
+        databaseName: nodes.databaseNode.nodeName,
+        schema: isTable ? targetNode.metaData || "" : null,
+        table: isTable ? targetNode.nodeName : null,
       });
     }
   }
@@ -468,6 +492,7 @@ export default function useContextMenuHandlers({
     handleSelectAllRecords,
     handleEditTableData,
     handleCopyTable,
+    handleImportCsv,
     handleNewQueryForTables,
     handleQueryProcedureDefinition,
     handleQueryCreateStoredProcedureScript,

@@ -13,11 +13,13 @@ namespace MDBNavigator.Providers.PostgreSQL
     {
         public string Describe(Exception exception)
         {
-            if (exception is not PostgresException pg)
-            {
-                return exception.Message;
-            }
+            return exception is PostgresException pg ? Describe(pg, withContext: true) : exception.Message;
+        }
 
+        // withContext false leaves out the CONTEXT line, for a caller that names the place itself (an import names the
+        // file line instead of COPY's data row).
+        internal static string Describe(PostgresException pg, bool withContext)
+        {
             var message = $"{pg.SqlState}: {pg.MessageText}";
             if (!string.IsNullOrWhiteSpace(pg.Detail))
             {
@@ -32,7 +34,7 @@ namespace MDBNavigator.Providers.PostgreSQL
             {
                 message += $"\nQUERY: {pg.InternalQuery}";
             }
-            if (!string.IsNullOrWhiteSpace(pg.Where))
+            if (withContext && !string.IsNullOrWhiteSpace(pg.Where))
             {
                 message += $"\nCONTEXT: {pg.Where}";
             }

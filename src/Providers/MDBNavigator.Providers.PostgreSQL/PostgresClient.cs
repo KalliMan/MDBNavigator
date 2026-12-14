@@ -5,7 +5,7 @@ using System.Net.Sockets;
 
 namespace MDBNavigator.Providers.PostgreSQL
 {
-    // Owns the connection. The six parts share it.
+    // Owns the connection. The parts share it.
     public sealed class PostgresClient : IDatabaseClient
     {
         // Sent to the server with every connection, so a DBA (and this app's own activity view) can tell its sessions from others.
@@ -22,6 +22,7 @@ namespace MDBNavigator.Providers.PostgreSQL
             Activity = new PostgresActivityReader(connection);
             TableData = new PostgresTableEditor(connection);
             TableCopy = new PostgresTableCopier(connection);
+            TableImport = new PostgresTableImporter(connection);
         }
 
         public string DataSource => _connection.DataSource;
@@ -31,6 +32,7 @@ namespace MDBNavigator.Providers.PostgreSQL
         public IActivityReader Activity { get; }
         public ITableEditor TableData { get; }
         public ITableCopier TableCopy { get; }
+        public ITableImporter TableImport { get; }
 
         // For the table copier of another client, which reads from this connection.
         internal NpgsqlConnection Connection => _connection;

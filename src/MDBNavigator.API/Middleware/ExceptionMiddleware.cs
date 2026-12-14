@@ -4,6 +4,7 @@ using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Workbench.Application.Assistant;
+using MDBNavigator.Workbench.Application.CsvImport;
 using System.Data.Common;
 using System.Globalization;
 using System.Net;
@@ -104,7 +105,13 @@ namespace MDBNavigator.API.Middleware
                 or ConnectionFailedException
                 or ConnectionNotAllowedException
                 or NotSupportedException
+                or CsvFormatException
                 or ArgumentException => ((int)HttpStatusCode.BadRequest, ex.Message),
+            // The request body was refused by Kestrel (too large, or cut off): its own status. The text for 413 is ours,
+            // because Import CSV is the only place a body can be that big.
+            BadHttpRequestException bad => (bad.StatusCode, bad.StatusCode == StatusCodes.Status413PayloadTooLarge
+                ? "The upload is larger than allowed: a CSV file can have at most 100 MB."
+                : ex.Message),
             _ => ((int)HttpStatusCode.InternalServerError,
                 _env.IsDevelopment() ? ex.Message : "An unexpected error occurred.")
         };

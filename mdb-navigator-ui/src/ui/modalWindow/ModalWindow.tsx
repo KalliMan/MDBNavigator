@@ -111,7 +111,9 @@ export default function ModalWindow({ children, name, title, canClose = true, on
   return createPortal (
     // The backdrop scrolls and the dialog is centred with auto margins: a dialog taller than the window (an error
     // message, a CAPTCHA) still has its buttons within reach, which a fixed top offset would push off the screen.
-    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/40 p-4">
+    // The top padding also clears the top bar (h-9 and its border), which sits above dialogs: a tall dialog's title
+    // would otherwise be under it.
+    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/40 p-4 pt-[calc(2.25rem+1px+1rem)]">
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="m-auto rounded border border-line bg-canvas text-fg shadow-xl outline-none">
         <div data-dialog-titlebar className="flex h-9 items-center gap-2 rounded-t border-b border-line bg-chrome pl-4 pr-1.5">
           <div id={titleId} className="font-semibold">

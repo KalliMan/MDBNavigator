@@ -20,6 +20,7 @@ import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } f
 import type { ApplyResult, TableChange, TableData } from '../models/tableData/tableData';
 import type { StartTableCopyRequest } from '../models/tableCopy/tableCopy';
 import type { AssistantAnswer, AssistantRequest } from '../models/assistant/assistant';
+import type { CsvImportRequest, CsvImportResult, CsvImportScript, CsvPreview, CsvPreviewRequest } from '../models/csvImport/csvImport';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
@@ -252,6 +253,33 @@ const tableCopyApi = {
     requests.post<void>(`/tableCopy/cancel/${encodeURIComponent(copyId)}`, {}),
 };
 
+// The body of a CSV call: "options" (JSON) first and "file" second, in that order, because the server reads the upload as
+// it arrives. No Content-Type is set, so the browser adds the multipart boundary itself.
+function csvForm(options: object, file: Blob): FormData {
+  const form = new FormData();
+  form.append('options', new Blob([JSON.stringify(options)], { type: 'application/json' }));
+  form.append('file', file, 'data.csv');
+  return form;
+}
+
+// Import CSV (2.7): multipart uploads, "options" (JSON) first and "file" second. Quiet: the dialog shows the error itself.
+// Guests may preview and get the script; import answers 403 to them.
+const csvImportApi = {
+  preview: (options: CsvPreviewRequest, sample: Blob): Promise<CsvPreview> =>
+    axios.post<CsvPreview>('/csvImport/preview', csvForm(options, sample), { quiet: true }).then(responseBody),
+  script: (connectionId: string, options: CsvImportRequest, sample: Blob): Promise<CsvImportScript> =>
+    axios.post<CsvImportScript>(`/csvImport/script/${id(connectionId)}`, csvForm(options, sample), { quiet: true }).then(responseBody),
+  // No timeout: a big file takes as long as it takes. signal: Stop. onProgress: bytes sent of total.
+  import: (connectionId: string, options: CsvImportRequest, file: File, signal: AbortSignal,
+    onProgress: (sent: number, total: number) => void): Promise<CsvImportResult> =>
+    axios.post<CsvImportResult>(`/csvImport/import/${id(connectionId)}`, csvForm(options, file), {
+      quiet: true,
+      timeout: 0,
+      signal,
+      onUploadProgress: e => onProgress(e.loaded, e.total ?? file.size),
+    }).then(responseBody),
+};
+
 // The AI assistant (2.6): writes, explains or fixes SQL. The answer is text for the editor; nothing is run. The server
 // answers 404 when the assistant is off, 429 for a used-up allowance and 503 when no AI service answered. The dialog
 // that asks shows that message itself, so the request is quiet (no toast): a toast on top would say it twice.
@@ -278,7 +306,8 @@ const agent = {
   assistantApi,
   serverActivityApi,
   tableDataApi,
-  tableCopyApi
+  tableCopyApi,
+  csvImportApi
 };
 
 export default agent;

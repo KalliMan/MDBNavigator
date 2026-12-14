@@ -10,5 +10,6 @@ namespace MDBNavigator.Providers.Abstractions
         IActivityReader Activity { get; }
         ITableEditor TableData { get; }
         ITableCopier TableCopy { get; }
+        ITableImporter TableImport { get; }
     }
 }

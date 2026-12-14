@@ -7,7 +7,7 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuCopy, LuNetwork, LuTableProperties } from "react-icons/lu";
+import { LuActivity, LuCopy, LuFileUp, LuNetwork, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 
 interface DatabaseContextMenuProps {
@@ -31,6 +31,7 @@ interface DatabaseContextMenuProps {
     handleSelectAllRecords: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleEditTableData: (node: TreeViewNodeData | undefined) => void;
     handleCopyTable: (node: TreeViewNodeData | undefined) => void;
+    handleImportCsv: (node: TreeViewNodeData | undefined) => void;
     handleDropTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshProcedures: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshFunctions: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -96,6 +97,10 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
           <Menus.MenuItem disabled={isLoading} icon={<GrTableAdd />} onClick={() => handlers.handleCreateNewTable(currentNode)}>
             Create New Table
           </Menus.MenuItem>
+          {/* Shown to demo guests too: they get the preview and the script; the dialog leaves out Import. */}
+          <Menus.MenuItem disabled={isLoading} icon={<LuFileUp />} onClick={() => handlers.handleImportCsv(currentNode)}>
+            Import CSV…
+          </Menus.MenuItem>
           <Menus.MenuItem disabled={isLoading} icon={<BsFiletypeSql />} onClick={() => handlers.handleNewQueryForTables(currentNode)}>
             New Query for this database
           </Menus.MenuItem>
@@ -125,6 +130,10 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
               Copy Table…
             </Menus.MenuItem>
           )}
+          {/* Shown to demo guests too: they get the preview and the script; the dialog leaves out Import. */}
+          <Menus.MenuItem disabled={isLoading} icon={<LuFileUp />} onClick={() => handlers.handleImportCsv(currentNode)}>
+            Import CSV…
+          </Menus.MenuItem>
 
           <Menus.MenuItemSeparator />
           <Menus.MenuItem disabled={isLoading} icon={<TbTablePlus />} onClick={() => handlers.handleCreateTableScript(currentNode)}>
