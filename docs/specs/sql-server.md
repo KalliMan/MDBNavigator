@@ -1,0 +1,492 @@
+# MS SQL Server support
+
+What MDBNavigator does with a Microsoft SQL Server connection, and how the work is cut into steps. This covers roadmap step **2.8** (2.8a–2.8n). Each step gets its own plan in `docs/plans/2.8x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
+
+Status: written 2026-12-14, for the owner's review before any step starts.
+
+- [Goals](#goals) and [non-goals](#non-goals)
+- [Decisions](#decisions)
+- [Behaviour by feature](#behaviour-by-feature)
+- [Contract changes](#contract-changes)
+- [Testing](#testing)
+- [Steps](#steps)
+- [How the steps are built](#how-the-steps-are-built)
+- [Risks](#risks)
+- [Later](#later)
+
+## Goals
+
+- **Everything MDBNavigator does for PostgreSQL also works for SQL Server:**
+  - connect, browse the tree, generate scripts;
+  - run scripts with streamed results, limits and Stop;
+  - the error place, messages, autocomplete;
+  - the ER diagram, the plan viewer, server activity;
+  - edit data, copy a table, import CSV;
+  - the AI assistant.
+- **It feels native to someone who uses SQL Server Management Studio (SSMS):**
+  - scripts split at `GO`;
+  - names quoted with `[ ]`;
+  - T-SQL templates;
+  - values written the way SQL Server writes them.
+- **The two providers sit side by side behind `IDatabaseProvider`, and neither knows about the other.** Each feature works the same way in the UI and the API, whichever server a connection points to. Where SQL Server can't do something, the UI doesn't offer it; it never shows an action that fails.
+- **PostgreSQL behaviour does not change.** The PostgreSQL API smoke tests pass unchanged after every step. The only exception is the one contract change listed below, which is additive.
+- The work is reviewable: one spec, one plan per step, one commit per step, each step tested.
+
+## Non-goals
+
+- **Windows authentication, Microsoft Entra ID and certificate sign-in.** Only SQL Server logins (user name and password) are supported. The app runs on a server, often in Docker, where Windows sign-in has no meaning.
+- **Named instances (`host\instance`) and the SQL Server Browser service.** A connection is a host and a port (default 1433). The connection guard already accepts only a plain host name or IP address.
+- **sqlcmd mode:** `:r`, `:setvar`, `$(variables)`. The same goes for psql's backslash commands on the PostgreSQL side.
+- **Copying a table between PostgreSQL and SQL Server.** That is its own roadmap item, "Copy a table across database types". 2.8 copies SQL Server to SQL Server.
+- **Checking the server's TLS certificate.** See decision 4. Checking it for both server types is a separate roadmap item.
+- **SQL Server Agent jobs, SSIS, replication and Always On views:** anything SSMS shows beyond databases and their objects.
+
+## Decisions
+
+Decisions 1–8 are the owner's (2026-12-14). Decisions 9 onwards are the planner's; the owner reviews them with this spec, and any point the owner objects to is changed before the step that needs it.
+
+### The owner's
+
+1. **Full parity with PostgreSQL**, delivered as many small steps, each with its own plan, built one after another.
+2. **Built by agents, committed on a branch.** Each step goes through planning, plan review, building, code review and checks, done by agents (see [How the steps are built](#how-the-steps-are-built)). Agents commit each finished step on the branch `2.8-sql-server`; nothing is pushed. The owner reviews the branch and merges it. This is an exception to "the owner commits", for this branch only, and is recorded in CLAUDE.md.
+3. **Scripts split at `GO` lines**, as in SSMS and sqlcmd. A batch is what the app calls a "statement" everywhere else: one `StatementStarted`, one `StatementFinished`, one line in the Messages tab.
+4. **TLS works as it does for PostgreSQL today: encrypted, certificate not checked** (`Encrypt=True; TrustServerCertificate=True`). Npgsql's default (`SslMode=Prefer`) doesn't check the certificate either, so both server types behave alike. Local and Docker SQL Servers, which have self-signed certificates, connect without extra steps. Checking certificates for both types is a later roadmap item.
+5. **The sample database is Sakila** (the SQL Server port of the database Pagila was made from), plus a `demo.measurements` table of a million rows, as on the PostgreSQL side. The same data on both sides makes the later cross-type copy easy to show.
+6. **SQL Server's Docker image is allowed for tests, CI and Compose.** It is free (Developer and Express editions) but not open source, so it is a second exception to the licence rule, like axe-core: never part of the app's image. The NuGet packages stay permissive: `Microsoft.Data.SqlClient` (MIT), `Testcontainers.MsSql` (MIT).
+7. **The public demo is decided at its own step (2.8n), the last one.** The options on the table are:
+   - SQL Server Express (free, production use allowed) on a bigger server: CX33 with 8 GB, about €3 a month more than today's CX23;
+   - the Azure SQL Database free offer;
+   - no SQL Server in the demo.
+   Nothing before 2.8n changes the demo.
+8. **The spec and the plans should show good practice to someone reading the repository.** Decisions come with their reasons, steps are small, and each step's verification is a list of commands and what their output proves.
+
+### The planner's
+
+9. **Supported servers:** SQL Server 2019 and later, on Windows or Linux. Tests run against SQL Server 2022 in Docker.
+   - Azure SQL Database and Azure SQL Managed Instance should work (they speak the same T-SQL), but are not tested, and the docs say so.
+   - SQL Server 2025's new `json` and `vector` types are shown (see [cell values](#results-and-cell-values)) but get no special handling beyond that.
+10. **Driver: `Microsoft.Data.SqlClient`, with Dapper for catalog reads**, as the PostgreSQL provider uses Npgsql with Dapper.
+    - The plan for 2.8b lists the driver's dependencies with their licences.
+    - The app's image is `aspnet:10.0` (Debian, with ICU). It must stay a culture-aware image: SqlClient doesn't work in .NET's invariant-globalization mode.
+11. **The connection string:**
+    - the IP addresses that `IConnectionGuard` returns, tried in order, exactly as the PostgreSQL client does: the next address only after a network failure, never after the server answered;
+    - `Application Name=MDBNavigator`;
+    - TLS as in decision 4;
+    - SqlClient's connection pooling, as Npgsql's;
+    - no MARS.
+    The "default database" field works as for PostgreSQL: empty means the login's default database (usually `master`).
+12. **A provider declares its features; the UI shows what the connection's provider declares.**
+    - The connect and reconnect results gain `features`: a list of names such as `Plan`, `ServerActivity`, `CancelQuery`, `EditData`, `CopyTable`, `ImportCsv`.
+    - PostgreSQL declares all of them.
+    - SQL Server declares a feature in the step that builds it, so the UI never offers a half-built feature in between.
+    - When it is done, SQL Server lacks only `CancelQuery` (see [server activity](#server-activity)).
+    - Why the server declares them rather than the UI keeping its own table: one source of truth, and the API refuses a call to a missing feature with `400` "Not available for MS SQL Server." The client part behind a missing feature throws `NotSupportedException`, which the API maps to that answer.
+13. **The UI knows the dialect from the connection's `serverType`.** It looks it up by `connectionId` (`findConnection(...).connectedResult.serverType`), because the tree, the workspace views and the editor target carry only the connection id. A query tab switched to another server (1.2d) follows its new server's dialect.
+    - One small module, `sqlDialect.ts`, holds per server type:
+      - default port (5432, 1433);
+      - default schema (`public`, `dbo`);
+      - identifier quoting and the reserved words;
+      - name length limit (63, 128);
+      - the editor language;
+      - the import type labels.
+    - Everything else asks it, and nothing compares `serverType` by hand.
+14. **Error describers: one per provider, chosen by the exception.**
+    - Each provider registers its own describer.
+    - The single `IDatabaseErrorDescriber` the app resolves asks each provider's describer in turn, and the first that recognises the exception's type answers.
+    - The interface gains `IsCancellation(Exception)`. `QueryExecution` and `TableCopyExecution` use it instead of knowing Npgsql's error 57014.
+15. **Result sets are numbered per run.** A T-SQL batch can return several result sets, so "a result set's index is its statement's index" can't hold. See [Contract changes](#contract-changes). This is done in 2.8a for both server types, before any SQL Server code exists.
+16. **An error stops the script after its batch, unlike SSMS.** SSMS goes on to the next batch after a failed one, but MDBNavigator stops the whole script at the first failing statement, as `sqlcmd -b` does. The same rule holds for PostgreSQL, and it is the safer default for scripts that change data.
+    - Within a batch, SQL Server itself decides what an error does. Some errors end only their statement, and the batch goes on in the server.
+    - The docs say so and point to `SET XACT_ABORT ON` and `TRY…CATCH`.
+17. **One test container per server type.** All SQL Server API tests share one xUnit collection with one SQL Server container, because each one takes about 2 GB and 20–40 seconds to start. The PostgreSQL collections stay as they are.
+
+## Behaviour by feature
+
+Each section says what a SQL Server connection does and names its step. Where nothing is said, SQL Server behaves as PostgreSQL does in `docs/api.md`.
+
+### Connect (2.8b)
+
+- **The connect dialog offers "MS SQL Server"** (0.6b hid it). Choosing it sets the port to 1433 when the port field is empty or still holds 5432.
+- **Saved connections:**
+  - They work as they do now.
+  - "Same server" for a remembered password compares the port with the server type's default port.
+  - SQL Server logins are case-insensitive under the usual server collation, but the comparison stays case-sensitive for both types. It is the safe side: at worst the password must be typed again.
+- **The reconnect dialog fills in a SQL Server connection's settings** as it does for PostgreSQL (`App.tsx` checks for PostgreSQL only today).
+- **Connect errors show SqlClient's message.** It names the login, never the password. A login failure is SQL Server error 18456, whose message deliberately says no more than "Login failed".
+
+### Tree (2.8b)
+
+- **Databases:** every online database the login can open (`HAS_DBACCESS`), newest first, as for PostgreSQL.
+  - `model` is left out. It is the template for new databases, and PostgreSQL's templates are left out too.
+  - `master`, `msdb` and `tempdb` are listed.
+- **Tables, views, procedures and functions:**
+  - Built-in schemas are left out: `sys`, `INFORMATION_SCHEMA`, `guest` and the `db_*` role schemas.
+  - Objects are sorted by schema and name.
+  - Functions are scalar, inline table-valued and multi-statement functions, CLR ones included.
+  - Procedures include CLR procedures.
+- **Table definition:**
+  - **Columns:** the type as SQL Server names it. The length is in characters (not bytes for `nvarchar`), and `max` is shown as `max`. Precision and scale come with `decimal`.
+  - **Indexes:** the same categories as PostgreSQL (primary key, unique constraint, unique index, regular).
+  - **Constraints:** `PRIMARY KEY`, `FOREIGN KEY`, `UNIQUE`, `CHECK` and `DEFAULT`.
+  - A missing table gives empty lists, as for PostgreSQL.
+
+### Running scripts (2.8c, 2.8d)
+
+**Splitting:**
+- A line that holds only `GO` splits the script. Case doesn't matter, and blanks and a trailing `--` comment are allowed on the line.
+- A `GO` inside a `/* */` comment (they nest in T-SQL), a `'…'` string or an `N'…'` string, a `[…]` name or a `"…"` name does not split.
+- **`GO` with a count (`GO 5`) is refused before anything runs**, with a message that names its line. Repeating a batch would make one "statement" run several times, which the Messages tab can't show honestly.
+- Empty batches are dropped. A batch's line and offset are those of its first character that isn't blank or a comment, as for PostgreSQL.
+
+**Running:**
+- Each batch is sent as one command, as it is.
+- Each batch commits on its own unless the script opens a transaction.
+- A transaction still open when the script ends is rolled back: the pool resets the connection.
+
+**Result sets:**
+- A batch may return any number of result sets, and each one gets its own tab.
+- `StatementFinished.resultSetCount` counts them, and `rowCount` adds up their rows.
+- `recordsAffected` is SqlClient's total for the batch, and `-1` when nothing reported a count (for example with `SET NOCOUNT ON`).
+
+**Limits:**
+- The row limit per result set, the bytes per row (cut values), the time per run and the rows per run all work as for PostgreSQL.
+- The command timeout works as for PostgreSQL: null keeps the driver's default, 0 means none.
+- At the row limit, SQL Server cancels the batch only when cancelling can't undo anything. That means:
+  - no transaction is open;
+  - the batch starts with `SELECT` or `WITH`;
+  - the batch contains none of `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `INTO`, `EXEC`, `EXECUTE`, `BEGIN` or `COMMIT`.
+- Any other batch is read to its end and the rest of its rows are discarded, as for PostgreSQL. The plan for 2.8c lists the exact word rules and their tests.
+
+**Stop:**
+- Stop sends SqlClient's cancel, which aborts the batch on the server.
+- A cancelled run ends as `Cancelled`, recognised through the describer's `IsCancellation` (decision 14).
+
+### Results and cell values (2.8c)
+
+The categories come from the shared `DbTypeCategories` mapper, corrected where SQL Server knows better (`json` is `Json`). Values are JSON chosen so that nothing is lost, as for PostgreSQL.
+
+| SQL Server type | JSON | Category |
+|---|---|---|
+| `tinyint`, `smallint`, `int` | number | Number |
+| `bigint`, `decimal`/`numeric`, `money`, `smallmoney` | string | Number |
+| `real`, `float` | number (SQL Server has no NaN or infinity) | Number |
+| `bit` | boolean | Boolean |
+| `date` | `2026-01-22` | DateTime |
+| `time` | `15:19:01.7853`; trailing zero digits of the fraction dropped, as for PostgreSQL | DateTime |
+| `datetime`, `datetime2`, `smalldatetime` | `2026-01-22 15:19:01.785`, the same layout as PostgreSQL's `timestamp`, so sorting by text works | DateTime |
+| `datetimeoffset` | `2026-01-22 15:19:01.785 +01:00`, in the offset the value was stored with. SQL Server keeps the offset, and converting to UTC would lose it. Values with different offsets don't sort in time order. | DateTime |
+| `uniqueidentifier` | string, upper case, as SQL Server writes it | Other |
+| `char`, `varchar`, `nchar`, `nvarchar`, `text`, `ntext`, `sysname`, `xml` | string | Text |
+| `json` (2025) | string | Json |
+| `vector` (2025) | string (its JSON array text) | Other |
+| `binary`, `varbinary`, `image`, `rowversion` | `0x0A1B…`, SQL Server's hex form, upper case | Binary |
+| `sql_variant` | its value, by the rules above | Other |
+| `hierarchyid`, `geometry`, `geography` | their bytes as `0x…`. The driver can read them as values only with a Microsoft package that is not open source. `SELECT col.ToString()` gives their text. | Binary |
+
+- These rules live in the SQL Server provider's own `SqlServerCellValue`, with unit tests, next to PostgreSQL's `JsonCellValue`.
+- The UI's `cellValue.ts` names both files, and CLAUDE.md's sync list gets the pair.
+- Cut values use the shared rules (`CutCellText`, moved to `Providers.Abstractions` so both providers use one copy).
+
+### Errors and messages (2.8d)
+
+- **The error message** is SQL Server's, in the SSMS style: `Msg 207, Level 16, State 1: Invalid column name 'x'.`
+  - When the server sends several errors (for example "Cannot insert…" followed by "The statement has been terminated."), all of them come, one per line.
+  - For an error inside a procedure, a function or a trigger, the line `Procedure: dbo.name, line 12` follows. It takes the place of PostgreSQL's `QUERY` and `CONTEXT` lines.
+- **The error place:**
+  - SQL Server reports a line within the batch, not a character position. The describer turns it into an offset in the script: the first character on that line that isn't blank.
+  - The editor marks the word there, and the Error tab names the line.
+  - An error inside a procedure, function or trigger has no place in the user's text (`errorOffset` is null), as for PostgreSQL.
+- **Classification for the demo's violation count** (`DatabaseErrorKind`):
+  - **PermissionDenied:** a missing permission or a read-only database (errors such as 229, 230, 262, 297, 300, 916, 3906, 6102).
+  - **LimitReached:** a timeout, lock timeout or resource limit (-2, 1222, 701, 1105, 9002).
+  - **Other:** everything else.
+  - The plan for 2.8d settles the exact list, with a unit test per number.
+- **Messages:**
+  - `PRINT` and `RAISERROR` with severity 10 or less arrive as `Notice` with severity `INFO`. SQL Server has no word like PostgreSQL's NOTICE or WARNING, only a number.
+  - Informational warnings, such as "Null value is eliminated by an aggregate", come the same way.
+  - The server buffers `PRINT` output, so it can arrive late; `RAISERROR (…, 0, 1) WITH NOWAIT` arrives at once. The docs say so, as SSMS users know.
+- **The editor** uses Monaco's built-in `sql` language, whose keywords are T-SQL, for a tab whose server is SQL Server. The language switches when the tab moves to another server. `monaco-sql-languages` has no T-SQL mode.
+
+### Scripts from the tree (2.8f)
+
+- Names are quoted with `[ ]`, and a `]` in a name is doubled.
+- The UI's default schema is the dialect's (`dbo`), not `public`.
+
+| Script | SQL Server form |
+|---|---|
+| Select Top 100 / All | `SELECT TOP (100) * FROM [s].[t]` / `SELECT * FROM [s].[t]` |
+| New table | `CREATE TABLE [s].[MyTable] ([Id] int IDENTITY(1,1) NOT NULL, CONSTRAINT [PK_MyTable] PRIMARY KEY ([Id]));` |
+| Create script of a table | Read from the catalog:<br>• columns with type, `NULL`/`NOT NULL`, `IDENTITY(seed, increment)`, computed columns with `PERSISTED`, and the column collation when it differs from the database's;<br>• named defaults, primary key, unique, foreign key and check constraints;<br>• the other indexes.<br>Left out: triggers, permissions, partitioning, compression, filegroups and system versioning, as noted in a comment at the top. |
+| Insert script | `INSERT INTO [s].[t] (cols) VALUES (DEFAULT, …);` without identity, computed and `rowversion` columns, which SQL Server doesn't take in an insert. |
+| Drop | `DROP TABLE` / `DROP VIEW` / `DROP PROCEDURE` / `DROP FUNCTION` `[s].[n];` |
+| Procedure, function and view definitions | The text as stored (`sys.sql_modules`), followed by `GO`. An encrypted module gives `-- The definition of [s].[n] is encrypted.` |
+| New procedure, function and view templates | `CREATE OR ALTER PROCEDURE` / `FUNCTION` / `VIEW` with a short T-SQL body: `SET NOCOUNT ON`, a parameter with `OUTPUT` |
+
+### Autocomplete (2.8g)
+
+- **The completion schema** works as for PostgreSQL:
+  - `searchPath` is the login's default schema, then `dbo`;
+  - built-in schemas are left out;
+  - the same caps apply.
+- **There is no T-SQL parser in the editor library**, so for SQL Server tabs the cursor context comes from a small reader of the words before the cursor:
+  - after `FROM`, `JOIN`, `UPDATE`, `INTO`, `APPLY`: tables and views;
+  - after `name.`: the columns of an alias or table, or a schema's objects;
+  - elsewhere: the statement's tables' columns, then functions and keywords.
+  - It also understands three-part names (`db.schema.table`) far enough to complete the last part.
+- **Quoting:**
+  - A name is inserted bare when it is a regular T-SQL identifier and not a reserved word. Case doesn't matter in T-SQL, so `Customers` stays bare.
+  - Otherwise it gets `[ ]`.
+  - Names are matched case-insensitively.
+- `sp_rename` also drops the cached schema.
+
+### ER diagram (2.8h)
+
+- Tables and foreign keys from the catalog, with the same caps (200 tables, 20,000 column rows) and `truncated`.
+- SQL Server partitions are not separate tables, so nothing needs lifting.
+- Graph node and edge tables are ordinary tables here.
+
+### Plan viewer (2.8i)
+
+- **Explain** runs the batch with `SET SHOWPLAN_XML ON`: nothing executes.
+- **Explain Analyze** runs it with `SET STATISTICS XML ON`, inside a transaction that is rolled back afterwards.
+- The plan comes back as SQL Server's showplan XML, as one string in a column `QUERY PLAN`. The provider's own format is the contract `IQueryRunner.StreamPlan` already describes.
+- **Accepted input:** one batch (no `GO`) whose first word is `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`. Anything else is refused before it runs, as for PostgreSQL. A batch with several statements gets one plan tree per statement, in order.
+- **The UI reads showplan XML** into the same plan model the PostgreSQL JSON parser fills:
+  - the operator (`PhysicalOp`, with `LogicalOp` when it differs) and its object;
+  - estimated rows and subtree cost;
+  - with Analyze: actual rows, executions and elapsed time, summed over threads;
+  - SQL Server's plan warnings.
+  - Expensive steps and bad estimates are marked by the same rules.
+- The parser is picked by the run's server type. The viewer's PostgreSQL-specific wording ("PostgreSQL expected…") follows the server type.
+
+### Server activity (2.8j)
+
+- **Sessions:**
+  - From `sys.dm_exec_sessions`, with `sys.dm_exec_requests` and `sys.dm_exec_connections`: user sessions only, without the request's own (`@@SPID`), active ones first, at most 500.
+  - `state` uses the words the UI already knows:
+    - `active` for a session with a running, runnable or suspended request;
+    - `idle in transaction` for a sleeping session with an open transaction;
+    - `idle` otherwise.
+  - `waitEvent` is the wait type, and `blockedBy` is the blocking session.
+  - `query` is the running statement's text, cut as for PostgreSQL.
+- **Locks:**
+  - From `sys.dm_tran_locks`: resource type, mode, granted or waiting.
+  - `relation` is `schema.table` for object, key, page and row locks in the connection's database.
+- **Table sizes:**
+  - From `sys.dm_db_partition_stats`: rows, data bytes (heap or clustered index), index bytes and total bytes, largest first, at most 200.
+  - It takes no locks, so `lockedTables` is always 0 and there is no lock timeout.
+- **End session** is `KILL n`. A session that is already gone answers `done: false`.
+- **Cancel query is not available.** T-SQL has no statement that cancels another session's query; `KILL` ends the whole session.
+  - SQL Server doesn't declare `CancelQuery`, so the UI shows no Cancel button.
+  - The API answers `400` "Not available for MS SQL Server."
+- **Permissions:**
+  - Without `VIEW SERVER STATE`, SQL Server shows a login only its own sessions. The panel then says that other sessions need that permission.
+  - Without `VIEW DATABASE STATE`, table sizes are a `400` with SQL Server's message.
+  - `KILL` needs `ALTER ANY CONNECTION`.
+
+### Edit data (2.8k)
+
+- **Tables only:** a view is `404`.
+- **Text forms:**
+  - Values travel as text, in one text form per type that `CONVERT` produces and reads back exactly. Examples: style 121 for date and time types, 3 for `float`, 2 for `money`, 1 (`0x…`) for binary.
+  - These text forms are what the grid shows and what the concurrency check compares.
+  - The plan for 2.8k lists every type's form with a round-trip test.
+- **The filter:**
+  - It runs inside a transaction that is always rolled back, with a 60-second timeout.
+  - PostgreSQL's filter runs in a read-only transaction. SQL Server has none, so anything a filter might change is undone instead.
+  - A filter that contains `GO` or a `;` outside strings and comments is refused, as for PostgreSQL.
+- **Read-only columns:**
+  - `Identity` for identity columns: SQL Server never updates them, and inserts leave them out.
+  - `Generated` for computed columns.
+  - `Binary` for `binary`, `varbinary`, `image`, `rowversion`, `hierarchyid`, `geometry` and `geography`.
+- **Apply:**
+  - One transaction, deletes, then updates, then inserts, as for PostgreSQL.
+  - Values are `nvarchar(max)` parameters assigned to the column, so SQL Server converts them. A value that is too long is an error, never cut silently: `ANSI_WARNINGS` is on, as SqlClient sets it.
+  - An update finds its row by the key and the changed cells' loaded text forms, null-safe.
+  - A statement that touches anything but exactly one row means the row changed since it was loaded. The count is the statement's own, not including what triggers touched.
+  - An insert without values is `INSERT … DEFAULT VALUES`.
+- **The review script** uses `BEGIN TRANSACTION;` … `COMMIT;` and `N'…'` literals.
+
+### Copy a table (2.8l)
+
+- **SQL Server to SQL Server**, between any two databases on connected SQL Servers.
+- **The target list shows only servers of the source's type**, for PostgreSQL sources too. Copying across types stays its own roadmap item, and the API keeps answering with "Copying between different database types is not supported yet."
+- **Reading the source:**
+  - When the source database allows snapshot isolation, the catalog and the rows are read in one `SNAPSHOT` transaction, so the copy is a consistent picture.
+  - Otherwise the rows are read with one `SELECT`. Rows that change during the copy may or may not be included, and the docs say so. Locking the whole source table to avoid that would block its users.
+- **Create:**
+  - Columns with their type, `NOT NULL`, collation, defaults (unnamed, so they can't collide with the source's names, which are unique per schema), identity (seed and increment) and computed columns.
+  - Computed and `rowversion` columns are created but not copied.
+  - The primary key is added after the rows, unnamed for the same reason.
+- **Append:** columns are matched by name, ignoring case as SQL Server does. Computed and `rowversion` target columns are never written.
+- **Rows** go with `SqlBulkCopy`, streamed from the source reader into the target, inside the target's transaction.
+  - It keeps identity values (`KeepIdentity`) and NULLs (`KeepNulls`).
+  - It checks constraints and fires triggers (`CheckConstraints`, `FireTriggers`), as PostgreSQL's `COPY` does.
+  - SQL Server moves the identity's current value past the copied values by itself.
+  - Progress, Stop and "nothing is written unless everything is" work as for PostgreSQL.
+- **Limits:**
+  - Names are at most 128 characters.
+  - `TableCopyLimits.NameMaxLength` becomes 128, the larger of the two. Each provider checks its own limit (PostgreSQL's 63 bytes stays in its provider).
+  - The UI uses the dialect's limit.
+
+### Import CSV (2.8m)
+
+- **Preview** needs no database and doesn't change.
+- **The type list shows SQL Server's names:**
+
+  | Import type | SQL Server type |
+  |---|---|
+  | Text | `nvarchar(max)` |
+  | Integer | `int` |
+  | BigInt | `bigint` |
+  | Numeric | `decimal(38, 10)` (more decimal places are rounded) |
+  | Boolean | `bit` |
+  | Date | `date` |
+  | Timestamp | `datetime2` |
+  | TimestampTz | `datetimeoffset` |
+  | Uuid | `uniqueidentifier` |
+  | Jsonb | `nvarchar(max)` |
+
+  The labels come from the dialect module.
+- **Import:**
+  1. The rows go with `SqlBulkCopy` into a temporary staging table of text columns, with the file line of each row.
+  2. One `INSERT … SELECT` then converts them on the server, in the same transaction.
+  3. When a value doesn't convert, the import looks for the first row and column that fail (`TRY_CONVERT`) and reports `Line 4, column amount: <SQL Server's message>`, as for PostgreSQL.
+  - Why a staging table: `SqlBulkCopy` converts text to the column types in .NET, by .NET's rules. A staging table keeps the rule "the database converts the text" and makes the failing line findable.
+- **Booleans:** the values PostgreSQL accepts (`true`/`false`, `yes`/`no`, `t`/`f`, `y`/`n`, `on`/`off`, `1`/`0`, any case) become `1`/`0` for a `bit` column. That way a file that imports into PostgreSQL imports here too.
+- **Limits:** names of at most 128 characters; at most 1,024 columns, SQL Server's per-table limit.
+  - The shared limits stay the larger of the two, and each provider checks its own.
+  - The UI uses the dialect's limits.
+- **The script** uses `INSERT … VALUES` with `N'…'` literals, 100 rows a statement, inside `BEGIN TRANSACTION;` … `COMMIT;`.
+
+### AI assistant (2.8a)
+
+- **The prompts name the connection's database type:** "The database is Microsoft SQL Server; write T-SQL" or the PostgreSQL text as today. The Fix prompt says "the SQL Server error".
+- The answer parser already takes any language word after the opening fence (` ```tsql `).
+
+### Sample database and Compose (2.8e)
+
+- **A second sample database, `sample-db-mssql`:** SQL Server 2022 with Sakila and `demo.measurements` (a million rows, from `GENERATE_SERIES`).
+  - SQL Server's image has no init-script folder like PostgreSQL's. A one-shot service with `sqlcmd` loads the scripts once, and a healthcheck waits for it.
+  - The Sakila port's source and licence are checked and written down in that step.
+- **It is in a Compose profile, `mssql`, so the plain `docker compose up` doesn't need 2 GB more memory:** `docker compose --profile mssql up` starts it as well.
+- The README explains how to connect to it.
+
+## Contract changes
+
+All of these are additive for existing clients, except the meaning of `resultSetIndex`, which the UI is changed for in the same step (2.8a).
+
+| Where | Change | Step |
+|---|---|---|
+| Hub `BatchCommandResult` | New field `statementIndex`. `resultSetIndex` counts the result sets of a run from 0 without gaps (no longer equal to the statement's index); `id` stays `{executionId}_{resultSetIndex}`. The UI finds a statement's tabs by `statementIndex`. | 2.8a |
+| `QueryBatch` (Abstractions) | New `StatementIndex`. | 2.8a |
+| `POST databaseConnection/connect`, `reconnect`, `demo/connect`, `demo/reconnect` | The result gains `features: string[]`. | 2.8a |
+| `IDatabaseProvider` | New `Features` (the same names). | 2.8a |
+| `IDatabaseErrorDescriber` | New `IsCancellation(Exception)`. | 2.8a |
+| `serverActivity/cancel`, any endpoint of an undeclared feature | `400` "Not available for MS SQL Server." | 2.8a |
+| `CutCellText` | Moved from the PostgreSQL provider to `Providers.Abstractions`; behaviour unchanged. | 2.8c |
+| `TableCopyLimits.NameMaxLength` | 63 → 128; providers check their own limit. | 2.8l |
+| `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. | 2.8m |
+| Assistant prompts | By server type. | 2.8a |
+
+`docs/api.md` describes each change in the step that makes it, and says where SQL Server differs (splitting at `GO`, the error place being a line, no cancel in server activity).
+
+## Testing
+
+- **Unit tests,** in a new project `tests/MDBNavigator.Providers.SqlServer.Tests` (no Docker), mirroring the PostgreSQL provider's tests:
+  - the `GO` splitter and statement rules;
+  - cell values;
+  - the error describer (message, classification by number, line to offset);
+  - literals and quoting;
+  - script templates;
+  - the copy and import SQL builders.
+- **API smoke tests,** in `tests/MDBNavigator.API.Tests`:
+  - One collection, `SqlServerCollection`, with a `SqlServerAppFixture` that starts SQL Server 2022 with Testcontainers and creates the same objects as the PostgreSQL fixture:
+    - a table `smoke_items`;
+    - a view;
+    - a function;
+    - a procedure;
+    - a schema and table whose names need quoting, including a `]`.
+  - Each step adds `SqlServer<Feature>Tests` mirroring the PostgreSQL test class of the same feature, so a reader can compare the two server types test by test.
+  - The PostgreSQL tests stay unchanged.
+- **Architecture tests:**
+  - the new projects in the reference table;
+  - `Microsoft.Data.SqlClient` added to the packages forbidden in pure projects.
+- **UI unit tests** (Vitest) for every new pure part:
+  - `sqlDialect.ts`;
+  - T-SQL quoting and the cursor-context reader;
+  - the showplan XML parser;
+  - the feature lists.
+- **CI:** the backend job runs the SQL Server tests too; the GitHub runner has Docker and room for the container. The image job builds the SQL Server sample. The accessibility scan stays on PostgreSQL.
+- **By hand and by script:** each UI step ends with a scripted browser check against the Compose SQL Server (after 2.8e) or the test container, in the way the owner runs the app (`https` profile, Vite on 3000).
+
+## Steps
+
+Each step ends with a working app, green tests and its docs updated. One commit per step on `2.8-sql-server`. Sizes: S (a few hours), M (a day).
+
+| Step | Contents | Size | Needs |
+|---|---|---|---|
+| **2.8a** Groundwork | No SQL Server code yet.<br>• result sets numbered per run with `statementIndex`;<br>• provider features in the connect result and in the UI;<br>• one describer per provider, with `IsCancellation`;<br>• `sqlDialect.ts` (PostgreSQL only for now);<br>• assistant prompts by server type;<br>• the reconnect dialog for any server type.<br>PostgreSQL behaves exactly as before. | M | – |
+| **2.8b** Connect and tree | The provider project, connect, databases, tables, views, procedures, functions, table definition.<br>Test project, SQL Server fixture, CI, architecture rows.<br>"MS SQL Server" in the connect dialog, port 1433.<br>Licence exception in CLAUDE.md and `Directory.Packages.props`. | M | 2.8a |
+| **2.8c** Run scripts | `GO` splitter, streaming, several result sets per batch, cell values, the row, byte and run limits, Stop.<br>`CutCellText` to Abstractions. | M | 2.8b |
+| **2.8d** Errors, messages, editor | Error describer (message, place, classification); `PRINT`/`RAISERROR` as notices.<br>The T-SQL editor language for SQL Server tabs. | M | 2.8c |
+| **2.8e** Sample database | `sample-db-mssql` with Sakila and `demo.measurements`, the `mssql` Compose profile, CI builds it. | S–M | 2.8b |
+| **2.8f** Scripts | Script generator and templates; `dbo` as the default schema. | M | 2.8c |
+| **2.8g** Autocomplete | Completion schema; the T-SQL cursor-context reader and `[ ]` quoting. | M | 2.8d |
+| **2.8h** ER diagram | Diagram tables and foreign keys. | S | 2.8b |
+| **2.8i** Plan viewer | Showplan XML, Explain and Explain Analyze; the UI's showplan parser. | M | 2.8d |
+| **2.8j** Server activity | Sessions, locks, table sizes, End session; no Cancel. | M | 2.8c |
+| **2.8k** Edit data | Rows as text, filter, review script, apply with the concurrency check. | M | 2.8c |
+| **2.8l** Copy a table | SQL Server to SQL Server with `SqlBulkCopy`; target list by server type; name limits per provider. | M | 2.8f |
+| **2.8m** Import CSV | Staging table and server-side conversion, failing line and column, SQL Server type labels, limits per provider. | M | 2.8l |
+| **2.8n** Public demo | Asks the owner first (decision 7); then the demo's SQL Server, a read-only login, limits, guard, start page. | M | all |
+
+The order puts what a user needs first (connect, run, see errors) and what reuses earlier parts later. Once 2.8e is built, the owner can try every later step on Sakila.
+
+## How the steps are built
+
+Every step goes through the same pipeline, run by agents, one step at a time:
+
+1. **Plan.** An Opus agent writes `docs/plans/2.8x-<topic>.md` from this spec and the code as it then is, with the 8 sections CLAUDE.md asks for. It makes every design decision the step needs, and names the PostgreSQL file each new file mirrors.
+2. **Plan review.** A second agent, which hasn't seen the planner's reasoning, checks the plan against this spec, CLAUDE.md and the code:
+   - Is everything the step needs decided?
+   - Does anything break a project rule?
+   - Do the contracts match the code?
+   - Will the verification prove the step works?
+
+   The planner fixes what it finds. The plan keeps a short "Review" section: each finding and what was done.
+3. **Build.** A Sonnet agent implements the plan. If the plan is missing something or wrong, it stops and asks the planner. It doesn't improvise.
+4. **Check.** An agent runs the plan's Verification commands and reports their output.
+5. **Code review.** A fresh agent reviews the diff against the plan, this spec and CLAUDE.md. The builder fixes what it finds; the checks run again.
+6. **Commit.** The step is committed on `2.8-sql-server`, with the plan's "Changed while building" section filled in and the step's docs updated.
+
+**A step stops and waits for the owner** when:
+- a question touches this spec;
+- a check still fails after two rounds of fixes;
+- a PostgreSQL test would have to change;
+- the step is 2.8n.
+
+The owner then gets a written summary: what is done, what is open, and the question.
+
+## Risks
+
+| Risk | What we do |
+|---|---|
+| A SQL Server container per test run is slow (about 2 GB, 20–40 s to start). | One container for all SQL Server tests (decision 17). |
+| The driver's transitive packages bring a licence we don't allow, or a lot of image size. | 2.8b lists them before adding the package. Azure authentication packages are left out if the driver allows it. |
+| Info messages and rows arrive in a different order than they were produced. `PRINT` is buffered by the server. | Documented, as SSMS users know it. `RAISERROR … WITH NOWAIT` for progress. |
+| Statement-level errors let a batch go on in the server after an error. | Decision 16; documented. The run still ends `Failed` after the batch. |
+| Autocomplete without a T-SQL parser is less precise than PostgreSQL's. | The context reader covers the common cases (after `FROM`/`JOIN`, after `alias.`), with unit tests for each. A parser is a later improvement. |
+| Different text forms between the grid, edit data and the concurrency check would break the check. | One text form per type, with round-trip tests (2.8k). |
+| Showplan XML for a large batch exceeds the row byte limit. | Refused with the size, as PostgreSQL's plan is. |
+| The owner's machine and CI need about 2 GB more for SQL Server. | The Compose profile; CI runners have the room. |
+
+## Later
+
+Not in 2.8, and possible afterwards:
+- `GO n`;
+- a T-SQL parser for autocomplete;
+- checking TLS certificates (both types);
+- Windows and Entra ID sign-in;
+- named instances;
+- "Copy a table across database types", which is already on the roadmap.
