@@ -29,7 +29,7 @@ Status: written 2026-12-14, for the owner's review before any step starts.
   - T-SQL templates;
   - values written the way SQL Server writes them.
 - **The two providers sit side by side behind `IDatabaseProvider`, and neither knows about the other.** Each feature works the same way in the UI and the API, whichever server a connection points to. Where SQL Server can't do something, the UI doesn't offer it; it never shows an action that fails.
-- **PostgreSQL behaviour does not change.** The PostgreSQL API smoke tests pass unchanged after every step. The only exception is the one contract change listed below, which is additive.
+- **PostgreSQL behaviour does not change.** The PostgreSQL API smoke tests pass unchanged after every step. The exceptions are the one contract change listed below, which is additive, and one UI change made in 2.8b: a tree node without menu items no longer opens an empty menu. For PostgreSQL those are the Databases and Programmability folders, the Columns, Indexes and Constraints folders, each column, index and constraint, and the loading and error rows.
 - The work is reviewable: one spec, one plan per step, one commit per step, each step tested.
 
 ## Non-goals
@@ -43,7 +43,7 @@ Status: written 2026-12-14, for the owner's review before any step starts.
 
 ## Decisions
 
-Decisions 1–8 are the owner's (2026-12-14). Decisions 9 onwards are the planner's; the owner reviews them with this spec, and any point the owner objects to is changed before the step that needs it.
+Decisions 1–8 and 8a are the owner's (2026-12-14; 8a was added after the 2.8b plan review, and numbered so that the later numbers, cited across the plans and the code, stay as they are). Decisions 9 onwards are the planner's; the owner reviews them with this spec, and any point the owner objects to is changed before the step that needs it.
 
 ### The owner's
 
@@ -59,20 +59,22 @@ Decisions 1–8 are the owner's (2026-12-14). Decisions 9 onwards are the planne
    - no SQL Server in the demo.
    Nothing before 2.8n changes the demo.
 8. **The spec and the plans should show good practice to someone reading the repository.** Decisions come with their reasons, steps are small, and each step's verification is a list of commands and what their output proves.
+8a. **The connection guard's `Public` mode refuses MS SQL Server; `AllowList` and `Off` allow it** (2026-12-14, from the 2.8b plan review). SQL Server can answer a login with "go on to this other server" (TDS routing, as Azure SQL Database's `Redirect` connection policy and Always On read-only routing use it), and SqlClient follows it to a host it resolves itself, past the guard's address check. With open sign-up, a SQL Server anyone can set up could otherwise send the app's connection into the server's own network. An allow-listed server is one the administrator trusts, redirects included; `Off` checks nothing. The guard refuses before anything is sent, on connect, reconnect, a saved connection and every request, with `400` and the guard's usual error. The UI still offers MS SQL Server and shows the message. The demo runs in `AllowList`, so this doesn't stand in the way of 2.8n.
 
 ### The planner's
 
 9. **Supported servers:** SQL Server 2019 and later, on Windows or Linux. Tests run against SQL Server 2022 in Docker.
-   - Azure SQL Database and Azure SQL Managed Instance should work (they speak the same T-SQL), but are not tested, and the docs say so.
+   - Azure SQL Database and Azure SQL Managed Instance should work (they speak the same T-SQL), but are not tested, and the docs say so. One thing to know: the provider connects by IP address (the guard's), and Azure SQL Database's gateway needs the server name, so it refuses a login made by IP address (error 40532) unless the user name is written as `user@servername`.
    - SQL Server 2025's new `json` and `vector` types are shown (see [cell values](#results-and-cell-values)) but get no special handling beyond that.
 10. **Driver: `Microsoft.Data.SqlClient`, with Dapper for catalog reads**, as the PostgreSQL provider uses Npgsql with Dapper.
     - The plan for 2.8b lists the driver's dependencies with their licences.
     - The app's image is `aspnet:10.0` (Debian, with ICU). It must stay a culture-aware image: SqlClient doesn't work in .NET's invariant-globalization mode.
+    - Version 8.0 brings no Azure packages (Entra ID sign-in is a separate package, not used). Its native network library for Windows (`Microsoft.Data.SqlClient.SNI.runtime`) is under Microsoft's own licence, so the provider excludes it from every build, and SqlClient uses its managed network code on every system. The full list of dependencies is in the 2.8b plan.
 11. **The connection string:**
-    - the IP addresses that `IConnectionGuard` returns, tried in order, exactly as the PostgreSQL client does: the next address only after a network failure, never after the server answered;
+    - the IP addresses that `IConnectionGuard` returns, tried in order, for every request (each request opens its own connection), as the PostgreSQL client does: after SqlClient fails, the next address only after a network failure, never after the server answered. Unlike Npgsql, SqlClient spends its whole connect timeout (15 seconds) on an address that refuses, so each address but the last is first checked with a plain TCP connect of at most 2 seconds and skipped if nothing answers; the last address is always opened by SqlClient, so its own error reaches the user;
     - `Application Name=MDBNavigator`;
     - TLS as in decision 4;
-    - SqlClient's connection pooling, as Npgsql's;
+    - SqlClient's connection pooling, as Npgsql's: without SqlClient's blocking period after a failed connect (`PoolBlockingPeriod=NeverBlock`), so a connect right after starting the server isn't answered with the old error, and without its login retry (`ConnectRetryCount=0`), which would hold back an error such as a database the login can't open for 10 seconds;
     - no MARS.
     The "default database" field works as for PostgreSQL: empty means the login's default database (usually `master`).
 12. **A provider declares its features; the UI shows what the connection's provider declares.**
@@ -125,6 +127,7 @@ Each section says what a SQL Server connection does and names its step. Where no
   - Objects are sorted by schema and name.
   - Functions are scalar, inline table-valued and multi-statement functions, CLR ones included.
   - Procedures include CLR procedures.
+    - Objects SQL Server ships itself (`is_ms_shipped`, such as `msdb`'s own tables and procedures) and temporary tables (`#name`, `##name`, which `tempdb` lists) are left out too.
 - **Table definition:**
   - **Columns:** the type as SQL Server names it. The length is in characters (not bytes for `nvarchar`), and `max` is shown as `max`. Precision and scale come with `decimal`.
   - **Indexes:** the same categories as PostgreSQL (primary key, unique constraint, unique index, regular).
@@ -442,7 +445,7 @@ Each step ends with a working app, green tests and its docs updated. One commit 
 | **2.8k** Edit data | Rows as text, filter, review script, apply with the concurrency check. | M | 2.8c |
 | **2.8l** Copy a table | SQL Server to SQL Server with `SqlBulkCopy`; name limits per provider. | M | 2.8f, 2.8g |
 | **2.8m** Import CSV | Staging table and server-side conversion, failing line and column, SQL Server type labels, limits per provider. | M | 2.8l |
-| **2.8n** Public demo | Asks the owner first (decision 7); then the demo's SQL Server, a read-only login, limits, guard, start page. | M | all |
+| **2.8n** Public demo | Asks the owner first (decision 7); then the demo's SQL Server, a read-only login, limits, guard (the demo runs in `AllowList`, which lets its own SQL Server in: decision 8a), start page. | M | all |
 
 The order puts what a user needs first (connect, run, see errors) and what reuses earlier parts later. Once 2.8e is built, the owner can try every later step on Sakila.
 
@@ -483,6 +486,7 @@ The owner then gets a written summary: what is done, what is open, and the quest
 | Different text forms between the grid, edit data and the concurrency check would break the check. | One text form per type, with round-trip tests (2.8k). |
 | Showplan XML for a large batch exceeds the row byte limit. | Refused with the size, as PostgreSQL's plan is. |
 | The owner's machine and CI need about 2 GB more for SQL Server. | The Compose profile; CI runners have the room. |
+| SQL Server's routing (a login answered with "go on to this other server") sends a connection past the guard's address check, into the server's own network. | Decision 8a: refused in `Public` mode, before anything is sent; `AllowList` lets in only servers the administrator trusts. Unit and API tests (2.8b). |
 
 ## Later
 

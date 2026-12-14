@@ -88,12 +88,21 @@ function effectiveName(form: ConnectForm): string {
 }
 
 // Mirrors RememberedPassword.SameTarget on the server: a remembered password is used, and kept, only for the server
-// and user it was typed for. Host names ignore case; user names don't (PostgreSQL's are case-sensitive).
+// and user it was typed for. Host names ignore case; user names don't (PostgreSQL's are case-sensitive; SQL Server's
+// usually aren't, but asking for the password again is the safe side).
 export function sameTarget(form: ConnectForm, target: ConnectionBase): boolean {
   return form.serverType === target.serverType
     && form.serverName.trim().toLowerCase() === target.serverName.trim().toLowerCase()
     && form.port === (target.port ?? sqlDialect(target.serverType).defaultPort)
     && form.userName.trim() === target.userName.trim();
+}
+
+// The dialog's server type changes. The port follows the new type's default port when the field is empty (0) or still
+// holds the old type's default port; a port the user typed stays. Including `port` makes the dialog's
+// default name follow it too.
+export function serverTypeChanges(form: ConnectForm, serverType: ServerType): Partial<ConnectForm> {
+  const followsDefault = form.port === 0 || form.port === sqlDialect(form.serverType).defaultPort;
+  return followsDefault ? { serverType, port: sqlDialect(serverType).defaultPort } : { serverType };
 }
 
 // The saved connection whose remembered password a connect with an empty password field would use, or null when the

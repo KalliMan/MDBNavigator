@@ -21,10 +21,20 @@ const POSTGRESQL: SqlDialect = {
   editorLanguage: 'pgsql',
 };
 
-// The dialect of a server type. MS SQL Server gets its own entry in 2.8b. Until then, and for no server type (a tab
-// whose server is gone), PostgreSQL's: what the app did before it knew more than one server type.
+// SQL Server's own values join in the steps that use them (spec decision 13): the port now, the editor language in
+// 2.8d, the default schema (dbo) in 2.8f. Until then PostgreSQL's, which nothing uses for a SQL Server connection yet:
+// the scripts need the Scripts feature, and the editor can't run anything.
+const MSSQLSERVER: SqlDialect = {
+  ...POSTGRESQL,
+  defaultPort: 1433,
+};
+
+// The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before
+// it knew more than one server type.
 export function sqlDialect(serverType: ServerType | null | undefined): SqlDialect {
   switch (serverType) {
+    case ServerType.MSSQLServer:
+      return MSSQLSERVER;
     case ServerType.PostgreSQL:
     default:
       return POSTGRESQL;

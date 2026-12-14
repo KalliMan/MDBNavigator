@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Smoke tests of the whole API over HTTP and SignalR. Needs Docker: PostgreSQL runs in a throwaway container. -->
+  <!-- Smoke tests of the whole API over HTTP and SignalR. Needs Docker: PostgreSQL and SQL Server run in throwaway containers. -->
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>

@@ -11,6 +11,7 @@ namespace MDBNavigator.Architecture.Tests
             ["MDBNavigator.SharedKernel"] = [],
             ["MDBNavigator.Providers.Abstractions"] = [],
             ["MDBNavigator.Providers.PostgreSQL"] = ["MDBNavigator.Providers.Abstractions"],
+            ["MDBNavigator.Providers.SqlServer"] = ["MDBNavigator.Providers.Abstractions"],
             ["MDBNavigator.Accounts"] = ["MDBNavigator.SharedKernel"],
             ["MDBNavigator.Connections.Contracts"] = ["MDBNavigator.Providers.Abstractions"],
             ["MDBNavigator.Connections.Domain"] = ["MDBNavigator.Providers.Abstractions"],
@@ -26,12 +27,13 @@ namespace MDBNavigator.Architecture.Tests
                 "MDBNavigator.Accounts",
                 "MDBNavigator.Connections.Infrastructure",
                 "MDBNavigator.Providers.PostgreSQL",
+                "MDBNavigator.Providers.SqlServer",
                 "MDBNavigator.Workbench.Infrastructure",
             ],
         };
 
         // Packages that the inner projects (Domain, Application, Contracts) and the SharedKernel must not use: they would tie the rules to the web or to a database.
-        private static readonly string[] ForbiddenPackagePrefixes = ["Microsoft.AspNetCore", "Microsoft.EntityFrameworkCore"];
+        private static readonly string[] ForbiddenPackagePrefixes = ["Microsoft.AspNetCore", "Microsoft.EntityFrameworkCore", "Microsoft.Data.SqlClient"];
         private static readonly string[] ForbiddenPackages = ["EFCore.NamingConventions", "Npgsql", "Dapper"];
 
         public static IEnumerable<object[]> ProjectNames() => Allowed.Keys.Select(name => new object[] { name });
@@ -106,7 +108,7 @@ namespace MDBNavigator.Architecture.Tests
             }
 
             Assert.True(problems.Count == 0,
-                "Domain, Application, Contracts, the SharedKernel and Providers.Abstractions must not use ASP.NET Core, EF Core, Npgsql or Dapper: "
+                "Domain, Application, Contracts, the SharedKernel and Providers.Abstractions must not use ASP.NET Core, EF Core, Npgsql, SqlClient or Dapper: "
                 + string.Join("; ", problems) + ".");
         }
 

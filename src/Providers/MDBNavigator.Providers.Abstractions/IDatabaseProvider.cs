@@ -2,7 +2,7 @@ using System.Net;
 
 namespace MDBNavigator.Providers.Abstractions
 {
-    // One per database server type (PostgreSQL; later MS SQL Server). The app picks the provider by ServerType.
+    // One per database server type (PostgreSQL, MS SQL Server). The app picks the provider by ServerType.
     public interface IDatabaseProvider
     {
         ServerType ServerType { get; }

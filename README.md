@@ -74,7 +74,9 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, and the place of the error marked in the editor.
 - **Keyboard and screen reader basics**: the connection tree, its menus, the workspace tabs and the dialogs work with the keyboard; landmarks, a skip link and ARIA names for screen readers. An axe-core scan of the main screens runs in CI.
 
-**Supported servers:** PostgreSQL. The provider layer is pluggable; MS SQL Server is planned.
+**Supported servers:** PostgreSQL, and MS SQL Server 2019 or later, so far for connecting and browsing the tree (databases, tables, views, procedures, functions, and a table's columns, indexes and constraints). The rest comes to SQL Server step by step ([roadmap](docs/ROADMAP.md) 2.8); until then the UI doesn't offer it for a SQL Server connection. SQL Server logins only (user name and password), by host and port. Azure SQL Database and Azure SQL Managed Instance should work but are not tested. Azure SQL Database's gateway needs to know the server name, and a login made by IP address (which is how this app connects, to the addresses the guard checked) is refused with error 40532 unless the user name is written as `user@servername`.
+
+With open sign-up, the [connection guard](docs/security.md#connection-guardrails)'s default mode, `Public`, refuses MS SQL Server: SQL Server can send a connection on to another server (Azure SQL Database's `Redirect` connection policy, Always On read-only routing), past the guard's address check. To offer a SQL Server you trust on such an instance, use `AllowList` and list it. A listed server's redirects are followed, wherever they lead, so list only servers you trust; for Azure SQL Database, its `Proxy` connection policy keeps connections on the listed address. Without accounts, or with closed sign-up, the guard is `Off` by default, and SQL Server connects like PostgreSQL.
 
 ## Architecture
 
@@ -85,7 +87,8 @@ MDBNavigator.API ──► Accounts                  sign-in, providers, email, 
                  ├─► Connections               connect, guard, cache, saved connections
                  ├─► Workbench ──► Connections.Contracts
                  │                             schema tree, scripts, running queries, saved queries
-                 └─► Providers.PostgreSQL ──► Providers.Abstractions
+                 ├─► Providers.PostgreSQL ──► Providers.Abstractions
+                 └─► Providers.SqlServer  ──► Providers.Abstractions
 ```
 
 Inside the Connections and Workbench modules:
@@ -102,14 +105,14 @@ Inside the Connections and Workbench modules:
 - **Dependencies point inward:** Infrastructure → Application → Domain. Application names no ASP.NET Core, EF Core or SignalR, and Domain uses no packages at all. A layer can only use what its project references, so a wrong dependency doesn't compile.
 - **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections.
 - **Accounts is one project**, the one module without layers: it is almost entirely ASP.NET Core Identity wiring (sign-in, external providers, email, the Data Protection keys), so its Domain and Application projects would be nearly empty. Nothing references it: the other modules know a user only as the id in the session key.
-- **A database provider** references only `Providers.Abstractions`. A second provider (MS SQL Server) is a new project next to the PostgreSQL one and one registration line.
+- **A database provider** references only `Providers.Abstractions`. PostgreSQL and MS SQL Server are two projects side by side, each registered with one line in `Program.cs`; neither knows the other. A provider declares which features its connections have, and the UI offers only those.
 - **A use case** is a command or a query with one handler (`ICommandHandler`, `IQueryHandler`). A controller action gets its handler injected; logging and validation are decorators around every handler. There is no mediator library.
 
 `tests/MDBNavigator.Architecture.Tests` checks every project's references and packages against these rules.
 
 ## Tech stack
 
-- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
+- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql, Microsoft.Data.SqlClient and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS 4, Monaco Editor with `monaco-sql-languages`, `@tanstack/react-virtual`, `@dagrejs/dagre` (the ER diagram's layout), react-router, immer, axios, `@microsoft/signalr`, react-toastify, Vitest.
 
 ## Running locally
@@ -125,6 +128,11 @@ Inside the Connections and Workbench modules:
   ```
 
   For sample data, run [`mdb-navigator-ui/dummy-data.sql`](mdb-navigator-ui/dummy-data.sql) against a scratch database. It drops and recreates its tables (`departments`, `employees`, `customers`, `orders`, ...), so don't run it against a database you care about.
+- Optionally, a SQL Server 2019 or later. With Docker (the image is free for development but not open source, and needs about 2 GB of memory):
+
+  ```sh
+  docker run --name mdbnavigator-mssql -p 1433:1433 -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=Choose-a-strong-1" -d mcr.microsoft.com/mssql/server:2022-latest
+  ```
 
 ### 1. Start the API
 
@@ -243,7 +251,7 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | `Email:Delivery` | `None` | `Smtp` turns on email confirmation and password reset; `Log` (Development only) writes the emails to the log instead. Also needs `Email:FrontendBaseUrl` (the app's address for links; called `Email:AppBaseUrl` before 0.6d), and for SMTP `Email:FromAddress`, `Email:Smtp:Username` and `Email:Smtp:Password`. `Email:Smtp:Host` and `Port` default to Brevo (`smtp-relay.brevo.com`, 587); set them only for another mail server. See the [spec](docs/specs/authentication.md) for what changes for existing accounts. |
 | `RateLimiting:*` | | Limits on sign-in requests, connects, query runs and assistant requests, and the wait after failed connects. See [rate limits](docs/security.md#rate-limits-and-captcha). |
 | `Captcha:Provider` | `None` | `Turnstile` (Cloudflare) or `Altcha` (self-hosted) asks for a CAPTCHA when creating an account and after repeated failed connects. See [CAPTCHA](docs/security.md#rate-limits-and-captcha). |
-| `ConnectionGuard:Mode`, `Allow` | from `Auth` | Which database hosts users may connect to: `Public`, `AllowList` or `Off`. See [connection guardrails](docs/security.md#connection-guardrails). |
+| `ConnectionGuard:Mode`, `Allow` | from `Auth` | Which database hosts users may connect to: `Public`, `AllowList` or `Off`. `Public` also refuses MS SQL Server, which can redirect a connection past the check. See [connection guardrails](docs/security.md#connection-guardrails). |
 | `Demo:Enabled` | `false` | Invited guests try the app in short sessions, connected to a sample database. Needs `Auth:Mode = Accounts`, email, and the `Demo` settings below; the app doesn't start without them. See [public demo](docs/security.md#public-demo). |
 | `Demo:InviteCodes` | | Invite links' secrets, each with a name: a list of `Name` and `Code` (at least 16 characters; empty switches that link off). Share `https://<your address>/?code=<code>`. Changing a code stops only its links. Secrets: user secrets or environment variables (`Demo__InviteCodes__0__Name`, `Demo__InviteCodes__0__Code`, ...). |
 | `Demo:OwnerEmail`, `Demo:ContactEmail` | | Who gets an email for every new visitor and every block; the address in the demo terms for deletion requests. |
@@ -271,7 +279,7 @@ Environment variables read by the host:
 The server opens database connections for its users, so an instance with open sign-up is protected in several ways. Details in [docs/security.md](docs/security.md).
 
 - **Sign-in** with accounts; each user's connections and results are separate ([design](docs/specs/authentication.md)).
-- **Connection guardrails:** with open sign-up, the server's own network (localhost, private ranges, cloud metadata) can't be reached.
+- **Connection guardrails:** with open sign-up, the server's own network (localhost, private ranges, cloud metadata) can't be reached. MS SQL Server is then refused, because it can redirect a connection past that check; an allow list lets trusted SQL Servers in.
 - **Rate limits** on connecting and running queries, per user, and an optional CAPTCHA on sign-up and after repeated failed connects.
 - **Run limits** for public instances: time and rows per run, and a size limit per row, so one query can't hold a worker or fill the server's memory. The [public demo setup](docs/security.md#public-demo) uses them with a read-only database user.
 - **Demo guests** come in by invitation and an emailed link, for 10-minute sessions in throwaway accounts, with limits per visitor, per address and in total.
@@ -285,7 +293,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 ## Development
 
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
-- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL provider, unit tests of the domain entities, API smoke tests against PostgreSQL in a throwaway container (they need Docker running), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
+- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL and SQL Server providers, unit tests of the domain entities, API smoke tests against PostgreSQL and SQL Server in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
@@ -298,6 +306,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Shared/MDBNavigator.SharedKernel` | Handler interfaces with their logging and validation decorators, the common errors, the session key. |
 | `src/Providers/MDBNavigator.Providers.Abstractions` | What a database provider must offer, and the types that cross between the app and a provider. No dependencies. |
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
+| `src/Providers/MDBNavigator.Providers.SqlServer` | MS SQL Server provider (Microsoft.Data.SqlClient + Dapper): connecting and the tree so far; the rest comes with roadmap 2.8. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
 | `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Domain`, `Application`, `Infrastructure`). |
 | `src/Modules/Workbench/MDBNavigator.Workbench.*` | The schema tree, script generation, running and cancelling queries, saved queries (`saved_queries` in the app's SQLite database), the SignalR hub (`Domain`, `Application`, `Infrastructure`). |

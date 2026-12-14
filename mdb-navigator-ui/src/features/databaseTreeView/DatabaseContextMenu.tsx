@@ -61,6 +61,12 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   // Only what the connection's server type can do (features in the connect result) and the user may do.
   const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest);
 
+  // A node without any item has no menu. handleOnNodeClick already keeps no position for it; this covers the moment
+  // the features change while a menu is open.
+  if (entries.length === 0) {
+    return null;
+  }
+
   function renderItem(item: TreeMenuItem) {
     switch (item) {
       case 'NewConnection':

@@ -15,7 +15,7 @@ The server opens database connections itself, so on an instance where strangers 
 
 | Mode | Allows |
 |---|---|
-| `Public` | Public internet addresses, plus `Allow` entries. The default with open sign-up. |
+| `Public` | Public internet addresses, plus `Allow` entries; no MS SQL Server (see below). The default with open sign-up. |
 | `AllowList` | Only `Allow` entries, for example "only our three database servers". |
 | `Off` | Any address. The default without accounts (only the local machine is served) and with closed sign-up (an admin decides who gets in). |
 
@@ -23,6 +23,7 @@ The server opens database connections itself, so on an instance where strangers 
 - The host is resolved once and every address it resolves to is checked; the connection then goes to a checked address, so a DNS answer can't change between the check and the connection. IPv6 forms that carry an IPv4 address (`::ffff:10.0.0.1`) are judged by that address.
 - A host name `Allow` entry matches what the user typed and allows whatever it resolves to. Ranges and addresses match the resolved address.
 - The host must be a host name or an IP address. Unix socket paths, host lists (`a,b`) and `host:port` are refused; the port has its own field.
+- **MS SQL Server is refused in `Public` mode**, before anything is sent, even when an `Allow` entry covers the host. SQL Server can answer a login with "go on to this other server" (TDS routing): Azure SQL Database's `Redirect` connection policy and Always On read-only routing work that way, and SqlClient follows it to a host and port it resolves itself, which the guard never sees. On an instance where anyone can sign up, a SQL Server anyone can set up could otherwise send the app's connection to `localhost`, a private address or a cloud metadata address. SqlClient has no setting that turns routing off, so the server type is refused instead. `AllowList` and `Off` allow SQL Server: an allow-listed server is one the administrator trusts, including where it redirects, so list only servers you control or trust (for Azure SQL Database, the `Proxy` connection policy keeps connections on the listed address). PostgreSQL has no such message and is checked as before. The public demo runs in `AllowList`.
 - An invalid `Allow` entry stops the app at startup, and the mode in effect is logged.
 - In Docker, `localhost` is the container itself: allow the database's service name or `host.docker.internal` instead.
 
@@ -72,6 +73,8 @@ In development the UI comes from the Vite dev server, which needs inline scripts
 ## Connection credentials
 
 Connection settings are held in server memory only, per browser tab and connection. The password is encrypted with a key that exists only in the running process. A restart drops every connection, and users reconnect.
+
+**On the way to the database server**, both server types encrypt without checking the server's certificate. PostgreSQL connections use Npgsql's default (`SSL Mode=Prefer`): TLS when the server offers it, plain otherwise. SQL Server connections are always encrypted (`Encrypt=True`; SQL Server makes its own certificate when none is set up) and accept any certificate (`TrustServerCertificate=True`), so local and Docker servers with self-signed certificates connect without extra steps. This keeps the password and the data from someone listening on the way, but not from someone pretending to be the server. Checking certificates, for both types, is planned (the "Later" list of [specs/sql-server.md](specs/sql-server.md)).
 
 ## Explain Analyze
 

@@ -32,6 +32,7 @@ import {
   formFromSaved,
   newConnectForm,
   rememberedPasswordId,
+  serverTypeChanges,
   toConnectionSettings,
   toDisplay,
   toSavedInput,
@@ -265,7 +266,7 @@ export default function ConnectToServer({
             id={typeId}
             values={serverTypeOptions}
             value={form.serverType}
-            onChange={(val: string) => update({ serverType: val as ServerType })}
+            onChange={(val: string) => update(serverTypeChanges(form, val as ServerType))}
           />
         </FormField>
 

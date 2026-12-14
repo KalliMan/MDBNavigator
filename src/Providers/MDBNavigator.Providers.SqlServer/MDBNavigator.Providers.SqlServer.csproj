@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <!-- Lifts SqlClient's dependency above the version with a known vulnerability (see Directory.Packages.props). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <!-- SqlClient's native network library for Windows is under Microsoft's own licence: kept out of every build and
+         out of the app's image. SqlClient uses its managed network code instead (SqlServerClient turns it on). -->
+    <PackageReference Include="Microsoft.Data.SqlClient.SNI.runtime" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MDBNavigator.Providers.SqlServer.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MDBNavigator.Providers.Abstractions\MDBNavigator.Providers.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

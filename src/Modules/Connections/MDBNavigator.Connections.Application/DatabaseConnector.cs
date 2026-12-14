@@ -3,8 +3,9 @@ using MDBNavigator.Providers.Abstractions;
 
 namespace MDBNavigator.Connections.Application
 {
-    // Every database connection opens here: connect, reconnect, and each request on a cached connection. So the
-    // guard checks the host each time, and a name that later resolves somewhere else is caught too.
+    // Every database connection opens here: connect, reconnect, a saved connection, and each request on a cached
+    // connection. So the guard checks the host and the server type each time, and a name that later resolves
+    // somewhere else is caught too.
     public class DatabaseConnector : IDatabaseConnector
     {
         private readonly IEnumerable<IDatabaseProvider> _providers;
@@ -39,7 +40,7 @@ namespace MDBNavigator.Connections.Application
         {
             var provider = ProviderFor(settings.ServerType);
 
-            var addresses = await _connectionGuard.GetAllowedAddressesAsync(settings.ServerName, ct);
+            var addresses = await _connectionGuard.GetAllowedAddressesAsync(settings.ServerName, settings.ServerType, ct);
             // A request without a database (the connect test, the database list) opens the connection's default one.
             var database = string.IsNullOrEmpty(databaseName) ? settings.DatabaseName : databaseName;
             return await provider.ConnectAsync(settings, addresses, database, ct);

@@ -7,6 +7,10 @@ describe('sqlDialect', () => {
     expect(sqlDialect(ServerType.PostgreSQL)).toEqual({ defaultPort: 5432, defaultSchema: 'public', editorLanguage: 'pgsql' })
   })
 
+  it("has SQL Server's port, and PostgreSQL's other values until their steps", () => {
+    expect(sqlDialect(ServerType.MSSQLServer)).toEqual({ defaultPort: 1433, defaultSchema: 'public', editorLanguage: 'pgsql' })
+  })
+
   it("gives PostgreSQL's dialect to a server type without its own", () => {
     const postgres = sqlDialect(ServerType.PostgreSQL)
 
