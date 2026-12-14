@@ -1,9 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Workbench: the schema tree, script generation, running and cancelling queries. Application/ only: it keeps no data of its own. -->
-  <PropertyGroup>
-    <RootNamespace>MDBNavigator.Workbench</RootNamespace>
-  </PropertyGroup>
+  <!-- Workbench, application layer: the schema tree, scripts, running and cancelling queries, table data and copy, server activity, saved queries and the AI assistant as use cases, and the interfaces Infrastructure implements. No web or database technology. -->
   <ItemGroup>
+    <ProjectReference Include="..\MDBNavigator.Workbench.Domain\MDBNavigator.Workbench.Domain.csproj" />
     <ProjectReference Include="..\..\Connections\MDBNavigator.Connections.Contracts\MDBNavigator.Connections.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Shared\MDBNavigator.SharedKernel\MDBNavigator.SharedKernel.csproj" />
   </ItemGroup>

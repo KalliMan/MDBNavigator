@@ -17,8 +17,7 @@ namespace MDBNavigator.Connections.Application.SavedConnections.ForgetSavedPassw
             var entity = await _store.FindAsync(request.UserId, request.Id, cancellationToken)
                 ?? throw new ObjectNotFoundException("Saved connection not found.");
 
-            entity.ProtectedPassword = null;
-            entity.UpdatedAtUtc = DateTime.UtcNow;
+            entity.ForgetPassword(DateTime.UtcNow);
             await _store.SaveChangesAsync(cancellationToken);
         }
     }

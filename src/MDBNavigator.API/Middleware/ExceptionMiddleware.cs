@@ -1,5 +1,5 @@
 ﻿using FluentValidation;
-using MDBNavigator.API.Core;
+using MDBNavigator.API.Errors;
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.SharedKernel.Errors;

@@ -54,13 +54,13 @@ src/
               MDBNavigator.Providers.PostgreSQL
   Modules/
     Accounts/     MDBNavigator.Accounts                    sign-in, providers, email, account page
-    Connections/  .Contracts  .Core  .Infrastructure       connect, guard, cache, saved connections
-    Workbench/    .Core  .Infrastructure                   schema tree, scripts, running queries, saved queries
+    Connections/  .Contracts  .Domain  .Application  .Infrastructure   connect, guard, cache, saved connections
+    Workbench/    .Domain  .Application  .Infrastructure               schema tree, scripts, running queries, saved queries
   MDBNavigator.API
 tests/
 ```
 
-Rules: inside a module, Infrastructure → Core → Contracts → SharedKernel. Between modules only `.Contracts` (Workbench → Connections); nothing references Accounts. Providers reference only `Providers.Abstractions`. Accounts is one project, because it is almost entirely ASP.NET Core Identity wiring and a core would be nearly empty. Not part of this: the Result pattern with ProblemDetails (it changes the error contract with the UI), and minimal APIs instead of controllers.
+Rules: inside a module, Infrastructure → Application → Domain, and Application also uses its Contracts and the SharedKernel (since 0.7h; before, Domain and Application were one Core project). Between modules only `.Contracts` (Workbench → Connections); nothing references Accounts. Providers reference only `Providers.Abstractions`. Accounts is one project, because it is almost entirely ASP.NET Core Identity wiring and a core would be nearly empty. Not part of this: the Result pattern with ProblemDetails (it changes the error contract with the UI), and minimal APIs instead of controllers.
 
 | Step | Contents | Size |
 |---|---|---|
@@ -71,6 +71,8 @@ Rules: inside a module, Infrastructure → Core → Contracts → SharedKernel. 
 | **0.7e** Connections module | Connect, reconnect and disconnect, the connection guard, the cache, the failed-connect wait, saved connections and remembered passwords, with its own database context. Deleting an account clears the user's data through an interface that each module implements, instead of the accounts code reaching into other tables. Plan: [plans/0.7e-connections-module.md](plans/0.7e-connections-module.md). | M |
 | **0.7f** Workbench module | The schema tree, script generation, running and cancelling queries. The query run becomes a class of its own that can be tested without the queue. Plan: [plans/0.7f-workbench-module.md](plans/0.7f-workbench-module.md). | M |
 | **0.7g** Accounts module | `MDBNavigator.Infrastructure.Accounts` becomes `MDBNavigator.Accounts`. What is left of `Application`, `Domain` and `Infrastructure` is removed. Also the dependency rules as a test (`tests/MDBNavigator.Architecture.Tests`). Plan: [plans/0.7g-accounts-module.md](plans/0.7g-accounts-module.md). | S |
+| **0.7h** Layers as projects | Each module's Core project is split into a Domain and an Application project, so the Clean Architecture layers are projects of their own and the compiler enforces their order (Infrastructure → Application → Domain). Accounts stays one project. The architecture tests learn the layers, and a Domain project may use no packages. The API's `Core` folder becomes `Errors`. No behavior change. Plan: [plans/0.7h-layer-projects.md](plans/0.7h-layer-projects.md). | S |
+| **0.7i** Entities that keep their rules | `SavedConnection` and `SavedQuery` change only through their own methods (private setters, `Create`, `Update`, `RememberPassword`, `ForgetPassword`), which trim and check the values; the rule that a remembered password belongs to one server and login moves into the entity. Their limits move to the Domain projects. New `tests/MDBNavigator.Domain.Tests`. No behavior change. Plan: [plans/0.7i-rich-entities.md](plans/0.7i-rich-entities.md). | S–M |
 
 ### 0.4 Docker
 

@@ -1,4 +1,4 @@
-using MDBNavigator.API.Core;
+using MDBNavigator.API.Errors;
 using System.Net;
 
 namespace MDBNavigator.API.Middleware

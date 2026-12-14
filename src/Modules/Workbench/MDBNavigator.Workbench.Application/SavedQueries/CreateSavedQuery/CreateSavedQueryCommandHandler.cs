@@ -21,21 +21,12 @@ namespace MDBNavigator.Workbench.Application.SavedQueries.CreateSavedQuery
             }
 
             // Checked here for a clear 409; the unique index on (owner, normalized name) is the backstop.
-            if (await _store.NameExistsAsync(request.UserId, SavedQueryMapping.NormalizeName(request.Input.Name), null, cancellationToken))
+            if (await _store.NameExistsAsync(request.UserId, SavedQuery.NormalizeName(request.Input.Name), null, cancellationToken))
             {
                 throw SavedQueryMapping.NameTaken(request.Input.Name);
             }
 
-            var now = DateTime.UtcNow;
-            var entity = new SavedQuery
-            {
-                OwnerId = request.UserId,
-                Name = string.Empty,
-                NormalizedName = string.Empty,
-                Text = string.Empty,
-                CreatedAtUtc = now
-            };
-            SavedQueryMapping.Apply(request.Input, entity, now);
+            var entity = SavedQuery.Create(request.UserId, request.Input.Name, request.Input.Text, DateTime.UtcNow);
 
             try
             {

@@ -24,17 +24,20 @@
     <Project Path="src/Modules/Accounts/MDBNavigator.Accounts/MDBNavigator.Accounts.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Connections/">
+    <Project Path="src/Modules/Connections/MDBNavigator.Connections.Application/MDBNavigator.Connections.Application.csproj" />
     <Project Path="src/Modules/Connections/MDBNavigator.Connections.Contracts/MDBNavigator.Connections.Contracts.csproj" />
-    <Project Path="src/Modules/Connections/MDBNavigator.Connections.Core/MDBNavigator.Connections.Core.csproj" />
+    <Project Path="src/Modules/Connections/MDBNavigator.Connections.Domain/MDBNavigator.Connections.Domain.csproj" />
     <Project Path="src/Modules/Connections/MDBNavigator.Connections.Infrastructure/MDBNavigator.Connections.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Workbench/">
-    <Project Path="src/Modules/Workbench/MDBNavigator.Workbench.Core/MDBNavigator.Workbench.Core.csproj" />
+    <Project Path="src/Modules/Workbench/MDBNavigator.Workbench.Application/MDBNavigator.Workbench.Application.csproj" />
+    <Project Path="src/Modules/Workbench/MDBNavigator.Workbench.Domain/MDBNavigator.Workbench.Domain.csproj" />
     <Project Path="src/Modules/Workbench/MDBNavigator.Workbench.Infrastructure/MDBNavigator.Workbench.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MDBNavigator.API.Tests/MDBNavigator.API.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Architecture.Tests/MDBNavigator.Architecture.Tests.csproj" />
+    <Project Path="tests/MDBNavigator.Domain.Tests/MDBNavigator.Domain.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.PostgreSQL.Tests/MDBNavigator.Providers.PostgreSQL.Tests.csproj" />
   </Folder>
 </Solution>

@@ -1,5 +1,5 @@
 using MDBNavigator.Accounts.Demo;
-using MDBNavigator.API.Core;
+using MDBNavigator.API.Errors;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.Connections.Application;
 using MDBNavigator.Connections.Application.Connect;

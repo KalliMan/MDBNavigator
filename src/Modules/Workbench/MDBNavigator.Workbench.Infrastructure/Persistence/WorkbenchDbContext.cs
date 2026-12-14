@@ -1,4 +1,3 @@
-using MDBNavigator.Workbench.Application.SavedQueries;
 using MDBNavigator.Workbench.Domain;
 using Microsoft.EntityFrameworkCore;
 

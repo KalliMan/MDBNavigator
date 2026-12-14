@@ -1,6 +1,6 @@
 ﻿using System.Text.Json.Serialization;
 
-namespace MDBNavigator.API.Core
+namespace MDBNavigator.API.Errors
 {
     public class ErrorResponse
     {

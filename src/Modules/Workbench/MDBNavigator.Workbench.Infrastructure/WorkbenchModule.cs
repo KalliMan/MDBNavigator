@@ -1,5 +1,6 @@
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.SharedKernel.UserData;
+using MDBNavigator.Workbench.Application;
 using MDBNavigator.Workbench.Application.Assistant;
 using MDBNavigator.Workbench.Application.Queries;
 using MDBNavigator.Workbench.Application.SavedQueries;
@@ -23,7 +24,7 @@ namespace MDBNavigator.Workbench.Infrastructure
         public static IServiceCollection AddWorkbenchModule(this IServiceCollection services, IConfiguration configuration,
             string appDbConnectionString)
         {
-            services.AddWorkbenchCore();
+            services.AddWorkbenchApplication();
 
             services.AddSingleton(
                 configuration.GetSection(QueryExecutionOptions.SectionName).Get<QueryExecutionOptions>() ?? new QueryExecutionOptions());

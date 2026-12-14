@@ -1,14 +1,12 @@
 using FluentValidation;
+using MDBNavigator.Connections.Domain;
 using MDBNavigator.Providers.Abstractions;
-using System.Text.RegularExpressions;
 
 namespace MDBNavigator.Connections.Application.SavedConnections
 {
     // Lengths are checked on the trimmed value: the handlers store trimmed values, so this is what ends up in the column.
     public class SavedConnectionInputValidator : AbstractValidator<SavedConnectionInput>
     {
-        private static readonly Regex HexColor = new("^#[0-9a-fA-F]{6}$", RegexOptions.CultureInvariant);
-
         public SavedConnectionInputValidator()
         {
             RuleFor(x => x.Name).Must(n => !string.IsNullOrWhiteSpace(n)).WithMessage("Name is required.");
@@ -34,7 +32,7 @@ namespace MDBNavigator.Connections.Application.SavedConnections
                 .When(x => !string.IsNullOrWhiteSpace(x.UserName))
                 .WithMessage($"UserName must be at most {SavedConnectionLimits.UserNameMaxLength} characters.");
 
-            RuleFor(x => x.Color).Must(c => HexColor.IsMatch(c!))
+            RuleFor(x => x.Color).Must(c => SavedConnection.IsHexColor(c!))
                 .When(x => !string.IsNullOrEmpty(x.Color))
                 .WithMessage("Color must be a hex color like #16a34a.");
 

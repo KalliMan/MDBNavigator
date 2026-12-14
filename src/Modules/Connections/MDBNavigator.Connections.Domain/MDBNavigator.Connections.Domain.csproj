@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Connections, domain layer: the saved connection. No packages; Providers.Abstractions only for ServerType. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Providers\MDBNavigator.Providers.Abstractions\MDBNavigator.Providers.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

@@ -32,7 +32,7 @@ namespace MDBNavigator.Connections.Application.SavedConnections
 
             var password = _passwords.Enabled
                            && saved.ProtectedPassword is { } protectedPassword
-                           && RememberedPassword.SameTarget(saved, settings.ServerType, settings.ServerName, settings.Port, settings.UserName)
+                           && saved.IsSameTarget(settings.ServerType, settings.ServerName, settings.Port, settings.UserName)
                 ? _passwords.Unprotect(protectedPassword, saved.Id, saved.OwnerId)
                 : null;
             if (password is null)

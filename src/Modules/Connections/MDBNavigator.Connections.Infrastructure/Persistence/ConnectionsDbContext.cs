@@ -1,4 +1,3 @@
-using MDBNavigator.Connections.Application.SavedConnections;
 using MDBNavigator.Connections.Domain;
 using Microsoft.EntityFrameworkCore;
 

@@ -4,25 +4,16 @@ using System.Text.RegularExpressions;
 
 namespace MDBNavigator.Workbench.Application.SavedQueries
 {
-    // One place that turns input into stored values (name trimmed, text as sent) and stored values into the DTOs.
+    // Turns the entity into the DTOs and the list's one-line preview. Trimming and checking the values is the entity's job.
     public static partial class SavedQueryMapping
     {
+        // How much of the text the list shows.
+        private const int PreviewLength = 200;
+
         [GeneratedRegex(@"\s+")]
         private static partial Regex Whitespace();
 
-        public static string NormalizeName(string name) => name.Trim().ToUpperInvariant();
-
         public static ConflictException NameTaken(string name) => new($"A saved query named '{name.Trim()}' already exists.");
-
-        // Sets everything the user controls and UpdatedAtUtc. Id, OwnerId and CreatedAtUtc are left alone. The text is
-        // stored exactly as sent: leading and trailing blank lines are the user's.
-        public static void Apply(SavedQueryInput input, SavedQuery target, DateTime nowUtc)
-        {
-            target.Name = input.Name.Trim();
-            target.NormalizedName = NormalizeName(input.Name);
-            target.Text = input.Text;
-            target.UpdatedAtUtc = nowUtc;
-        }
 
         public static SavedQueryDto ToDto(SavedQuery q) => new(q.Id, q.Name, q.Text, q.CreatedAtUtc, q.UpdatedAtUtc);
 
@@ -32,13 +23,13 @@ namespace MDBNavigator.Workbench.Application.SavedQueries
         public static string PreviewOf(string text)
         {
             var oneLine = Whitespace().Replace(text, " ").Trim();
-            if (oneLine.Length <= SavedQueryLimits.PreviewLength)
+            if (oneLine.Length <= PreviewLength)
             {
                 return oneLine;
             }
 
             // Not in the middle of a surrogate pair (an emoji would be cut into a broken character).
-            var length = SavedQueryLimits.PreviewLength;
+            var length = PreviewLength;
             if (char.IsHighSurrogate(oneLine[length - 1]))
             {
                 length--;

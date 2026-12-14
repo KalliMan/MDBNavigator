@@ -1,6 +1,6 @@
-namespace MDBNavigator.Connections.Application.SavedConnections
+namespace MDBNavigator.Connections.Domain
 {
-    // Limits for saved connections, shared by the validator and the EF mapping (column lengths).
+    // Limits for saved connections: the entity checks them, the validator gives the user a message, the EF mapping sets the column lengths.
     public static class SavedConnectionLimits
     {
         // Caps what one account can store on a public instance.

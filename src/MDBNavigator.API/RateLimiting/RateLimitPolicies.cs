@@ -1,5 +1,5 @@
 using MDBNavigator.Accounts.Demo;
-using MDBNavigator.API.Core;
+using MDBNavigator.API.Errors;
 using MDBNavigator.SharedKernel.Violations;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Globalization;

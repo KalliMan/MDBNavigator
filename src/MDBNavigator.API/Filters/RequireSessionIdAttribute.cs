@@ -1,4 +1,4 @@
-using MDBNavigator.API.Core;
+using MDBNavigator.API.Errors;
 using MDBNavigator.Accounts;
 using MDBNavigator.SharedKernel;
 using Microsoft.AspNetCore.Mvc;

@@ -35,20 +35,19 @@ namespace MDBNavigator.Connections.Application.SavedConnections.CreateSavedConne
             }
 
             // Checked here for a clear 409; the unique index on (owner, normalized name) is the backstop.
-            if (await _store.NameExistsAsync(request.UserId, SavedConnectionMapping.NormalizeName(request.Input.Name), null, cancellationToken))
+            if (await _store.NameExistsAsync(request.UserId, SavedConnection.NormalizeName(request.Input.Name), null, cancellationToken))
             {
                 throw SavedConnectionMapping.NameTaken(request.Input.Name);
             }
 
             var now = DateTime.UtcNow;
-            var entity = new SavedConnection { OwnerId = request.UserId, CreatedAtUtc = now };
-            SavedConnectionMapping.Apply(request.Input, entity, now);
+            var entity = SavedConnection.Create(request.UserId, SavedConnectionMapping.ToDetails(request.Input), now);
 
-            // entity.Id is set by the entity itself (Guid.CreateVersion7()), so it can be bound into the value before the
-            // row exists. With RememberPassword false, a Password in the request is ignored and never stored.
+            // The password is bound to entity.Id, which exists before the row does. With RememberPassword false, a Password
+            // in the request is ignored and never stored.
             if (request.Input.RememberPassword)
             {
-                entity.ProtectedPassword = _passwords.Protect(request.Input.Password!, entity.Id, entity.OwnerId);
+                entity.RememberPassword(_passwords.Protect(request.Input.Password!, entity.Id, entity.OwnerId), now);
             }
 
             try

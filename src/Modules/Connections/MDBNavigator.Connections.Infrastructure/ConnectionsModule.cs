@@ -19,7 +19,7 @@ namespace MDBNavigator.Connections.Infrastructure
         public static IServiceCollection AddConnectionsModule(this IServiceCollection services, IConfiguration configuration,
             string appDbConnectionString, ConnectionGuardOptions guardOptions)
         {
-            services.AddConnectionsCore();
+            services.AddConnectionsApplication();
 
             services.AddSingleton(guardOptions);
             services.AddSingleton(

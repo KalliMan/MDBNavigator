@@ -77,7 +77,7 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 
 ## Architecture
 
-The backend is a modular monolith: one deployable API, three modules, each about one problem.
+The backend follows Clean Architecture, organized as modules (a modular monolith): one deployable API, three modules, each about one problem, and inside a module the layers are separate projects.
 
 ```
 MDBNavigator.API ──► Accounts                  sign-in, providers, email, the account page
@@ -87,12 +87,24 @@ MDBNavigator.API ──► Accounts                  sign-in, providers, email, 
                  └─► Providers.PostgreSQL ──► Providers.Abstractions
 ```
 
-- **Inside a module** dependencies point inward: Infrastructure → Core → Contracts → SharedKernel. Core holds the rules and names no web or database technology; Infrastructure holds the cache, SQLite, SignalR and the background workers.
-- **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections. Nothing references Accounts: the other modules know a user only as the id in the session key.
+Inside the Connections and Workbench modules:
+
+| Project | Layer | Holds | References |
+|---|---|---|---|
+| `.Domain` | Domain | The entities (`SavedConnection`, `SavedQuery`) and their limits. An entity changes only through its own methods, which trim and check the values; a saved connection forgets its remembered password when the server or login changes. | No packages. Connections.Domain uses `Providers.Abstractions` for the server type. |
+| `.Application` | Application | The use cases, one handler each, with their validators and DTOs, and the interfaces Infrastructure implements (`ISavedConnectionStore`, `IConnectionCache`, `IQueryRunQueue`, …). | Its `.Domain`, `.Contracts` and the SharedKernel. |
+| `.Infrastructure` | Infrastructure | EF Core and SQLite, the connection cache, the query queue and its workers, the SignalR hub, the AI assistant's client, the module's registration. | Its `.Application`. |
+| `.Contracts` | | What another module may use (Connections only: `IDatabaseConnector` and the connection errors). | `Providers.Abstractions`. |
+
+`MDBNavigator.API` is the presentation layer: controllers, middleware, rate limits, CAPTCHA, security headers, error mapping. It wires the modules together.
+
+- **Dependencies point inward:** Infrastructure → Application → Domain. Application names no ASP.NET Core, EF Core or SignalR, and Domain uses no packages at all. A layer can only use what its project references, so a wrong dependency doesn't compile.
+- **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections.
+- **Accounts is one project**, the one module without layers: it is almost entirely ASP.NET Core Identity wiring (sign-in, external providers, email, the Data Protection keys), so its Domain and Application projects would be nearly empty. Nothing references it: the other modules know a user only as the id in the session key.
 - **A database provider** references only `Providers.Abstractions`. A second provider (MS SQL Server) is a new project next to the PostgreSQL one and one registration line.
 - **A use case** is a command or a query with one handler (`ICommandHandler`, `IQueryHandler`). A controller action gets its handler injected; logging and validation are decorators around every handler. There is no mediator library.
 
-`tests/MDBNavigator.Architecture.Tests` checks the project references against these rules.
+`tests/MDBNavigator.Architecture.Tests` checks every project's references and packages against these rules.
 
 ## Tech stack
 
@@ -272,7 +284,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 ## Development
 
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
-- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL provider, API smoke tests against PostgreSQL in a throwaway container (they need Docker running), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
+- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL provider, unit tests of the domain entities, API smoke tests against PostgreSQL in a throwaway container (they need Docker running), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
@@ -286,10 +298,10 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Providers/MDBNavigator.Providers.Abstractions` | What a database provider must offer, and the types that cross between the app and a provider. No dependencies. |
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
-| `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Core`, `Infrastructure`). |
-| `src/Modules/Workbench/MDBNavigator.Workbench.*` | The schema tree, script generation, running and cancelling queries, saved queries (`saved_queries` in the app's SQLite database), the SignalR hub (`Core`, `Infrastructure`). |
+| `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Domain`, `Application`, `Infrastructure`). |
+| `src/Modules/Workbench/MDBNavigator.Workbench.*` | The schema tree, script generation, running and cancelling queries, saved queries (`saved_queries` in the app's SQLite database), the SignalR hub (`Domain`, `Application`, `Infrastructure`). |
 | `src/MDBNavigator.API` | ASP.NET Core host: controllers, middleware, rate limits, CAPTCHA, security headers. Wires the modules together and serves the built UI in production. |
-| `tests/` | Provider unit tests, API smoke tests, architecture tests (xUnit). |
+| `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
 | `Dockerfile`, `docker-compose.yml`, `docker/sample-db` | The app as one image, and a local try-out with sample data. |

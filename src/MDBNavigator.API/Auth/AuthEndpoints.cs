@@ -1,6 +1,6 @@
 using Gatehouse.Accounts;
 using MDBNavigator.API.Captcha;
-using MDBNavigator.API.Core;
+using MDBNavigator.API.Errors;
 using MDBNavigator.API.DTOs;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.Connections.Application.SavedConnections;

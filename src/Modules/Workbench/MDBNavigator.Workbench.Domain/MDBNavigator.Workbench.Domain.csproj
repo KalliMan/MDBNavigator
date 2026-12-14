@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Workbench, domain layer: the saved query. No dependencies. -->
+</Project>

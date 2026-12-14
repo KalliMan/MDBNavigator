@@ -1,4 +1,5 @@
 using FluentValidation;
+using MDBNavigator.Connections.Domain;
 using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.SharedKernel.Messaging;
 
@@ -27,31 +28,24 @@ namespace MDBNavigator.Connections.Application.SavedConnections.UpdateSavedConne
                 ?? throw new ObjectNotFoundException("Saved connection not found.");
 
             // The connection may keep its own name (exceptId), so saving it unchanged is not a conflict.
-            if (await _store.NameExistsAsync(request.UserId, SavedConnectionMapping.NormalizeName(request.Input.Name), request.Id, cancellationToken))
+            if (await _store.NameExistsAsync(request.UserId, SavedConnection.NormalizeName(request.Input.Name), request.Id, cancellationToken))
             {
                 throw SavedConnectionMapping.NameTaken(request.Input.Name);
             }
 
-            // Compared before Apply overwrites the stored values.
-            var sameTarget = RememberedPassword.SameTarget(entity, request.Input.ServerType, request.Input.ServerName,
-                request.Input.Port, request.Input.UserName);
-
-            SavedConnectionMapping.Apply(request.Input, entity, DateTime.UtcNow);
+            // Update forgets the remembered password itself when the server or login changes (SavedConnection.Update).
+            var now = DateTime.UtcNow;
+            entity.Update(SavedConnectionMapping.ToDetails(request.Input), now);
 
             if (!request.Input.RememberPassword)
             {
-                entity.ProtectedPassword = null;
+                entity.ForgetPassword(now);
             }
             else if (!string.IsNullOrEmpty(request.Input.Password))
             {
-                entity.ProtectedPassword = _passwords.Protect(request.Input.Password, entity.Id, entity.OwnerId);
+                entity.RememberPassword(_passwords.Protect(request.Input.Password, entity.Id, entity.OwnerId), now);
             }
-            else if (!sameTarget)
-            {
-                // Kept only for the server and user it was typed for (see RememberedPassword.SameTarget).
-                entity.ProtectedPassword = null;
-            }
-            // else: kept as it is.
+            // else: kept as Update left it.
 
             try
             {

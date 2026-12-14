@@ -1,4 +1,5 @@
 using FluentValidation;
+using MDBNavigator.Workbench.Domain;
 
 namespace MDBNavigator.Workbench.Application.SavedQueries
 {

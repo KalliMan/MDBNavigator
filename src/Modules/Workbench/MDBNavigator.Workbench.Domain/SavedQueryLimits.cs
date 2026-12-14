@@ -1,6 +1,6 @@
-namespace MDBNavigator.Workbench.Application.SavedQueries
+namespace MDBNavigator.Workbench.Domain
 {
-    // Limits for saved queries, shared by the validator and the EF mapping (column lengths).
+    // Limits for saved queries: the entity checks them, the validator gives the user a message, the EF mapping sets the column lengths.
     // Kept in step with savedQueryLimits.ts in the UI.
     public static class SavedQueryLimits
     {
@@ -10,7 +10,5 @@ namespace MDBNavigator.Workbench.Application.SavedQueries
         public const int NameMaxLength = 100;
         // Generous for a script; caps what one row can store.
         public const int TextMaxLength = 100_000;
-        // How much of the text the list shows.
-        public const int PreviewLength = 200;
     }
 }

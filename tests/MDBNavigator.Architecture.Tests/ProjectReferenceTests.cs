@@ -13,10 +13,14 @@ namespace MDBNavigator.Architecture.Tests
             ["MDBNavigator.Providers.PostgreSQL"] = ["MDBNavigator.Providers.Abstractions"],
             ["MDBNavigator.Accounts"] = ["MDBNavigator.SharedKernel"],
             ["MDBNavigator.Connections.Contracts"] = ["MDBNavigator.Providers.Abstractions"],
-            ["MDBNavigator.Connections.Core"] = ["MDBNavigator.Connections.Contracts", "MDBNavigator.SharedKernel"],
-            ["MDBNavigator.Connections.Infrastructure"] = ["MDBNavigator.Connections.Core"],
-            ["MDBNavigator.Workbench.Core"] = ["MDBNavigator.Connections.Contracts", "MDBNavigator.SharedKernel"],
-            ["MDBNavigator.Workbench.Infrastructure"] = ["MDBNavigator.Workbench.Core"],
+            ["MDBNavigator.Connections.Domain"] = ["MDBNavigator.Providers.Abstractions"],
+            ["MDBNavigator.Connections.Application"] =
+                ["MDBNavigator.Connections.Contracts", "MDBNavigator.Connections.Domain", "MDBNavigator.SharedKernel"],
+            ["MDBNavigator.Connections.Infrastructure"] = ["MDBNavigator.Connections.Application"],
+            ["MDBNavigator.Workbench.Domain"] = [],
+            ["MDBNavigator.Workbench.Application"] =
+                ["MDBNavigator.Connections.Contracts", "MDBNavigator.SharedKernel", "MDBNavigator.Workbench.Domain"],
+            ["MDBNavigator.Workbench.Infrastructure"] = ["MDBNavigator.Workbench.Application"],
             ["MDBNavigator.API"] =
             [
                 "MDBNavigator.Accounts",
@@ -26,7 +30,7 @@ namespace MDBNavigator.Architecture.Tests
             ],
         };
 
-        // Packages that Core, Contracts and the SharedKernel must not use: they would tie the rules to the web or to a database.
+        // Packages that the inner projects (Domain, Application, Contracts) and the SharedKernel must not use: they would tie the rules to the web or to a database.
         private static readonly string[] ForbiddenPackagePrefixes = ["Microsoft.AspNetCore", "Microsoft.EntityFrameworkCore"];
         private static readonly string[] ForbiddenPackages = ["EFCore.NamingConventions", "Npgsql", "Dapper"];
 
@@ -68,14 +72,15 @@ namespace MDBNavigator.Architecture.Tests
         }
 
         [Fact]
-        public void Core_and_contract_projects_are_free_of_web_and_database_packages()
+        public void Inner_projects_are_free_of_web_and_database_packages()
         {
             var problems = new List<string>();
 
             foreach (var (name, file) in ProjectFiles())
             {
                 var isPure = name is "MDBNavigator.SharedKernel" or "MDBNavigator.Providers.Abstractions"
-                    || name.EndsWith(".Core", StringComparison.Ordinal)
+                    || name.EndsWith(".Domain", StringComparison.Ordinal)
+                    || name.EndsWith(".Application", StringComparison.Ordinal)
                     || name.EndsWith(".Contracts", StringComparison.Ordinal);
                 if (!isPure)
                 {
@@ -101,8 +106,41 @@ namespace MDBNavigator.Architecture.Tests
             }
 
             Assert.True(problems.Count == 0,
-                "Core, Contracts, the SharedKernel and Providers.Abstractions must not use ASP.NET Core, EF Core, Npgsql or Dapper: "
+                "Domain, Application, Contracts, the SharedKernel and Providers.Abstractions must not use ASP.NET Core, EF Core, Npgsql or Dapper: "
                 + string.Join("; ", problems) + ".");
+        }
+
+        // The domain layer is plain C#: no package and no framework can leak into the entities.
+        [Fact]
+        public void Domain_projects_use_no_packages()
+        {
+            var problems = new List<string>();
+            var domainProjects = 0;
+
+            foreach (var (name, file) in ProjectFiles())
+            {
+                if (!name.EndsWith(".Domain", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                domainProjects++;
+                var document = XDocument.Load(file);
+
+                foreach (var package in document.Descendants("PackageReference").Select(e => (string?)e.Attribute("Include") ?? ""))
+                {
+                    problems.Add($"{name} uses the package {package}");
+                }
+
+                foreach (var _ in document.Descendants("FrameworkReference"))
+                {
+                    problems.Add($"{name} has a FrameworkReference");
+                }
+            }
+
+            Assert.True(domainProjects > 0, "No .Domain project found under src/.");
+            Assert.True(problems.Count == 0,
+                "A Domain project must use no packages and no framework reference: " + string.Join("; ", problems) + ".");
         }
 
         // Project name (file name without extension) to its path, for every .csproj under src/. bin and obj are skipped: they can

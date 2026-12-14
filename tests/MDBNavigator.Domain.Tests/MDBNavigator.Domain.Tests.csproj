@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Unit tests of the domain entities: their rules without a database, Docker or the API. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Connections\MDBNavigator.Connections.Domain\MDBNavigator.Connections.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Workbench\MDBNavigator.Workbench.Domain\MDBNavigator.Workbench.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

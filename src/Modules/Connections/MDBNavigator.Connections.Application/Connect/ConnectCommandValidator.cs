@@ -1,5 +1,6 @@
 using FluentValidation;
 using MDBNavigator.Connections.Application.SavedConnections;
+using MDBNavigator.Connections.Domain;
 using MDBNavigator.Providers.Abstractions;
 
 namespace MDBNavigator.Connections.Application.Connect

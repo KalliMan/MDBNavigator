@@ -31,6 +31,7 @@ To keep cost down without lowering quality, bigger steps are planned by a strong
 - **Backend tests:** `dotnet test tests/MDBNavigator.Providers.PostgreSQL.Tests -o <scratch>/tests` (xUnit). `-o` for the same reason as the build.
 - **API smoke tests:** `dotnet test tests/MDBNavigator.API.Tests -o <scratch>/api-tests` (xUnit, needs Docker running). They start their own PostgreSQL container and a temporary SQLite file; they never use the owner's PostgreSQL or `src/MDBNavigator.API/data`. They must pass unchanged after every step of 0.7.
 - **Architecture tests:** `dotnet test tests/MDBNavigator.Architecture.Tests -o <scratch>/arch-tests`. A new project or project reference must be added to the table in `ProjectReferenceTests.cs`, on purpose.
+- **Domain tests:** `dotnet test tests/MDBNavigator.Domain.Tests -o <scratch>/domain-tests` (xUnit, no Docker): the entities' rules.
 - **EF Core migrations:** three contexts share the SQLite file, so every command names one with `--context`. They need a build of the API; while VS runs it, generate them in a copy of the source and copy the files back. From `src/MDBNavigator.API`:
   accounts: `dotnet ef migrations add <Name> --context AccountsDbContext --project ../Modules/Accounts/MDBNavigator.Accounts --startup-project . --output-dir Persistence/Migrations/Sqlite`
   connections: `dotnet ef migrations add <Name> --context ConnectionsDbContext --project ../Modules/Connections/MDBNavigator.Connections.Infrastructure --startup-project . --output-dir Persistence/Migrations`
@@ -50,9 +51,10 @@ To keep cost down without lowering quality, bigger steps are planned by a strong
 
 ## Backend structure
 
-- **Modules** in `src/Modules/{Accounts,Connections,Workbench}`. Connections and Workbench have `.Core` (`Domain/`, `Application/<use case>/`) and `.Infrastructure`; Connections also has `.Contracts`. Accounts is one project (Identity wiring). Workbench.Infrastructure has its own `WorkbenchDbContext` (table `saved_queries`), as Connections.Infrastructure has `ConnectionsDbContext`.
-- Inside a module: Infrastructure → Core → Contracts → SharedKernel. Core names no ASP.NET Core, EF Core, SignalR or `IServiceProvider`.
-- **Between modules only `.Contracts`** (Workbench → Connections.Contracts). Nothing references Accounts. Never reach into another module's Core, Infrastructure or tables.
+- **Modules** in `src/Modules/{Accounts,Connections,Workbench}`. Connections and Workbench are Clean Architecture with a project per layer: `.Domain` (entities and their limits), `.Application` (`<use case>/` folders, the interfaces Infrastructure implements, DTOs) and `.Infrastructure`; Connections also has `.Contracts`. Accounts is one project (Identity wiring). Workbench.Infrastructure has its own `WorkbenchDbContext` (table `saved_queries`), as Connections.Infrastructure has `ConnectionsDbContext`.
+- **Entities keep their own rules:** private setters, changed only through their methods (`Create`, `Update`, …), which trim and check the values and throw `ArgumentException` on a broken rule. Validators still give the user the 400 first. Never add a public setter to make a handler simpler.
+- Inside a module: Infrastructure → Application → Domain; Application also uses its `.Contracts` and the SharedKernel. Application names no ASP.NET Core, EF Core, SignalR or `IServiceProvider`; Domain uses no packages (Connections.Domain references `Providers.Abstractions`, for `ServerType`).
+- **Between modules only `.Contracts`** (Workbench → Connections.Contracts). Nothing references Accounts. Never reach into another module's Domain, Application, Infrastructure or tables.
 - Providers (`src/Providers`) reference only `Providers.Abstractions`.
 - Each module registers itself (`AddConnectionsModule`, `AddWorkbenchModule`, `AddAppDatabase` + `AddAccounts`); `Program.cs` calls them and `AddHandlerDecorators()` once.
 - Something every module needs goes into `src/Shared/MDBNavigator.SharedKernel`; something no module owns (rate limits, CAPTCHA, headers) stays in the API.
