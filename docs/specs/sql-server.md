@@ -140,12 +140,12 @@ Each section says what a SQL Server connection does and names its step. Where no
 - A line that holds only `GO` splits the script. Case doesn't matter, and blanks and a trailing `--` comment are allowed on the line.
 - A `GO` inside a `/* */` comment (they nest in T-SQL), a `'…'` string or an `N'…'` string, a `[…]` name or a `"…"` name does not split.
 - **`GO` with a count (`GO 5`) is refused before anything runs**, with a message that names its line. Repeating a batch would make one "statement" run several times, which the Messages tab can't show honestly.
-- Empty batches are dropped. A batch's line and offset are those of its first character that isn't blank or a comment, as for PostgreSQL.
+- Empty batches are dropped. A batch's line is that of its first character that isn't blank or a comment; its offset is where its text starts, comments before it included, as for PostgreSQL.
 
 **Running:**
 - Each batch is sent as one command, as it is.
 - Each batch commits on its own unless the script opens a transaction.
-- A transaction still open when the script ends is rolled back: the pool resets the connection.
+- A transaction still open when the script ends is rolled back by the run itself (`IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION`) before it reports its end. The pool alone would keep the closed connection's transaction, and its locks, until the connection is used again.
 
 **Result sets:**
 - A batch may return any number of result sets, and each one gets its own tab.
@@ -155,10 +155,10 @@ Each section says what a SQL Server connection does and names its step. Where no
 **Limits:**
 - The row limit per result set, the bytes per row (cut values), the time per run and the rows per run all work as for PostgreSQL.
 - The command timeout works as for PostgreSQL: null keeps the driver's default, 0 means none.
-- At the row limit, SQL Server cancels the batch only when cancelling can't undo anything. That means:
+- At the row limit, SQL Server cancels the batch only when cancelling can't undo or skip anything: a cancel ends the whole batch on the server, so nothing after the `SELECT` would run. That means:
   - no transaction is open;
-  - the batch starts with `SELECT` or `WITH`;
-  - the batch contains none of `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `INTO`, `EXEC`, `EXECUTE`, `BEGIN` or `COMMIT`.
+  - the batch starts with `SELECT` or `WITH`, and has one `SELECT` outside parentheses (others joined to it by `UNION`, `EXCEPT` or `INTERSECT` are part of it);
+  - the batch contains none of `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `INTO`, `EXEC`, `EXECUTE`, `BEGIN` or `COMMIT`, nor any other word of a statement that changes, reports or returns something (`SET`, `DROP`, `PRINT`, `FETCH` from a cursor, …; the 2.8c plan lists all 46 and the `FETCH` rule).
 - Any other batch is read to its end and the rest of its rows are discarded, as for PostgreSQL. The plan for 2.8c lists the exact word rules and their tests.
 
 **Stop:**
@@ -184,7 +184,7 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 | `json` (2025) | string | Json |
 | `vector` (2025) | string (its JSON array text) | Other |
 | `binary`, `varbinary`, `image`, `rowversion` | `0x0A1B…`, SQL Server's hex form, upper case | Binary |
-| `sql_variant` | its value, by the rules above | Other |
+| `sql_variant` | its value, by the rules above; a `date` in it reads as `2026-01-22 00:00:00`, because SqlClient gives it as a `DateTime` | Other |
 | `hierarchyid`, `geometry`, `geography` | their bytes as `0x…`. The driver can read them as values only with a Microsoft package that is not open source. `SELECT col.ToString()` gives their text. | Binary |
 
 - These rules live in the SQL Server provider's own `SqlServerCellValue`, with unit tests, next to PostgreSQL's `JsonCellValue`.

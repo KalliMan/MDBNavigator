@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // MS SQL Server declares no feature in 2.8b: the connect result lists none, and every endpoint behind a feature is
-    // refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
+    // MS SQL Server declares RunQueries from 2.8c and nothing else yet: the connect result lists only it, and every
+    // endpoint behind another feature is refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
     [Collection(SqlServerCollection.Name)]
     public class SqlServerProviderFeatureTests
     {
@@ -18,7 +18,7 @@ namespace MDBNavigator.API.Tests
         public SqlServerProviderFeatureTests(SqlServerAppFixture fixture) => _fixture = fixture;
 
         [Fact]
-        public async Task A_SQL_Server_connection_has_no_features_yet()
+        public async Task A_SQL_Server_connection_runs_queries_and_has_no_other_feature_yet()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -26,11 +26,11 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Empty(connected.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
-        public async Task A_reconnect_lists_none_either()
+        public async Task A_reconnect_lists_the_same()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -40,7 +40,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Empty(reconnected.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Theory]
@@ -128,30 +128,14 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
-        public async Task A_run_fails_over_the_hub()
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-            await using var hub = await session.ListenAsync();
-            var executionId = Guid.NewGuid().ToString();
-
-            await session.Client.PostAsJsonAsync("/api/databaseCommand",
-                    new { connectionId, databaseName = "smoke", cmdQuery = "select 1", executionId })
-                .ShouldBeAsync(HttpStatusCode.Accepted);
-
-            var finished = await hub.WaitForFinishedAsync(executionId, TimeSpan.FromSeconds(30));
-            Assert.Equal("Failed", finished.GetProperty("status").GetString());
-            Assert.Equal(NotAvailable, finished.GetProperty("error").GetString());
-        }
-
-        [Fact]
         public async Task A_plan_run_fails_over_the_hub()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
+            // The run's only message comes at once; make sure the hub has joined the tab's group first.
+            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
             var executionId = Guid.NewGuid().ToString();
 
             await session.Client.PostAsJsonAsync("/api/databaseCommand",
@@ -170,6 +154,8 @@ namespace MDBNavigator.API.Tests
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
+            // The copy's only message comes at once; make sure the hub has joined the tab's group first.
+            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
             var copyId = Guid.NewGuid().ToString();
 
             await session.Client.PostAsJsonAsync("/api/tableCopy", new
@@ -203,7 +189,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Empty(mssql.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

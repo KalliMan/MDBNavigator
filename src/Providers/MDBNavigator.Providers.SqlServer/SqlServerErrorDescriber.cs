@@ -5,11 +5,11 @@ using Microsoft.Data.SqlClient;
 namespace MDBNavigator.Providers.SqlServer
 {
     // SQL Server's errors for the user. For now the message, in SSMS's words, and the cancel. The classification for the
-    // demo, the place in the script and the procedure line come with running scripts (2.8d): nothing can run a script
-    // on SQL Server before then.
+    // demo, the place in the script and the procedure line come in 2.8d. A request's errors arrive as a SqlException, a
+    // batch's as a SqlServerBatchException (SqlServerQueryRunner collects them while the batch runs).
     public class SqlServerErrorDescriber : IProviderErrorDescriber
     {
-        public bool Recognises(Exception exception) => exception is SqlException;
+        public bool Recognises(Exception exception) => exception is SqlException or SqlServerBatchException;
 
         // An OperationCanceledException, or SqlClient's own error for a cancelled command ("Operation cancelled by user.",
         // which an aborted tree request can raise: Dapper cancels the command with the request's token). SqlClient adds it
@@ -24,7 +24,9 @@ namespace MDBNavigator.Providers.SqlServer
 
         // One line per error the server sent, as SSMS shows them: "Msg 4060, Level 11, State 1: Cannot open database ...".
         public string Describe(Exception exception)
-            => exception is SqlException { Errors.Count: > 0 } sql
+            => exception is SqlServerBatchException batch
+                ? batch.Message
+                : exception is SqlException { Errors.Count: > 0 } sql
                 ? Describe(sql.Errors.Cast<SqlError>().Select(e => (e.Number, e.Class, e.State, e.Message)))
                 : exception.Message;
 

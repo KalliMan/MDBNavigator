@@ -13,7 +13,8 @@ namespace MDBNavigator.Workbench.Application.Queries
         public bool IsFirstBatch { get; init; }
         public bool IsLastBatch { get; init; }
         public IEnumerable<DatabaseCommandResultFieldDto>? Fields { get; init; }
-        // Row values, already JSON-friendly: the provider converts every cell (PostgreSQL: JsonCellValue.From);
+        // Row values, already JSON-friendly: the provider converts every cell (PostgreSQL: JsonCellValue.From, MS SQL
+        // Server: SqlServerCellValue.From);
         // the UI's CellValue type describes the possible shapes.
         public required IReadOnlyList<object?[]> Rows { get; init; }
         // Last batch only: the result set stopped at the row limit.

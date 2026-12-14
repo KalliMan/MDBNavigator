@@ -39,6 +39,23 @@ namespace MDBNavigator.Providers.SqlServer.Tests
         }
 
         [Fact]
+        public void The_errors_of_a_batch_are_recognised_and_described_in_their_order()
+        {
+            var exception = new SqlServerBatchException([
+                new SqlServerBatchError(2627, 14, 1, 1, "", "Violation of PRIMARY KEY constraint 'PK_t'."),
+                new SqlServerBatchError(208, 16, 1, 3, "", "Invalid object name 'no_such'."),
+            ]);
+
+            Assert.True(Describer.Recognises(exception));
+            Assert.False(Describer.IsCancellation(exception));
+            Assert.Equal(
+                "Msg 2627, Level 14, State 1: Violation of PRIMARY KEY constraint 'PK_t'.\n"
+                + "Msg 208, Level 16, State 1: Invalid object name 'no_such'.",
+                Describer.Describe(exception));
+            Assert.Equal(Describer.Describe(exception), exception.Message);
+        }
+
+        [Fact]
         public void Another_exception_keeps_its_message()
         {
             Assert.Equal("Not a database error.", Describer.Describe(new InvalidOperationException("Not a database error.")));
