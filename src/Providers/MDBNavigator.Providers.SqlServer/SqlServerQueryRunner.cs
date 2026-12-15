@@ -26,6 +26,10 @@ namespace MDBNavigator.Providers.SqlServer
     //   that is one SELECT and nothing else.
     // - A transaction the script leaves open is rolled back here, and the isolation level set back: the pool would keep the
     //   transaction, locks included, until the connection is used again, and the isolation level even then.
+    // - A batch is run and read with SqlClient's synchronous calls, on a thread of its own (InBatchAsync), because only
+    //   those can be stopped in every batch. While an asynchronous call waits, SqlCommand.Cancel doesn't return as long as
+    //   SQL Server keeps sending something, even if only "statement done": "WHILE 1=1 SET @x = @x" or a loop of PRINTs then
+    //   ran on after Stop and past the time limit (checked with SqlClient 8.0.0).
     // StreamPlan asks for plans with SQL Server's own switches, SHOWPLAN_XML and STATISTICS XML (SqlServerShowplan).
     internal sealed class SqlServerQueryRunner : IQueryRunner
     {
@@ -114,10 +118,7 @@ namespace MDBNavigator.Providers.SqlServer
                     {
                         command.CommandTimeout = commandTimeoutSeconds.Value;
                     }
-                    // SqlClient's readers of a long value (TextReader, Stream, GetChars) don't look at the token while they
-                    // wait for the rest of it, which can stay in SQL Server's buffer until the next statement is done. So
-                    // Stop and the run limits cancel the command itself.
-                    await using var stop = ct.Register(() => Cancel(command));
+                    await using var stop = new StopOnCancel(command, ct);
 
                     var batchClock = Stopwatch.StartNew();
                     long batchRows = 0;
@@ -128,7 +129,7 @@ namespace MDBNavigator.Providers.SqlServer
                     SqlDataReader? reader = null;
                     try
                     {
-                        reader = await InBatchAsync(command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct), errors, ct);
+                        reader = await InBatchAsync(() => command.ExecuteReader(CommandBehavior.SequentialAccess), errors, ct);
                         do
                         {
                             if (reader.FieldCount == 0)
@@ -150,47 +151,36 @@ namespace MDBNavigator.Providers.SqlServer
                                 readers[i] = ColumnReaderFor(clrType, typeName, schema[i].ColumnSize);
                             }
 
-                            var batchRowsList = new List<object?[]>(batchSize);
-                            long batchBytes = 0;
                             var batchIndex = 0;
                             var isFirstBatch = true;
                             long resultRows = 0;
-                            var limitReached = false;
-
-                            while (await InBatchAsync(reader.ReadAsync(ct), errors, ct))
+                            RowPage page;
+                            while (true)
                             {
-                                var (row, rowBytes) = await InBatchAsync(ReadRowAsync(reader, readers, maxRowBytes, ct), errors, ct);
-                                batchRowsList.Add(row);
-                                batchBytes += rowBytes;
-                                resultRows++;
-                                batchRows++;
-                                if (stats != null) stats.RowCount++;
-
-                                if (maxRowsPerResultSet.HasValue && resultRows >= maxRowsPerResultSet.Value)
+                                var rowsLeft = maxRowsPerResultSet - resultRows;
+                                page = await InBatchAsync(() => ReadPage(reader, readers, batchSize, rowsLeft, maxRowBytes, ct), errors, ct);
+                                resultRows += page.Rows.Count;
+                                batchRows += page.Rows.Count;
+                                if (stats != null) stats.RowCount += page.Rows.Count;
+                                if (page.IsLast)
                                 {
-                                    limitReached = await InBatchAsync(reader.ReadAsync(ct), errors, ct);
                                     break;
                                 }
-
-                                if (batchRowsList.Count == batchSize || batchBytes >= BatchTargetBytes)
+                                yield return new QueryBatch
                                 {
-                                    yield return new QueryBatch
-                                    {
-                                        StatementIndex = index,
-                                        ResultSetIndex = resultSetIndex,
-                                        IsFirstBatch = isFirstBatch,
-                                        IsLastBatch = false,
-                                        BatchIndex = batchIndex,
-                                        Columns = isFirstBatch ? columns : null,
-                                        Rows = batchRowsList.ToArray()
-                                    };
-                                    isFirstBatch = false;
-                                    batchIndex++;
-                                    batchRowsList.Clear();
-                                    batchBytes = 0;
-                                }
+                                    StatementIndex = index,
+                                    ResultSetIndex = resultSetIndex,
+                                    IsFirstBatch = isFirstBatch,
+                                    IsLastBatch = false,
+                                    BatchIndex = batchIndex,
+                                    Columns = isFirstBatch ? columns : null,
+                                    Rows = page.Rows.ToArray()
+                                };
+                                isFirstBatch = false;
+                                batchIndex++;
                             }
 
+                            var limitReached = page.LimitReached;
                             var canCancel = limitReached && mayCancel;
                             yield return new QueryBatch
                             {
@@ -200,7 +190,7 @@ namespace MDBNavigator.Providers.SqlServer
                                 IsLastBatch = true,
                                 BatchIndex = batchIndex,
                                 Columns = isFirstBatch ? columns : null,
-                                Rows = batchRowsList.ToArray(),
+                                Rows = page.Rows.ToArray(),
                                 Truncated = limitReached,
                                 SkippingRest = limitReached && !canCancel
                             };
@@ -214,13 +204,15 @@ namespace MDBNavigator.Providers.SqlServer
                                     cancelled = true;
                                     break;
                                 }
-                                while (await InBatchAsync(reader.ReadAsync(ct), errors, ct)) { }
+                                await InBatchAsync(() => SkipRows(reader, ct), errors, ct);
                             }
                         }
-                        while (await InBatchAsync(reader.NextResultAsync(ct), errors, ct));
+                        while (await InBatchAsync(reader.NextResult, errors, ct));
 
                         if (!cancelled)
                         {
+                            // A cancel can also look like the batch's normal end; a stopped run must never be called complete.
+                            ct.ThrowIfCancellationRequested();
                             recordsAffected = reader.RecordsAffected;
                             if (stats != null && recordsAffected >= 0)
                             {
@@ -422,36 +414,13 @@ namespace MDBNavigator.Providers.SqlServer
             try
             {
                 await using var command = NewCommand(batch.Text, commandTimeoutSeconds);
-                // SqlClient's TextReader doesn't look at the token while it waits, and it does wait: the end of a plan often
-                // stays in SQL Server's buffer until the next statement is done. So Stop and the time limit cancel the command.
-                await using var stop = ct.Register(() => Cancel(command));
+                await using var stop = new StopOnCancel(command, ct);
                 SqlDataReader? reader = null;
                 var readToEnd = false;
                 try
                 {
-                    reader = await InBatchAsync(command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct), errors, ct);
-                    long bytes = 0;
-                    do
-                    {
-                        var isPlan = reader.FieldCount == 1 && reader.GetName(0) == SqlServerShowplan.ColumnName;
-                        while (await InBatchAsync(reader.ReadAsync(ct), errors, ct))
-                        {
-                            if (!isPlan || await reader.IsDBNullAsync(0, ct))
-                            {
-                                continue;
-                            }
-                            var (plan, chars) = await InBatchAsync(ReadPlanTextAsync(reader, (maxRowBytes - bytes) / sizeof(char), ct), errors, ct);
-                            bytes += chars * sizeof(char);
-                            if (plan is null)
-                            {
-                                // Refused rather than cut: half a plan can't be read.
-                                throw new InvalidScriptException(
-                                    $"The plan is {CutCellText.Size(bytes)}, more than this server's limit of {CutCellText.Size(maxRowBytes!.Value)} per row (QueryExecution:MaxRowBytes).");
-                            }
-                            plans.Add(plan);
-                        }
-                    }
-                    while (await InBatchAsync(reader.NextResultAsync(ct), errors, ct));
+                    reader = await InBatchAsync(() => command.ExecuteReader(CommandBehavior.SequentialAccess), errors, ct);
+                    await InBatchAsync(() => ReadPlans(reader, plans, maxRowBytes, ct), errors, ct);
                     await reader.DisposeAsync();
                     readToEnd = true;
                 }
@@ -475,16 +444,46 @@ namespace MDBNavigator.Providers.SqlServer
             }
         }
 
+        // The bytes of all plans together. Every result set is read; only a plan is kept.
+        private static long ReadPlans(SqlDataReader reader, SqlServerShowplan.Plans plans, int? maxRowBytes, CancellationToken ct)
+        {
+            long bytes = 0;
+            do
+            {
+                var isPlan = reader.FieldCount == 1 && reader.GetName(0) == SqlServerShowplan.ColumnName;
+                while (reader.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!isPlan || reader.IsDBNull(0))
+                    {
+                        continue;
+                    }
+                    var (plan, chars) = ReadPlanText(reader, (maxRowBytes - bytes) / sizeof(char), ct);
+                    bytes += chars * sizeof(char);
+                    if (plan is null)
+                    {
+                        // Refused rather than cut: half a plan can't be read.
+                        throw new InvalidScriptException(
+                            $"The plan is {CutCellText.Size(bytes)}, more than this server's limit of {CutCellText.Size(maxRowBytes!.Value)} per row (QueryExecution:MaxRowBytes).");
+                    }
+                    plans.Add(plan);
+                }
+            }
+            while (reader.NextResult());
+            return bytes;
+        }
+
         // The whole text, or null when it is longer than maxChars; its length either way, for the message.
-        private static async Task<(string? Text, long Chars)> ReadPlanTextAsync(SqlDataReader reader, long? maxChars, CancellationToken ct)
+        private static (string? Text, long Chars) ReadPlanText(SqlDataReader reader, long? maxChars, CancellationToken ct)
         {
             using var text = reader.GetTextReader(0);
             var kept = new StringBuilder();
             var buffer = new char[ChunkSize];
             long chars = 0;
             int count;
-            while ((count = await text.ReadAsync(buffer.AsMemory(), ct)) > 0)
+            while ((count = text.Read(buffer, 0, buffer.Length)) > 0)
             {
+                ct.ThrowIfCancellationRequested();
                 chars += count;
                 if (chars <= (maxChars ?? long.MaxValue))
                 {
@@ -610,17 +609,24 @@ namespace MDBNavigator.Providers.SqlServer
             SqlConnection.ClearPool(_connection);
         }
 
+        // One wait for SQL Server while it runs a batch. The call blocks, so it gets a thread of its own: in the thread pool,
+        // a few long runs would hold the threads every other request needs.
         // Turns an error SqlClient throws while it reads a batch into the batch's error, after the ones the batch raised
-        // before it: class 17 to 19, which SqlClient doesn't send as events, and a timeout. Left alone: Stop and the run
-        // limits (the token is cancelled; QueryExecution decides by it, decision 14), SqlClient's own cancel error, and
-        // class 20 and up, which end the connection.
-        private static async Task<T> InBatchAsync<T>(Task<T> operation, SqlServerBatchErrors errors, CancellationToken ct)
+        // before it: class 17 to 19, which SqlClient doesn't send as events, and a timeout. Left alone: SqlClient's own
+        // cancel error, and class 20 and up, which end the connection. After Stop or a run limit (the token is cancelled)
+        // SqlClient reports the cancel in several ways, depending on where it arrived: here it is always the same one.
+        private static async Task<T> InBatchAsync<T>(Func<T> read, SqlServerBatchErrors errors, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
-                return await operation;
+                return await Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
             }
-            catch (SqlException ex) when (!ct.IsCancellationRequested && ex.Class < 20 && !SqlServerErrorDescriber.IsCancellation(ex.Errors.Cast<SqlError>().Select(e => (e.Number, e.Class, e.State))))
+            catch (Exception ex) when (ct.IsCancellationRequested)
+            {
+                throw new OperationCanceledException("The run was stopped.", ex, ct);
+            }
+            catch (SqlException ex) when (ex.Class < 20 && !SqlServerErrorDescriber.IsCancellation(ex.Errors.Cast<SqlError>().Select(e => (e.Number, e.Class, e.State))))
             {
                 throw errors.ToException(ex.Errors.Cast<SqlError>().Select(SqlServerBatchError.From));
             }
@@ -648,15 +654,47 @@ namespace MDBNavigator.Providers.SqlServer
             notice?.Invoke(message.Message);
         }
 
-        private static void Cancel(SqlCommand command)
+        // Stop and the run limits: cancels the command as long as the batch runs. The synchronous calls don't know the token.
+        // Again and again, because a cancel that comes before SqlClient has sent the batch does nothing, and the batch would
+        // then run without an end. On a task, so that whoever cancels the token (a Stop request) never waits for SqlClient.
+        private sealed class StopOnCancel : IAsyncDisposable
         {
-            try
+            private static readonly TimeSpan Again = TimeSpan.FromMilliseconds(100);
+
+            private readonly SqlCommand _command;
+            private readonly CancellationTokenSource _batchOver = new();
+            private readonly CancellationTokenRegistration _registration;
+            private Task _cancelling = Task.CompletedTask;
+
+            public StopOnCancel(SqlCommand command, CancellationToken ct)
             {
-                command.Cancel();
+                _command = command;
+                _registration = ct.Register(() => _cancelling = Task.Run(CancelUntilOverAsync));
             }
-            catch (Exception)
+
+            private async Task CancelUntilOverAsync()
             {
-                // The batch is over or the connection is gone; an exception here would come out of the token's Cancel.
+                while (!_batchOver.IsCancellationRequested)
+                {
+                    try
+                    {
+                        _command.Cancel();
+                    }
+                    catch (Exception)
+                    {
+                        // The batch is over or the connection is gone.
+                    }
+                    await Task.Delay(Again, _batchOver.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+            }
+
+            // Returns when no cancel can come any more: what runs next on the connection (the rollback) must not get one.
+            public async ValueTask DisposeAsync()
+            {
+                await _registration.DisposeAsync();
+                await _batchOver.CancelAsync();
+                await _cancelling;
+                _batchOver.Dispose();
             }
         }
 
@@ -693,7 +731,7 @@ namespace MDBNavigator.Providers.SqlServer
         }
 
         // How a column's values are read. SequentialAccess allows one read per value, so the way is chosen per column:
-        // - Value: GetFieldValueAsync<object>, then SqlServerCellValue (int, bigint, float, bit, datetime..., rowversion).
+        // - Value: GetFieldValue<object>, then SqlServerCellValue (int, bigint, float, bit, datetime..., rowversion).
         // - Decimal, Money: as SqlDecimal and SqlMoney, since decimal(38) is more than a .NET decimal holds.
         // - Date: as DateOnly; SqlClient's DateTime would add a time.
         // - Variant: GetSqlValue, which keeps a sql_variant's decimal(38) too (GetValue overflows); at most 8,016 bytes.
@@ -746,14 +784,51 @@ namespace MDBNavigator.Providers.SqlServer
             return dot < 0 ? typeName : typeName[(dot + 1)..];
         }
 
-        private static async Task<(object?[] Row, long Bytes)> ReadRowAsync(
+        // The next rows of a result set. IsLast: nothing more is to be read, because the result set has ended or the row limit
+        // was reached (LimitReached: there were more rows).
+        private sealed record RowPage(List<object?[]> Rows, bool IsLast, bool LimitReached);
+
+        private static RowPage ReadPage(SqlDataReader reader, ColumnReader[] columns, int batchSize, long? rowsLeft, int? maxRowBytes, CancellationToken ct)
+        {
+            var rows = new List<object?[]>(batchSize);
+            long bytes = 0;
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                var (row, rowBytes) = ReadRow(reader, columns, maxRowBytes, ct);
+                rows.Add(row);
+                bytes += rowBytes;
+                if (rows.Count >= rowsLeft)
+                {
+                    return new RowPage(rows, IsLast: true, LimitReached: reader.Read());
+                }
+                if (rows.Count == batchSize || bytes >= BatchTargetBytes)
+                {
+                    return new RowPage(rows, IsLast: false, LimitReached: false);
+                }
+            }
+            return new RowPage(rows, IsLast: true, LimitReached: false);
+        }
+
+        private static long SkipRows(SqlDataReader reader, CancellationToken ct)
+        {
+            long skipped = 0;
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                skipped++;
+            }
+            return skipped;
+        }
+
+        private static (object?[] Row, long Bytes) ReadRow(
             SqlDataReader reader, ColumnReader[] columns, int? maxRowBytes, CancellationToken ct)
         {
             var row = new object?[columns.Length];
             long rowBytes = 0;
             for (var i = 0; i < columns.Length; i++)
             {
-                if (await reader.IsDBNullAsync(i, ct))
+                if (reader.IsDBNull(i))
                 {
                     continue;
                 }
@@ -765,19 +840,19 @@ namespace MDBNavigator.Providers.SqlServer
                 var (value, bytes) = column.Kind switch
                 {
                     ValueKind.Text => cutAbove is { } textLimit
-                        ? await ReadTextAsync(ReadFrom(reader.GetTextReader(i), ct), column.BytesPerChar, textLimit, ct)
-                        : Whole(await reader.GetFieldValueAsync<string>(i, ct), column.BytesPerChar),
+                        ? ReadText(ReadFrom(reader.GetTextReader(i)), column.BytesPerChar, textLimit, ct)
+                        : Whole(reader.GetFieldValue<string>(i), column.BytesPerChar),
                     ValueKind.Xml => cutAbove is { } xmlLimit
-                        ? await ReadTextAsync(ReadChars(reader, i), column.BytesPerChar, xmlLimit, ct)
-                        : Whole(await reader.GetFieldValueAsync<string>(i, ct), column.BytesPerChar),
+                        ? ReadText(ReadChars(reader, i), column.BytesPerChar, xmlLimit, ct)
+                        : Whole(reader.GetFieldValue<string>(i), column.BytesPerChar),
                     // Always through GetStream: GetFieldValue<byte[]> on a CLR type (hierarchyid, geometry, geography)
                     // loads Microsoft.SqlServer.Types, which the app doesn't ship; GetStream reads the raw bytes.
-                    ValueKind.Binary => await ReadBinaryAsync(ReadFrom(reader.GetStream(i), ct), cutAbove ?? long.MaxValue, ct),
-                    ValueKind.Decimal => Fixed(await reader.GetFieldValueAsync<SqlDecimal>(i, ct)),
-                    ValueKind.Money => Fixed(await reader.GetFieldValueAsync<SqlMoney>(i, ct)),
-                    ValueKind.Date => Fixed(await reader.GetFieldValueAsync<DateOnly>(i, ct)),
+                    ValueKind.Binary => ReadBinary(ReadFrom(reader.GetStream(i)), cutAbove ?? long.MaxValue, ct),
+                    ValueKind.Decimal => Fixed(reader.GetFieldValue<SqlDecimal>(i)),
+                    ValueKind.Money => Fixed(reader.GetFieldValue<SqlMoney>(i)),
+                    ValueKind.Date => Fixed(reader.GetFieldValue<DateOnly>(i)),
                     ValueKind.Variant => Variant(reader.GetSqlValue(i)),
-                    _ => Fixed(await reader.GetFieldValueAsync<object>(i, ct)),
+                    _ => Fixed(reader.GetFieldValue<object>(i)),
                 };
                 row[i] = value;
                 rowBytes += bytes;
@@ -793,32 +868,32 @@ namespace MDBNavigator.Providers.SqlServer
             var other => (other, value is SqlBinary binary ? binary.Length : FixedValueBytes)
         };
 
-        private static Func<char[], ValueTask<int>> ReadFrom(TextReader text, CancellationToken ct)
-            => buffer => text.ReadAsync(buffer.AsMemory(), ct);
+        private static Func<char[], int> ReadFrom(TextReader text)
+            => buffer => text.Read(buffer, 0, buffer.Length);
 
-        private static Func<byte[], ValueTask<int>> ReadFrom(Stream stream, CancellationToken ct)
-            => buffer => stream.ReadAsync(buffer.AsMemory(), ct);
+        private static Func<byte[], int> ReadFrom(Stream stream)
+            => buffer => stream.Read(buffer, 0, buffer.Length);
 
-        private static Func<char[], ValueTask<int>> ReadChars(SqlDataReader reader, int ordinal)
+        private static Func<char[], int> ReadChars(SqlDataReader reader, int ordinal)
         {
             long offset = 0;
             return buffer =>
             {
                 var count = (int)reader.GetChars(ordinal, offset, buffer, 0, buffer.Length);
                 offset += count;
-                return ValueTask.FromResult(count);
+                return count;
             };
         }
 
-        internal static async Task<(object? Value, long Bytes)> ReadTextAsync(
-            Func<char[], ValueTask<int>> read, int bytesPerChar, long cutAbove, CancellationToken ct)
+        internal static (object? Value, long Bytes) ReadText(
+            Func<char[], int> read, int bytesPerChar, long cutAbove, CancellationToken ct)
         {
             var kept = new StringBuilder();
             var buffer = new char[ChunkSize];
             long chars = 0;
             var cut = false;
             int count;
-            while ((count = await read(buffer)) > 0)
+            while ((count = read(buffer)) > 0)
             {
                 ct.ThrowIfCancellationRequested();
                 chars += count;
@@ -846,15 +921,15 @@ namespace MDBNavigator.Providers.SqlServer
             return (text, text.Length);
         }
 
-        internal static async Task<(object? Value, long Bytes)> ReadBinaryAsync(
-            Func<byte[], ValueTask<int>> read, long cutAbove, CancellationToken ct)
+        internal static (object? Value, long Bytes) ReadBinary(
+            Func<byte[], int> read, long cutAbove, CancellationToken ct)
         {
             var kept = new MemoryStream();
             var buffer = new byte[ChunkSize];
             long total = 0;
             var cut = false;
             int count;
-            while ((count = await read(buffer)) > 0)
+            while ((count = read(buffer)) > 0)
             {
                 ct.ThrowIfCancellationRequested();
                 total += count;

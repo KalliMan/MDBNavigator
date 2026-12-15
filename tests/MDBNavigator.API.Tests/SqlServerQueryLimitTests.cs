@@ -97,6 +97,27 @@ namespace MDBNavigator.API.Tests
             Assert.True(run.Finished.GetProperty("elapsedMs").GetInt64() < 8000);
         }
 
+        // Batches that keep SQL Server busy and never wait: with SqlClient's asynchronous calls nothing stopped them
+        // (SqlServerQueryRunner). The batch must be gone from the server too, not only the run from the hub.
+        [Theory]
+        [InlineData("declare @x float = 1; while 1 = 1 set @x = sqrt(@x) + 1", "None")]
+        [InlineData("select 1 as a; declare @x float = 1; while 1 = 1 set @x = sqrt(@x) + 1", "None")]
+        [InlineData("while 1 = 1 begin try declare @y int = 1 / 0 end try begin catch end catch", "None")]
+        [InlineData("declare @t table (x int); while 1 = 1 insert @t values (1)", "None")]
+        [InlineData("while 1 = 1 print 'x'", "None")]
+        [InlineData("exec sp_executesql N'declare @x float = 1; while 1 = 1 set @x = sqrt(@x) + 1'", "None")]
+        [InlineData("declare @x float = 1; while 1 = 1 set @x = sqrt(@x) + 1", "Analyze")]
+        public async Task The_time_limit_also_stops_an_endless_loop(string loop, string plan)
+        {
+            var marker = $"loop_{Guid.NewGuid():N}";
+            var run = await RunAsync($"/* {marker} */ {loop}", plan);
+
+            Assert.Equal("Stopped after 3 seconds, this server's time limit for one run.", run.Finished.GetProperty("error").GetString());
+            Assert.InRange(run.Finished.GetProperty("elapsedMs").GetInt64(), 0, 8000);
+            var left = await RunAsync($"select count(*) from sys.dm_exec_requests r cross apply sys.dm_exec_sql_text(r.sql_handle) t where t.text like '%{marker}%' and r.session_id <> @@spid");
+            Assert.Equal("[0]", left.Batches[0].GetProperty("rows")[0].GetRawText());
+        }
+
         // The end of the value stays in SQL Server's buffer while the batch waits, so the limit comes while it is being read.
         [Theory]
         [InlineData("replicate(cast('x' as varchar(max)), 9000)")]
@@ -169,13 +190,13 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(1, Rows(run).Last()[0].GetInt32());
         }
 
-        private async Task<QueryRun> RunAsync(string sql)
+        private async Task<QueryRun> RunAsync(string sql, string plan = "None")
         {
             var (session, _, _) = await _fixture.Limits.NewUserAsync();
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
-            return await SqlServerAppFixture.RunAsync(session, connectionId, sql, hub);
+            return await SqlServerAppFixture.RunAsync(session, connectionId, sql, hub, plan: plan);
         }
 
         private static string? Status(QueryRun run) => run.Finished.GetProperty("status").GetString();

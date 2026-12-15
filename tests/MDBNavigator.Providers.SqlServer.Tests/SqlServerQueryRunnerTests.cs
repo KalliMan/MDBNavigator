@@ -76,18 +76,18 @@ namespace MDBNavigator.Providers.SqlServer.Tests
         }
 
         [Fact]
-        public async Task Text_under_the_limit_is_kept_whole()
+        public void Text_under_the_limit_is_kept_whole()
         {
-            var (value, bytes) = await SqlServerQueryRunner.ReadTextAsync(Chars(new string('x', 5000)), 1, 5000, CancellationToken.None);
+            var (value, bytes) = SqlServerQueryRunner.ReadText(Chars(new string('x', 5000)), 1, 5000, CancellationToken.None);
 
             Assert.Equal(new string('x', 5000), value);
             Assert.Equal(5000, bytes);
         }
 
         [Fact]
-        public async Task Text_over_the_limit_keeps_its_beginning_and_its_size()
+        public void Text_over_the_limit_keeps_its_beginning_and_its_size()
         {
-            var (value, bytes) = await SqlServerQueryRunner.ReadTextAsync(Chars(new string('x', 200_000)), 1, 65_536, CancellationToken.None);
+            var (value, bytes) = SqlServerQueryRunner.ReadText(Chars(new string('x', 200_000)), 1, 65_536, CancellationToken.None);
 
             var expected = new string('x', CutCellText.PreviewChars) + "… [cut: 196 KB in total]";
             Assert.Equal(expected, value);
@@ -95,51 +95,51 @@ namespace MDBNavigator.Providers.SqlServer.Tests
         }
 
         [Fact]
-        public async Task Unicode_text_counts_two_bytes_a_character()
+        public void Unicode_text_counts_two_bytes_a_character()
         {
-            var (value, _) = await SqlServerQueryRunner.ReadTextAsync(Chars(new string('я', 40_000)), 2, 65_536, CancellationToken.None);
+            var (value, _) = SqlServerQueryRunner.ReadText(Chars(new string('я', 40_000)), 2, 65_536, CancellationToken.None);
 
             Assert.Equal(new string('я', CutCellText.PreviewChars) + "… [cut: 79 KB in total]", value);
         }
 
         [Fact]
-        public async Task A_cut_never_splits_a_surrogate_pair()
+        public void A_cut_never_splits_a_surrogate_pair()
         {
             var text = new string('x', CutCellText.PreviewChars - 1) + "😀" + new string('y', 100_000);
 
-            var (value, _) = await SqlServerQueryRunner.ReadTextAsync(Chars(text), 2, 65_536, CancellationToken.None);
+            var (value, _) = SqlServerQueryRunner.ReadText(Chars(text), 2, 65_536, CancellationToken.None);
 
             Assert.StartsWith(new string('x', CutCellText.PreviewChars - 1) + "…", (string)value!);
         }
 
         [Fact]
-        public async Task Binary_under_the_limit_is_hex()
+        public void Binary_under_the_limit_is_hex()
         {
-            var (value, bytes) = await SqlServerQueryRunner.ReadBinaryAsync(Bytes(new byte[] { 0x0A, 0x1B }), long.MaxValue, CancellationToken.None);
+            var (value, bytes) = SqlServerQueryRunner.ReadBinary(Bytes(new byte[] { 0x0A, 0x1B }), long.MaxValue, CancellationToken.None);
 
             Assert.Equal("0x0A1B", value);
             Assert.Equal(2, bytes);
         }
 
         [Fact]
-        public async Task Binary_over_the_limit_shows_only_its_size()
+        public void Binary_over_the_limit_shows_only_its_size()
         {
-            var (value, bytes) = await SqlServerQueryRunner.ReadBinaryAsync(Bytes(new byte[100_000]), 65_536, CancellationToken.None);
+            var (value, bytes) = SqlServerQueryRunner.ReadBinary(Bytes(new byte[100_000]), 65_536, CancellationToken.None);
 
             Assert.Equal("[too large to show: 98 KB]", value);
             Assert.Equal("[too large to show: 98 KB]".Length, bytes);
         }
 
-        private static Func<char[], ValueTask<int>> Chars(string text)
+        private static Func<char[], int> Chars(string text)
         {
             var reader = new StringReader(text);
-            return buffer => ValueTask.FromResult(reader.Read(buffer, 0, buffer.Length));
+            return buffer => reader.Read(buffer, 0, buffer.Length);
         }
 
-        private static Func<byte[], ValueTask<int>> Bytes(byte[] data)
+        private static Func<byte[], int> Bytes(byte[] data)
         {
             var stream = new MemoryStream(data);
-            return buffer => ValueTask.FromResult(stream.Read(buffer, 0, buffer.Length));
+            return buffer => stream.Read(buffer, 0, buffer.Length);
         }
 
         private static SqlServerBatchError Message(int number, int level, string text = "said") => new(number, (byte)level, 1, 1, "", text);

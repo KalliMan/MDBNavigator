@@ -164,6 +164,7 @@ Each section says what a SQL Server connection does and names its step. Where no
 
 **Stop:**
 - Stop sends SqlClient's cancel, which aborts the batch on the server.
+- For that, a batch is run and read with SqlClient's synchronous calls, on a thread of its own. With the asynchronous ones the cancel never goes out while SQL Server keeps sending anything, so an endless loop ran on after Stop and past the time limit (found 2026-12-15, SqlClient 8.0.0).
 - A cancelled run ends as `Cancelled`, because the run's own cancellation token is cancelled, whatever SqlClient throws (decision 14).
 
 ### Results and cell values (2.8c)

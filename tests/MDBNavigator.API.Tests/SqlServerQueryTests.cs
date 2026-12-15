@@ -455,6 +455,29 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(["[2]"], Rows(level).Select(row => row.GetRawText()));
         }
 
+        // See SqlServerQueryRunner.StopOnCancel. At once: Stop comes while the batch is still being sent.
+        [Theory]
+        [InlineData(1000)]
+        [InlineData(0)]
+        public async Task Stop_ends_an_endless_loop(int afterMs)
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
+            var executionId = Guid.NewGuid().ToString();
+            await SqlServerAppFixture.PostExecuteAsync(session, connectionId,
+                "declare @x float = 1; while 1 = 1 set @x = sqrt(@x) + 1", executionId).ShouldBeAsync(HttpStatusCode.Accepted);
+            await hub.WaitForStatementStartedAsync(executionId, Timeout);
+            await Task.Delay(afterMs);
+
+            await session.Client.PostAsync($"/api/databaseCommand/cancel/{executionId}", content: null).ShouldBeAsync(HttpStatusCode.NoContent);
+            var finished = await hub.WaitForFinishedAsync(executionId, CancelTimeout);
+
+            Assert.Equal("Cancelled", finished.GetProperty("status").GetString());
+        }
+
         // After Stop the batch's transaction is still open (checked): the run rolls it back all the same.
         [Fact]
         public async Task A_transaction_left_open_by_a_stopped_run_is_rolled_back()
