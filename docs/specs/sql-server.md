@@ -373,11 +373,14 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 
 ### Sample database and Compose (2.8e)
 
-- **A second sample database, `sample-db-mssql`:** SQL Server 2022 with Sakila and `demo.measurements` (a million rows, from `GENERATE_SERIES`).
-  - SQL Server's image has no init-script folder like PostgreSQL's. A one-shot service with `sqlcmd` loads the scripts once, and a healthcheck waits for it.
-  - The Sakila port's source and licence are checked and written down in that step.
-- **It is in a Compose profile, `mssql`, so the plain `docker compose up` doesn't need 2 GB more memory:** `docker compose --profile mssql up` starts it as well.
+- **A second sample database, `sample-db-mssql`:** SQL Server 2022 with Sakila and `demo.measurements` (a million rows, from `GENERATE_SERIES`: the same rows as PostgreSQL's, in SQL Server's nearest types), in the database `sakila`.
+  - **Sakila's SQL Server port** comes from [jOOQ/sakila](https://github.com/jOOQ/sakila), commit `ca41f9e` (the last that changed `sql-server-sakila-db`). Licence: BSD-2-Clause for the repository, "License: BSD, Copyright DB Software Laboratory" in the port itself; Sakila was made by Mike Hillyer at MySQL AB under the BSD licence. 16 tables and 5 views, no procedures or functions. The image build downloads the two files and checks their SHA-256, as it does Pagila's; nothing of Sakila is in the repository, and NOTICE says where it comes from.
+  - SQL Server's image has no init-script folder like PostgreSQL's. A one-shot service, `sample-db-mssql-load`, runs the same image with `sqlcmd` and loads the scripts once: it runs at every `up` and stops at once when a marker in `sakila`, written last, says the data is there. The server's healthcheck reports healthy only once that marker exists; the loader waits for the server by retrying.
+  - The login `sample` (password `sample`) owns `sakila`, as `sample` owns `pagila`; `sa`'s password is `MDBNAV_MSSQL_SA_PASSWORD`.
+  - The port is published on `127.0.0.1` only (`MDBNAV_MSSQL_PORT`, default 1433), so the app run outside Docker reaches it too.
+- **It is in a Compose profile, `mssql`, so the plain `docker compose up` doesn't need 2 GB more memory:** `docker compose --profile mssql up` starts it as well. The public demo's setup doesn't start it (decision 7).
 - The README explains how to connect to it.
+- CI builds and starts it and checks the row counts of `dbo.film` and `demo.measurements`.
 
 ## Contract changes
 
@@ -425,7 +428,7 @@ All of these are additive for existing clients, except the meaning of `resultSet
   - T-SQL quoting and the cursor-context reader;
   - the showplan XML parser;
   - the feature lists.
-- **CI:** the backend job runs the SQL Server tests too; the GitHub runner has Docker and room for the container. The image job builds the SQL Server sample. The accessibility scan stays on PostgreSQL.
+- **CI:** the backend job runs the SQL Server tests too; the GitHub runner has Docker and room for the container. The image job builds and starts the SQL Server sample and checks its row counts. The accessibility scan stays on PostgreSQL.
 - **By hand and by script:** each UI step ends with a scripted browser check against the Compose SQL Server (after 2.8e) or the test container, in the way the owner runs the app (`https` profile, Vite on 3000).
 
 ## Steps
@@ -438,7 +441,7 @@ Each step ends with a working app, green tests and its docs updated. One commit 
 | **2.8b** Connect and tree | The provider project, connect, databases, tables, views, procedures, functions, table definition.<br>Test project, SQL Server fixture, CI, architecture rows.<br>"MS SQL Server" in the connect dialog, port 1433.<br>Licence exception in CLAUDE.md and `Directory.Packages.props`. | M | 2.8a |
 | **2.8c** Run scripts | `GO` splitter, streaming, several result sets per batch, cell values, the row, byte and run limits, Stop.<br>`CutCellText` to Abstractions. | M | 2.8b |
 | **2.8d** Errors, messages, editor | Error describer (message, place, classification); `PRINT`/`RAISERROR` as notices.<br>The T-SQL editor language for SQL Server tabs. | M | 2.8c |
-| **2.8e** Sample database | `sample-db-mssql` with Sakila and `demo.measurements`, the `mssql` Compose profile, CI builds it. | S–M | 2.8b |
+| **2.8e** Sample database | `sample-db-mssql` with Sakila and `demo.measurements`, the `mssql` Compose profile, CI builds and starts it. | S–M | 2.8b |
 | **2.8f** Scripts | Script generator and templates; `dbo` as the default schema. | M | 2.8c |
 | **2.8g** Autocomplete | Completion schema; the T-SQL cursor-context reader and `[ ]` quoting. Declares `Autocomplete` and `Assistant`. | M | 2.8d |
 | **2.8h** ER diagram | Diagram tables and foreign keys. | S | 2.8b |

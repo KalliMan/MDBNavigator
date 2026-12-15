@@ -134,6 +134,8 @@ Inside the Connections and Workbench modules:
   docker run --name mdbnavigator-mssql -p 1433:1433 -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=Choose-a-strong-1" -d mcr.microsoft.com/mssql/server:2022-latest
   ```
 
+  Or the one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`, then connect to `127.0.0.1`, port 1433, as `sample` with the password `sample`.
+
 ### 1. Start the API
 
 Run the `https` launch profile, either from Visual Studio or with:
@@ -212,7 +214,32 @@ Connect to the bundled PostgreSQL:
 - **Starting over:** `docker compose down -v` removes the app's data and the sample database; the next `up` creates both again.
 - **Read-only user:** `demo_reader` (password `demo-reader`, or `MDBNAV_DEMO_READER_PASSWORD` in `.env`) may only read the sample data, as guests of the public demo do. It is created with the sample database, so an existing setup gets it after `docker compose down -v`.
 
-This setup is for one machine: the port is open to `localhost` only, there is no HTTPS, and the password has a default. Before opening it to anyone else, set your own password in `.env` and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
+**MS SQL Server as well.** The profile `mssql` adds a SQL Server 2022 with sample data. It needs about 2 GB more memory, and its image is Microsoft's: free for development and tests (the Developer edition), but not open source and not for production. Starting it accepts [its licence](https://hub.docker.com/r/microsoft/mssql-server). The image is for x86-64 only. It is not tested on Apple silicon: Docker Desktop's Rosetta emulation is known to run it, QEMU is not.
+
+```sh
+docker compose --profile mssql up --build
+```
+
+The first start loads the sample data, about a minute more; `docker compose ps` shows `sample-db-mssql` as `healthy` once it is ready. Then connect:
+
+| Field | Value |
+|---|---|
+| Server type | `MS SQL Server` |
+| Host | `sample-db-mssql` from the app in Compose; `127.0.0.1` from the app run outside Docker, SSMS or `sqlcmd` |
+| Port | `1433` (outside Docker: `MDBNAV_MSSQL_PORT`, default 1433) |
+| User | `sample` |
+| Password | `sample` |
+| Database | `sakila` (or empty: it is `sample`'s default) |
+
+- **Sakila** is the sample Pagila was made from, in its SQL Server port ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded when the image is built: the same DVD rental shop, 16 tables and 5 views.
+- **`demo.measurements`** has the same million rows as on PostgreSQL.
+- **`sample`** owns `sakila` and has no rights on the server itself. `sa` has them all (for example to see every session); its password is `MDBNAV_MSSQL_SA_PASSWORD` in `.env` (default `Sample-sa-password-1`). SQL Server takes it at the first start and keeps it, so set it before that.
+- **Only SQL Server,** for the app run from an IDE: `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`.
+- **Stopping and starting over:** commands without the profile leave SQL Server alone, so use `docker compose --profile mssql down` (and `-v` to delete the sample data with everything else).
+- If it doesn't turn healthy, `docker compose logs sample-db-mssql-load` says why (after about five minutes of trying). `Login failed for user 'sa'` there means that `MDBNAV_MSSQL_SA_PASSWORD` differs from the one the sample's volume was created with. If it reports only a timeout, `docker compose logs sample-db-mssql` has the reason, for example an `MDBNAV_MSSQL_SA_PASSWORD` too weak for SQL Server's password policy.
+- The connection is encrypted, without checking the certificate (the container's own), like every SQL Server connection in MDBNavigator. Compose's app has sign-up closed, so its [connection guard](docs/security.md#connection-guardrails) lets SQL Server in.
+
+This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (the SQL Server login `sample`'s password is not set from `.env`: change it with `ALTER LOGIN`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
 
 ### Public demo setup
 
@@ -314,7 +341,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db` | The app as one image, and a local try-out with sample data. |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql` | The app as one image, and a local try-out with sample data (PostgreSQL, and MS SQL Server in the profile `mssql`). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `Directory.Build.props`, `Directory.Packages.props`, `global.json` | Shared build settings, NuGet package versions, the .NET SDK version. |

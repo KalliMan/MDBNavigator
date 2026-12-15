@@ -7,3 +7,9 @@ See the LICENSE file for details.
 The Docker Compose setup downloads the Pagila sample database
 (https://github.com/devrimgunduz/pagila) when it builds the sample database image.
 Pagila is distributed under the PostgreSQL License. It is not part of this repository.
+
+The Docker Compose profile mssql downloads the SQL Server port of the Sakila sample database
+(https://github.com/jOOQ/sakila) when it builds the SQL Server sample database image.
+Sakila is distributed under the BSD License. It is not part of this repository.
+That image is built on Microsoft's SQL Server image (mcr.microsoft.com/mssql/server), which is
+under Microsoft's own licence and is not part of this repository or of MDBNavigator's image.

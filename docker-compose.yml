@@ -1,5 +1,7 @@
 # A local try-out: the app and a PostgreSQL with sample data.
 #   docker compose up --build
+# With an MS SQL Server with sample data as well (about 2 GB more memory; see README, "With Compose"):
+#   docker compose --profile mssql up --build
 # Then open http://localhost:8080 and sign in (see README, "With Compose").
 # Not a deployment: no HTTPS, a default password, and the port is open to this machine only.
 name: mdbnavigator
@@ -44,6 +46,61 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # MS SQL Server 2022 with Sakila and demo.measurements, only with --profile mssql: it needs about 2 GB of memory.
+  # Starting it accepts the SQL Server licence (ACCEPT_EULA); the Developer edition is free, for development and tests
+  # only. The app doesn't wait for it: nothing connects to it until you do.
+  sample-db-mssql:
+    profiles: [mssql]
+    build: docker/sample-db-mssql
+    image: mdbnavigator-sample-db-mssql:local
+    # Microsoft publishes SQL Server's image for amd64 only. Not tested on Apple silicon: Docker Desktop's Rosetta
+    # emulation is known to run it, QEMU is not.
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MDBNAV_MSSQL_SA_PASSWORD:-Sample-sa-password-1}
+      # SQL Server takes most of the memory it sees otherwise. 2 GB is its minimum.
+      MSSQL_MEMORY_LIMIT_MB: "2048"
+    ports:
+      # This machine only, so the app run from an IDE (or SSMS) can reach it as 127.0.0.1; the app in Compose uses
+      # sample-db-mssql:1433.
+      - "127.0.0.1:${MDBNAV_MSSQL_PORT:-1433}:1433"
+    volumes:
+      - sample-db-mssql-data:/var/opt/mssql
+    healthcheck:
+      # Healthy only once the sample data is loaded: sample-db-mssql-load writes this marker last.
+      test:
+        - CMD-SHELL
+        - >-
+          SQLCMDPASSWORD="$$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -b -S 127.0.0.1 -U sa -l 3 -h -1
+          -Q "set nocount on; if not exists (select 1 from sakila.sys.extended_properties
+          where class = 0 and name = N'MDBNavigator sample') throw 50000, 'Not loaded yet.', 1" > /dev/null
+      interval: 5s
+      timeout: 5s
+      # Loading takes about a minute, longer when emulated.
+      start_period: 10m
+      retries: 3
+    restart: unless-stopped
+
+  # Loads the sample data into sample-db-mssql once, then exits: SQL Server's image has no init-script folder like
+  # PostgreSQL's. It runs again at every up and stops at once when the data is there (the volume keeps it).
+  sample-db-mssql-load:
+    profiles: [mssql]
+    # The image sample-db-mssql builds. Never pulled: it exists only here.
+    image: mdbnavigator-sample-db-mssql:local
+    pull_policy: never
+    platform: linux/amd64
+    entrypoint: ["/usr/local/share/mdbnavigator/load-sample.sh"]
+    environment:
+      SQLCMDSERVER: sample-db-mssql
+      SQLCMDUSER: sa
+      SQLCMDPASSWORD: ${MDBNAV_MSSQL_SA_PASSWORD:-Sample-sa-password-1}
+    depends_on:
+      - sample-db-mssql
+    restart: "no"
+
 volumes:
   app-data:
   sample-db-data:
+  sample-db-mssql-data:
