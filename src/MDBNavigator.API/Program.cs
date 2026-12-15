@@ -118,10 +118,23 @@ var hub = app.MapHub<BatchCommandResultHub>("/batchCommandResult");
 // runs on the Vite dev server, so there is nothing to serve; skipping this avoids the "WebRootPath was not found" warnings.
 var serveUi = Directory.Exists(app.Environment.WebRootPath)
     && File.Exists(Path.Combine(app.Environment.WebRootPath, "index.html"));
+// no-cache: the browser may keep index.html but asks for a newer one every time (a 304 when there is none). Without it
+// browsers decide for themselves how long to keep the page, and after a deploy returning users still got the old UI.
+// The scripts and styles it names need nothing: their names change with their content.
+var uiFiles = new StaticFileOptions
+{
+    OnPrepareResponse = file =>
+    {
+        if (file.File.Name == "index.html")
+        {
+            file.Context.Response.Headers.CacheControl = "no-cache";
+        }
+    }
+};
 if (serveUi)
 {
     app.UseDefaultFiles();
-    app.UseStaticFiles();
+    app.UseStaticFiles(uiFiles);
 }
 
 var controllers = app.MapControllers();
@@ -144,7 +157,7 @@ if (authOptions.Mode == AuthMode.Accounts)
 if (serveUi)
 {
     // Client-side routes (anything that is not an API/hub endpoint or a file) get the SPA.
-    app.MapFallbackToFile("index.html");
+    app.MapFallbackToFile("index.html", uiFiles);
 }
 
 app.Run();

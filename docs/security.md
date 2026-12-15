@@ -70,6 +70,8 @@ The Content Security Policy:
 
 In development the UI comes from the Vite dev server, which needs inline scripts for hot reload, so the policy only covers the UI when the API serves the built files. A reverse proxy in front of the app shouldn't add these headers a second time.
 
+The UI's `index.html` is also sent with `Cache-Control: no-cache`, for `/` and every client-side route: the browser checks for a newer one each time, so after a deploy nobody keeps running the old UI against the new API.
+
 ## Connection credentials
 
 Connection settings are held in server memory only, per browser tab and connection. The password is encrypted with a key that exists only in the running process. A restart drops every connection, and users reconnect.

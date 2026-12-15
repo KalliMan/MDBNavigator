@@ -281,9 +281,16 @@ namespace MDBNavigator.API.Tests
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var admin = await OpenAsync(NewName());
-            var key = (string)(await RunAsync(admin, "select convert(nvarchar(23), login_time, 126) from sys.dm_exec_sessions where session_id = 1;"))!;
+            // The lock monitor's session: it runs as long as the server. Most others, number 1 too, are idle workers, which
+            // SQL Server ends after some minutes and starts again seconds later.
+            var monitor = (string)(await RunAsync(admin, """
+                select concat(s.session_id, ' ', convert(nvarchar(23), s.login_time, 126))
+                from sys.dm_exec_sessions s join sys.dm_exec_requests r on r.session_id = s.session_id
+                where s.is_user_process = 0 and r.command = 'LOCK MONITOR';
+                """))!;
+            var (pid, key) = (int.Parse(monitor.Split(' ')[0]), monitor.Split(' ')[1]);
 
-            Assert.False(await DoneAsync(session.Client.PostAsJsonAsync($"/api/serverActivity/terminate/{connectionId}", new { pid = 1, sessionKey = key })));
+            Assert.False(await DoneAsync(session.Client.PostAsJsonAsync($"/api/serverActivity/terminate/{connectionId}", new { pid, sessionKey = key })));
         }
 
         [Fact]
