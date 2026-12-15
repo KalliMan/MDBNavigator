@@ -294,24 +294,26 @@ namespace MDBNavigator.API.Tests
             var connectionId = await _fixture.ConnectAsync(session);
             var name = NewName();
             await using var writer = await OpenAsync(name);
-            // Changes that take a second or more to undo (checked: as long as they took).
+            // Changes that take seconds to undo (checked: as long as they took), so that the rollback still runs when the two
+            // requests below arrive, also on a slow machine.
             await RunAsync(writer, """
                 set nocount on;
                 create table #rows (id int identity primary key, text char(100));
                 insert #rows select top (200000) 'x' from sys.all_columns a cross join sys.all_columns b;
                 begin transaction;
                 declare @round int = 0;
-                while @round < 6 begin update #rows set text = @round; set @round += 1; end;
+                while @round < 18 begin update #rows set text = @round; set @round += 1; end;
                 """);
             var shown = (await FindAsync(session, connectionId, name))!.Value;
 
             Assert.True(await DoneAsync(TerminateAsync(session, connectionId, shown)));
 
             // At once: one of SQL Server's views answers only when the rollback is done, and the list must not read it then.
-            var found = await FindAsync(session, connectionId, name);
-            Assert.Equal("rolling back", found?.GetProperty("state").GetString());
-            // Ending it again changes nothing and is no error.
-            Assert.True(await DoneAsync(TerminateAsync(session, connectionId, shown)));
+            // Ending it again changes nothing and is no error. Both together: after the rollback the session is gone.
+            var listed = FindAsync(session, connectionId, name);
+            var endedAgain = DoneAsync(TerminateAsync(session, connectionId, shown));
+            Assert.Equal("rolling back", (await listed)?.GetProperty("state").GetString());
+            Assert.True(await endedAgain);
         }
 
         [Fact]
