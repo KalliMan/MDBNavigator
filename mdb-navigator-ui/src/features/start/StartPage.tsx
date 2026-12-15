@@ -56,7 +56,10 @@ export default function StartPage() {
           <img src="/icon.svg" alt="" className="h-8 w-8" />
           <span className="text-lg font-semibold">MDBNavigator</span>
         </div>
-        <Link to="/login" className="text-sm font-medium text-accent-strong hover:underline">Sign in</Link>
+        <div className="flex items-center gap-4">
+          <Link to="/contact" className="text-sm font-medium text-accent-strong hover:underline">Contact me</Link>
+          <Link to="/login" className="text-sm font-medium text-accent-strong hover:underline">Sign in</Link>
+        </div>
       </header>
 
       <main className="mx-auto grid w-full max-w-5xl gap-10 px-4 pb-12">
@@ -135,6 +138,8 @@ export default function StartPage() {
       <footer className="mx-auto w-full max-w-5xl px-4 pb-8 text-center text-sm text-fg-muted">
         MDBNavigator · open source ·{' '}
         <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="hover:underline">GitHub</a>
+        {' '}·{' '}
+        <Link to="/contact" className="hover:underline">Contact me</Link>
         <p className="mt-1 text-xs">Visits are counted per day, without cookies and without storing addresses.</p>
       </footer>
     </div>

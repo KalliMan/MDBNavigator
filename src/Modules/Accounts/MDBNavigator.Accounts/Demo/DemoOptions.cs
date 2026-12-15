@@ -48,6 +48,13 @@ namespace MDBNavigator.Accounts.Demo
 
         public int LinkValidMinutes { get; set; } = 30;
 
+        // Messages from the contact form (to OwnerEmail) from one IP address within an hour.
+        public int ContactMessagesPerIpPerHour { get; set; } = 3;
+
+        // Messages from the contact form in one UTC day, from everybody. The sign-in links go out through the same mail
+        // account, so a flood of messages must not use up its daily quota.
+        public int ContactMessagesPerDay { get; set; } = 30;
+
         // Refused actions in one guest session (DemoViolations) before it ends and the visitor's email is blocked.
         public int ViolationsBeforeBlock { get; set; } = 20;
 
@@ -84,7 +91,8 @@ namespace MDBNavigator.Accounts.Demo
                 problems.Add("Demo:SessionMinutes must be between 1 and 120");
             }
             if (SessionsPerVisitorPerDay < 1 || MaxActiveGuests < 1 || SessionsPerIpPerHour < 1 || LinkEmailsPerAddressPerHour < 1
-                || LinkRequestsPerIpPerHour < 1 || LinkValidMinutes < 1 || ViolationsBeforeBlock < 1)
+                || LinkRequestsPerIpPerHour < 1 || LinkValidMinutes < 1 || ViolationsBeforeBlock < 1 || ContactMessagesPerIpPerHour < 1
+                || ContactMessagesPerDay < 1)
             {
                 problems.Add("the Demo limits must be at least 1");
             }

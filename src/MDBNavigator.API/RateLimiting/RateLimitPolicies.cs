@@ -19,6 +19,7 @@ namespace MDBNavigator.API.RateLimiting
         public const string Captcha = "captcha";
         public const string DemoLink = "demo-link";
         public const string DemoVisit = "demo-visit";
+        public const string DemoContact = "demo-contact";
 
         public static IServiceCollection AddRateLimits(this IServiceCollection services, RateLimitingOptions options, DemoOptions demo)
         {
@@ -54,6 +55,9 @@ namespace MDBNavigator.API.RateLimiting
                 // Demo link requests send email: per IP address and hour, on top of the CAPTCHA and the limit per
                 // recipient (DemoAccess), so one address can't make the server mail many people.
                 limiter.AddPolicy(DemoLink, http => Fixed(GetIpAddress(http), demo.LinkRequestsPerIpPerHour, TimeSpan.FromHours(1)));
+                // The contact form sends email to the owner: per IP address and hour, on top of the CAPTCHA and the day's
+                // total (DemoContact).
+                limiter.AddPolicy(DemoContact, http => Fixed(GetIpAddress(http), demo.ContactMessagesPerIpPerHour, TimeSpan.FromHours(1)));
 
                 // Per user: each connect opens a connection to a host the user picks, and each query occupies a worker.
                 limiter.AddPolicy(Connect, http => PerMinute(GetUserOrIpAddress(http), options.ConnectsPerMinute));
