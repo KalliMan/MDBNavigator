@@ -79,6 +79,14 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public async Task Completion_says_that_case_tells_names_apart()
+        {
+            var completion = await GetCompletionAsync();
+
+            Assert.True(completion.GetProperty("caseSensitive").GetBoolean());
+        }
+
+        [Fact]
         public async Task Completion_for_an_unknown_connection_is_a_bad_request()
         {
             var (session, _, _) = await _fixture.NewUserAsync();

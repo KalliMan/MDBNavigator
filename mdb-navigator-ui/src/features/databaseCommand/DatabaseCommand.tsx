@@ -46,8 +46,8 @@ interface Props {
 type StartsAt = { line: number; column: number };
 const WHOLE_EDITOR: StartsAt = { line: 1, column: 1 };
 
-// A run that contains one of these words may change which tables, columns or functions exist.
-const SCHEMA_CHANGING = /\b(create|alter|drop|rename)\b/i;
+// A run that contains one of these words may change which tables, columns or functions exist. sp_rename is SQL Server's.
+const SCHEMA_CHANGING = /\b(create|alter|drop|rename|sp_rename)\b/i;
 
 // How the place the database reported for a failed run looks in the editor (classes in index.css).
 // What the assistant dialog was opened for. explainSql and explainFromSelection are what Explain works on, read when
@@ -459,6 +459,8 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
             automaticLayout: true,
             scrollBeyondLastLine: false,
             padding: { top: 6 },
+            // For T-SQL, Enter after a word typed in full makes a line break: BEGIN and END stand alone on their lines.
+            acceptSuggestionOnEnter: dialect.editorLanguage === 'sql' ? 'smart' : 'on',
           }}
           onMount={handleEditorMount}
         />

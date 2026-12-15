@@ -10,12 +10,13 @@ import { openQuoteRange, type OpenQuoteRange } from './openQuote';
 import { dottedPrefix, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables';
 
 // Monaco's icons for each kind of name.
-const ITEM_KIND: Record<SuggestionKind, languages.CompletionItemKind> = {
+export const ITEM_KIND: Record<SuggestionKind, languages.CompletionItemKind> = {
   column: languages.CompletionItemKind.Field,
   table: languages.CompletionItemKind.Class,
   view: languages.CompletionItemKind.Interface,
   schema: languages.CompletionItemKind.Module,
   function: languages.CompletionItemKind.Function,
+  variable: languages.CompletionItemKind.Variable,
   keyword: languages.CompletionItemKind.Keyword,
 };
 

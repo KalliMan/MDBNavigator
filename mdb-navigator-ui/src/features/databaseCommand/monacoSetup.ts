@@ -10,10 +10,12 @@ import PgSQLWorker from 'monaco-sql-languages/esm/languages/pgsql/pgsql.worker?w
 import 'monaco-sql-languages/esm/languages/pgsql/pgsql.contribution';
 // Monaco's basic SQL language, for SQL Server tabs (sqlDialect.ts): its keywords are T-SQL's. The editor core above has
 // no basic languages, so this one is imported by itself; its tokenizer loads when a tab first uses it. Highlighting and
-// comment toggling only: no worker, no checks, no completion. The .js ending is needed for TypeScript to find its typings.
+// comment toggling only: no worker and no checks. Its completion is ours (tsqlCompletionProvider.ts). The .js ending is needed
+// for TypeScript to find its typings.
 import 'monaco-editor/esm/vs/basic-languages/sql/sql.contribution.js';
 import { LanguageIdEnum, setupLanguageFeatures } from 'monaco-sql-languages';
 import { completionService } from './completion/completionService';
+import { registerTsqlCompletion } from './completion/tsqlCompletionProvider';
 // Monaco's own adapter for the old worker options (moduleId, label, createData); its JSON language uses it.
 import { createWebWorker as createLegacyWebWorker } from 'monaco-editor/esm/vs/common/workers.js';
 
@@ -78,5 +80,7 @@ setupLanguageFeatures(LanguageIdEnum.PG, {
   references: true,
   definitions: true,
 });
+
+registerTsqlCompletion();
 
 loader.config({ monaco });

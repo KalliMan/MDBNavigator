@@ -8,6 +8,7 @@ namespace MDBNavigator.Workbench.Application.Schema
         public required IReadOnlyList<string> Schemas { get; set; }
         public required IReadOnlyList<CompletionRelation> Relations { get; set; }
         public required IReadOnlyList<CompletionFunction> Functions { get; set; }
+        public required bool CaseSensitive { get; set; }
         public required bool Truncated { get; set; }
     }
 }

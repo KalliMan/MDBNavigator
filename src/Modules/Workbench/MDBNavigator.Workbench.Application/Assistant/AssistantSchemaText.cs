@@ -15,10 +15,12 @@ namespace MDBNavigator.Workbench.Application.Assistant
         private const string NamesOnlyHeader = "-- more tables and views, names only:";
         private const string CutLine = "-- the list is cut here: the database has more";
 
-        public static SchemaText Build(CompletionSchema schema, string focusText, int maxChars)
+        // searchPathLabel: what the first line calls the schemas a name without one is looked up in (AssistantPrompts,
+        // SearchPathLabel); PostgreSQL's word unless the caller says otherwise.
+        public static SchemaText Build(CompletionSchema schema, string focusText, int maxChars, string searchPathLabel = "search_path")
         {
             var budget = Math.Max(0, maxChars - ReservedChars);
-            var lines = new List<string> { "search_path: " + string.Join(", ", schema.SearchPath) };
+            var lines = new List<string> { searchPathLabel + ": " + string.Join(", ", schema.SearchPath) };
             var used = lines[0].Length + 1;
 
             var relations = Order(schema, focusText);

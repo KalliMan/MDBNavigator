@@ -43,7 +43,7 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
 
             // Tables the user's own text names come first, in case the schema is cut.
             var focus = (request.Task == AssistantTask.Write ? request.Question : request.Sql) ?? "";
-            var schemaText = AssistantSchemaText.Build(schema, focus, _options.MaxSchemaChars);
+            var schemaText = AssistantSchemaText.Build(schema, focus, _options.MaxSchemaChars, AssistantPrompts.SearchPathLabel(serverType));
 
             // After the schema read, so a failed open uses up nothing.
             var userId = SessionKey.UserIdOf(request.SessionId);

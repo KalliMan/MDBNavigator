@@ -90,7 +90,7 @@ namespace MDBNavigator.API.Tests
         [Fact]
         public async Task A_run_stops_at_its_time_limit()
         {
-            var run = await RunAsync("waitfor delay '00:00:10'");
+            var run = await RunAsync("waitfor delay '00:05:00'");
 
             Assert.Equal("Failed", Status(run));
             Assert.Equal("Stopped after 3 seconds, this server's time limit for one run.", run.Finished.GetProperty("error").GetString());

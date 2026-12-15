@@ -101,27 +101,122 @@ ORDER BY CASE o.type WHEN 'PK' THEN 0 WHEN 'UQ' THEN 1 WHEN 'F' THEN 2 WHEN 'C' 
             };
         }
 
-        // The ER diagram comes in 2.8h, the editor's names in 2.8g; until then refused as the other parts are.
+        // The ER diagram comes in 2.8h; until then refused as the other parts are.
         public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
             => throw new FeatureNotAvailableException(ServerType.MSSQLServer, DatabaseFeature.Diagram);
 
-        public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.MSSQLServer, DatabaseFeature.Autocomplete);
+        // The caps of PostgreSQL's completion (PostgresSchemaReader).
+        private const int MaxCompletionColumns = 50_000;
+        private const int MaxCompletionFunctions = 5_000;
 
-        // What the tree lists of some object types: the user's own objects, sorted by schema and name. Left out: the built-in
-        // schemas (sys, INFORMATION_SCHEMA, guest, and the db_* role schemas, ids 16384-16393; by id, so a user's own
-        // schema called db_something stays), the objects SQL Server ships itself (is_ms_shipped: msdb's hundreds of tables
-        // and procedures, master's spt_ tables), and temporary tables (#name, ##name, which tempdb lists).
+        // The search path's schemas (s) before the others, so a cap cuts the names people need least. SCHEMA_NAME() is null
+        // when the login's default schema doesn't exist; then only dbo is first.
+        private const string SearchPathFirst = "CASE s.name WHEN SCHEMA_NAME() THEN 0 WHEN N'dbo' THEN 1 ELSE 2 END";
+
+        // The same objects as the tree lists. What the catalog hides from the login (no permission on it) is missing here too.
+        public async Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
+        {
+            // SCHEMA_NAME(): the login's default schema in this database, where SQL Server looks a name up before dbo.
+            // One row per column; a relation without columns still gives one row (null column), so it is listed. A graph
+            // table's own columns ($node_id_1A2B... and hidden ones) are left out: nobody writes those names.
+            // A type the login may not see (t) gives its base type (b), as in GetTableDefinition.
+            // CATALOG_DEFAULT: the collation names are compared in, the database's own unless it is a contained one.
+            var query = $@"
+SELECT SCHEMA_NAME();
+
+SELECT CAST(CASE WHEN N'a' = N'A' COLLATE CATALOG_DEFAULT THEN 0 ELSE 1 END AS bit);
+
+SELECT s.name
+FROM sys.schemas s
+WHERE {UserSchemas}
+ORDER BY s.name;
+
+SELECT TOP (@Columns) s.name AS [Schema], o.name AS Name, CASE o.type WHEN 'V' THEN 'view' ELSE 'table' END AS Kind,
+       c.name AS ColumnName, COALESCE(t.name, b.name) AS TypeName, ISNULL(t.is_user_defined, 0) AS IsUserDefinedType,
+       ISNULL(c.max_length, 0) AS MaxLength, ISNULL(c.precision, 0) AS Precision, ISNULL(c.scale, 0) AS Scale
+FROM sys.objects o
+JOIN sys.schemas s ON s.schema_id = o.schema_id
+LEFT JOIN sys.columns c ON c.object_id = o.object_id AND c.graph_type IS NULL
+LEFT JOIN sys.types t ON t.user_type_id = c.user_type_id
+LEFT JOIN sys.types b ON b.user_type_id = c.system_type_id AND t.name IS NULL
+WHERE o.type IN ('U', 'V') AND {UserObjects}
+ORDER BY {SearchPathFirst}, s.name, o.name, c.column_id;
+
+SELECT TOP (@Functions) s.name AS [Schema], o.name AS Name, CASE WHEN o.type IN ('P', 'PC') THEN 'procedure' WHEN o.type = 'SN' THEN 'synonym' ELSE 'function' END AS Kind
+FROM sys.objects o
+JOIN sys.schemas s ON s.schema_id = o.schema_id
+WHERE o.type IN ('P', 'PC', 'FN', 'IF', 'TF', 'FS', 'FT', 'SN') AND {UserObjects}
+ORDER BY {SearchPathFirst}, s.name, o.name;";
+
+            using var multi = await _connection.QueryMultipleAsync(SqlServerCommands.Command(
+                query, new { Columns = MaxCompletionColumns + 1, Functions = MaxCompletionFunctions + 1 }, ct));
+            var defaultSchema = await multi.ReadSingleAsync<string?>();
+            var caseSensitive = await multi.ReadSingleAsync<bool>();
+            var schemas = (await multi.ReadAsync<string>()).ToList();
+            var rows = (await multi.ReadAsync<CompletionRow>()).ToList();
+            var functions = (await multi.ReadAsync<CompletionFunction>()).ToList();
+
+            return new CompletionSchema
+            {
+                // Compared exactly: in a case-sensitive database, DBO and dbo are two schemas.
+                SearchPath = new[] { defaultSchema, "dbo" }.OfType<string>().Distinct().ToList(),
+                Schemas = schemas,
+                Relations = rows.Take(MaxCompletionColumns)
+                    .GroupBy(row => (row.Schema, row.Name, row.Kind))
+                    .Select(relation => new CompletionRelation
+                    {
+                        Schema = relation.Key.Schema,
+                        Name = relation.Key.Name,
+                        Kind = relation.Key.Kind,
+                        Columns = relation.Where(row => row.ColumnName is not null)
+                            .Select(row => new CompletionColumn { Name = row.ColumnName!, DataType = TypeText(row) })
+                            .ToList()
+                    })
+                    .ToList(),
+                Functions = functions.Take(MaxCompletionFunctions).ToList(),
+                CaseSensitive = caseSensitive,
+                Truncated = rows.Count > MaxCompletionColumns || functions.Count > MaxCompletionFunctions
+            };
+        }
+
+        // Built-in types as the table's create script writes them, with their length; a type the user made by its name alone,
+        // as the tree shows it. A CLR type the login may not see has no base type.
+        private static string TypeText(CompletionRow row)
+            => row.TypeName is null ? "unknown type"
+                : row.IsUserDefinedType ? row.TypeName
+                : SqlServerTableScript.TypeText(new SqlServerColumnInfo
+                {
+                    TypeName = row.TypeName, MaxLength = row.MaxLength, Precision = row.Precision, Scale = row.Scale
+                });
+
+        private sealed class CompletionRow
+        {
+            public string Schema { get; init; } = "";
+            public string Name { get; init; } = "";
+            public string Kind { get; init; } = "";
+            public string? ColumnName { get; init; }
+            public string? TypeName { get; init; }
+            public bool IsUserDefinedType { get; init; }
+            public short MaxLength { get; init; }
+            public byte Precision { get; init; }
+            public byte Scale { get; init; }
+        }
+
+        // The schemas (s) that aren't built in: without sys, INFORMATION_SCHEMA, guest, and the db_* role schemas, ids
+        // 16384-16393; by id, so a user's own schema called db_something stays.
+        private const string UserSchemas = "s.name NOT IN (N'sys', N'INFORMATION_SCHEMA', N'guest') AND s.schema_id NOT BETWEEN 16384 AND 16393";
+
+        // The user's own objects (o) in those schemas (s). Left out: the objects SQL Server ships itself (is_ms_shipped: msdb's
+        // hundreds of tables and procedures, master's spt_ tables), and temporary tables (#name, ##name, which tempdb lists).
+        private const string UserObjects = "o.is_ms_shipped = 0 AND o.name NOT LIKE N'#%' AND " + UserSchemas;
+
+        // What the tree lists of some object types, sorted by schema and name.
         // withProcedureType: the procedure and function lists carry DbProcedure.ProcedureType, sent as @ProcedureType.
         private static string ObjectsQuery(string types, bool withProcedureType = false) => $@"
 SELECT s.name AS DatabaseSchema, o.name AS Name{(withProcedureType ? ", @ProcedureType AS ProcedureType" : "")}
 FROM sys.objects o
 JOIN sys.schemas s ON s.schema_id = o.schema_id
-WHERE o.type IN ({types})
-  AND o.is_ms_shipped = 0
-  AND o.name NOT LIKE N'#%'
-  AND s.name NOT IN (N'sys', N'INFORMATION_SCHEMA', N'guest')
-  AND s.schema_id NOT BETWEEN 16384 AND 16393
+WHERE o.type IN ({types}) AND {UserObjects}
 ORDER BY s.name, o.name;";
     }
 }

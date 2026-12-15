@@ -88,10 +88,10 @@ Decisions 1–8 and 8a are the owner's (2026-12-14; 8a was added after the 2.8b 
 13. **The UI knows the dialect from the connection's `serverType`.** It looks it up by `connectionId` (`findConnection(...).connectedResult.serverType`), because the tree, the workspace views and the editor target carry only the connection id. A query tab switched to another server (1.2d) follows its new server's dialect.
     - One small module, `sqlDialect.ts`, holds per server type the following. Each value joins it with the first caller that needs it; a server type gets its own values in the step that uses them, and until then PostgreSQL's (what the app did before it knew a second type).
       - default port (5432, 1433), default schema (`public`, `dbo`) and the editor language: in 2.8a, with PostgreSQL's values; SQL Server's port in 2.8b, editor language in 2.8d, schema in 2.8f;
-      - identifier quoting and the reserved words: 2.8g;
       - name length limit (63, 128) and the system schemas a copy target leaves out: 2.8l, and for the import 2.8m;
       - the import type labels: 2.8m.
     - Everything else asks it, and nothing compares `serverType` by hand.
+    - Identifier quoting and the reserved words are not in it: only completion quotes names in the UI, and completion is registered per editor language, so each language's completion has its own (2.8g).
 14. **Error describers: one per provider, chosen by the exception.**
     - Each provider registers its own describer.
     - The single `IDatabaseErrorDescriber` the app resolves asks each provider's describer in turn, and the first that recognises the exception's type answers.
@@ -233,16 +233,27 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 - **The completion schema** works as for PostgreSQL:
   - `searchPath` is the login's default schema, then `dbo`;
   - built-in schemas are left out;
-  - the same caps apply.
-- **There is no T-SQL parser in the editor library**, so for SQL Server tabs the cursor context comes from a small reader of the words before the cursor:
-  - after `FROM`, `JOIN`, `UPDATE`, `INTO`, `APPLY`: tables and views;
-  - after `name.`: the columns of an alias or table, or a schema's objects;
-  - elsewhere: the statement's tables' columns, then functions and keywords.
-  - It also understands three-part names (`db.schema.table`) far enough to complete the last part.
+  - the same caps apply; the search path's schemas come first, so a cap cuts the others;
+  - types have their length, as in the create script; a type the user made has its name alone, as in the tree;
+  - `functions` has the synonyms too, and `caseSensitive` says whether names that differ only in case are two names.
+- **There is no T-SQL parser in the editor library**, so for SQL Server tabs the cursor context comes from a small reader of the words around the cursor. Statements end at `;`, at a `GO` line, and where a word starts the next one:
+  - after `FROM`, `JOIN`, `APPLY`, `USING`: tables, views and functions; after `UPDATE`, `INTO`, `MERGE` and the like: tables and views. In all these places, and after `EXEC`, synonyms too. With them the names the script makes itself: CTEs, temporary tables, table variables, and the aliases after `UPDATE` and `DELETE`;
+  - after `EXEC`, also after `EXEC @result =`: procedures;
+  - after `name.`: where an object is named (after `FROM`, `JOIN`, `EXEC`, `DROP TABLE` and the like) a schema's objects; elsewhere the columns of an alias or table, or a schema's objects; after `inserted.` and `deleted.`, the changed table's columns;
+  - in an `INSERT`'s column list: the target's columns only; in its `SELECT`, only the query's own tables;
+  - after a finished name or value: only the words that continue or follow the statement, from two typed letters on, because an alias may be typed there. An alias that begins such a word still gets it on Enter (`ord` gives `order`);
+  - elsewhere: the statement's tables' columns, then functions, variables and keywords;
+  - nothing in comments, strings and numbers, and where a new name is typed (`CREATE TABLE`, `ALTER TABLE … ADD`, `AS`, `DECLARE`).
+  - It also understands three-part names (`db.schema.table`) far enough to complete the last part, when `db` is the connected database. Another database's names aren't known. After `USE other` the connected database's names are still offered.
+  - It doesn't know: the columns of CTEs, derived tables, temporary tables and table variables; which tables belong to which subquery (all of the statement's count, as for PostgreSQL); procedure parameters; what follows `ON` in `GRANT`, `DROP INDEX`, `CREATE INDEX` and `CREATE TRIGGER`; an XML column after `CROSS APPLY t.`; what a synonym stands for, so it has no columns; built-in functions.
+- Monaco's own suggestions (the words of the open tabs) are off for T-SQL. Enter after a word typed exactly as the list has it makes a line break, so `BEGIN`, `END` and `GO` can be typed on.
 - **Quoting:**
   - A name is inserted bare when it is a regular T-SQL identifier and not a reserved word. Case doesn't matter in T-SQL, so `Customers` stays bare.
   - Otherwise it gets `[ ]`.
-  - Names are matched case-insensitively.
+  - Whether `Film` and `film` are the same name is for the database to say (its collation). What is typed finds names in any case in both.
+  - A function is inserted with its schema: T-SQL calls a scalar function only that way.
+- **Order:** columns, tables, views and synonyms, schemas, functions and variables, then keywords; but a name or keyword typed in full comes first, so Enter never takes a longer one. For that the list is made again at every letter.
+- **One name in several schemas:** of the objects with the same name, the one that the plain name means is listed first, so Enter takes it; the others are inserted with their schema, `dbo` too when the login's default schema hides its object. An object typed in full is listed even if its kind doesn't fit (a procedure after `DROP TABLE`), so Enter doesn't take another schema's table instead.
 - `sp_rename` also drops the cached schema.
 
 ### ER diagram (2.8h)
@@ -369,6 +380,7 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 
 - **The prompts name the connection's database type:** "The database is Microsoft SQL Server; write T-SQL" or the PostgreSQL text as today. The Fix prompt says "the SQL Server error".
 - The answer parser already takes any language word after the opening fence (` ```tsql `).
+- **The schema text** starts with `default schemas: sales, dbo` for SQL Server, in place of PostgreSQL's `search_path: …` (2.8g). The rest is the same: tables, views, columns and types, never rows.
 - **SQL Server's assistant answers from 2.8g.** The assistant reads the completion schema, so SQL Server declares `Assistant` together with `Autocomplete` (decision 12); until then Ask AI and Suggest a fix are hidden for its tabs.
 
 ### Sample database and Compose (2.8e)
