@@ -89,7 +89,7 @@ Decisions 1–8 and 8a are the owner's (2026-12-14; 8a was added after the 2.8b 
     - One small module, `sqlDialect.ts`, holds per server type the following. Each value joins it with the first caller that needs it; a server type gets its own values in the step that uses them, and until then PostgreSQL's (what the app did before it knew a second type).
       - default port (5432, 1433), default schema (`public`, `dbo`) and the editor language: in 2.8a, with PostgreSQL's values; SQL Server's port in 2.8b, editor language in 2.8d, schema in 2.8f;
       - whether the edit dialog keeps a value's kind of line breaks: 2.8k, first for SQL Server only, and for both servers since the fixes after it;
-      - name length limit (63, 128) and the system schemas a copy target leaves out: 2.8l, and for the import 2.8m;
+      - name length limit (63, 128): 2.8l, and for the import 2.8m. (The system schemas a copy target leaves out, also planned here, need no value: SQL Server's completion schema has none.)
       - the import type labels: 2.8m.
     - Everything else asks it, and nothing compares `serverType` by hand.
     - Identifier quoting and the reserved words are not in it: only completion quotes names in the UI, and completion is registered per editor language, so each language's completion has its own (2.8g).
@@ -340,21 +340,24 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 - **SQL Server to SQL Server**, between any two databases on connected SQL Servers.
 - **The target list shows only servers of the source's type that declare `CopyTable`**, for PostgreSQL sources too (built in 2.8a). Copying across types stays its own roadmap item, and the API keeps answering with "Copying between different database types is not supported yet."
 - **Reading the source:**
-  - When the source database allows snapshot isolation, the catalog and the rows are read in one `SNAPSHOT` transaction, so the copy is a consistent picture.
-  - Otherwise the rows are read with one `SELECT`. Rows that change during the copy may or may not be included, and the docs say so. Locking the whole source table to avoid that would block its users.
+  - The rows are read with one `SELECT`, at `SNAPSHOT` when the source database allows that, so the copy is a consistent picture. (Corrected in 2.8l: a `SNAPSHOT` transaction around the catalog and the rows was planned, but SQL Server's catalog has no snapshots. Both definitions are read again after the rows instead.)
+  - Otherwise rows that change during the copy may be missing, doubled or half old, and the result says so. Locking the whole source table to avoid that would block its users.
 - **Create:**
   - Columns with their type, `NOT NULL`, collation, defaults (unnamed, so they can't collide with the source's names, which are unique per schema), identity (seed and increment) and computed columns.
   - Computed and `rowversion` columns are created but not copied.
   - The primary key is added after the rows, unnamed for the same reason.
-- **Append:** columns are matched by name, ignoring case as SQL Server does. Computed and `rowversion` target columns are never written.
+- **Append:** columns are matched by name: the same one, or else the only one that differs in case. Where that one is computed, `rowversion` or a period column, SQL Server fills it. A column that couldn't hold every value of its source column unchanged refuses the copy. Computed and `rowversion` target columns are never written.
 - **Rows** go with `SqlBulkCopy`, streamed from the source reader into the target, inside the target's transaction.
   - It keeps identity values (`KeepIdentity`) and NULLs (`KeepNulls`).
   - It checks constraints and fires triggers (`CheckConstraints`, `FireTriggers`), as PostgreSQL's `COPY` does.
   - SQL Server moves the identity's current value past the copied values by itself.
-  - Progress, Stop and "nothing is written unless everything is" work as for PostgreSQL.
+  - Before the commit the rows sent, arrived and inserted are counted and must agree. SqlBulkCopy changes some values without an error; those are refused (listed in [api.md](../api.md#copying-a-sql-server-table)).
+  - Progress, Stop and "nothing is written unless everything is" work as for PostgreSQL. Where that can't be promised (a trigger committed, the connection was lost during the commit, a stopped copy's trigger hadn't ended after 30 more seconds), the outcome is `Failed` with the code `OutcomeUnknown`.
+  - `notes` in the outcome say what a new table lacks.
 - **Limits:**
   - Names are at most 128 characters.
   - `TableCopyLimits.NameMaxLength` becomes 128, the larger of the two. Each provider checks its own limit (PostgreSQL's 63 bytes stays in its provider).
+  - The request is checked against the target server type's limit (`TableCopyLimits.NameMaxLengthOf`), so PostgreSQL's 63 is still a `400`.
   - The UI uses the dialect's limit.
 
 ### Import CSV (2.8m)
@@ -423,7 +426,8 @@ All of these are additive for existing clients, except the meaning of `resultSet
 | `POST serverActivity/terminate` | The body gains `sessionKey` (at most 50 characters): required for SQL Server, ignored for PostgreSQL. | 2.8j |
 | `POST tableData/rows` | The result gains `readOnlyReason` (`null` on PostgreSQL); `readOnly` can also be `Hidden` or `Unsupported`. | 2.8k |
 | `POST tableData/apply` | The result gains `mayBeSaved` (on PostgreSQL `true` only when the connection is lost during the commit, since the fixes after 2.8k). | 2.8k |
-| `TableCopyLimits.NameMaxLength` | 63 → 128; providers check their own limit. | 2.8l |
+| `TableCopyLimits.NameMaxLength` | 63 → 128; `NameMaxLengthOf` gives the target server type's (63, 128); providers check their own limit. `IDatabaseConnector` gains `ServerTypeOf`. | 2.8l |
+| `TableCopyFinished` | Gains `notes` (empty on PostgreSQL) and the `errorCode` `OutcomeUnknown`. | 2.8l |
 | `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. | 2.8m |
 | Assistant prompts | By server type. | 2.8a |
 

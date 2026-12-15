@@ -1,6 +1,7 @@
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.TableCopy;
+using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Workbench.Application.Queries;
 using MDBNavigator.Workbench.Application.TableCopy.StartTableCopy;
 using Microsoft.Extensions.Logging;
@@ -13,6 +14,9 @@ namespace MDBNavigator.Workbench.Application.TableCopy
     // ends with exactly one TableCopyFinished message. Mirrors QueryExecution.
     public class TableCopyExecution
     {
+        // TableCopyFinishedDto.ErrorCode: "nothing was written" can't be said.
+        private const string OutcomeUnknown = "OutcomeUnknown";
+
         private readonly IDatabaseConnector _connector;
         private readonly ITableCopyNotifier _notifier;
         private readonly ICommandExecutionRegistry _registry;
@@ -43,6 +47,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy
             long rows = 0;
             long? estimatedRows = null;
             IReadOnlyList<string> skipped = [];
+            IReadOnlyList<string> notes = [];
             var lastProgressMs = long.MinValue;
 
             try
@@ -86,6 +91,15 @@ namespace MDBNavigator.Workbench.Application.TableCopy
 
                 rows = result.RowsCopied;
                 skipped = result.SkippedColumns;
+                notes = result.Notes;
+            }
+            catch (ChangesKeptException ex)
+            {
+                // Before Cancelled, which tells the user that nothing was written.
+                _logger.LogWarning("Table copy {CopyId} failed, and what it wrote may have stayed: {Error}", command.CopyId, LoggedError.Summary(ex));
+                status = CommandExecutionStatus.Failed;
+                error = ex.Message;
+                errorCode = OutcomeUnknown;
             }
             catch (Exception) when (token.IsCancellationRequested)
             {
@@ -99,9 +113,8 @@ namespace MDBNavigator.Workbench.Application.TableCopy
             {
                 // A mistake in the request (no such table, no common column), a database that refused (a type that is
                 // missing, a value that doesn't fit, rights), a connection that is gone, a host the guard now refuses or
-                // a feature the server type doesn't have (the UI doesn't offer it): expected, not a server fault. Only the
-                // message is logged, never row values or the database's detail.
-                _logger.LogWarning("Table copy {CopyId} failed: {Message}", command.CopyId, ex.Message);
+                // a feature the server type doesn't have (the UI doesn't offer it): expected, not a server fault.
+                _logger.LogWarning("Table copy {CopyId} failed: {Error}", command.CopyId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
                 error = _errorDescriber?.Describe(ex) ?? ex.Message;
                 // The browser says so, instead of only showing the message.
@@ -112,7 +125,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Table copy {CopyId} failed unexpectedly", command.CopyId);
+                _logger.LogError("Table copy {CopyId} failed unexpectedly: {Error}", command.CopyId, LoggedError.Details(ex));
                 status = CommandExecutionStatus.Failed;
                 error = ex.Message;
             }
@@ -129,6 +142,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy
                 RowsCopied = rows,
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
                 SkippedColumns = status == CommandExecutionStatus.Completed ? skipped : [],
+                Notes = notes,
                 Error = error,
                 ErrorCode = errorCode
             }, command.SessionId);

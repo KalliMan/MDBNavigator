@@ -131,7 +131,9 @@ On MS SQL Server the same rules hold, with these differences. A text goes to the
 
 ## Copying tables
 
-Copy Table runs as the two connections' own database users: the source user must be able to read the table, the target user to create it or insert into it. Rows go from one server to the other through the API with PostgreSQL's `COPY`, as text, and are not stored or logged. Table and column names come from the catalogs and are quoted; types and default expressions are copied as the source's catalog writes them, so the target database decides whether it accepts them. On the target everything runs in one transaction, so a failed or stopped copy writes nothing. A copy counts against the per-user limit of running queries. In the public demo it is off (the endpoints answer 403 to a guest): the demo's database user can't write anyway.
+Copy Table runs as the two connections' own database users: the source user must be able to read the table, the target user to create it or insert into it. Rows go from one server to the other through the API (PostgreSQL's `COPY`, SQL Server's bulk insert) and are not stored or logged. Table and column names come from the catalogs and are quoted; types and default expressions are copied as the source's catalog writes them, so the target database decides whether it accepts them. On the target everything runs in one transaction, so a failed or stopped copy writes nothing. When the connection is lost during the commit, nobody can tell, and the copy says that it isn't known. A copy counts against the per-user limit of running queries. In the public demo it is off (the endpoints answer 403 to a guest): the demo's database user can't write anyway.
+
+On MS SQL Server, values that the source login sees only masked are never copied, nor computed columns of a table that has such values, because the target would hold made-up ones. If the table has a row-level security policy, only the rows that login may see are copied, and the result says so. A trigger of the target table, or of the target database when a table is made, can commit the copy's transaction: a marker row in the same transaction shows that, as for edited rows, and the copy then says that its rows stayed, or, when the server can no longer be asked, that it isn't known. A server-wide trigger, or one the login may not see, isn't looked for. The source gets only `SELECT`s, and no isolation level or transaction stays on a pooled connection.
 
 ## Importing CSV files
 
@@ -146,6 +148,10 @@ The assistant in the query bar (Write SQL, Explain, Fix) is off unless `Assistan
 - **Answers are never run.** They only go into the editor, where the user reads them first. Text in a table name that tries to steer the model can at worst produce SQL the user sees before anything happens.
 - **Limits:** per minute (`RateLimiting:AssistantRequestsPerMinute`, per user), and per UTC day for the whole server, per user and per guest session (`Assistant:RequestsPerDay`, `RequestsPerUserPerDay`, `GuestRequestsPerDay`), counted in memory, so a restart starts them again. They exist because the free services have daily allowances of their own; the server-wide limit is set below them, so users see this message rather than a provider's error. A request no service answered doesn't count. A refused assistant request is not a demo violation: it is no attack on the database.
 - **The demo:** guests may use it, with the smaller guest allowance. The demo terms (`DemoTerms.Version`) say what is sent.
+
+## Logs
+
+No row value goes into the app's log. The messages of a database can name one ("The duplicate key value is (…)", "invalid input syntax for type integer: …"), and so can .NET's own. So of a failed query, copy or request the log has only the kind of error, the server's error number or SQLSTATE (for a network error its code, such as `ConnectionRefused`, `HostNotFound` or `TimedOut`, never its message), and for an error nobody expected the place in the code; the app's own messages are logged as they are. The user still gets the full message in the browser.
 
 ## Public demo
 

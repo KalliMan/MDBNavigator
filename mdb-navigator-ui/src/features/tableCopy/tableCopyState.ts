@@ -64,6 +64,21 @@ export function copyReducer(phase: CopyPhase, event: CopyEvent): CopyPhase {
   }
 }
 
+// What the dialog says about a copy that failed.
+export function failureText(result: TableCopyFinished): string {
+  if (result.errorCode === 'NotConnected') {
+    return 'A server is no longer connected. Nothing was written.';
+  }
+  const error = sentence(result.error ?? 'Unknown error');
+  // Then "nothing was written" may be wrong, and the error says what to look at.
+  return result.errorCode === 'OutcomeUnknown' ? error : `The copy failed: ${error} Nothing was written.`;
+}
+
+// A database's own text ends without a full stop at times.
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 // "12,345 rows", or "12,345 of about 1,000,000 rows" with an estimate. en-US grouping, like the rest of the app's counts.
 export function progressText(rowsCopied: number, estimatedRows: number | null): string {
   const rows = rowsCopied.toLocaleString('en-US');

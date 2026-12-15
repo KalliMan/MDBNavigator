@@ -52,19 +52,20 @@ export function tablesIn(relations: CompletionRelation[], schema: string): strin
     .sort((a, b) => a.localeCompare(b));
 }
 
-// The name offered for the copy, cut to PostgreSQL's identifier limit.
-export function defaultCopyName(table: string): string {
-  return `${table}_copy`.slice(0, TABLE_NAME_MAX_LENGTH);
+// The name offered for the copy, cut to the server type's limit.
+export function defaultCopyName(table: string, maxLength = TABLE_NAME_MAX_LENGTH): string {
+  return `${table}_copy`.slice(0, maxLength);
 }
 
-// The table name the form will copy into, for the mode picked. Edge spaces are dropped: they are nearly always a slip.
+// The table name the form will copy into, for the mode picked. Edge spaces of a typed name are dropped: they are nearly
+// always a slip. A picked table's name stays as it is: " film" is another table than "film".
 export function targetTableName(form: CopyForm): string {
-  return (form.mode === 'Create' ? form.newTable : form.existingTable).trim();
+  return form.mode === 'Create' ? form.newTable.trim() : form.existingTable;
 }
 
 // Why Copy is disabled, or null when it can start. existingTables: the tables of the picked schema, null while unknown
 // (the server checks again when the copy starts).
-export function cannotStartReason(form: CopyForm, source: TableRef, existingTables: string[] | null): string | null {
+export function cannotStartReason(form: CopyForm, source: TableRef, existingTables: string[] | null, maxLength = TABLE_NAME_MAX_LENGTH): string | null {
   if (!form.connectionId || !form.databaseName) {
     return 'Pick a database.';
   }
@@ -76,8 +77,8 @@ export function cannotStartReason(form: CopyForm, source: TableRef, existingTabl
     if (table === '') {
       return 'Enter a table name.';
     }
-    if (table.length > TABLE_NAME_MAX_LENGTH) {
-      return `The table name can be at most ${TABLE_NAME_MAX_LENGTH} characters.`;
+    if (table.length > maxLength) {
+      return `The table name can be at most ${maxLength} characters.`;
     }
   } else if (table === '') {
     return 'Pick a table.';

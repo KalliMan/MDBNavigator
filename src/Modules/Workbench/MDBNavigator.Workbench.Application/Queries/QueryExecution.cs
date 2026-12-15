@@ -2,6 +2,7 @@ using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
 using MDBNavigator.SharedKernel;
+using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.SharedKernel.Violations;
 using MDBNavigator.Workbench.Application.Queries.RunQuery;
 using Microsoft.Extensions.Logging;
@@ -167,7 +168,7 @@ namespace MDBNavigator.Workbench.Application.Queries
             {
                 // Explain Analyze may have left changes behind. Before the next catch, which would only say "Cancelled": the
                 // user must learn it also after Stop or the time limit.
-                _logger.LogWarning("Query execution {ExecutionId} may have kept changes: {Message}", command.ExecutionId, ex.Message);
+                _logger.LogWarning("Query execution {ExecutionId} may have kept changes: {Error}", command.ExecutionId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
                 string? reason;
                 if (StoppedByLimit())
@@ -216,7 +217,7 @@ namespace MDBNavigator.Workbench.Application.Queries
                 // host the connection guard now refuses (its name resolves elsewhere), or a script that can't be
                 // explained as asked (InvalidScriptException; its message is for the user), or a feature the server type
                 // doesn't have (FeatureNotAvailableException; the UI doesn't offer it) is expected, not a server fault.
-                _logger.LogWarning("Query execution {ExecutionId} failed: {Message}", command.ExecutionId, ex.Message);
+                _logger.LogWarning("Query execution {ExecutionId} failed: {Error}", command.ExecutionId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
                 // The provider's describer adds the server's detail/hint (e.g. which objects block a DROP).
                 error = AtStatement(_errorDescriber?.Describe(ex) ?? ex.Message, current);
@@ -234,7 +235,7 @@ namespace MDBNavigator.Workbench.Application.Queries
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Query execution {ExecutionId} failed unexpectedly", command.ExecutionId);
+                _logger.LogError("Query execution {ExecutionId} failed unexpectedly: {Error}", command.ExecutionId, LoggedError.Details(ex));
                 status = CommandExecutionStatus.Failed;
                 error = AtStatement(ex.Message, current);
             }

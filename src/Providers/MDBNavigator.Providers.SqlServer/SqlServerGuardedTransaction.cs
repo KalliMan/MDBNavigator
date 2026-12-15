@@ -8,7 +8,8 @@ namespace MDBNavigator.Providers.SqlServer
     internal sealed record SqlServerStatementResult(int Rows, bool Intact);
 
     // One transaction for changes to a user's tables, which can have triggers. A trigger can end the transaction it runs in,
-    // and no option of SQL Server prevents it. So, as for Explain Analyze (SqlServerQueryRunner.BeginAnalyze):
+    // and no option of SQL Server prevents it. So, as for Explain Analyze (SqlServerQueryRunner.BeginAnalyze) and a table copy
+    // (SqlServerTableCopier, whose bulk insert is no statement to wrap):
     // - Each statement runs inside many BEGINs. A COMMIT only takes one off the count, so a trigger's COMMIT saves nothing
     //   by itself.
     // - The marker: a row written inside the transaction, into a temporary table made before it. (A table made inside it

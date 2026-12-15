@@ -109,17 +109,19 @@ WHERE s.name = @Schema AND o.name = @Name AND o.type IN ({RoutineTypes});", new 
         }
 
         public async Task<string> GetCreateTableScript(string schema, string table, CancellationToken ct = default)
-            => SqlServerTableScript.Create(await ReadTable(schema, table, ct));
+            => SqlServerTableScript.Create(await ReadTableAsync(_connection, schema, table, ct));
 
         public async Task<string> GetInsertTableScript(string schema, string table, CancellationToken ct = default)
-            => SqlServerTableScript.Insert(await ReadTable(schema, table, ct));
+            => SqlServerTableScript.Insert(await ReadTableAsync(_connection, schema, table, ct));
 
         private static string QualifiedInput(string schema, string name)
             => $"{QuoteInput(schema, nameof(schema))}.{QuoteInput(name, nameof(name))}";
 
-        private async Task<SqlServerTableParts> ReadTable(string schema, string table, CancellationToken ct)
+        // Also for SqlServerTableCopier, which reads in its transactions.
+        internal static async Task<SqlServerTableParts> ReadTableAsync(SqlConnection connection, string schema, string table, CancellationToken ct,
+            SqlTransaction? transaction = null, int? timeout = null)
         {
-            using var multi = await _connection.QueryMultipleAsync(SqlServerCommands.Command(TableSql, new { Schema = schema, Table = table }, ct));
+            using var multi = await connection.QueryMultipleAsync(SqlServerCommands.Command(TableSql, new { Schema = schema, Table = table }, ct, transaction, timeout));
             return new SqlServerTableParts
             {
                 Table = await multi.ReadSingleOrDefaultAsync<SqlServerTableInfo>()
@@ -130,7 +132,8 @@ WHERE s.name = @Schema AND o.name = @Name AND o.type IN ({RoutineTypes});", new 
                 Checks = (await multi.ReadAsync<SqlServerCheckInfo>()).AsList(),
                 ForeignKeys = (await multi.ReadAsync<SqlServerForeignKeyInfo>()).AsList(),
                 ForeignKeyColumns = (await multi.ReadAsync<SqlServerForeignKeyColumnInfo>()).AsList(),
-                LeftOut = (await multi.ReadAsync<SqlServerLeftOutInfo>()).AsList()
+                LeftOut = (await multi.ReadAsync<SqlServerLeftOutInfo>()).AsList(),
+                InsertTriggers = (await multi.ReadAsync<SqlServerInsertTriggerInfo>()).AsList()
             };
         }
 
@@ -300,7 +303,10 @@ ORDER BY x.Place, x.Name;";
 DECLARE @id int = (SELECT t.object_id FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = @Schema AND t.name = @Table);
 
 SELECT s.name AS [Schema], t.name AS Name, t.is_node AS IsNode, t.is_edge AS IsEdge,
-       CAST(CASE WHEN HAS_PERMS_BY_NAME(QUOTENAME(s.name) + N'.' + QUOTENAME(t.name), 'OBJECT', 'VIEW DEFINITION') = 0 THEN 1 ELSE 0 END AS bit) AS IsDefinitionHidden
+       CAST(CASE WHEN HAS_PERMS_BY_NAME(QUOTENAME(s.name) + N'.' + QUOTENAME(t.name), 'OBJECT', 'VIEW DEFINITION') = 0 THEN 1 ELSE 0 END AS bit) AS IsDefinitionHidden,
+       t.is_memory_optimized AS IsMemoryOptimized,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.security_predicates pr JOIN sys.security_policies pol ON pol.object_id = pr.object_id
+                              WHERE pr.target_object_id = t.object_id AND pr.predicate_type = 0 AND pol.is_enabled = 1) THEN 1 ELSE 0 END AS bit) AS HasRowFilter
 FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id
 WHERE t.object_id = @id;
 
@@ -319,7 +325,11 @@ SELECT c.name AS Name, COALESCE(t.name, b.name, N'') AS TypeName, ISNULL(ts.name
        CONVERT(nvarchar(40), idc.increment_value) AS IdentityIncrement, ISNULL(idc.is_not_for_replication, 0) AS IsIdentityNotForReplication,
        c.is_computed AS IsComputed, cc.definition AS ComputedDefinition, ISNULL(cc.is_persisted, 0) AS IsPersisted,
        CAST(CASE WHEN dc.object_id IS NULL THEN 0 ELSE 1 END AS bit) AS HasDefault, dc.name AS DefaultName,
-       ISNULL(dc.is_system_named, 0) AS IsDefaultSystemNamed, dc.definition AS DefaultDefinition
+       ISNULL(dc.is_system_named, 0) AS IsDefaultSystemNamed, dc.definition AS DefaultDefinition,
+       CASE WHEN t.is_user_defined = 0 AND t.name <> N'sysname' THEN t.name ELSE TYPE_NAME(c.system_type_id) END AS BaseTypeName,
+       c.collation_name AS ColumnCollation, CAST(COLLATIONPROPERTY(c.collation_name, 'CodePage') AS int) AS CodePage,
+       c.is_ansi_padded AS IsAnsiPadded, CAST(CASE WHEN c.encryption_type IS NULL THEN 0 ELSE 1 END AS bit) AS IsEncrypted, c.is_masked AS IsMasked,
+       {SqlServerMasking.IsMaskedForLogin} AS IsMaskedForLogin
 FROM sys.columns c
 LEFT JOIN sys.types t ON t.user_type_id = c.user_type_id
 LEFT JOIN sys.types b ON b.user_type_id = c.system_type_id AND t.name IS NULL
@@ -355,6 +365,11 @@ JOIN sys.columns pc ON pc.object_id = fc.parent_object_id AND pc.column_id = fc.
 LEFT JOIN sys.columns rc ON rc.object_id = fc.referenced_object_id AND rc.column_id = fc.referenced_column_id
 WHERE fc.parent_object_id = @id
 ORDER BY fc.constraint_object_id, fc.constraint_column_id;
-{LeftOutSql}";
+{LeftOutSql}
+
+SELECT tr.name AS Name, tr.is_instead_of_trigger AS IsInsteadOf
+FROM sys.triggers tr
+WHERE tr.parent_id = @id AND tr.is_disabled = 0 AND EXISTS (SELECT 1 FROM sys.trigger_events e WHERE e.object_id = tr.object_id AND e.type = 1)
+ORDER BY tr.name;";
     }
 }

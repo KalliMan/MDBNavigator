@@ -47,12 +47,12 @@ namespace MDBNavigator.API.Middleware
                 // A provider being down is no bug of ours: a warning, like the 4xx answers.
                 if (statusCode >= 500 && ex is not AssistantUnavailableException)
                 {
-                    _logger.LogError(ex, "Unhandled exception for {Method} {Path}", context.Request.Method, context.Request.Path);
+                    _logger.LogError("Unhandled exception for {Method} {Path}: {Error}", context.Request.Method, context.Request.Path, LoggedError.Details(ex));
                 }
                 else
                 {
-                    _logger.LogWarning("Request {Method} {Path} failed with {StatusCode}: {Message}",
-                        context.Request.Method, context.Request.Path, statusCode, ex.Message);
+                    _logger.LogWarning("Request {Method} {Path} failed with {StatusCode}: {Error}",
+                        context.Request.Method, context.Request.Path, statusCode, LoggedError.Summary(ex));
                 }
 
                 // Part of the response is already sent: it can't be replaced by an error body.

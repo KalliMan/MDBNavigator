@@ -11,6 +11,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MDBNavigator.Providers.SqlServer.Tests" />
+    <!-- SqlServerTableCopier.TriggerPatience, which a test shortens. -->
+    <InternalsVisibleTo Include="MDBNavigator.API.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\MDBNavigator.Providers.Abstractions\MDBNavigator.Providers.Abstractions.csproj" />

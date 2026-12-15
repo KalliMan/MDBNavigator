@@ -1,3 +1,5 @@
+using MDBNavigator.Providers.Abstractions;
+
 namespace MDBNavigator.Workbench.Application.TableCopy
 {
     public static class TableCopyLimits
@@ -6,9 +8,13 @@ namespace MDBNavigator.Workbench.Application.TableCopy
         // a long copy never takes a query worker.
         public const int MaxConcurrentCopies = 2;
 
-        // PostgreSQL's identifier limit (63 bytes; the provider checks bytes). Keep in sync with
+        // The longest name any server type takes, for a target whose type isn't known. Keep in sync with
         // mdb-navigator-ui/src/models/tableCopy/tableCopyLimits.ts.
-        public const int NameMaxLength = 63;
+        public const int NameMaxLength = 128;
+
+        // PostgreSQL's identifier limit is 63 bytes (the provider checks bytes), SQL Server's 128 characters. The UI has the
+        // same two numbers in sqlDialect.ts.
+        public static int NameMaxLengthOf(ServerType? serverType) => serverType == ServerType.PostgreSQL ? 63 : NameMaxLength;
 
         // Shortest time between two TableCopyProgress messages of one copy.
         public const int ProgressIntervalMs = 500;

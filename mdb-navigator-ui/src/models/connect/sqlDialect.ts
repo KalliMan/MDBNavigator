@@ -2,7 +2,7 @@ import { ServerType } from '../../types/serverTypeOptions';
 
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
-// Later steps of 2.8 add the name length limit (2.8l, 2.8m) and the import type labels (2.8m), with their callers. How names
+// Later steps of 2.8 add the import type labels (2.8m), with their callers. How names
 // are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
 // for pgsql, completion/tsqlWords.ts for sql).
 export interface SqlDialect {
@@ -12,6 +12,8 @@ export interface SqlDialect {
   defaultSchema: string;
   // The query editor's Monaco language.
   editorLanguage: string;
+  // The longest table name, where it isn't PostgreSQL's 63 (models/tableCopy/tableCopyLimits.ts).
+  tableNameMaxLength?: number;
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
   slowRollback?: true;
@@ -33,6 +35,7 @@ const MSSQLSERVER: SqlDialect = {
   // Monaco's own basic SQL language, whose keywords are T-SQL's (GO, PRINT, RAISERROR, ...): monaco-sql-languages has no
   // T-SQL mode. monacoSetup.ts imports it and adds our completion (completion/tsqlCompletionProvider.ts).
   editorLanguage: 'sql',
+  tableNameMaxLength: 128,
   slowRollback: true,
 };
 

@@ -35,7 +35,7 @@ export interface TableCopyProgress {
   elapsedMs: number;
 }
 
-// Exactly once, last. On Failed and Cancelled nothing was written to the target.
+// Exactly once, last. On Failed and Cancelled nothing was written to the target, except with errorCode 'OutcomeUnknown'.
 export interface TableCopyFinished {
   copyId: string;
   status: 'Completed' | 'Failed' | 'Cancelled';
@@ -43,7 +43,10 @@ export interface TableCopyFinished {
   elapsedMs: number;
   // Append mode, Completed only: source columns the target has no column of that name for.
   skippedColumns: string[];
+  // Completed only: sentences about what is different in the target, or not sure. Empty for PostgreSQL.
+  notes?: string[];
   error: string | null;
-  // 'NotConnected' when a server no longer has the connection; otherwise null.
+  // 'NotConnected' when a server no longer has the connection; 'OutcomeUnknown' when the copy failed but rows may have
+  // stayed in the target (error says what to look at); otherwise null.
   errorCode: string | null;
 }

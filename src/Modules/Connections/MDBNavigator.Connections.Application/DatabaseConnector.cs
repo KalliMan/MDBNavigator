@@ -30,6 +30,9 @@ namespace MDBNavigator.Connections.Application
             return OpenAsync(settings, databaseName, ct);
         }
 
+        public ServerType? ServerTypeOf(string sessionId, string connectionId)
+            => _cache.TryGet(sessionId, connectionId, out var settings) ? settings.ServerType : null;
+
         // The provider of a server type. NotSupportedException when none is registered (the API answers 400).
         public IDatabaseProvider ProviderFor(ServerType serverType)
             => _providers.FirstOrDefault(p => p.ServerType == serverType)

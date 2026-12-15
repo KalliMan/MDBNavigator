@@ -35,10 +35,6 @@ namespace MDBNavigator.Providers.SqlServer
         // ($node_id and the hidden ones) are left out, as in the tree's scripts. t: the column's type; b: the built-in type
         // under an alias type (and under sysname), which a CLR type doesn't have. A built-in type counts by its own name:
         // SQL Server 2025 says varbinary is under vector. A disabled primary key keeps no duplicates out, so it doesn't count.
-        // Masked for this login: UNMASK can be granted and denied on the column, table, schema and database from SQL Server
-        // 2022 on, and the check of the column takes them all into account; before (NULL) only on the database. A computed
-        // column isn't marked as masked itself, but shows no real value either when it is made from a masked one; from which
-        // ones the catalog doesn't say for sure, so every masked column of the table counts.
         // The triggers: what the review script says about them.
         private const string ColumnsSql = @"
 SELECT c.name AS Name, COALESCE(t.name, b.name) AS TypeName, ISNULL(t.is_user_defined, 0) AS IsUserDefinedType,
@@ -47,10 +43,7 @@ SELECT c.name AS Name, COALESCE(t.name, b.name) AS TypeName, ISNULL(t.is_user_de
        c.collation_name AS Collation, ISNULL(c.is_ansi_padded, 1) AS IsAnsiPadded, ISNULL(c.is_nullable, 0) AS IsNullable, ISNULL(c.is_identity, 0) AS IsIdentity,
        CAST(CASE WHEN c.is_computed = 1 OR c.generated_always_type <> 0 OR c.is_column_set = 1 THEN 1 ELSE 0 END AS bit) AS IsComputed,
        CAST(CASE WHEN c.encryption_type IS NULL THEN 0 ELSE 1 END AS bit) AS IsEncrypted,
-       CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.columns m
-                              WHERE m.object_id = c.object_id AND m.is_masked = 1 AND (m.column_id = c.column_id OR c.is_computed = 1)
-                                    AND COALESCE(HAS_PERMS_BY_NAME(QUOTENAME(s.name) + N'.' + QUOTENAME(o.name), N'OBJECT', N'UNMASK', m.name, N'COLUMN'),
-                                                 HAS_PERMS_BY_NAME(DB_NAME(), N'DATABASE', N'UNMASK'), 0) = 0) THEN 1 ELSE 0 END AS bit) AS IsMasked,
+       " + SqlServerMasking.IsMaskedForLogin + @" AS IsMasked,
        CAST(CASE WHEN c.default_object_id <> 0 THEN 1 ELSE 0 END AS bit) AS HasDefault,
        CAST(k.key_ordinal AS int) AS KeyPosition, o.is_memory_optimized AS IsMemoryOptimized,
        (SELECT COUNT(*) FROM sys.triggers r WHERE r.parent_id = o.object_id AND r.is_disabled = 0) AS Triggers,

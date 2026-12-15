@@ -300,6 +300,7 @@ namespace MDBNavigator.Providers.SqlServer
         //   statements a run may have (SqlServerShowplan.MaxPlans), each of which can fire such a trigger.
         // - The marker: a row written inside the transaction, into a table made before it. EndAnalyze reads from it what
         //   became of the transaction. (A table made inside it would lock tempdb's catalog for everyone.)
+        // Two more have such a marker, each for its own kind of work: SqlServerGuardedTransaction and SqlServerTableCopier.
         private static readonly string BeginAnalyze =
             "CREATE TABLE #mdbnavigator_analyze (x int); SET IMPLICIT_TRANSACTIONS ON; "
             + string.Concat(Enumerable.Repeat("BEGIN TRANSACTION; ", 128))

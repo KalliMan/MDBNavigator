@@ -13,12 +13,13 @@ import Notice from '../../ui/common/Notice';
 import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
+import { dialectOf } from '../connect/connectionFeatures';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
 import { databaseForServer, databaseList, queryTargetFor } from '../databaseCommand/queryTargets';
 import {
   cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, targetTableName, type CopyForm,
 } from './tableCopyForm';
-import { formatElapsed, progressFraction, progressText, type CopyPhase } from './tableCopyState';
+import { failureText, formatElapsed, progressFraction, progressText, type CopyPhase } from './tableCopyState';
 import useTableCopy from './useTableCopy';
 
 interface Props {
@@ -47,11 +48,6 @@ function Square({ color }: { color: string }) {
   return <span className="size-2.5 flex-none rounded-[2px]" style={{ backgroundColor: color }} aria-hidden="true" />;
 }
 
-// "x failed" messages end without a full stop at times (a database's own text): the notice adds one.
-function sentence(text: string): string {
-  return /[.!?]$/.test(text) ? text : `${text}.`;
-}
-
 function finishedNotices(result: TableCopyFinished) {
   if (result.status === 'Completed') {
     return (
@@ -64,16 +60,14 @@ function finishedNotices(result: TableCopyFinished) {
             Not copied, no column of that name in the target: {result.skippedColumns.join(', ')}.
           </Notice>
         )}
+        {result.notes?.map(note => <Notice key={note} tone="info">{note}</Notice>)}
       </>
     );
   }
   if (result.status === 'Cancelled') {
     return <Notice tone="info">Stopped. Nothing was written.</Notice>;
   }
-  if (result.errorCode === 'NotConnected') {
-    return <Notice tone="error">A server is no longer connected. Nothing was written.</Notice>;
-  }
-  return <Notice tone="error">The copy failed: {sentence(result.error ?? 'Unknown error')} Nothing was written.</Notice>;
+  return <Notice tone="error">{failureText(result)}</Notice>;
 }
 
 interface BodyProps extends Props {
@@ -90,13 +84,15 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   const { databaseSchemas, fetchDatabases, fetchTables, resetTables } = useDatabaseSchemaContext();
   const rootRef = useRef<HTMLDivElement>(null);
+  // Every target is of the source's server type (copyTargetConnections).
+  const nameMaxLength = dialectOf(databaseServerConnections, source.connectionId).tableNameMaxLength ?? TABLE_NAME_MAX_LENGTH;
 
   const [form, setForm] = useState<CopyForm>({
     connectionId: source.connectionId,
     databaseName: source.databaseName,
     schema: '',
     mode: 'Create',
-    newTable: defaultCopyName(source.table),
+    newTable: defaultCopyName(source.table, nameMaxLength),
     existingTable: '',
   });
   const [schemaState, setSchemaState] = useState<SchemaState>({ state: 'loading' });
@@ -144,7 +140,7 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
   // Append: the picked table, or the first when the schema changed under it.
   const existingTable = tables.includes(form.existingTable) ? form.existingTable : (tables[0] ?? '');
   const effective: CopyForm = { ...form, databaseName, existingTable };
-  const reason = cannotStartReason(effective, source, loaded ? tables : null);
+  const reason = cannotStartReason(effective, source, loaded ? tables : null, nameMaxLength);
   const starting = phase.kind === 'starting';
 
   function handleServerChange(connectionId: string) {
@@ -176,12 +172,12 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
     void onStart(effective);
   }
 
-  // After a table was created, the target database's table list in the tree and the editor's names are out of date.
+  // After a table was created, or may have been, the target database's table list in the tree and the editor's names are out of date.
   // The tree is refreshed only when it already loaded that database's tables: otherwise expanding the node loads them.
   const refreshedCopyId = useRef<string | null>(null);
   useEffect(() => {
-    if (phase.kind !== 'finished' || phase.result.status !== 'Completed' || !target || target.mode !== 'Create'
-        || refreshedCopyId.current === phase.result.copyId) {
+    if (phase.kind !== 'finished' || (phase.result.status !== 'Completed' && phase.result.errorCode !== 'OutcomeUnknown')
+        || !target || target.mode !== 'Create' || refreshedCopyId.current === phase.result.copyId) {
       return;
     }
     refreshedCopyId.current = phase.result.copyId;
@@ -317,7 +313,7 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
                 layout="side"
                 value={form.newTable}
                 onChange={newTable => setForm({ ...form, newTable })}
-                maxLength={TABLE_NAME_MAX_LENGTH}
+                maxLength={nameMaxLength}
                 autoComplete="off"
               />
             ) : (

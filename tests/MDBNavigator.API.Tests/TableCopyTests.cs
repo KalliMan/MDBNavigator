@@ -322,6 +322,27 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(["1|1"], await env.RowsTextAsync(target));
         }
 
+        // A deferred trigger runs during the commit. When it fails, PostgreSQL has undone everything; when the server ends the
+        // connection there, nobody can say what became of the commit.
+        [Theory]
+        [InlineData("raise exception 'my rule'", null, "my rule")]
+        [InlineData("perform pg_terminate_backend(pg_backend_pid())", "OutcomeUnknown", "so it isn't known whether it was")]
+        public async Task A_commit_that_fails_says_whether_anything_was_written(string action, string? errorCode, string error)
+        {
+            await using var env = await NewEnvAsync();
+            var source = await env.NewTableAsync("create table @T (id int); insert into @T values (2);");
+            var target = await env.NewTableAsync("create table @T (id int); insert into @T values (1);");
+            await env.RunAsync($"create function {target}_f() returns trigger language plpgsql as $$ begin {action}; return null; end $$;"
+                + $" create constraint trigger tr after insert on {target} deferrable initially deferred for each row execute function {target}_f();");
+
+            var (_, finished) = await env.CopyAsync(source, target, mode: "Append");
+
+            Assert.Equal("Failed", Status(finished));
+            Assert.Equal(errorCode, finished.GetProperty("errorCode").GetString());
+            Assert.Contains(error, Error(finished));
+            Assert.Equal(["1"], await env.RowsTextAsync(target));
+        }
+
         [Fact]
         public async Task A_type_the_target_database_lacks_fails_and_no_table_is_left()
         {

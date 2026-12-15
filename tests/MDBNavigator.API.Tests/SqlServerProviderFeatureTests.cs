@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace MDBNavigator.API.Tests
 {
     // MS SQL Server declares RunQueries from 2.8c, Scripts from 2.8f, Autocomplete and Assistant from 2.8g, Diagram from
-    // 2.8h, Plan from 2.8i, ServerActivity from 2.8j, EditData from 2.8k, and nothing else yet: the connect result lists only
+    // 2.8h, Plan from 2.8i, ServerActivity from 2.8j, EditData from 2.8k, and CopyTable from 2.8l, and nothing else yet: the connect result lists only
     // those, and every endpoint behind another feature is refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
     [Collection(SqlServerCollection.Name)]
     public class SqlServerProviderFeatureTests
@@ -27,7 +27,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -41,7 +41,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         // The endpoints that take a body (Edit Data, a CSV import). Each body is valid, so the refusal comes from the
@@ -96,36 +96,6 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
-        public async Task A_table_copy_fails_over_the_hub()
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-            await using var hub = await session.ListenAsync();
-            // The copy's only message comes at once; make sure the hub has joined the tab's group first.
-            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
-            var copyId = Guid.NewGuid().ToString();
-
-            await session.Client.PostAsJsonAsync("/api/tableCopy", new
-            {
-                copyId,
-                sourceConnectionId = connectionId,
-                sourceDatabase = "smoke",
-                sourceSchema = "dbo",
-                sourceTable = "smoke_items",
-                targetConnectionId = connectionId,
-                targetDatabase = "smoke",
-                targetSchema = "dbo",
-                targetTable = "smoke_items_copy",
-                mode = "Create"
-            }).ShouldBeAsync(HttpStatusCode.Accepted);
-
-            var finished = await hub.WaitForCopyFinishedAsync(copyId, TimeSpan.FromSeconds(30));
-            Assert.Equal("Failed", finished.GetProperty("status").GetString());
-            Assert.Equal(NotAvailable, finished.GetProperty("error").GetString());
-        }
-
-        [Fact]
         public async Task PostgreSQL_and_SQL_Server_side_by_side()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
@@ -137,7 +107,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

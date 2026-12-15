@@ -89,6 +89,11 @@ namespace MDBNavigator.Providers.SqlServer
             Errors = errors;
             NotShown = notShown;
             Batch = batch;
+            if (errors.Count > 0)
+            {
+                // Where a SqlException has its number too; the log names only that (LoggedError).
+                Data["HelpLink.EvtID"] = errors[0].Number.ToString(CultureInfo.InvariantCulture);
+            }
         }
 
         public IReadOnlyList<SqlServerBatchError> Errors { get; }

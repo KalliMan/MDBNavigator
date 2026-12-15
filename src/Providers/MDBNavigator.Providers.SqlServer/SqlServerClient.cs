@@ -28,6 +28,7 @@ namespace MDBNavigator.Providers.SqlServer
         }
 
         private readonly SqlConnection _connection;
+        private Task? _lastWork;
 
         private SqlServerClient(SqlConnection connection)
         {
@@ -37,7 +38,7 @@ namespace MDBNavigator.Providers.SqlServer
             Queries = new SqlServerQueryRunner(connection);
             Activity = new SqlServerActivityReader(connection);
             TableData = new SqlServerTableEditor(connection);
-            TableCopy = new SqlServerTableCopier();
+            TableCopy = new SqlServerTableCopier(this, connection);
             TableImport = new SqlServerTableImporter();
         }
 
@@ -50,6 +51,12 @@ namespace MDBNavigator.Providers.SqlServer
         public ITableEditor TableData { get; }
         public ITableCopier TableCopy { get; }
         public ITableImporter TableImport { get; }
+
+        // For SqlServerTableCopier, which reads from another client's connection.
+        internal SqlConnection Connection => _connection;
+
+        // The connection is still busy with work that nobody waits for any more (a stopped table copy that hasn't ended yet).
+        internal void DisposeAfter(Task work) => _lastWork = work;
 
         // One address of the guard's list; settings.ServerName is never handed to SqlClient (see IDatabaseProvider).
         // TLS as for PostgreSQL (Npgsql's default Prefer): encrypted, certificate not checked, so local and Docker servers
@@ -171,6 +178,28 @@ namespace MDBNavigator.Providers.SqlServer
                 ex => ex is SqlException sql && IsNetworkFailure(sql.InnerException),
                 ct);
 
-        public ValueTask DisposeAsync() => _connection.DisposeAsync();
+        // Closing a busy connection would wait as long as its work does, so that happens without the caller.
+        public ValueTask DisposeAsync()
+        {
+            if (_lastWork is null || _lastWork.IsCompleted)
+            {
+                return _connection.DisposeAsync();
+            }
+            _ = DisposeLaterAsync(_lastWork);
+            return ValueTask.CompletedTask;
+        }
+
+        private async Task DisposeLaterAsync(Task work)
+        {
+            try
+            {
+                await work;
+            }
+            catch (Exception)
+            {
+                // A stopped copy ends with an error, which its user has been told about.
+            }
+            await _connection.DisposeAsync();
+        }
     }
 }

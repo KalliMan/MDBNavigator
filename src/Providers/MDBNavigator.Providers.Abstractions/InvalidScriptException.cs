@@ -6,6 +6,7 @@ namespace MDBNavigator.Providers.Abstractions
     {
         public InvalidScriptException(string message) : base(message) { }
 
-        protected InvalidScriptException(string message, Exception? inner) : base(message, inner) { }
+        // With inner whenever the message repeats text of that exception: such a message isn't logged (LoggedError).
+        public InvalidScriptException(string message, Exception? inner) : base(message, inner) { }
     }
 }

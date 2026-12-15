@@ -4,7 +4,7 @@ import type { TableRef } from '../../models/tableCopy/tableCopy';
 import type { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
 import { DATABASE_FEATURES, type DatabaseFeature } from '../../models/connect/databaseFeature';
 import { ServerType } from '../../types/serverTypeOptions';
-import { cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, type CopyForm } from './tableCopyForm';
+import { cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, targetTableName, type CopyForm } from './tableCopyForm';
 
 const source: TableRef = { connectionId: 'c1', databaseName: 'pagila', schema: 'public', table: 'film' };
 
@@ -59,6 +59,18 @@ describe('defaultCopyName', () => {
     expect(name).toHaveLength(63);
     expect(name).toBe('x'.repeat(63));
   });
+
+  it("cuts at the server type's own limit", () => {
+    expect(defaultCopyName('x'.repeat(128), 128)).toBe('x'.repeat(128));
+    expect(defaultCopyName('x'.repeat(70), 128)).toBe(`${'x'.repeat(70)}_copy`);
+  });
+});
+
+describe('targetTableName', () => {
+  it('trims a typed name, never a picked one', () => {
+    expect(targetTableName(form({ newTable: ' film ' }))).toBe('film');
+    expect(targetTableName(form({ mode: 'Append', existingTable: ' film' }))).toBe(' film');
+  });
 });
 
 describe('cannotStartReason', () => {
@@ -82,6 +94,9 @@ describe('cannotStartReason', () => {
     expect(cannotStartReason(form({ newTable: 'x'.repeat(64) }), source, []))
       .toBe('The table name can be at most 63 characters.');
     expect(cannotStartReason(form({ newTable: 'x'.repeat(63) }), source, [])).toBeNull();
+    expect(cannotStartReason(form({ newTable: 'x'.repeat(129) }), source, [], 128))
+      .toBe('The table name can be at most 128 characters.');
+    expect(cannotStartReason(form({ newTable: 'x'.repeat(128) }), source, [], 128)).toBeNull();
   });
 
   it('asks for a table when appending', () => {

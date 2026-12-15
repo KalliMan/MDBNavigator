@@ -16,6 +16,9 @@ namespace MDBNavigator.Providers.SqlServer
         // The login lacks VIEW DEFINITION on the table. The catalog then also hides security policies and other people's
         // permissions, without a trace, so the script says it may be missing things.
         public bool IsDefinitionHidden { get; init; }
+        public bool IsMemoryOptimized { get; init; }
+        // A row-level security policy, as far as the login may see it, hides rows from some logins.
+        public bool HasRowFilter { get; init; }
     }
 
     internal sealed class SqlServerColumnInfo
@@ -58,6 +61,19 @@ namespace MDBNavigator.Providers.SqlServer
         public string? DefaultName { get; init; }
         public bool IsDefaultSystemNamed { get; init; }
         public string? DefaultDefinition { get; init; }
+
+        // For copying a table (SqlServerTableCopySql), not for the script.
+        // The built-in type under an alias type and sysname, else TypeName; null for a CLR type that isn't SQL Server's own.
+        public string? BaseTypeName { get; init; }
+        // Of a text column, also when it is the database's.
+        public string? ColumnCollation { get; init; }
+        public int? CodePage { get; init; }
+        // False: made with ANSI_PADDING OFF, so SQL Server cuts the blanks (or zero bytes) at a value's end.
+        public bool IsAnsiPadded { get; init; } = true;
+        public bool IsEncrypted { get; init; }
+        public bool IsMasked { get; init; }
+        // The login sees made-up values here: the column is masked, or computed from masked ones (SqlServerMasking).
+        public bool IsMaskedForLogin { get; init; }
     }
 
     internal sealed class SqlServerIndexInfo
@@ -138,6 +154,13 @@ namespace MDBNavigator.Providers.SqlServer
         public string? Name { get; init; }
     }
 
+    // An enabled trigger that runs for inserted rows.
+    internal sealed class SqlServerInsertTriggerInfo
+    {
+        public string Name { get; init; } = "";
+        public bool IsInsteadOf { get; init; }
+    }
+
     internal sealed class SqlServerTableParts
     {
         public SqlServerTableInfo Table { get; init; } = new();
@@ -148,6 +171,7 @@ namespace MDBNavigator.Providers.SqlServer
         public IReadOnlyList<SqlServerForeignKeyInfo> ForeignKeys { get; init; } = [];
         public IReadOnlyList<SqlServerForeignKeyColumnInfo> ForeignKeyColumns { get; init; } = [];
         public IReadOnlyList<SqlServerLeftOutInfo> LeftOut { get; init; } = [];
+        public IReadOnlyList<SqlServerInsertTriggerInfo> InsertTriggers { get; init; } = [];
     }
 
     // Writes a table's CREATE and INSERT scripts from its catalog rows. Pure, so every rule has a unit test.
@@ -361,6 +385,10 @@ namespace MDBNavigator.Providers.SqlServer
                 + KeyColumns(index, indexColumns)
                 + IndexOptions(index);
 
+        // Without a name and options: SQL Server names it, as a name must be unique in its schema.
+        internal static string PrimaryKey(SqlServerIndexInfo index, IReadOnlyList<SqlServerIndexColumnInfo> indexColumns)
+            => "PRIMARY KEY " + (index.IsClustered ? "CLUSTERED " : "NONCLUSTERED ") + KeyColumns(index, indexColumns);
+
         private static string KeyColumns(SqlServerIndexInfo index, IReadOnlyList<SqlServerIndexColumnInfo> indexColumns)
             => "(" + string.Join(", ", indexColumns
                 .Where(c => c.IndexId == index.Id && c.KeyOrdinal > 0)
@@ -391,7 +419,15 @@ namespace MDBNavigator.Providers.SqlServer
             return options.Count > 0 ? $" WITH ({string.Join(", ", options)})" : "";
         }
 
-        private static string Column(SqlServerColumnInfo column)
+        internal static string Column(SqlServerColumnInfo column)
+            => Column(column, TypeText(column), column.Collation, column.IsDefaultSystemNamed);
+
+        // For a table in another schema or database (SqlServerTableCopySql): with another type or collation, and with a default
+        // that SQL Server names.
+        internal static string Column(SqlServerColumnInfo column, string typeText, string? collation)
+            => Column(column, typeText, collation, isDefaultUnnamed: true);
+
+        private static string Column(SqlServerColumnInfo column, string typeText, string? collation, bool isDefaultUnnamed)
         {
             if (column.IsComputed)
             {
@@ -399,12 +435,12 @@ namespace MDBNavigator.Providers.SqlServer
                 return $"{Quote(column.Name)} AS {column.ComputedDefinition}"
                     + (column.IsPersisted ? " PERSISTED" + (column.IsNullable ? "" : " NOT NULL") : "");
             }
-            var sql = new StringBuilder($"{Quote(column.Name)} {TypeText(column)}");
+            var sql = new StringBuilder($"{Quote(column.Name)} {typeText}");
             if (column.IsColumnSet)
             {
                 return sql.Append(" COLUMN_SET FOR ALL_SPARSE_COLUMNS").ToString();
             }
-            if (column.Collation is not null) sql.Append($" COLLATE {column.Collation}");
+            if (collation is not null) sql.Append($" COLLATE {collation}");
             if (column.IsSparse) sql.Append(" SPARSE");
             // The catalog's text has its single quotes doubled already.
             if (column.MaskingFunction is not null) sql.Append($" MASKED WITH (FUNCTION = '{column.MaskingFunction}')");
@@ -418,7 +454,7 @@ namespace MDBNavigator.Providers.SqlServer
             if (column.IsRowGuidCol) sql.Append(" ROWGUIDCOL");
             if (column.DefaultDefinition is not null)
             {
-                sql.Append($" {ConstraintName(column.DefaultName!, column.IsDefaultSystemNamed)}DEFAULT {column.DefaultDefinition}");
+                sql.Append($" {ConstraintName(column.DefaultName!, isDefaultUnnamed)}DEFAULT {column.DefaultDefinition}");
             }
             return sql.ToString();
         }
