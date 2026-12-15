@@ -264,7 +264,6 @@ namespace MDBNavigator.API.Tests
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
             var executionId = Guid.NewGuid().ToString();
-            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
             await SqlServerAppFixture.PostExecuteAsync(session, connectionId, "waitfor delay '00:00:30'", executionId).ShouldBeAsync(HttpStatusCode.Accepted);
             await hub.WaitForStatementStartedAsync(executionId, Timeout);
 
@@ -436,7 +435,6 @@ namespace MDBNavigator.API.Tests
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
-            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
             var executionId = Guid.NewGuid().ToString();
 
             await SqlServerAppFixture.PostExecuteAsync(session, connectionId,
@@ -465,7 +463,6 @@ namespace MDBNavigator.API.Tests
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
-            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
             var executionId = Guid.NewGuid().ToString();
             await SqlServerAppFixture.PostExecuteAsync(session, connectionId,
                 "declare @x float = 1; while 1 = 1 set @x = sqrt(@x) + 1", executionId).ShouldBeAsync(HttpStatusCode.Accepted);

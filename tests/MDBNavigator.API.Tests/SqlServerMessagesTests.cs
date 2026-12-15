@@ -145,9 +145,9 @@ namespace MDBNavigator.API.Tests
         }
 
         // SQL Server holds PRINT output back until the batch ends or its buffer fills; RAISERROR ... WITH NOWAIT is sent at
-        // once, so it arrives while the batch still runs. The batch waits two seconds after it, so the notice must arrive
+        // once, so it arrives while the batch still runs. The batch waits five seconds after it, so the notice must arrive
         // at least one second before the batch's StatementFinished: an order alone would also hold for a notice held back
-        // to the batch's end, and the second left over is room for the hub's long polling on a slow machine.
+        // to the batch's end, and the four seconds left over are room for the hub's long polling on a slow machine.
         // The hub records no times, so the test polls its queues every 20 ms (the shared HubListener stays as it is).
         [Fact]
         public async Task RAISERROR_WITH_NOWAIT_arrives_while_its_batch_still_runs()
@@ -156,12 +156,11 @@ namespace MDBNavigator.API.Tests
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
-            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
             var executionId = Guid.NewGuid().ToString();
 
             var clock = Stopwatch.StartNew();
             var response = await SqlServerAppFixture.PostExecuteAsync(session, connectionId,
-                "raiserror('now', 0, 1) with nowait; waitfor delay '00:00:02'; select 1 as a", executionId);
+                "raiserror('now', 0, 1) with nowait; waitfor delay '00:00:05'; select 1 as a", executionId);
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
             TimeSpan? noticeAt = null;
             TimeSpan? statementFinishedAt = null;

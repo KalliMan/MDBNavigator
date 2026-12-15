@@ -19,7 +19,6 @@ namespace MDBNavigator.API.Tests
             using var _s = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
-            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
             var table = $"log_{Guid.NewGuid():N}";
             var value = $"secret-{Guid.NewGuid():N}";
             var log = _fixture.App.Factory.Log;

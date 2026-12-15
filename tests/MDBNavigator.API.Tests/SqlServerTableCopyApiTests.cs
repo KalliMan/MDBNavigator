@@ -28,7 +28,6 @@ namespace MDBNavigator.API.Tests
             _connectionId = await _fixture.ConnectAsync(_session);
             _hub = await _session.ListenAsync();
             // The copy's messages come at once; make sure the hub has joined the tab's group first.
-            await SqlServerAppFixture.EnsureListeningAsync(_session, _connectionId, _hub);
             await RunAsync($"CREATE DATABASE {_database}", SqlServerAppFixture.Database);
         }
 

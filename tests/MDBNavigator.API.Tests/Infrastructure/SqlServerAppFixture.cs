@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Testcontainers.MsSql;
 
@@ -177,47 +176,8 @@ namespace MDBNavigator.API.Tests.Infrastructure
                 plan
             });
 
-        // The hubs known to receive the run's messages (EnsureListeningAsync).
-        private static readonly ConditionalWeakTable<HubListener, object> ReadyHubs = new();
-        private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
-        private const int ProbeAttempts = 10;
-
-        // ASP.NET Core SignalR answers the handshake before it runs the hub's OnConnectedAsync, which is where the
-        // connection joins its tab's group (BatchCommandResultHub), and the results are sent to that group. So
-        // HubListener.StartAsync (session.ListenAsync) can return before the group is joined, and a run started at once
-        // loses its first message(s) (seen: StatementStarted) while later ones arrive. Before the first real run on a
-        // hub, a trivial run is posted until its CommandFinished arrives: then the group is joined. Only for the SQL Server
-        // tests: the PostgreSQL harness (ApiSession, HubListener) has the same latent race and is left unchanged on purpose.
-        public static async Task EnsureListeningAsync(ApiSession session, string connectionId, HubListener hub, string database = Database)
-        {
-            if (ReadyHubs.TryGetValue(hub, out _))
-            {
-                return;
-            }
-
-            for (var attempt = 0; attempt < ProbeAttempts; attempt++)
-            {
-                var probeId = Guid.NewGuid().ToString();
-                var response = await PostExecuteAsync(session, connectionId, "select 1", probeId, database);
-                Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-                try
-                {
-                    await hub.WaitForFinishedAsync(probeId, ProbeTimeout);
-                    ReadyHubs.Add(hub, new object());
-                    return;
-                }
-                catch (TimeoutException)
-                {
-                    // The group wasn't joined yet, or the probe's message went before it; try again.
-                }
-            }
-
-            throw new InvalidOperationException($"The hub received no message after {ProbeAttempts} probe runs.");
-        }
-
         public static async Task<QueryRun> RunAsync(ApiSession session, string connectionId, string sql, HubListener hub, string database = Database, string plan = "None")
         {
-            await EnsureListeningAsync(session, connectionId, hub, database);
             var executionId = Guid.NewGuid().ToString();
             var response = await PostExecuteAsync(session, connectionId, sql, executionId, database, plan);
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
