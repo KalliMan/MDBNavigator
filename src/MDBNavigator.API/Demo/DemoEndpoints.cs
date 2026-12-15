@@ -1,4 +1,5 @@
 using MDBNavigator.Accounts.Demo;
+using MDBNavigator.Accounts.Identity;
 using MDBNavigator.API.Auth;
 using MDBNavigator.API.DTOs;
 using MDBNavigator.API.RateLimiting;
@@ -10,6 +11,7 @@ namespace MDBNavigator.API.Demo
     public static class DemoEndpoints
     {
         public const string InviteInvalidMessage = "This invite link isn't valid. Please ask for a new one.";
+        public const int VisitDays = 30;
         public const string LinkInvalidMessage = "This link has expired or was already used. Please ask for a new one.";
 
         public static string BlockedMessage(int hours)
@@ -97,6 +99,20 @@ namespace MDBNavigator.API.Demo
                     };
                 })
                 .RequireRateLimiting(RateLimitPolicies.Auth);
+
+            // The start page was opened. No body and no cookie; the address only tells visitors apart (DemoVisitCounter).
+            demo.MapPost("visit", (HttpContext http, DemoVisitCounter counter) =>
+                {
+                    counter.PageOpened(http.Connection.RemoteIpAddress?.ToString() ?? "unknown", http.Request.Headers.UserAgent.ToString());
+                    return Results.NoContent();
+                })
+                .RequireRateLimiting(RateLimitPolicies.DemoVisit);
+
+            // The last days' counts, for the owner (the account page).
+            demo.MapGet("visits", async (DemoVisitCounter counter, CancellationToken ct) =>
+                    new DemoVisitsDto([.. (await counter.GetLastDaysAsync(VisitDays, ct))
+                        .Select(c => new DemoDayDto(c.Day, c.PageOpens, c.Visitors, c.LinksSent, c.DemoStarts))]))
+                .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
         }
 
         // The keys are error codes, like Identity's validation problems, so the UI can put each message at its field.

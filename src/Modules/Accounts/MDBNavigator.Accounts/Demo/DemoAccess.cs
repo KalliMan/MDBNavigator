@@ -40,12 +40,13 @@ namespace MDBNavigator.Accounts.Demo
         private readonly EmailOptions _email;
         private readonly DemoOptions _options;
         private readonly GuestStartGate _gate;
+        private readonly DemoVisitCounter _counter;
         private readonly TimeProvider _time;
         private readonly ILogger<DemoAccess> _logger;
 
         public DemoAccess(AccountsDbContext db, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signInManager,
             ILookupNormalizer normalizer, IEmailDelivery delivery, IOptions<EmailOptions> email, DemoOptions options, GuestStartGate gate,
-            TimeProvider time, ILogger<DemoAccess> logger)
+            DemoVisitCounter counter, TimeProvider time, ILogger<DemoAccess> logger)
         {
             _db = db;
             _users = users;
@@ -55,6 +56,7 @@ namespace MDBNavigator.Accounts.Demo
             _email = email.Value;
             _options = options;
             _gate = gate;
+            _counter = counter;
             _time = time;
             _logger = logger;
         }
@@ -178,6 +180,7 @@ namespace MDBNavigator.Accounts.Demo
                 await transaction.CommitAsync(ct);
             }
             _gate.RecordStart(ipAddress, now);
+            _counter.DemoStarted();
 
             // The cookie ends with the session and is never renewed. GuestSessionValidator also ends it early when needed.
             await _signInManager.SignInAsync(guest, new AuthenticationProperties
@@ -238,6 +241,7 @@ namespace MDBNavigator.Accounts.Demo
             var link = QueryHelpers.AddQueryString($"{_email.FrontendBaseUrl.TrimEnd('/')}/demo/start", "token", token);
             DemoEmails.SendInBackground(_delivery, EmailTemplates.DemoLink(email, link, _options.LinkValidMinutes, _options.SessionMinutes),
                 "demo link", _logger);
+            _counter.LinkSent();
         }
 
         private DateTime Now() => _time.GetUtcNow().UtcDateTime;

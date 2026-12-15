@@ -1,5 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { AccountInfo, AuthSettings, CurrentUser } from '../models/auth/auth';
+import { DemoVisits } from '../models/demo/demoVisits';
 
 // Its own axios instance: the sign-in pages show errors inline, so the app-wide interceptors in apiAgent (toasts,
 // the session-expired handling) must not run for these calls.
@@ -51,6 +52,10 @@ const authApi = {
     http.post('/demo/sign-in-link', { email, termsVersion }, { headers: captchaHeaders(captchaToken) }).then(() => undefined),
   // Signs this browser in as a new guest (sets the session cookie).
   demoStart: (token: string) => http.post('/demo/start', { token }).then(() => undefined),
+  // The start page was opened (countVisit).
+  demoVisit: () => http.post('/demo/visit').then(() => undefined),
+  // For an admin only.
+  getDemoVisits: () => http.get<DemoVisits>('/demo/visits').then(r => r.data),
 };
 
 // A solved CAPTCHA travels in a header: Identity's register endpoint has a fixed body.

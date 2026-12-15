@@ -17,13 +17,15 @@ Sign-in endpoints (`/api/auth`): `settings` (anonymous: mode, sign-up, providers
 
 For a demo guest, `me` also returns `guest: { name, endsAtUtc, secondsLeft }` (otherwise `null`; the guest's `email` is made up), `logout` ends the session for good and deletes the guest's account at once, and `account/*` and `manage/*` answer `403`.
 
-Demo endpoints (`/api/demo`, anonymous, only with `Demo:Enabled`; otherwise `404`). They don't need the `id` header:
+Demo endpoints (`/api/demo`, anonymous unless a row says otherwise, only with `Demo:Enabled`; otherwise `404`). They don't need the `id` header:
 
 | Method and path | Purpose |
 |---|---|
 | `POST demo/join` | The invite form. Body: `{ inviteCode, name, email, termsVersion }`, plus a `Captcha-Token` header when a CAPTCHA is set. `204` once the link is on its way, and also when the address has had its hourly number of links or belongs to a blocked visitor (then nothing is sent). `403` when the code matches none of `Demo:InviteCodes`; `400` with error codes `InvalidName`, `InvalidEmail`, `TermsNotAccepted` or `TermsChanged` (the UI showed an older text). Rate limited per IP address and hour. |
 | `POST demo/sign-in-link` | A returning visitor asks for a new link. Body: `{ email, termsVersion }`, plus `Captcha-Token`. Always `204` for a valid request: an address that has never used a link, or a blocked visitor's, gets no email, and the answer doesn't say so. |
 | `POST demo/start` | Body: `{ token }` from the emailed link. Signs the browser in as a new guest (the session cookie, for `Demo:SessionMinutes`). `204`; `400` when the link is unknown, used or expired; `403` "Demo access is paused for 24 hours after too many refused actions." for a blocked visitor; `429` with a message when the visitor has used today's sessions, the demo is full, or too many sessions started from the address within the hour. A refused start doesn't use up the link. |
+| `POST demo/visit` | The start page was opened; the UI sends it once per page load. No body. Adds to the day's totals and stores nothing about the visitor. `204`. Rate limited per IP address and minute. |
+| `GET demo/visits` | For an admin (`401` signed out, `403` for anyone else). The last 30 days in UTC, newest first: `{ days: [{ day, pageOpens, visitors, linksSent, demoStarts }] }`. `visitors` is an [estimate](security.md#public-demo). |
 | `POST demo/connect` | Guests only (`403` otherwise), with the `id` header. Opens the guest's connection to the demo database with the server's own settings and returns the same as `databaseConnection/connect`, with `connectionName` from `Demo:Connection:Name`. `?sqlServer=true` opens the MS SQL Server sample (`Demo:SqlServerConnection`) instead; `404` when the demo has none. |
 | `POST demo/reconnect/{connectionId}` | The same, for a guest's connection the server no longer has (an app restart): opens it again under the same `connectionId`, so the guest's tabs stay attached. The UI calls it by itself when a request answers `NotConnected`, and for Reconnect in the tree. `?sqlServer=true` for a connection to the MS SQL Server sample, as for `demo/connect`. `403` for anyone but a guest. |
 

@@ -15,7 +15,35 @@ namespace MDBNavigator.Accounts.Persistence.Migrations.Sqlite
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
+
+            modelBuilder.Entity("MDBNavigator.Accounts.Demo.DemoDailyCount", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("day");
+
+                    b.Property<int>("DemoStarts")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("demo_starts");
+
+                    b.Property<int>("LinksSent")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("links_sent");
+
+                    b.Property<int>("PageOpens")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("page_opens");
+
+                    b.Property<int>("Visitors")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("visitors");
+
+                    b.HasKey("Day")
+                        .HasName("pk_demo_daily_counts");
+
+                    b.ToTable("demo_daily_counts", (string)null);
+                });
 
             modelBuilder.Entity("MDBNavigator.Accounts.Demo.DemoGuestSession", b =>
                 {

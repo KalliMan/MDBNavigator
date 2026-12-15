@@ -18,6 +18,7 @@ namespace MDBNavigator.API.RateLimiting
         public const string Assistant = "assistant";
         public const string Captcha = "captcha";
         public const string DemoLink = "demo-link";
+        public const string DemoVisit = "demo-visit";
 
         public static IServiceCollection AddRateLimits(this IServiceCollection services, RateLimitingOptions options, DemoOptions demo)
         {
@@ -48,6 +49,8 @@ namespace MDBNavigator.API.RateLimiting
                 // ALTCHA challenges: per IP address too (the sign-up page has no user yet), with a limit of its own, so
                 // a widget fetching a new challenge doesn't use up the sign-in attempts.
                 limiter.AddPolicy(Captcha, http => PerMinute(GetIpAddress(http), options.AuthRequestsPerMinute));
+                // Opening the demo's start page: with a limit of its own, so reloading it doesn't use up the sign-in attempts.
+                limiter.AddPolicy(DemoVisit, http => PerMinute(GetIpAddress(http), options.AuthRequestsPerMinute));
                 // Demo link requests send email: per IP address and hour, on top of the CAPTCHA and the limit per
                 // recipient (DemoAccess), so one address can't make the server mail many people.
                 limiter.AddPolicy(DemoLink, http => Fixed(GetIpAddress(http), demo.LinkRequestsPerIpPerHour, TimeSpan.FromHours(1)));

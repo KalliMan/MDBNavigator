@@ -1,7 +1,9 @@
+import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 import useAuth from "../../contexts/auth/useAuth";
 import { buttonClass } from "../../ui/common/controlStyles";
 import { ButtonType } from "../../ui/common/ButtonType.enum";
+import { countVisit } from "./countVisit";
 import { START_PAGE_VIDEO } from "./startPageMedia";
 
 const GITHUB_URL = 'https://github.com/KalliMan/MDBNavigator';
@@ -45,6 +47,8 @@ export default function StartPage() {
   const code = searchParams.get('code')?.trim() || null;
   const minutes = settings?.demo?.sessionMinutes ?? 10;
   const samples = settings?.demo?.sqlServerConnectionName ? 'sample PostgreSQL and SQL Server databases' : 'a sample PostgreSQL database';
+
+  useEffect(countVisit, []);
 
   return (
     <div className="min-h-screen bg-surface text-fg">
@@ -132,6 +136,7 @@ export default function StartPage() {
       <footer className="mx-auto w-full max-w-5xl px-4 pb-8 text-center text-sm text-fg-muted">
         MDBNavigator · open source ·{' '}
         <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="hover:underline">GitHub</a>
+        <p className="mt-1 text-xs">Visits are counted per day, without cookies and without storing addresses.</p>
       </footer>
     </div>
   );

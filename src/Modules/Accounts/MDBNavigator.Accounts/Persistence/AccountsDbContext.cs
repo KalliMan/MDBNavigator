@@ -18,6 +18,7 @@ namespace MDBNavigator.Accounts.Persistence
         public DbSet<DemoVisitor> DemoVisitors => Set<DemoVisitor>();
         public DbSet<DemoSignInLink> DemoSignInLinks => Set<DemoSignInLink>();
         public DbSet<DemoGuestSession> DemoGuestSessions => Set<DemoGuestSession>();
+        public DbSet<DemoDailyCount> DemoDailyCounts => Set<DemoDailyCount>();
 
         // The same options at runtime and for the EF Core tools, so migrations match what the app uses.
         public static DbContextOptionsBuilder Configure(DbContextOptionsBuilder options, string connectionString)
@@ -72,6 +73,12 @@ namespace MDBNavigator.Accounts.Persistence
                 session.HasIndex(s => new { s.VisitorId, s.StartedAtUtc });
                 session.HasIndex(s => s.EndsAtUtc);
                 session.HasOne<DemoVisitor>().WithMany().HasForeignKey(s => s.VisitorId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            builder.Entity<DemoDailyCount>(count =>
+            {
+                count.ToTable("demo_daily_counts");
+                count.HasKey(c => c.Day);
             });
         }
     }

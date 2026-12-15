@@ -108,6 +108,8 @@ namespace MDBNavigator.Accounts
             {
                 services.AddSingleton<GuestStartGate>();
                 services.AddScoped<DemoAccess>();
+                services.AddSingleton<DemoVisitCounter>();
+                services.AddHostedService<DemoVisitCounterService>();
                 // The other modules report refused actions through IViolationRecorder (SharedKernel); without the demo
                 // nothing is registered and they skip it.
                 services.AddSingleton<DemoViolations>();
