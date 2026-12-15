@@ -6,6 +6,9 @@ namespace MDBNavigator.API.DTOs
     // A returning visitor asks for a new link.
     public record DemoSignInLinkRequest(string? Email, string? TermsVersion);
 
+    // The contact form. The message is sent to the owner by email.
+    public record DemoContactRequest(string? Name, string? Email, string? Message);
+
     // Token: from the emailed link (/demo/start?token=...).
     public record DemoStartRequest(string? Token);
 

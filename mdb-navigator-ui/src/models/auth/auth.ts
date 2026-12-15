@@ -26,6 +26,8 @@ export interface DemoSettings {
   sessionMinutes: number;
   // What the guest's connection to the sample database is called.
   connectionName: string;
+  // The same for the MS SQL Server sample; null when the demo has none.
+  sqlServerConnectionName: string | null;
   // Refused actions (writes, permission errors, refused connections, limits) in one session before it ends and the
   // visitor is blocked for blockHours.
   violationsBeforeBlock: number;

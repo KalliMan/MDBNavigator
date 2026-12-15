@@ -1,5 +1,6 @@
 using MDBNavigator.Connections.Application;
 using MDBNavigator.Connections.Contracts;
+using MDBNavigator.Providers.Abstractions;
 using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Sockets;
@@ -59,6 +60,14 @@ namespace MDBNavigator.Connections.Infrastructure
         private static readonly IPNetwork Nat64Network = IPNetwork.Parse("64:ff9b::/96");
         private static readonly IPNetwork SixToFourNetwork = IPNetwork.Parse("2002::/16");
 
+        // SQL Server can answer a login with "go on to this other server" (TDS routing, as Azure SQL Database's Redirect
+        // policy and Always On's read-only routing use it), and SqlClient follows it to a host it resolves itself. This
+        // guard never sees that host. So in Public mode, where anyone may sign up, a SQL Server anyone can set up could
+        // send the app's connection into the server's own network. AllowList trusts its listed servers, redirects
+        // included, and Off checks nothing (spec decision 8a).
+        private const string RedirectingServerRefused = "MS SQL Server connections aren't allowed on this server: "
+            + "SQL Server can send a connection on to another address, which this server's address check can't follow.";
+
         private readonly ConnectionGuardMode _mode;
         private readonly HashSet<string> _allowedNames = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<IPNetwork> _allowedNetworks = [];
@@ -94,8 +103,15 @@ namespace MDBNavigator.Connections.Infrastructure
             logger.LogInformation("Connection guard: {Mode}, {AllowCount} allow entries", _mode, options.Allow.Count);
         }
 
-        public async Task<IReadOnlyList<IPAddress>> GetAllowedAddressesAsync(string host, CancellationToken ct = default)
+        public async Task<IReadOnlyList<IPAddress>> GetAllowedAddressesAsync(string host, ServerType serverType, CancellationToken ct = default)
         {
+            // First, so a refused connection sends nothing: not even a DNS lookup for the host.
+            // Even an Allow entry doesn't let it through in Public mode: an administrator who trusts a SQL Server uses AllowList.
+            if (_mode == ConnectionGuardMode.Public && serverType == ServerType.MSSQLServer)
+            {
+                throw new ConnectionNotAllowedException(RedirectingServerRefused);
+            }
+
             var name = NormalizeHost(host);
             // An IP address is taken as is: DNS refuses some (0.0.0.0) with a message that explains nothing.
             var addresses = IPAddress.TryParse(name, out var literal)

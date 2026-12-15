@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TableCopyFinished, TableCopyProgress } from '../../models/tableCopy/tableCopy';
-import { copyReducer, formatElapsed, progressFraction, progressText, type CopyPhase } from './tableCopyState';
+import { copyReducer, failureText, formatElapsed, progressFraction, progressText, type CopyPhase } from './tableCopyState';
 
 const progress = (copyId: string, rowsCopied: number, estimatedRows: number | null = null): TableCopyProgress =>
   ({ copyId, rowsCopied, estimatedRows, elapsedMs: 1200 });
@@ -80,6 +80,19 @@ describe('copyReducer', () => {
   it('goes back to the form from finished only', () => {
     expect(copyReducer({ kind: 'finished', result: finished('a') }, { type: 'back' })).toEqual({ kind: 'form' });
     expect(copyReducer(running(), { type: 'back' })).toEqual(running());
+  });
+});
+
+describe('failureText', () => {
+  it('gives the error and says that nothing was written', () => {
+    expect(failureText({ ...finished('a', 'Failed'), error: 'no such type' })).toBe('The copy failed: no such type. Nothing was written.');
+    expect(failureText({ ...finished('a', 'Failed'), error: 'Why?' })).toBe('The copy failed: Why? Nothing was written.');
+    expect(failureText(finished('a', 'Failed'))).toBe('The copy failed: Unknown error. Nothing was written.');
+    expect(failureText({ ...finished('a', 'Failed'), error: 'x', errorCode: 'NotConnected' })).toBe('A server is no longer connected. Nothing was written.');
+  });
+
+  it('does not say so when that is not known', () => {
+    expect(failureText({ ...finished('a', 'Failed'), error: 'Look at dbo.t.', errorCode: 'OutcomeUnknown' })).toBe('Look at dbo.t.');
   });
 });
 

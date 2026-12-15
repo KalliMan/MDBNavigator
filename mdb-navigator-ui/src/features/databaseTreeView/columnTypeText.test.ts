@@ -28,6 +28,16 @@ describe('shortTypeName', () => {
     expect(shortTypeName('integer', undefined)).toBe('integer')
     expect(shortTypeName('integer', 0)).toBe('integer')
   })
+
+  it("shows SQL Server's max as max", () => {
+    expect(shortTypeName('nvarchar', -1)).toBe('nvarchar(max)')
+    expect(shortTypeName('varbinary', -1)).toBe('varbinary(max)')
+  })
+
+  it("keeps SQL Server's names, with the length in characters", () => {
+    expect(shortTypeName('nvarchar', 40)).toBe('nvarchar(40)')
+    expect(shortTypeName('decimal(10,2)')).toBe('decimal(10,2)')
+  })
 })
 
 describe('fullTypeName', () => {
@@ -37,5 +47,9 @@ describe('fullTypeName', () => {
 
   it('lower-cases and adds nothing for a zero length', () => {
     expect(fullTypeName('TIMESTAMP WITHOUT TIME ZONE', 0)).toBe('timestamp without time zone')
+  })
+
+  it('shows max too', () => {
+    expect(fullTypeName('nvarchar', -1)).toBe('nvarchar(max)')
   })
 })

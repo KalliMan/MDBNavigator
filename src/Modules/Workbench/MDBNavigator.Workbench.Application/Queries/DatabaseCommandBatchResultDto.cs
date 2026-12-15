@@ -7,10 +7,14 @@ namespace MDBNavigator.Workbench.Application.Queries
         public required string ExecutionId { get; init; }
         public int Index { get; init; }
         public int ResultSetIndex { get; init; }
+        // The statement the result set belongs to (StatementStarted's statementIndex). The UI finds a statement's result
+        // sets by it; ResultSetIndex counts the run's result sets.
+        public int StatementIndex { get; init; }
         public bool IsFirstBatch { get; init; }
         public bool IsLastBatch { get; init; }
         public IEnumerable<DatabaseCommandResultFieldDto>? Fields { get; init; }
-        // Row values, already JSON-friendly: the provider converts every cell (PostgreSQL: JsonCellValue.From);
+        // Row values, already JSON-friendly: the provider converts every cell (PostgreSQL: JsonCellValue.From, MS SQL
+        // Server: SqlServerCellValue.From);
         // the UI's CellValue type describes the possible shapes.
         public required IReadOnlyList<object?[]> Rows { get; init; }
         // Last batch only: the result set stopped at the row limit.

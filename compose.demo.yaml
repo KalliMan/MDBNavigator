@@ -4,6 +4,7 @@
 # run is limited. Invited guests get in through an emailed link (README, "Public demo setup"), so the MDBNAV_DEMO_*,
 # MDBNAV_DOMAIN, MDBNAV_EMAIL_FROM and MDBNAV_SMTP_* values must be set in .env (see .env.example). What each part
 # does and why: docs/security.md, "Public demo". Running it on a server: docs/hosting.md.
+# COMPOSE_PROFILES=mssql in .env adds MS SQL Server as a second sample database.
 
 # Rotated logs, so a busy demo can't fill the disk: 5 files of 10 MB per container.
 x-logging: &logging
@@ -21,6 +22,7 @@ services:
       # Only the bundled database.
       ConnectionGuard__Mode: AllowList
       ConnectionGuard__Allow__0: sample-db
+      ConnectionGuard__Allow__1: sample-db-mssql
       # Limits per run (README, "Configuration"). demo_reader's statement_timeout (30 s) stops a long statement with
       # PostgreSQL's clear message; a guest can SET it to 0, and then MaxRunSeconds stops the run. CommandTimeoutSeconds
       # stays off: it would race the statement_timeout and report only "Exception while reading from stream".
@@ -54,6 +56,13 @@ services:
       Demo__Connection__UserName: demo_reader
       Demo__Connection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
       Demo__Connection__DatabaseName: pagila
+      # The second sample, MS SQL Server: offered when COMPOSE_PROFILES is set in .env, the same setting that starts it.
+      Demo__SqlServerConnection__Name: SQL Server sample (Sakila)
+      Demo__SqlServerConnection__ServerName: ${COMPOSE_PROFILES:+sample-db-mssql}
+      Demo__SqlServerConnection__Port: "1433"
+      Demo__SqlServerConnection__UserName: demo_reader
+      Demo__SqlServerConnection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+      Demo__SqlServerConnection__DatabaseName: sakila
       # The AI assistant (README, "Configuration", Assistant). A provider without an address is left out, so with neither
       # MDBNAV_AI_* address set in .env the assistant is off. Guests may use it: it only reads table and column names.
       Assistant__Providers__0__Name: Cloudflare Workers AI
@@ -104,6 +113,43 @@ services:
         limits:
           cpus: "1.0"
           memory: 1G
+    logging: *logging
+
+  sample-db-mssql:
+    # MS SQL Server, only with COMPOSE_PROFILES=mssql in .env. Express: free for production use.
+    # always, not unless-stopped: deploy/update.sh stops it while it builds, and a reboot of the server in the middle of
+    # that would otherwise leave it stopped for good.
+    restart: always
+    environment:
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: ${MDBNAV_DEMO_MSSQL_SA_PASSWORD:-}
+      MSSQL_MEMORY_LIMIT_MB: "1400"
+      DEMO_READER_PASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+    ports: !reset []
+    networks:
+      - sample-db-net
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          SQLCMDPASSWORD="$$DEMO_READER_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -b -S 127.0.0.1 -U demo_reader -d sakila -l 3 -h -1
+          -Q "set nocount on; if not exists (select 1 from sakila.sys.extended_properties
+          where class = 0 and name = N'MDBNavigator sample') throw 50000, 'Not loaded yet.', 1" > /dev/null
+      interval: 1m
+      start_interval: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 2G
+    logging: *logging
+
+  sample-db-mssql-load:
+    environment:
+      SQLCMDPASSWORD: ${MDBNAV_DEMO_MSSQL_SA_PASSWORD:-}
+      DEMO_READER_PASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+    networks:
+      - sample-db-net
     logging: *logging
 
   caddy:

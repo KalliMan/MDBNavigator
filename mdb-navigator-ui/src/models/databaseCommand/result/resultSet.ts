@@ -5,6 +5,8 @@ import { DatabaseCommandResultField } from "./databaseCommandResultField";
 export interface ResultSet {
   id: string;
   resultSetIndex: number;
+  // The statement it belongs to.
+  statementIndex: number;
   fields: DatabaseCommandResultField[];
   rows: CellValue[][];
   isComplete: boolean;

@@ -9,7 +9,7 @@ A database client that runs in the browser: connect to a database server, browse
 
 ## Try the live demo
 
-**[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to a read-only sample database (Pagila, and a table of a million rows). Give your name and email, and the sign-in link comes by email.
+**[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to read-only sample databases: Pagila on PostgreSQL and Sakila on MS SQL Server, each with a table of a million rows. Give your name and email, and the sign-in link comes by email.
 
 ## A short tour
 
@@ -52,18 +52,18 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 ## Features
 
 - **Streamed results.** Rows arrive over SignalR in batches while the query runs, into a virtualized grid that stays fast with large and wide results. Cancel at any time; a row limit per result set (100,000 by default) protects the browser.
-- **Query plans.** Explain (F7) shows the plan PostgreSQL would use for the selected statement as a tree, with each step's share of the cost. Explain Analyze (Shift+F7) runs the statement inside a transaction that is rolled back, and shows real times, rows and buffers. Expensive steps, and row estimates that were off by 10× or more, are marked.
+- **Query plans.** Explain (F7) shows the plan PostgreSQL would use for the selected statement as a tree, with each step's share of the cost. Explain Analyze (Shift+F7) runs the statement inside a transaction that is rolled back, and shows real times, rows and buffers. Expensive steps, and row estimates that were off by 10× or more, are marked. On MS SQL Server both take a whole batch, with a plan for each of its statements, and also show the server's warnings and the indexes it misses.
 - **ER diagram.** The database's menu in the tree has Show diagram: its tables as boxes with their columns, and the foreign keys as lines from column to column (a bar at the referenced table, a crow's foot at the referencing one, dashed when the columns can be null). Laid out automatically; zoom with the wheel, pan, drag tables, click one to highlight its relations, double-click to see its rows. Up to 200 tables; positions are not saved.
-- **Server activity.** A tab per server with its sessions and what each is running, who blocks whom, the locks, and the largest tables of a database. Cancel a running query or end a session, when the database user is allowed to. The sessions refresh every 5 seconds while the tab is on screen. Not available in the public demo. See [server activity](docs/security.md#server-activity).
-- **Edit table data.** Edit Data in a table's menu opens its rows (up to 1,000, filtered by a `WHERE` condition if you like) for editing: change cells, set NULL, add and delete rows. Review changes shows the statements; Apply runs them in one transaction, and stops if someone else changed a row in the meantime. Tables with a primary key only. Not available in the public demo. See [editing table data](docs/security.md#editing-table-data).
-- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, to another database on the same or another connected PostgreSQL server: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server with `COPY`, with progress and Stop; nothing is written unless the whole copy succeeds. Not available in the public demo.
-- **Import CSV.** Import CSV… in a table's menu adds a file's rows to it; in a database's Tables menu, it makes a new table. The dialog detects the delimiter, suggests column names and types from the first 1 MB, and maps the file's columns to the table's by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import sends the whole file (up to 100 MB), written with `COPY` in one transaction, with progress and Stop. In the public demo you get the preview and the script, not the import. See [importing CSV files](docs/security.md#importing-csv-files).
+- **Server activity.** A tab per server with its sessions and what each is running, who blocks whom, the locks, and the largest tables of a database. Cancel a running query or end a session, when the database user is allowed to. The sessions refresh every 5 seconds while the tab is on screen. On MS SQL Server there is no cancelling, only ending the session. Not available in the public demo. See [server activity](docs/security.md#server-activity).
+- **Edit table data.** Edit Data in a table's menu opens its rows (up to 1,000, filtered by a `WHERE` condition if you like) for editing: change cells, set NULL, add and delete rows. Review changes shows the statements; Apply runs them in one transaction, and stops if someone else changed a row in the meantime. Tables with a primary key only. On MS SQL Server a value that its column would change (round, cut, store as another character) is refused, with the reason. Not available in the public demo. See [editing table data](docs/security.md#editing-table-data).
+- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, to another database on the same or another connected server of the same type: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server, with progress and Stop; nothing is written unless the whole copy succeeds. On MS SQL Server a copy that would change a value is refused, and one that succeeds names what the new table doesn't have. See [copying tables](docs/security.md#copying-tables). Not available in the public demo.
+- **Import CSV.** Import CSV… in a table's menu adds a file's rows to it; in a database's Tables menu, it makes a new table. The dialog detects the delimiter, suggests column names and types from the first 1 MB, and maps the file's columns to the table's by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import sends the whole file (up to 100 MB), written in one transaction, with progress and Stop. In SQL Server a value that its column wouldn't hold exactly (one that would be rounded, for example) ends the import, with its line and column. In the public demo you get the preview and the script, not the import. See [importing CSV files](docs/security.md#importing-csv-files).
 - **AI assistant.** Ask AI in the query bar writes SQL from a description or explains a query (the selection, or the whole editor), and the Error tab's Suggest a fix proposes a corrected statement for a failed run. What it writes goes into the editor, where you can undo it; it never runs by itself. It uses the free AI services you configure (`Assistant:Providers`, e.g. Cloudflare Workers AI, with Groq as a fallback), sends only your text and the database's table and column names, never rows, and is off until a provider is set. Daily allowances apply; the public demo's guests may use it. See [AI assistant](docs/security.md#ai-assistant).
-- Scripts run statement by statement, as in psql. Each result set gets its own tab; a failing statement stops the script and gets an Error tab with its number and line.
-- **Messages tab.** After the result tabs: for each statement, how many rows it returned or changed and how long it took, and what PostgreSQL said while it ran (`RAISE NOTICE`, warnings), shown as it happens. It opens by itself only when a run has no result and no error, such as an `UPDATE`.
+- Scripts run statement by statement, as in psql; on MS SQL Server batch by batch, split at `GO` lines, as in SSMS. Each result set gets its own tab; a failing statement stops the script and gets an Error tab with its number and line.
+- **Messages tab.** After the result tabs: for each statement, how many rows it returned or changed and how long it took, and what the server said while it ran (PostgreSQL's `RAISE NOTICE` and warnings; SQL Server's `PRINT`, `RAISERROR` and informational messages), shown as it happens. It opens by itself only when a run has no result and no error, such as an `UPDATE`.
 - Several connections at once, each with a schema tree (databases, schemas, tables with columns and indexes, views, functions, procedures).
-- Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures.
-- SQL editor (Monaco) with PostgreSQL highlighting, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions. Names are quoted where PostgreSQL needs it.
+- Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures, in the server's own SQL. On MS SQL Server a table's script names what it leaves out (see [generated scripts](docs/api.md#generated-scripts)).
+- SQL editor (Monaco) with PostgreSQL or T-SQL highlighting, by the tab's server, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions; on MS SQL Server also procedures after `EXEC`, and the script's own variables, temporary tables and CTEs. Names are quoted where the server needs it, `"like this"` or `[like this]`.
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - **Query history.** Every run is remembered in the browser, never on the server: the last 200 per user, with where and when it ran and how it ended. The History button in the top bar searches them, shows one in full, copies it or opens it in a new tab.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
@@ -71,10 +71,12 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
 - When the server no longer has a connection (it restarted, or the connection sat unused), one banner offers to reconnect instead of an error for every click; a connection with a remembered password reconnects by itself.
-- Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, and the place of the error marked in the editor.
+- Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, SQL Server's errors as SSMS shows them (with the procedure and line they come from), and the place of the error marked in the editor.
 - **Keyboard and screen reader basics**: the connection tree, its menus, the workspace tabs and the dialogs work with the keyboard; landmarks, a skip link and ARIA names for screen readers. An axe-core scan of the main screens runs in CI.
 
-**Supported servers:** PostgreSQL. The provider layer is pluggable; MS SQL Server is planned.
+**Supported servers:** PostgreSQL, and MS SQL Server 2019 or later, for connecting, browsing the tree (databases, tables, views, procedures, functions, and a table's columns, indexes and constraints), scripts from the tree, autocomplete, the AI assistant, the ER diagram, the plan viewer, server activity, editing table data, copying tables, importing CSV files, and running scripts, with their errors, the error's place and the server's messages (see [how a script runs](docs/api.md#how-a-script-runs)). SQL Server has everything that PostgreSQL has here, except cancelling another session's query, which T-SQL can't do. SQL Server logins only (user name and password), by host and port. Azure SQL Database and Azure SQL Managed Instance should work but are not tested. Azure SQL Database's gateway needs to know the server name, and a login made by IP address (which is how this app connects, to the addresses the guard checked) is refused with error 40532 unless the user name is written as `user@servername`.
+
+With open sign-up, the [connection guard](docs/security.md#connection-guardrails)'s default mode, `Public`, refuses MS SQL Server: SQL Server can send a connection on to another server (Azure SQL Database's `Redirect` connection policy, Always On read-only routing), past the guard's address check. To offer a SQL Server you trust on such an instance, use `AllowList` and list it. A listed server's redirects are followed, wherever they lead, so list only servers you trust; for Azure SQL Database, its `Proxy` connection policy keeps connections on the listed address. Without accounts, or with closed sign-up, the guard is `Off` by default, and SQL Server connects like PostgreSQL.
 
 ## Architecture
 
@@ -85,7 +87,8 @@ MDBNavigator.API ──► Accounts                  sign-in, providers, email, 
                  ├─► Connections               connect, guard, cache, saved connections
                  ├─► Workbench ──► Connections.Contracts
                  │                             schema tree, scripts, running queries, saved queries
-                 └─► Providers.PostgreSQL ──► Providers.Abstractions
+                 ├─► Providers.PostgreSQL ──► Providers.Abstractions
+                 └─► Providers.SqlServer  ──► Providers.Abstractions
 ```
 
 Inside the Connections and Workbench modules:
@@ -102,14 +105,14 @@ Inside the Connections and Workbench modules:
 - **Dependencies point inward:** Infrastructure → Application → Domain. Application names no ASP.NET Core, EF Core or SignalR, and Domain uses no packages at all. A layer can only use what its project references, so a wrong dependency doesn't compile.
 - **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections.
 - **Accounts is one project**, the one module without layers: it is almost entirely ASP.NET Core Identity wiring (sign-in, external providers, email, the Data Protection keys), so its Domain and Application projects would be nearly empty. Nothing references it: the other modules know a user only as the id in the session key.
-- **A database provider** references only `Providers.Abstractions`. A second provider (MS SQL Server) is a new project next to the PostgreSQL one and one registration line.
+- **A database provider** references only `Providers.Abstractions`. PostgreSQL and MS SQL Server are two projects side by side, each registered with one line in `Program.cs`; neither knows the other. A provider declares which features its connections have, and the UI offers only those.
 - **A use case** is a command or a query with one handler (`ICommandHandler`, `IQueryHandler`). A controller action gets its handler injected; logging and validation are decorators around every handler. There is no mediator library.
 
 `tests/MDBNavigator.Architecture.Tests` checks every project's references and packages against these rules.
 
 ## Tech stack
 
-- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
+- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql, Microsoft.Data.SqlClient and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS 4, Monaco Editor with `monaco-sql-languages`, `@tanstack/react-virtual`, `@dagrejs/dagre` (the ER diagram's layout), react-router, immer, axios, `@microsoft/signalr`, react-toastify, Vitest.
 
 ## Running locally
@@ -125,6 +128,13 @@ Inside the Connections and Workbench modules:
   ```
 
   For sample data, run [`mdb-navigator-ui/dummy-data.sql`](mdb-navigator-ui/dummy-data.sql) against a scratch database. It drops and recreates its tables (`departments`, `employees`, `customers`, `orders`, ...), so don't run it against a database you care about.
+- Optionally, a SQL Server 2019 or later. With Docker (the image is free for development but not open source, and needs about 2 GB of memory):
+
+  ```sh
+  docker run --name mdbnavigator-mssql -p 1433:1433 -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=Choose-a-strong-1" -d mcr.microsoft.com/mssql/server:2022-latest
+  ```
+
+  Or the one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`, then connect to `127.0.0.1`, port 1433, as `sample` with the password `sample`. In development sign-up is open, and then the [connection guard](docs/security.md#connection-guardrails) refuses SQL Server. On your own machine, switch it off: `dotnet user-secrets set "ConnectionGuard:Mode" "Off" --project src/MDBNavigator.API`, and restart the API.
 
 ### 1. Start the API
 
@@ -204,7 +214,32 @@ Connect to the bundled PostgreSQL:
 - **Starting over:** `docker compose down -v` removes the app's data and the sample database; the next `up` creates both again.
 - **Read-only user:** `demo_reader` (password `demo-reader`, or `MDBNAV_DEMO_READER_PASSWORD` in `.env`) may only read the sample data, as guests of the public demo do. It is created with the sample database, so an existing setup gets it after `docker compose down -v`.
 
-This setup is for one machine: the port is open to `localhost` only, there is no HTTPS, and the password has a default. Before opening it to anyone else, set your own password in `.env` and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
+**MS SQL Server as well.** The profile `mssql` adds a SQL Server 2022 with sample data. It needs about 2 GB more memory, and its image is Microsoft's: free for development and tests (the Developer edition), but not open source and not for production. Starting it accepts [its licence](https://hub.docker.com/r/microsoft/mssql-server). The image is for x86-64 only. It is not tested on Apple silicon: Docker Desktop's Rosetta emulation is known to run it, QEMU is not.
+
+```sh
+docker compose --profile mssql up --build
+```
+
+The first start loads the sample data, about a minute more; `docker compose ps` shows `sample-db-mssql` as `healthy` once it is ready. Then connect:
+
+| Field | Value |
+|---|---|
+| Server type | `MS SQL Server` |
+| Host | `sample-db-mssql` from the app in Compose; `127.0.0.1` from the app run outside Docker, SSMS or `sqlcmd` |
+| Port | `1433` (outside Docker: `MDBNAV_MSSQL_PORT`, default 1433) |
+| User | `sample` |
+| Password | `sample` |
+| Database | `sakila` (or empty: it is `sample`'s default) |
+
+- **Sakila** is the sample Pagila was made from, in its SQL Server port ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded when the image is built: the same DVD rental shop, 16 tables and 5 views.
+- **`demo.measurements`** has the same million rows as on PostgreSQL.
+- **`sample`** owns `sakila` and has no rights on the server itself. `sa` has them all (for example to see every session); its password is `MDBNAV_MSSQL_SA_PASSWORD` in `.env` (default `Sample-sa-password-1`). SQL Server takes it at the first start and keeps it, so set it before that.
+- **Only SQL Server,** for the app run from an IDE: `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`.
+- **Stopping and starting over:** commands without the profile leave SQL Server alone, so use `docker compose --profile mssql down` (and `-v` to delete the sample data with everything else).
+- If it doesn't turn healthy, `docker compose logs sample-db-mssql-load` says why (after about five minutes of trying). `Login failed for user 'sa'` there means that `MDBNAV_MSSQL_SA_PASSWORD` differs from the one the sample's volume was created with. If it reports only a timeout, `docker compose logs sample-db-mssql` has the reason, for example an `MDBNAV_MSSQL_SA_PASSWORD` too weak for SQL Server's password policy.
+- The connection is encrypted, without checking the certificate (the container's own), like every SQL Server connection in MDBNavigator. Compose's app has sign-up closed, so its [connection guard](docs/security.md#connection-guardrails) lets SQL Server in.
+
+This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (the SQL Server login `sample`'s password is not set from `.env`: change it with `ALTER LOGIN`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
 
 ### Public demo setup
 
@@ -214,7 +249,11 @@ docker compose -f docker-compose.yml -f compose.demo.yaml up -d --build
 
 The same two services, locked down for strangers, plus Caddy in front for HTTPS: connections only to the sample database as `demo_reader`, which only the app may use, run limits, the database on an internal network, container and log limits. Caddy gets the certificate for `MDBNAV_DOMAIN` (e.g. `demo.example.com`) from Let's Encrypt and redirects HTTP, and the other names in `MDBNAV_REDIRECT_DOMAINS` (by default `www.` in front of it), to it, so the server's ports 80 and 443 must be open and every one of those names must point at it in DNS. What it does and why: [public demo](docs/security.md#public-demo). Running it on a server, step by step (server, DNS and mail records, updates, monitoring): [docs/hosting.md](docs/hosting.md).
 
-Guests get in by invitation: send someone `https://<your address>/?code=<invite code>`. It opens a start page (what MDBNavigator is, with screenshots) whose "Try the demo" button leads on. Visitors give their name and email and agree to the demo terms, get a sign-in link by email, and press Start for a 10-minute session that is already connected to the sample database. When the time is up they are signed out and the session's account is deleted. Returning visitors ask for a new link at `/demo/sign-in`. You get an email for every new visitor, naming the link they came by.
+With `COMPOSE_PROFILES=mssql` and an `MDBNAV_DEMO_MSSQL_SA_PASSWORD` in `.env`, guests get a second connection: the Sakila sample on MS SQL Server Express, as a read-only user too. It needs about 2 GB of memory. See [docs/hosting.md](docs/hosting.md#13-ms-sql-server).
+
+Guests get in by invitation: send someone `https://<your address>/?code=<invite code>`. It opens a start page (what MDBNavigator is, with screenshots) whose "Try the demo" button leads on. Visitors give their name and email and agree to the demo terms, get a sign-in link by email, and press Start for a 10-minute session that is already connected to the sample databases. When the time is up they are signed out and the session's account is deleted. Returning visitors ask for a new link at `/demo/sign-in`. You get an email for every new visitor, naming the link they came by.
+
+Visitors who want to write to you use the contact form at `/contact` (linked on the start page and in a guest's top bar): it sends the message to `Demo:OwnerEmail` as an email, with the visitor's address as its `Reply-To`, so your address stays hidden and "Reply" answers them. Nothing is stored. It is limited by the CAPTCHA, `Demo:ContactMessagesPerIpPerHour` and `Demo:ContactMessagesPerDay`.
 
 Before the first start, set the `MDBNAV_DEMO_*` (an invite code each in `MDBNAV_DEMO_CODE_LINKEDIN`, `MDBNAV_DEMO_CODE_CV`, `MDBNAV_DEMO_CODE_FRIENDS` and `MDBNAV_DEMO_CODE_GITHUB`, at least one; a blank one switches that link off), `MDBNAV_DOMAIN`, `MDBNAV_EMAIL_FROM` and `MDBNAV_SMTP_*` values in `.env` (see `.env.example`); Compose refuses to start without them. To try it on your own machine, use `MDBNAV_DOMAIN=localhost`: Caddy then uses a certificate of its own, which the browser warns about once.
 
@@ -243,15 +282,17 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | `Email:Delivery` | `None` | `Smtp` turns on email confirmation and password reset; `Log` (Development only) writes the emails to the log instead. Also needs `Email:FrontendBaseUrl` (the app's address for links; called `Email:AppBaseUrl` before 0.6d), and for SMTP `Email:FromAddress`, `Email:Smtp:Username` and `Email:Smtp:Password`. `Email:Smtp:Host` and `Port` default to Brevo (`smtp-relay.brevo.com`, 587); set them only for another mail server. See the [spec](docs/specs/authentication.md) for what changes for existing accounts. |
 | `RateLimiting:*` | | Limits on sign-in requests, connects, query runs and assistant requests, and the wait after failed connects. See [rate limits](docs/security.md#rate-limits-and-captcha). |
 | `Captcha:Provider` | `None` | `Turnstile` (Cloudflare) or `Altcha` (self-hosted) asks for a CAPTCHA when creating an account and after repeated failed connects. See [CAPTCHA](docs/security.md#rate-limits-and-captcha). |
-| `ConnectionGuard:Mode`, `Allow` | from `Auth` | Which database hosts users may connect to: `Public`, `AllowList` or `Off`. See [connection guardrails](docs/security.md#connection-guardrails). |
+| `ConnectionGuard:Mode`, `Allow` | from `Auth` | Which database hosts users may connect to: `Public`, `AllowList` or `Off`. `Public` also refuses MS SQL Server, which can redirect a connection past the check. See [connection guardrails](docs/security.md#connection-guardrails). |
 | `Demo:Enabled` | `false` | Invited guests try the app in short sessions, connected to a sample database. Needs `Auth:Mode = Accounts`, email, and the `Demo` settings below; the app doesn't start without them. See [public demo](docs/security.md#public-demo). |
 | `Demo:InviteCodes` | | Invite links' secrets, each with a name: a list of `Name` and `Code` (at least 16 characters; empty switches that link off). Share `https://<your address>/?code=<code>`. Changing a code stops only its links. Secrets: user secrets or environment variables (`Demo__InviteCodes__0__Name`, `Demo__InviteCodes__0__Code`, ...). |
 | `Demo:OwnerEmail`, `Demo:ContactEmail` | | Who gets an email for every new visitor and every block; the address in the demo terms for deletion requests. |
 | `Demo:SessionMinutes` | `10` | Length of a guest session (1–120). |
 | `Demo:SessionsPerVisitorPerDay`, `MaxActiveGuests`, `SessionsPerIpPerHour` | `3`, `10`, `3` | Sessions per visitor within 24 hours, guests at once, and sessions started from one IP address within an hour. |
 | `Demo:LinkEmailsPerAddressPerHour`, `LinkRequestsPerIpPerHour`, `LinkValidMinutes` | `3`, `10`, `30` | Sign-in link emails per address and hour (more are silently not sent), link requests per IP address and hour, and how long a link works. |
+| `Demo:ContactMessagesPerIpPerHour`, `ContactMessagesPerDay` | `3`, `30` | Messages from the contact form per IP address and hour, and in total per UTC day (counted in memory). The day's total matters most: the sign-in links go out through the same mail account, and its daily quota must not run out. |
 | `Demo:ViolationsBeforeBlock`, `BlockHours` | `20`, `24` | Refused actions (permission errors, refused connections, limits reached) in one guest session before it ends and the visitor's email is blocked from the demo, and how long the block lasts (1–168 hours). See [violations and blocks](docs/security.md#public-demo). |
 | `Demo:Connection:Name`, `ServerName`, `Port`, `UserName`, `Password`, `DatabaseName` | | The PostgreSQL database guests are connected to, and its name in the UI. The server connects them itself, so the password never reaches the browser. `Password` is a secret. |
+| `Demo:SqlServerConnection:Name`, `ServerName`, `Port`, `UserName`, `Password`, `DatabaseName` | `Name`: `SQL Server sample database`, `Port`: `1433` | Optional: an MS SQL Server database guests are connected to as well. No `ServerName` leaves it out; with one, the others are needed too. |
 | `Assistant:Providers` | | The AI services behind the query bar's assistant (Write SQL, Explain, Fix), tried in order; none set means the assistant is off. Each entry is set by its position: `Name` (shown to users), `BaseUrl` (an OpenAI-compatible API, up to and including `/v1`), `Model`, `ApiKey` (a secret; user secrets or an environment variable, e.g. `Assistant__Providers__0__ApiKey`; optional for a local Ollama) and optionally `ReasoningEffort` (`low`, `medium` or `high`). Only your text and the database's table and column names are sent, never rows. See [AI assistant](docs/security.md#ai-assistant). Planned setup: `0`: `Cloudflare Workers AI`, `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`, `@cf/openai/gpt-oss-120b`, `ReasoningEffort` `low` (Cloudflare accepts it, and answers are shorter and quicker); `1`: `Groq`, `https://api.groq.com/openai/v1`, `openai/gpt-oss-120b`. |
 | `Assistant:RequestsPerDay`, `RequestsPerUserPerDay`, `GuestRequestsPerDay` | `100`, `30`, `10` | Assistant requests per UTC day for the whole server, per user and per demo guest session (`0` means no limit). Counted in memory. |
 | `Assistant:TimeoutSeconds`, `MaxSchemaChars`, `MaxAnswerTokens` | `60`, `12000`, `2000` | How long one service may take before the next is tried, how many characters of table and column names go into a request, and the answer's token limit (the model's reasoning counts in it). |
@@ -271,7 +312,7 @@ Environment variables read by the host:
 The server opens database connections for its users, so an instance with open sign-up is protected in several ways. Details in [docs/security.md](docs/security.md).
 
 - **Sign-in** with accounts; each user's connections and results are separate ([design](docs/specs/authentication.md)).
-- **Connection guardrails:** with open sign-up, the server's own network (localhost, private ranges, cloud metadata) can't be reached.
+- **Connection guardrails:** with open sign-up, the server's own network (localhost, private ranges, cloud metadata) can't be reached. MS SQL Server is then refused, because it can redirect a connection past that check; an allow list lets trusted SQL Servers in.
 - **Rate limits** on connecting and running queries, per user, and an optional CAPTCHA on sign-up and after repeated failed connects.
 - **Run limits** for public instances: time and rows per run, and a size limit per row, so one query can't hold a worker or fill the server's memory. The [public demo setup](docs/security.md#public-demo) uses them with a read-only database user.
 - **Demo guests** come in by invitation and an emailed link, for 10-minute sessions in throwaway accounts, with limits per visitor, per address and in total.
@@ -285,7 +326,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 ## Development
 
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
-- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL provider, unit tests of the domain entities, API smoke tests against PostgreSQL in a throwaway container (they need Docker running), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
+- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL and SQL Server providers, unit tests of the domain entities, API smoke tests against PostgreSQL and SQL Server in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
@@ -298,6 +339,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Shared/MDBNavigator.SharedKernel` | Handler interfaces with their logging and validation decorators, the common errors, the session key. |
 | `src/Providers/MDBNavigator.Providers.Abstractions` | What a database provider must offer, and the types that cross between the app and a provider. No dependencies. |
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
+| `src/Providers/MDBNavigator.Providers.SqlServer` | MS SQL Server provider (Microsoft.Data.SqlClient + Dapper): connecting, the tree, autocomplete's names, the ER diagram, script generation, running scripts, their plans, their errors and messages, server activity, editing table data, copying tables and importing CSV files. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
 | `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Domain`, `Application`, `Infrastructure`). |
 | `src/Modules/Workbench/MDBNavigator.Workbench.*` | The schema tree, script generation, running and cancelling queries, saved queries (`saved_queries` in the app's SQLite database), the SignalR hub (`Domain`, `Application`, `Infrastructure`). |
@@ -305,7 +347,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db` | The app as one image, and a local try-out with sample data. |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql` | The app as one image, and a local try-out with sample data (PostgreSQL, and MS SQL Server in the profile `mssql`). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `Directory.Build.props`, `Directory.Packages.props`, `global.json` | Shared build settings, NuGet package versions, the .NET SDK version. |

@@ -44,6 +44,6 @@ namespace MDBNavigator.API.Controllers
         [EnableRateLimiting(RateLimitPolicies.Query)]
         public async Task<IActionResult> Terminate(string connectionId, [FromBody] ActivityActionRequest value,
             [FromServices] ICommandHandler<TerminateSessionCommand, ActivityActionResultDto> handler, CancellationToken cancellationToken)
-            => Ok(await handler.Handle(new TerminateSessionCommand(SessionId, connectionId, value.Pid), cancellationToken));
+            => Ok(await handler.Handle(new TerminateSessionCommand(SessionId, connectionId, value.Pid, value.SessionKey), cancellationToken));
     }
 }

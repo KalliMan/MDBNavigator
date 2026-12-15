@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <!-- CutCellText moved to Providers.Abstractions (2.8c); its tests stay here, unchanged. -->
+    <Using Include="MDBNavigator.Providers.Abstractions.Queries" />
   </ItemGroup>
 
   <ItemGroup>

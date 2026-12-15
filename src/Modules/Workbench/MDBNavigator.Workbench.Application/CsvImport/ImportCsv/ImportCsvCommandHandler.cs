@@ -16,6 +16,27 @@ namespace MDBNavigator.Workbench.Application.CsvImport.ImportCsv
 
         public async Task<CsvImportResultDto> Handle(ImportCsvCommand request, CancellationToken cancellationToken)
         {
+            try
+            {
+                return await ImportAsync(request, cancellationToken);
+            }
+            finally
+            {
+                // Takes the rest of a file that was refused early. Five seconds after an answer Kestrel closes the connection, and
+                // a browser that is still sending then shows "Network Error" in place of the reason. Stop ends this too.
+                try
+                {
+                    await request.File.CopyToAsync(Stream.Null, cancellationToken);
+                }
+                catch (Exception)
+                {
+                    // The upload itself broke, was stopped or is too long: what was thrown or returned before says it.
+                }
+            }
+        }
+
+        private async Task<CsvImportResultDto> ImportAsync(ImportCsvCommand request, CancellationToken cancellationToken)
+        {
             await using var database = await _connector.OpenAsync(request.SessionId, request.ConnectionId, request.DatabaseName, cancellationToken);
 
             // Row number -> file line, for a database error that names a data row.
@@ -37,18 +58,13 @@ namespace MDBNavigator.Workbench.Application.CsvImport.ImportCsv
             }
             catch (TableImportFailedException ex)
             {
-                // The database refused a value or the commit. It counts data rows; the file line is what the user can find
-                // in their editor. The provider's message leaves out its own place when it named the row, so the user sees
-                // one line number, not two that differ.
-                long? line = ex.Row is { } row ? lines.LineOf(row) : null;
-                var place = line is null ? null : ex.Column is null ? $"Line {line}: " : $"Line {line}, column {ex.Column}: ";
-                return new CsvImportResultDto
-                {
-                    Imported = false,
-                    RowsImported = 0,
-                    Error = place + ex.Message,
-                    Line = line
-                };
+                // The database refused a value or the commit.
+                var refused = lines.Explain(ex);
+                return new CsvImportResultDto { Imported = false, RowsImported = 0, Error = refused.MessageWithValue, Line = refused.Line };
+            }
+            catch (ChangesKeptException ex)
+            {
+                return new CsvImportResultDto { Imported = false, RowsImported = 0, Error = ex.Message, OutcomeUnknown = true };
             }
         }
     }

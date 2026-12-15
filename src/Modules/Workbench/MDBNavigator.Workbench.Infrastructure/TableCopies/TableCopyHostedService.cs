@@ -1,3 +1,4 @@
+using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Workbench.Application.TableCopy;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -45,7 +46,7 @@ namespace MDBNavigator.Workbench.Infrastructure.TableCopies
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "A table copy failed outside its own error handling");
+                    _logger.LogError("A table copy failed outside its own error handling: {Error}", LoggedError.Details(ex));
                 }
             }
         }

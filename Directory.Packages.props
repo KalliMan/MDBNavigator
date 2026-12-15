@@ -21,9 +21,22 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />               <!-- MIT -->
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" /> <!-- MIT -->
   </ItemGroup>
-  <ItemGroup Label="PostgreSQL provider">
+  <ItemGroup Label="Database providers">
     <PackageVersion Include="Dapper" Version="2.1.35" />                                              <!-- Apache-2.0 -->
     <PackageVersion Include="Npgsql" Version="10.0.3" />                                              <!-- PostgreSQL -->
+    <!-- MIT. Brings, all MIT: Microsoft.Data.SqlClient.Extensions.Abstractions and .Internal.Logging 8.0.0,
+         Microsoft.SqlServer.Server 1.0.0, and at 10.0.15 Microsoft.Bcl.Cryptography, Microsoft.Extensions.Caching.Abstractions,
+         .Caching.Memory, .DependencyInjection.Abstractions, .Logging.Abstractions, .Options, .Primitives,
+         System.Configuration.ConfigurationManager, System.Diagnostics.EventLog, System.Security.Cryptography.Pkcs,
+         .ProtectedData and System.Threading.RateLimiting. No Azure packages: Entra ID sign-in is a separate package,
+         not used. -->
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <!-- Also brought by SqlClient: its native network library for Windows, under Microsoft's own licence (not open
+         source). Listed only so the SQL Server provider can exclude it from every build; SqlClient uses its managed
+         network code instead. -->
+    <PackageVersion Include="Microsoft.Data.SqlClient.SNI.runtime" Version="8.0.0" />
+    <!-- MIT. Above the 10.0.15 SqlClient asks for, which has a known vulnerability (GHSA-jhxf-6qff-p2jg; NU1903 fails a Release restore). -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Label="Api">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />               <!-- MIT -->
@@ -34,6 +47,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />                <!-- MIT -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />                             <!-- MIT -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />                           <!-- MIT -->
+    <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />                                <!-- MIT; SQL Server's image itself is not open source: tests, CI and Compose only -->
     <PackageVersion Include="xunit" Version="2.9.3" />                                                <!-- Apache-2.0 -->
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />                            <!-- Apache-2.0 -->
   </ItemGroup>

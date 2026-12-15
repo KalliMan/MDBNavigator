@@ -8,6 +8,9 @@ export interface DatabaseCommandBatchResult {
   executionId: string;
   index: number;
   resultSetIndex: number;
+  // The statement the result set belongs to (StatementStarted's statementIndex). resultSetIndex counts the run's
+  // result sets from 0 without gaps; a statement can have none or, on some servers, several.
+  statementIndex: number;
   isFirstBatch: boolean;
   isLastBatch: boolean;
   fields?: DatabaseCommandResultField[];

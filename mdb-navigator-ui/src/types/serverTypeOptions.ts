@@ -4,10 +4,10 @@ export enum ServerType {
   MSSQLServer = 'MS SQL Server'
 }
 
-// Only server types with a provider on the API are offered. MS SQL Server stays in
-// the enum (the API knows the name) but is left out here until its provider exists;
-// picking it would only fail with "No provider registered".
+// The server types the connect dialog offers: those with a provider on the API. What a connection then offers depends
+// on its provider's features (connect result; see features/connect/connectionFeatures.ts).
 export const serverTypeOptions = [
   { text: '', value: ServerType.None },
   { text: 'PostgreSQL', value: ServerType.PostgreSQL },
+  { text: 'MS SQL Server', value: ServerType.MSSQLServer },
 ];

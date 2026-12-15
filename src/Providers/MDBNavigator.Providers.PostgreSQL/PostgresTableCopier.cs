@@ -28,6 +28,9 @@ namespace MDBNavigator.Providers.PostgreSQL
         // convention, where -1 (System.Threading.Timeout.Infinite) means no limit.
         private const int NoTimeout = Timeout.Infinite;
 
+        // The severity of an error that ends the transaction, but not the connection.
+        private const string PostgresErrorSeverity = "ERROR";
+
         private const string ColumnsSql = @"
 select a.attname as name,
        pg_catalog.format_type(a.atttypid, a.atttypmod) as datatype,
@@ -170,7 +173,23 @@ where m.maxval is not null and ps.seqincrement > 0;";
                 }
             }
 
-            await targetTx.CommitAsync(ct);
+            // The last moment to stop. A commit that was sent can't be taken back, so it runs without the token.
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                // Not targetTx.CommitAsync: its command has Npgsql's 30 seconds, and a commit that runs deferred constraint
+                // triggers can take longer. Cut off, it would be reported as a lost connection although the server goes on.
+                // Npgsql sees the transaction end by itself, so disposing targetTx afterwards has nothing left to undo.
+                await using var commit = new NpgsqlCommand("commit", _connection, targetTx) { CommandTimeout = 0 };
+                await commit.ExecuteNonQueryAsync(CancellationToken.None);
+            }
+            // With severity ERROR (a deferred constraint) the server has rolled everything back. Otherwise the connection was
+            // lost, or the server ended it (FATAL, PANIC): the commit may have been done before that.
+            catch (Exception ex) when (ex is not PostgresException { InvariantSeverity: PostgresErrorSeverity })
+            {
+                throw new ChangesKeptException($"The connection to the target server broke while the copy was being saved, so it isn't known whether it was. Look at {spec.TargetSchema}.{spec.TargetTable} in {_connection.Database}: "
+                    + (spec.Mode == TableCopyMode.Create ? "if the table is there, it is complete." : $"either all {rows} rows were added, or none."), ex);
+            }
             // Read only: nothing to save. Not cancellable, so a stop that arrives now can't turn a finished copy into an error.
             await sourceTx.CommitAsync(CancellationToken.None);
 

@@ -8,6 +8,8 @@ namespace MDBNavigator.Providers.Abstractions.Schema
         public required IReadOnlyList<string> Schemas { get; init; }
         public required IReadOnlyList<CompletionRelation> Relations { get; init; }
         public required IReadOnlyList<CompletionFunction> Functions { get; init; }
+        // Whether names that differ only in case (Film, film) are two names. In PostgreSQL's catalog they always are.
+        public bool CaseSensitive { get; init; } = true;
         // True when a cap cut the lists.
         public required bool Truncated { get; init; }
     }
@@ -31,7 +33,7 @@ namespace MDBNavigator.Providers.Abstractions.Schema
     {
         public required string Schema { get; init; }
         public required string Name { get; init; }
-        // "function" or "procedure".
+        // "function" or "procedure"; from SQL Server also "synonym", which a plain name can mean instead of a table.
         public required string Kind { get; init; }
     }
 }

@@ -2,13 +2,16 @@
 
 export interface ServerSession {
   pid: number;
+  // SQL Server gives a closed session's pid to a new one: this tells them apart, and goes back with a request to end the
+  // session, so never another one is ended. PostgreSQL has none.
+  sessionKey?: string | null;
   database: string | null;
   userName: string | null;
   applicationName: string | null;
   clientAddress: string | null;
-  // active, idle, idle in transaction, ... as the server names it.
+  // active, idle, idle in transaction, ... as PostgreSQL names it; SQL Server also has "rolling back".
   state: string | null;
-  // "Lock: transactionid" style; null when the session is not waiting.
+  // "Lock: transactionid" style (SQL Server: the wait type, LCK_M_X); null when the session is not waiting.
   waitEvent: string | null;
   // Seconds since the current query started (while active), or since the last one did.
   querySeconds: number | null;
@@ -24,7 +27,7 @@ export interface ServerLock {
   pid: number;
   userName: string | null;
   database: string | null;
-  // relation, transactionid, tuple, advisory, ...
+  // relation, transactionid, tuple, advisory, ...; SQL Server: OBJECT, KEY, ..., "KEY (4999)" for that many.
   lockType: string;
   mode: string;
   granted: boolean;
@@ -48,6 +51,8 @@ export interface SessionsResult {
   connectionId: string;
   dataSource: string;
   sessions: ServerSession[];
+  // The permission the database user needs to see other sessions; null when it sees them. Only SQL Server hides them.
+  missingPermission: string | null;
 }
 
 export interface LocksResult {

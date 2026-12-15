@@ -5,6 +5,11 @@ namespace MDBNavigator.Providers.Abstractions.Queries
 
     public class QueryBatch : QueryStreamItem
     {
+        // The statement whose result set this is (the StatementIndex of its StatementStarted).
+        public required int StatementIndex { get; init; }
+        // The result set's number in the run: 0 for the run's first result set, then 1, 2, ... in the order they start,
+        // without gaps. A statement may have none (DDL, an UPDATE without RETURNING) or, on some servers, several (a T-SQL
+        // batch), so this is not the statement's index.
         public required int ResultSetIndex { get; init; }
         public required bool IsFirstBatch { get; init; }
         public required bool IsLastBatch { get; init; }

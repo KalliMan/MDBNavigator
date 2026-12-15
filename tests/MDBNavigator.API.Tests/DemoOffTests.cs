@@ -32,6 +32,8 @@ namespace MDBNavigator.API.Tests
             await client.PostAsJsonAsync("/api/demo/join", new { inviteCode = "x", name = "x", email = "x@example.test", termsVersion = "x" })
                 .ShouldBeAsync(HttpStatusCode.NotFound);
             await client.PostAsJsonAsync("/api/demo/start", new { token = "x" }).ShouldBeAsync(HttpStatusCode.NotFound);
+            await client.PostAsJsonAsync("/api/demo/contact", new { name = "x", email = "x@example.test", message = "x" })
+                .ShouldBeAsync(HttpStatusCode.NotFound);
             await client.PostAsync("/api/demo/visit", null).ShouldBeAsync(HttpStatusCode.NotFound);
             await signedIn.Client.GetAsync("/api/demo/visits").ShouldBeAsync(HttpStatusCode.NotFound);
             await signedIn.Client.PostAsync("/api/demo/connect", null).ShouldBeAsync(HttpStatusCode.NotFound);

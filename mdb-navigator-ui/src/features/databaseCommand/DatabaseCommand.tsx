@@ -2,7 +2,6 @@ import Editor, { OnMount } from "@monaco-editor/react";
 import { MONACO_THEMES } from "./monacoSetup";
 // editor is a value here for its enums (OverviewRulerLane, TrackedRangeStickiness); it is also the type namespace.
 import { KeyCode, KeyMod, editor, type IRange } from "monaco-editor";
-import { LanguageIdEnum } from "monaco-sql-languages";
 
 import { RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
@@ -25,6 +24,9 @@ import SaveQueryDialog from "../savedQueries/SaveQueryDialog";
 import AssistantDialog from "../assistant/AssistantDialog";
 import { errorSpan, escapeMarkdown } from "./errorLocation";
 import { parseRunError } from "./runStatus";
+import { queryBarActions } from "./queryBarActions";
+import { featuresOf, serverTypeOf } from "../connect/connectionFeatures";
+import { sqlDialect } from "../../models/connect/sqlDialect";
 import { getCompletionSchema, invalidateCompletionSchema } from "./completion/completionSchemaCache";
 import { clearEditorTarget, setEditorTarget } from "./completion/editorTargets";
 
@@ -44,8 +46,8 @@ interface Props {
 type StartsAt = { line: number; column: number };
 const WHOLE_EDITOR: StartsAt = { line: 1, column: 1 };
 
-// A run that contains one of these words may change which tables, columns or functions exist.
-const SCHEMA_CHANGING = /\b(create|alter|drop|rename)\b/i;
+// A run that contains one of these words may change which tables, columns or functions exist. sp_rename is SQL Server's.
+const SCHEMA_CHANGING = /\b(create|alter|drop|rename|sp_rename)\b/i;
 
 // How the place the database reported for a failed run looks in the editor (classes in index.css).
 // What the assistant dialog was opened for. explainSql and explainFromSelection are what Explain works on, read when
@@ -89,15 +91,20 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   const [targetNote, setTargetNote] = useState<string | null>(null);
   // While the hub is (re)connecting, results could not be delivered; when disconnected, Execute reconnects first.
   const isHubBusy = hubStatus === 'connecting' || hubStatus === 'reconnecting';
-  const canExecute = !isExecuting && !isHubBusy && isServerConnected;
-  const executeDisabledReason = !isServerConnected
-    ? disconnectedMessage
-    : isHubBusy ? 'Connecting to the server...' : undefined;
+  const serverType = serverTypeOf(databaseServerConnections, target.connectionId);
+  const dialect = sqlDialect(serverType);
+  const tsql = dialect.editorLanguage === 'sql';
+  // Which actions the tab offers: what its connection's server type can do (features in the connect result) hides or
+  // disables them; a disconnected tab hides nothing (see queryBarActions).
+  const { canExecute, executeDisabledReason, connectionDisabledReason, showPlan, showAsk, canComplete } = queryBarActions({
+    features: featuresOf(databaseServerConnections, target.connectionId),
+    serverType, isServerConnected, isHubBusy, isExecuting, assistantOn: assistant !== null, disconnectedMessage,
+  });
   // The editor's Ctrl+Enter command is bound once on mount, so it reads the current values through a ref
   // (otherwise it would keep calling the execute function and state of the first render).
-  const latest = useRef({ canExecute, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
+  const latest = useRef({ canExecute, showPlan, tsql, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
   useEffect(() => {
-    latest.current = { canExecute, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
+    latest.current = { canExecute, showPlan, tsql, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
   });
   const [sqlQuery, setSqlQuery] = useState<string>(databaseCommandQuery.cmdQuery);
   // The editor, for the selection: Explain works on the selected statement.
@@ -161,19 +168,20 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   }, [editorMounted, source, errorOffset, error]);
 
   // Tells autocomplete where this editor's tab runs, and starts loading the names so the first list is instant. A tab
-  // of a disconnected server or without a database gets no target: it only completes keywords.
+  // of a disconnected server, without a database, or whose server type has no autocomplete gets no target: it only
+  // completes keywords.
   const hasDatabase = target.databaseName !== '';
   useEffect(() => {
     const uri = modelUri.current;
     if (!editorMounted || !uri) return;
-    if (isServerConnected && hasDatabase) {
+    if (canComplete && hasDatabase) {
       setEditorTarget(uri, { connectionId: target.connectionId, databaseName: target.databaseName });
       // Nobody waits for this, and a failure is not an error: completion falls back to keywords and tries again.
       getCompletionSchema(target.connectionId, target.databaseName).catch(() => undefined);
     } else {
       clearEditorTarget(uri);
     }
-  }, [editorMounted, isServerConnected, hasDatabase, target.connectionId, target.databaseName]);
+  }, [editorMounted, canComplete, hasDatabase, target.connectionId, target.databaseName]);
 
   useEffect(() => () => {
     if (modelUri.current) clearEditorTarget(modelUri.current);
@@ -299,10 +307,10 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
 
   // Reads through `latest` like the editor's keys do, so F7 never works with an older render's state.
   function explain(plan: PlanMode) {
-    if (!latest.current.canExecute) return;
+    if (!latest.current.canExecute || !latest.current.showPlan) return;
     const picked = explainText();
     // Analyze runs the statement (rolled back): the user is asked first when it may change data.
-    if (plan === 'Analyze' && mayChangeData(picked.text)) {
+    if (plan === 'Analyze' && mayChangeData(picked.text, latest.current.tsql)) {
       setPendingAnalyze(picked);
       return;
     }
@@ -369,28 +377,32 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
           <LuSquare size={13} aria-hidden="true" />
         </button>
         <span className="mx-1 h-[18px] w-px bg-line" aria-hidden="true" />
-        <span className="flex" title={executeDisabledReason ?? 'Explain: the plan for the selected statement, or the whole editor, without running it (F7)'}>
-          <button
-            type="button"
-            onClick={() => explain('Estimate')}
-            disabled={!canExecute}
-            className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
-          >
-            <LuListTree size={14} aria-hidden="true" />
-            Explain
-          </button>
-        </span>
-        <span className="flex" title={executeDisabledReason ?? 'Explain Analyze: runs the statement to show real times; its changes are rolled back (Shift+F7)'}>
-          <button
-            type="button"
-            onClick={() => explain('Analyze')}
-            disabled={!canExecute}
-            className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
-          >
-            <LuGauge size={14} aria-hidden="true" />
-            Analyze
-          </button>
-        </span>
+        {showPlan && (
+          <>
+            <span className="flex" title={executeDisabledReason ?? 'Explain: the plan for the selected statement, or the whole editor, without running it (F7)'}>
+              <button
+                type="button"
+                onClick={() => explain('Estimate')}
+                disabled={!canExecute}
+                className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
+              >
+                <LuListTree size={14} aria-hidden="true" />
+                Explain
+              </button>
+            </span>
+            <span className="flex" title={executeDisabledReason ?? 'Explain Analyze: runs the statement to show real times; its changes are rolled back (Shift+F7)'}>
+              <button
+                type="button"
+                onClick={() => explain('Analyze')}
+                disabled={!canExecute}
+                className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
+              >
+                <LuGauge size={14} aria-hidden="true" />
+                Analyze
+              </button>
+            </span>
+          </>
+        )}
         <span className="flex" title="Save this query">
           <button
             type="button"
@@ -402,12 +414,12 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
             Save
           </button>
         </span>
-        {assistant && (
-          <span className="flex" title={executeDisabledReason ?? (hasDatabase ? 'Ask AI: write SQL from a description, or explain a query' : 'Pick a database first.')}>
+        {showAsk && (
+          <span className="flex" title={connectionDisabledReason ?? (hasDatabase ? 'Ask AI: write SQL from a description, or explain a query' : 'Pick a database first.')}>
             <button
               type="button"
               onClick={openAssistant}
-              disabled={executeDisabledReason !== undefined || !hasDatabase}
+              disabled={connectionDisabledReason !== undefined || !hasDatabase}
               className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
             >
               <LuSparkles size={14} aria-hidden="true" />
@@ -433,8 +445,8 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       </div>
       <div className="min-h-0 flex-1">
         <Editor
-          defaultLanguage={LanguageIdEnum.PG}
-          language={LanguageIdEnum.PG}
+          defaultLanguage={dialect.editorLanguage}
+          language={dialect.editorLanguage}
           defaultValue="-- Put your query here"
           value={sqlQuery}
           onChange={handleEditorChange}
@@ -448,6 +460,8 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
             automaticLayout: true,
             scrollBeyondLastLine: false,
             padding: { top: 6 },
+            // For T-SQL, Enter after a word typed in full makes a line break: BEGIN and END stand alone on their lines.
+            acceptSuggestionOnEnter: tsql ? 'smart' : 'on',
           }}
           onMount={handleEditorMount}
         />
@@ -472,6 +486,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       )}
       {pendingAnalyze !== null && (
         <AnalyzeConfirm
+          tsql={tsql}
           onConfirm={() => {
             const pending = pendingAnalyze;
             setPendingAnalyze(null);

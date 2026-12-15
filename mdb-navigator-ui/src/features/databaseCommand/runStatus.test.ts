@@ -15,20 +15,36 @@ describe('executingLabel', () => {
   })
 
   it('says the rest of a result is skipped, naming its tab', () => {
-    const resultSets = [{ resultSetIndex: 0, skippingRest: true }]
+    const resultSets = [{ statementIndex: 0, skippingRest: true }]
     expect(executingLabel({ index: 0, count: 2 }, resultSets)).toBe('Skipping the remaining rows of Result 1 (row limit reached)...')
   })
 
-  it('numbers the tab by position, not by resultSetIndex', () => {
+  it('numbers the tab by its position', () => {
     const resultSets = [
-      { resultSetIndex: 1, skippingRest: false },
-      { resultSetIndex: 3, skippingRest: true }
+      { statementIndex: 1, skippingRest: false },
+      { statementIndex: 3, skippingRest: true }
     ]
     expect(executingLabel({ index: 3, count: 5 }, resultSets)).toBe('Skipping the remaining rows of Result 2 (row limit reached)...')
   })
 
+  it('looks at the latest result set of a statement with several', () => {
+    const resultSets = [
+      { statementIndex: 0, skippingRest: false },
+      { statementIndex: 0, skippingRest: true }
+    ]
+    expect(executingLabel({ index: 0, count: 2 }, resultSets)).toBe('Skipping the remaining rows of Result 2 (row limit reached)...')
+  })
+
+  it('ignores an earlier result set of the same statement that skipped', () => {
+    const resultSets = [
+      { statementIndex: 0, skippingRest: true },
+      { statementIndex: 0, skippingRest: false }
+    ]
+    expect(executingLabel({ index: 0, count: 2 }, resultSets)).toBe('Executing statement 1 of 2...')
+  })
+
   it('ignores a skipping result set of an earlier statement', () => {
-    const resultSets = [{ resultSetIndex: 0, skippingRest: true }]
+    const resultSets = [{ statementIndex: 0, skippingRest: true }]
     expect(executingLabel({ index: 1, count: 3 }, resultSets)).toBe('Executing statement 2 of 3...')
   })
 

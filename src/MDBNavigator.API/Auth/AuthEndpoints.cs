@@ -40,7 +40,8 @@ namespace MDBNavigator.API.Auth
 
             // Only what the UI shows: the guest's connection is opened by the server (DemoController).
             var demoSettings = demo.Enabled
-                ? new DemoSettingsDto(demo.ContactEmail, demo.SessionMinutes, demo.Connection.Name, demo.ViolationsBeforeBlock, demo.BlockHours)
+                ? new DemoSettingsDto(demo.ContactEmail, demo.SessionMinutes, demo.Connection.Name,
+                    demo.HasSqlServer ? demo.SqlServerConnection.Name : null, demo.ViolationsBeforeBlock, demo.BlockHours)
                 : null;
             auth.MapGet("settings", (ExternalProviderList providers, IOptions<EmailOptions> email, ISavedPasswordProtector passwords, IAssistantClient assistant) =>
                 new AuthSettingsDto(options.Mode.ToString(), options.SignUp.ToString(), providers.Names, email.Value.Enabled,

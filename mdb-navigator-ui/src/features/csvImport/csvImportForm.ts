@@ -69,9 +69,16 @@ export function initialColumns(preview: CsvPreview, tableColumns: string[]): Imp
   }));
 }
 
-// The table name the form will import into, for the mode picked. Edge spaces are dropped: they are nearly always a slip.
+// Append: the table picked, or the schema's first one. But never another table than the one whose menu opened the dialog
+// when that isn't in the list: then none, and the user picks.
+export function existingTableOf(picked: string, tables: string[], openedOn: string | null): string {
+  return tables.includes(picked) ? picked : picked === openedOn ? '' : (tables[0] ?? '');
+}
+
+// The table name the form will import into, for the mode picked. Edge spaces of a typed name are dropped: they are nearly
+// always a slip. A picked table has the name it has.
 export function targetTableName(form: ImportForm): string {
-  return (form.mode === 'Create' ? form.newTable : form.existingTable).trim();
+  return form.mode === 'Create' ? form.newTable.trim() : form.existingTable;
 }
 
 // The columns the request lists, in file order. Create: the included ones, with the name and type chosen. Append: the
@@ -102,8 +109,8 @@ export function toImportRequest(form: ImportForm, sampleIsWholeFile: boolean): C
 }
 
 // Why Import and Open as script are disabled, or null. existingTables: the tables of the picked schema, null while
-// unknown (the server checks again).
-export function cannotImportReason(form: ImportForm, existingTables: string[] | null): string | null {
+// unknown (the server checks again). nameMaxLength: the server type's, for a new table and its columns.
+export function cannotImportReason(form: ImportForm, existingTables: string[] | null, nameMaxLength = NAME_MAX_LENGTH): string | null {
   if (!form.schema) {
     return 'Choose a schema.';
   }
@@ -112,8 +119,8 @@ export function cannotImportReason(form: ImportForm, existingTables: string[] | 
     if (table === '') {
       return 'Type a name for the new table.';
     }
-    if (table.length > NAME_MAX_LENGTH) {
-      return `The table name can be at most ${NAME_MAX_LENGTH} characters.`;
+    if (table.length > nameMaxLength) {
+      return `The table name can be at most ${nameMaxLength} characters.`;
     }
     if (existingTables?.includes(table)) {
       return 'A table with this name already exists. Choose another name, or import into the existing table.';
@@ -135,9 +142,9 @@ export function cannotImportReason(form: ImportForm, existingTables: string[] | 
     if (names.some(n => n === '')) {
       return 'Every imported column needs a name.';
     }
-    const tooLong = names.find(n => n.length > NAME_MAX_LENGTH);
+    const tooLong = names.find(n => n.length > nameMaxLength);
     if (tooLong !== undefined) {
-      return `Column name "${tooLong}" is longer than ${NAME_MAX_LENGTH} characters.`;
+      return `Column name "${tooLong}" is longer than ${nameMaxLength} characters.`;
     }
     if (twice !== undefined) {
       return `Column name "${twice}" is used twice.`;

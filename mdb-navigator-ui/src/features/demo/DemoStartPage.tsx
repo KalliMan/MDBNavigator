@@ -17,6 +17,7 @@ export default function DemoStartPage() {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const minutes = settings?.demo?.sessionMinutes ?? 10;
+  const samples = settings?.demo?.sqlServerConnectionName ? 'two sample databases (PostgreSQL and SQL Server)' : 'a sample database';
   const violationsBeforeBlock = settings?.demo?.violationsBeforeBlock ?? 20;
   const blockHours = settings?.demo?.blockHours ?? 24;
 
@@ -42,7 +43,7 @@ export default function DemoStartPage() {
       {token ? (
         <form className="grid gap-4" onSubmit={e => void start(e)}>
           <p className="text-sm text-fg">
-            Your session lasts {minutes} minutes and starts when you press Start. You are connected to a sample database,
+            Your session lasts {minutes} minutes and starts when you press Start. You are connected to {samples},
             where you can run any query that reads data.
           </p>
           <p className="text-sm text-fg-muted">

@@ -1,5 +1,6 @@
 using MDBNavigator.API.Demo;
 using MDBNavigator.API.DTOs;
+using MDBNavigator.API.Filters;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.API.Uploads;
 using MDBNavigator.SharedKernel.Messaging;
@@ -45,6 +46,7 @@ namespace MDBNavigator.API.Controllers
         // request that can't be done as asked. [RefuseGuests] is on this action only: preview and script work for guests.
         [HttpPost("import/{connectionId}")]
         [RefuseGuests]
+        [RunOnce]
         [RequestSizeLimit(CsvUploadReader.ImportRequestBytes)]
         public async Task<IActionResult> Import(string connectionId,
             [FromServices] ICommandHandler<ImportCsvCommand, CsvImportResultDto> handler, CancellationToken cancellationToken)

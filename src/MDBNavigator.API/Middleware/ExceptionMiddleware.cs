@@ -33,10 +33,11 @@ namespace MDBNavigator.API.Middleware
             {
                 await _next(context);
             }
-            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            catch (Exception ex) when (context.RequestAborted.IsCancellationRequested && IsCancellation(context, ex))
             {
-                // The client went away (tab closed, request aborted) and its CancellationToken stopped the work.
-                // Nobody is left to receive a response, so this is not an error.
+                // The client went away (tab closed, request aborted) and its CancellationToken stopped the work: an
+                // OperationCanceledException, or the driver's own error for a cancelled command. Nobody is left to
+                // receive a response, so this is not an error.
                 _logger.LogDebug("Request {Method} {Path} was aborted by the client", context.Request.Method, context.Request.Path);
             }
             catch (Exception ex)
@@ -46,12 +47,12 @@ namespace MDBNavigator.API.Middleware
                 // A provider being down is no bug of ours: a warning, like the 4xx answers.
                 if (statusCode >= 500 && ex is not AssistantUnavailableException)
                 {
-                    _logger.LogError(ex, "Unhandled exception for {Method} {Path}", context.Request.Method, context.Request.Path);
+                    _logger.LogError("Unhandled exception for {Method} {Path}: {Error}", context.Request.Method, context.Request.Path, LoggedError.Details(ex));
                 }
                 else
                 {
-                    _logger.LogWarning("Request {Method} {Path} failed with {StatusCode}: {Message}",
-                        context.Request.Method, context.Request.Path, statusCode, ex.Message);
+                    _logger.LogWarning("Request {Method} {Path} failed with {StatusCode}: {Error}",
+                        context.Request.Method, context.Request.Path, statusCode, LoggedError.Summary(ex));
                 }
 
                 // Part of the response is already sent: it can't be replaced by an error body.
@@ -89,6 +90,11 @@ namespace MDBNavigator.API.Middleware
             }
         }
 
+        // The providers' describers know their drivers' cancel errors (IDatabaseErrorDescriber.IsCancellation).
+        private static bool IsCancellation(HttpContext context, Exception ex)
+            => ex is OperationCanceledException
+                || context.RequestServices.GetService<IDatabaseErrorDescriber>()?.IsCancellation(ex) == true;
+
         // Errors caused by the request or the database (bad input, failed connection, SQL error) are 4xx
         // with their message; anything else is a bug: 500, with details only in Development.
         private (int StatusCode, string Message) MapException(Exception ex, IDatabaseErrorDescriber? errorDescriber) => ex switch
@@ -104,9 +110,12 @@ namespace MDBNavigator.API.Middleware
                 or NotConnectedException
                 or ConnectionFailedException
                 or ConnectionNotAllowedException
+                // NotSupportedException: a server type without a provider, or a feature the connection's server type doesn't
+                // have (FeatureNotAvailableException).
                 or NotSupportedException
-                or CsvFormatException
                 or ArgumentException => ((int)HttpStatusCode.BadRequest, ex.Message),
+            // The value from the file is for the answer, not for the log above.
+            CsvFormatException csv => ((int)HttpStatusCode.BadRequest, csv.MessageWithValue),
             // The request body was refused by Kestrel (too large, or cut off): its own status. The text for 413 is ours,
             // because Import CSV is the only place a body can be that big.
             BadHttpRequestException bad => (bad.StatusCode, bad.StatusCode == StatusCodes.Status413PayloadTooLarge

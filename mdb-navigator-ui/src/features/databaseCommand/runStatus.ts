@@ -5,7 +5,7 @@ import type { PlanMode } from "../../models/databaseCommand/query/planMode";
 // The status bar's text while a run is going.
 export function executingLabel(
   statement: RunningStatement | null,
-  resultSets: Pick<ResultSet, 'resultSetIndex' | 'skippingRest'>[],
+  resultSets: Pick<ResultSet, 'statementIndex' | 'skippingRest'>[],
   plan: PlanMode | null = null
 ): string {
   // A plan run is one statement and one result: no statement counter, nothing skipped.
@@ -18,9 +18,16 @@ export function executingLabel(
   if (statement) {
     // A result set's last batch says the server is skipping its remaining rows; the statement that is running
     // is then that result set's own, so a flag left on an earlier result set never shows here.
-    const position = resultSets.findIndex(rs => rs.resultSetIndex === statement.index);
+    // The running statement's latest result set: only it can still be skipping rows (a statement may return several).
+    let position = -1;
+    for (let i = resultSets.length - 1; i >= 0; i--) {
+      if (resultSets[i].statementIndex === statement.index) {
+        position = i;
+        break;
+      }
+    }
     if (position !== -1 && resultSets[position].skippingRest) {
-      // Tabs are numbered by position, not by resultSetIndex (statements without columns leave gaps).
+      // Tabs are numbered by their position in the strip.
       return `Skipping the remaining rows of Result ${position + 1} (row limit reached)...`;
     }
     if (statement.count > 1) {

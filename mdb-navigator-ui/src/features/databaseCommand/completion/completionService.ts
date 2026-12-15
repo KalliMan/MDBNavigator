@@ -7,15 +7,17 @@ import { buildSuggestions, type CursorContext, type Suggestion, type SuggestionK
 import { getCompletionSchema } from './completionSchemaCache';
 import { editorTargetOf } from './editorTargets';
 import { openQuoteRange, type OpenQuoteRange } from './openQuote';
-import { dottedPrefix, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables';
+import { inPostgresOrder } from './postgresOrder';
+import { dottedPrefix, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables';
 
 // Monaco's icons for each kind of name.
-const ITEM_KIND: Record<SuggestionKind, languages.CompletionItemKind> = {
+export const ITEM_KIND: Record<SuggestionKind, languages.CompletionItemKind> = {
   column: languages.CompletionItemKind.Field,
   table: languages.CompletionItemKind.Class,
   view: languages.CompletionItemKind.Interface,
   schema: languages.CompletionItemKind.Module,
   function: languages.CompletionItemKind.Function,
+  variable: languages.CompletionItemKind.Variable,
   keyword: languages.CompletionItemKind.Keyword,
 };
 
@@ -26,6 +28,7 @@ function toItem(suggestion: Suggestion, quote: OpenQuoteRange | null, lineNumber
     insertText: suggestion.insertText,
     detail: suggestion.detail,
     sortText: suggestion.sortText,
+    filterText: suggestion.filterText,
     // No range: the library's adapter fills in the word before the cursor.
   };
   if (quote) {
@@ -45,7 +48,9 @@ function tablesFromEntities(entities: EntityContext[] | null): ReturnType<typeof
   const tables: ReturnType<typeof tablesInStatement> = [];
   for (const entity of entities ?? []) {
     const type: string = entity.entityContextType;
-    const holdsCursor = entity.belongStmt.isContainCaret || entity.belongStmt.rootStmt?.isContainCaret;
+    // Missing for text the parser couldn't fit into a statement, whatever its type says; tablesInStatement covers that text.
+    const statement = entity.belongStmt as EntityContext['belongStmt'] | undefined;
+    const holdsCursor = statement?.isContainCaret || statement?.rootStmt?.isContainCaret;
     if ((type === 'table' || type === 'view') && holdsCursor) {
       const table = tableFromText(entity.text, entity._alias?.text ?? null);
       if (table) {
@@ -80,12 +85,23 @@ export const completionService: CompletionService = async (
   }
 
   const syntaxTypes = new Set<string>((suggestions?.syntax ?? []).map(s => s.syntaxContextType));
+  const keywords = suggestions?.keywords ?? [];
+  const textBeforeCursor = model.getValue().slice(0, model.getOffsetAt(position));
+  // The parser still says that a table fits where its alias is typed: delete from film a, and Enter would insert actor. (Monaco
+  // can still offer a word of the open tabs there.)
+  if (syntaxTypes.has('table') && followsChangedTable(textBeforeCursor)) {
+    return [];
+  }
   const statement = statementAround(model.getValue(), model.getOffsetAt(position));
   const context: CursorContext = {
     wantsRelations: syntaxTypes.has('table') || syntaxTypes.has('view'),
-    wantsColumns: syntaxTypes.has('column'),
+    // In the conditions and new values of UPDATE, DELETE and MERGE the parser says only that a function fits, as after CALL,
+    // DROP FUNCTION and JOIN. CASE among its keywords tells them apart: it begins an expression, and no function can have that name.
+    wantsColumns: syntaxTypes.has('column') || (syntaxTypes.has('function') && keywords.includes('CASE')),
+    // Where the parser reports a column but no function, no expression fits, only a column's own name.
+    bareColumns: syntaxTypes.has('column') && !syntaxTypes.has('function'),
     wantsFunctions: syntaxTypes.has('function') || syntaxTypes.has('procedure'),
-    keywords: suggestions?.keywords ?? [],
+    keywords,
     dotted: dottedPrefix(lineBeforeCursor),
     // The parser can't read text that is still being typed; the pattern-based fallback covers that.
     tables: mergeTables(tablesFromEntities(entities), tablesInStatement(statement)),
@@ -93,7 +109,7 @@ export const completionService: CompletionService = async (
   };
   // Inside an open quote only names fit, and they replace the text from the quote on; keywords are left out.
   const quote = openQuoteRange(model.getLineContent(position.lineNumber), position.column);
-  return buildSuggestions(schema, context)
+  return inPostgresOrder(buildSuggestions(schema, context))
     .filter(suggestion => !quote || suggestion.kind !== 'keyword')
     .map(suggestion => toItem(suggestion, quote, position.lineNumber));
 };

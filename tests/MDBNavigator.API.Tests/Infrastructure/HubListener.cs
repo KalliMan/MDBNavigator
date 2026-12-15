@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using System.Collections.Concurrent;
 using System.Text.Json;
@@ -44,7 +45,24 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
             var listener = new HubListener(connection);
             await connection.StartAsync();
+            await WaitUntilJoinedAsync(connection);
             return listener;
+        }
+
+        // StartAsync returns before the hub's OnConnectedAsync has run (SignalR answers the handshake first), and only there
+        // does the connection join its tab's group, which gets the results. A run started at once could finish before that,
+        // and its messages were lost: on a slow machine now and then a test waited for them in vain. SignalR handles a
+        // connection's calls only after its OnConnectedAsync, so the answer to any call proves that the group is joined. The
+        // hub has no methods to call, so the answer is an error.
+        private static async Task WaitUntilJoinedAsync(HubConnection connection)
+        {
+            try
+            {
+                await connection.InvokeAsync("NoSuchMethod");
+            }
+            catch (HubException)
+            {
+            }
         }
 
         public Task<JsonElement> WaitForStatementStartedAsync(string executionId, TimeSpan timeout)

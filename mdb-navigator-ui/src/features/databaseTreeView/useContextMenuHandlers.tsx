@@ -1,9 +1,12 @@
 import { useCallback } from "react";
 import { TreeViewNodeData } from "../../ui/treeView/TreeViewNodeData";
 import { CoordPosition, EmptyPosition } from "../../types/coordPosition";
-import { findNode } from "../../ui/treeView/treeViewUtils";
+import { findFirstParentOfType, findNode } from "../../ui/treeView/treeViewUtils";
 import { getDatabaseParentNode, getNodeHierarchy, getServerNodeFromDatabaseNode, hasLoaderNode } from "./databaseTreeViewUtils";
 import { NodeType } from "./NodeType";
+import { treeMenuItems } from "./menuItems";
+import { dialectOf, featuresOf } from "../connect/connectionFeatures";
+import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
 import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
@@ -34,6 +37,7 @@ export default function useContextMenuHandlers({
 }: UseContextMenuHandlersProps) {
 
   const {
+    databaseServerConnections,
     connectNewDatabase,
     disconnect,
     promptReconnectWithSettings
@@ -70,9 +74,19 @@ export default function useContextMenuHandlers({
 
   const { openWorkspaceView } = useWorkspaceViews();
 
+  // Off for demo guests, as in DatabaseContextMenu.
+  const { user } = useAuth();
+
   function handleOnNodeClick(node: TreeViewNodeData, e: CoordPosition) {
     setCurrentNode(node);
-    setContextMenuTarget(e);
+    // The menu opens only when the node has an item. For a node without any (a folder such as Databases or Columns, a
+    // column, an index, a constraint, a loading or error row, and for a server type without the Scripts feature also a
+    // table, view, procedure or function) no position is kept: an empty menu would take the focus and offer nothing, and a
+    // position kept with nothing shown would open a menu there later, when the connection's features change (a
+    // disconnected connection hides nothing). The same call as DatabaseContextMenu's.
+    const connectionId = findFirstParentOfType(node, NodeType.Server)?.id ?? '';
+    const hasItems = treeMenuItems(node.type as NodeType, featuresOf(databaseServerConnections, connectionId), !!user?.guest).length > 0;
+    setContextMenuTarget(hasItems ? e : EmptyPosition);
 
     // A click on a database or anything inside it: the empty workspace's "New query" opens there (NoQueryOpen).
     const nodes = getNodeHierarchy(node);
@@ -315,7 +329,8 @@ export default function useContextMenuHandlers({
     if (nodes && targetNode) {
       await queryCommandCreateStoredProcedureScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }
@@ -326,7 +341,8 @@ export default function useContextMenuHandlers({
     if (nodes) {
       await queryCommandCreateFunctionScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }
@@ -350,7 +366,8 @@ export default function useContextMenuHandlers({
     if (nodes) {
       await queryCommandCreateViewScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }
@@ -395,7 +412,8 @@ export default function useContextMenuHandlers({
     if (nodes) {
       await queryCommandCreateNewTableScript(
         nodes.serverNode.id,
-        nodes.databaseNode.nodeName
+        nodes.databaseNode.nodeName,
+        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
       );
     }
   }

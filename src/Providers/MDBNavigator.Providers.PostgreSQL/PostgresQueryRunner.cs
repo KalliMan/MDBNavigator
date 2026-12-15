@@ -47,6 +47,8 @@ namespace MDBNavigator.Providers.PostgreSQL
             var statements = PostgresScriptSplitter.Split(script);
             // The connection was opened for this run, so no transaction is open yet.
             var inTransaction = false;
+            // Result sets are numbered per run, from 0 and without gaps: a statement without columns gets none.
+            var nextResultSetIndex = 0;
 
             // What the server says while a statement runs (RAISE NOTICE, warnings) is tagged with the statement that is
             // running. The handler is unsubscribed when the enumeration ends, whatever the outcome: the connection may
@@ -91,6 +93,7 @@ namespace MDBNavigator.Providers.PostgreSQL
                 var cancelled = false;
                 if (reader.FieldCount > 0)
                 {
+                    var resultSetIndex = nextResultSetIndex++;
                     // The same test that gives the statement a result set (a tab) in the browser.
                     resultSetCount = 1;
                     var columns = Enumerable.Range(0, reader.FieldCount)
@@ -129,7 +132,8 @@ namespace MDBNavigator.Providers.PostgreSQL
                         {
                             yield return new QueryBatch
                             {
-                                ResultSetIndex = index,
+                                StatementIndex = index,
+                                ResultSetIndex = resultSetIndex,
                                 IsFirstBatch = isFirstBatch,
                                 IsLastBatch = false,
                                 BatchIndex = batchIndex,
@@ -149,7 +153,8 @@ namespace MDBNavigator.Providers.PostgreSQL
                     // while the server is still busy.
                     yield return new QueryBatch
                     {
-                        ResultSetIndex = index,
+                        StatementIndex = index,
+                        ResultSetIndex = resultSetIndex,
                         IsFirstBatch = isFirstBatch,
                         IsLastBatch = true,
                         BatchIndex = batchIndex,
@@ -220,6 +225,7 @@ namespace MDBNavigator.Providers.PostgreSQL
             var plan = await ReadPlanAsync(text, analyze, commandTimeoutSeconds, maxRowBytes, ct);
             yield return new QueryBatch
             {
+                StatementIndex = 0,
                 ResultSetIndex = 0,
                 IsFirstBatch = true,
                 IsLastBatch = true,

@@ -6,9 +6,10 @@ interface Props {
   analyzed: boolean;
 }
 
-// The selected step: its computed values first (own time or cost, share), then every property EXPLAIN gave it.
+// The selected step: its computed values first (own time or cost, share), then every property the server
+// gave it. A group has only those.
 export default function PlanDetails({ node, analyzed }: Props) {
-  const computed: [string, string][] = [
+  const computed: [string, string][] = node.group ? [] : [
     analyzed ? ['Own time', `${formatPlanValue(node.ownMs)} ms`] : ['Own cost', formatPlanValue(node.ownCost)],
     ['Share', formatShare(node.share)],
   ];

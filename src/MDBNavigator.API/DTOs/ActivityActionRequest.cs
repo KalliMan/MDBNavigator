@@ -4,5 +4,7 @@ namespace MDBNavigator.API.DTOs
     public record ActivityActionRequest
     {
         public required int Pid { get; init; }
+        // To end a session: its sessionKey from the list, when it has one.
+        public string? SessionKey { get; init; }
     }
 }

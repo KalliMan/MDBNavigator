@@ -19,6 +19,9 @@ namespace MDBNavigator.Providers.PostgreSQL
         // A filter or a long-running statement can't hold a connection (and a lock) for ever.
         private const string StatementTimeoutSql = "set local statement_timeout = '60s';";
 
+        // The severity of an error that ends the statement or the transaction, but not the connection.
+        private const string PostgresErrorSeverity = "ERROR";
+
         private readonly NpgsqlConnection _connection;
 
         public PostgresTableEditor(NpgsqlConnection connection)
@@ -214,7 +217,7 @@ order by a.attnum;";
                     }
                     catch (DbException ex)
                     {
-                        await transaction.RollbackAsync(CancellationToken.None);
+                        await RollbackAsync(transaction);
                         throw new TableChangeFailedException(statement.ChangeIndex, ex.Message, ex);
                     }
 
@@ -222,7 +225,7 @@ order by a.attnum;";
                     // one row means the row was changed or deleted since it was loaded.
                     if (statement.Kind != TableChangeKind.Insert && count != 1)
                     {
-                        await transaction.RollbackAsync(CancellationToken.None);
+                        await RollbackAsync(transaction);
                         throw new TableChangeFailedException(statement.ChangeIndex,
                             "The row was changed or deleted since it was loaded. Nothing was saved; reload and try again.");
                     }
@@ -230,24 +233,46 @@ order by a.attnum;";
                     affected += count;
                 }
 
+                // The last moment to stop. A commit that was sent can't be taken back, so it runs without the token.
+                ct.ThrowIfCancellationRequested();
                 try
                 {
-                    await transaction.CommitAsync(ct);
+                    await transaction.CommitAsync(CancellationToken.None);
                 }
-                catch (DbException ex)
+                catch (PostgresException ex) when (ex.InvariantSeverity == PostgresErrorSeverity)
                 {
                     // A DEFERRABLE INITIALLY DEFERRED constraint (or a deferred constraint trigger) is only checked here,
                     // for all statements at once. PostgreSQL has already rolled the transaction back; which change broke
                     // it can't be told, so no index.
                     throw new TableChangeFailedException(null, ex.Message, ex);
                 }
+                catch (DbException)
+                {
+                    // The connection was lost, the server ended it (FATAL, PANIC) or it didn't answer in time: the commit
+                    // may have been done before that. The driver's own text ("Exception while reading from stream") says
+                    // less than this one, so it isn't passed on.
+                    throw new TableChangeFailedException(null, "The connection to PostgreSQL was lost, or it took too long, before it confirmed that the changes were saved.", mayBeSaved: true);
+                }
                 return affected;
             }
             catch (OperationCanceledException)
             {
                 // The request was aborted: nothing is committed.
-                await transaction.RollbackAsync(CancellationToken.None);
+                await RollbackAsync(transaction);
                 throw;
+            }
+        }
+
+        // Before the commit nothing can have been saved: a trigger can't commit, and without its connection PostgreSQL
+        // rolls back by itself. So a rollback that fails on a lost connection must not hide what went wrong.
+        private static async Task RollbackAsync(NpgsqlTransaction transaction)
+        {
+            try
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is DbException or InvalidOperationException)
+            {
             }
         }
 

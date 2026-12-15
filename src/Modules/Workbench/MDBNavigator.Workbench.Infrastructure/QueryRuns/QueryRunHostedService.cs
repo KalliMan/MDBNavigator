@@ -1,3 +1,4 @@
+using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Workbench.Application.Queries;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,7 +51,7 @@ namespace MDBNavigator.Workbench.Infrastructure.QueryRuns
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "A query run failed outside its own error handling");
+                    _logger.LogError("A query run failed outside its own error handling: {Error}", LoggedError.Details(ex));
                 }
             }
         }

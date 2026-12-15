@@ -456,6 +456,39 @@ namespace MDBNavigator.API.Tests
             Assert.True(forward.GetProperty("applied").GetBoolean());
         }
 
+        // The server ends the connection while it commits: nobody can tell from outside whether the commit was done.
+        [Fact]
+        public async Task A_connection_lost_during_the_commit_is_not_reported_as_nothing_saved()
+        {
+            await using var env = await NewEnvAsync();
+            var table = await env.NewTableAsync(EndConnection + "create table @T (id int primary key, name text); create constraint trigger t after insert on @T deferrable initially deferred for each row execute function @T_end();");
+
+            var response = await env.ApplyAsync(table, [Insert(Cell("id", "1"))]).ShouldBeAsync(HttpStatusCode.OK);
+
+            var body = await response.JsonAsync();
+            Assert.False(body.GetProperty("applied").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, body.GetProperty("failedChange").ValueKind);
+            Assert.True(body.GetProperty("mayBeSaved").GetBoolean());
+        }
+
+        // Before the commit it is certain that nothing was saved, also when there is no connection left to roll back on.
+        [Fact]
+        public async Task A_connection_lost_during_a_change_names_the_change_and_saves_nothing()
+        {
+            await using var env = await NewEnvAsync();
+            var table = await env.NewTableAsync(EndConnection + "create table @T (id int primary key, name text); create trigger t after insert on @T for each row when (new.id = 2) execute function @T_end();");
+
+            var response = await env.ApplyAsync(table, [Insert(Cell("id", "1")), Insert(Cell("id", "2"))]).ShouldBeAsync(HttpStatusCode.OK);
+
+            var body = await response.JsonAsync();
+            Assert.False(body.GetProperty("applied").GetBoolean());
+            Assert.Equal(1, body.GetProperty("failedChange").GetInt32());
+            Assert.False(body.GetProperty("mayBeSaved").GetBoolean());
+            Assert.Empty(await env.ValuesAsync(table));
+        }
+
+        private const string EndConnection = "create function @T_end() returns trigger language plpgsql as 'begin perform pg_terminate_backend(pg_backend_pid()); return null; end'; ";
+
         // format_type names char(n) and bit(n) just "character" and "bit", which a cast reads as one character or bit.
         [Fact]
         public async Task Fixed_length_char_and_bit_columns_keep_the_whole_value()

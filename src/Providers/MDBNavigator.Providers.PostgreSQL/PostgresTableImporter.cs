@@ -107,7 +107,20 @@ order by a.attnum;";
                     }
                 }
 
-                await transaction.CommitAsync(ct);
+                // The last moment to stop. A commit that was sent can't be taken back, so it runs without the token.
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    await transaction.CommitAsync(CancellationToken.None);
+                }
+                catch (DbException ex) when (ex is not PostgresException { InvariantSeverity: "ERROR" })
+                {
+                    // The connection was lost, the server ended it (FATAL, PANIC) or it didn't answer in time: the commit may
+                    // have been done before that. After an ERROR PostgreSQL has rolled back, and it is reported below.
+                    throw new ChangesKeptException("The connection to PostgreSQL was lost, or it took too long, while the rows were being saved, so it isn't known whether they are there. "
+                        + $"Look at {spec.Schema}.{spec.Table} before you import again: "
+                        + (spec.Mode == TableImportMode.Create ? "if the table is there, it is complete." : count == 1 ? "either the row was added, or it wasn't." : $"either all {count} rows were added, or none."), ex);
+                }
                 return count;
             }
             catch (Exception ex)
@@ -182,6 +195,10 @@ order by a.attnum;";
 
         private static void CheckNames(TableImportSpec spec)
         {
+            if (spec.Table.Length > MaxNameBytes)
+            {
+                throw new InvalidScriptException($"The table name can be at most {MaxNameBytes} characters.");
+            }
             foreach (var name in spec.Columns.Select(c => c.Name).Prepend(spec.Table))
             {
                 if (Encoding.UTF8.GetByteCount(name) > MaxNameBytes)

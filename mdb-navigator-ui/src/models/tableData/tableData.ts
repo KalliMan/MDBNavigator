@@ -1,10 +1,12 @@
-// What POST /api/tableData/... takes and returns (camelCase JSON of the Workbench DTOs). Every value is the text
-// PostgreSQL writes for it, so bigints, numerics, timestamps and JSON never pass through a JavaScript number or date.
+// What POST /api/tableData/... takes and returns (camelCase JSON of the Workbench DTOs). Every value is a text: PostgreSQL's
+// own for it, or the one the result grid shows for MS SQL Server. So bigints, numerics, timestamps and JSON never pass
+// through a JavaScript number or date.
 import type { DbTypeCategory } from '../databaseCommand/result/dbTypeCategory';
 
-// Why a column can't be edited: the server computes it (Generated), numbers it (Identity: GENERATED ALWAYS), or it is
-// binary data (Binary).
-export type ColumnReadOnlyReason = 'Generated' | 'Identity' | 'Binary';
+// Why a column can't be edited: the server computes it (Generated), numbers it (Identity: GENERATED ALWAYS, or any
+// identity column of MS SQL Server), or it is binary data (Binary). Only MS SQL Server's: what is shown isn't the value,
+// because it is encrypted or masked for this login (Hidden), or the type can't be written back from its text (Unsupported).
+export type ColumnReadOnlyReason = 'Generated' | 'Identity' | 'Binary' | 'Hidden' | 'Unsupported';
 
 export interface TableDataColumn {
   name: string;
@@ -33,7 +35,9 @@ export interface TableData {
   schema: string;
   table: string;
   columns: TableDataColumn[];
+  // False: the rows can't be changed. Then readOnlyReason says why; without one the table has no primary key.
   hasPrimaryKey: boolean;
+  readOnlyReason?: string | null;
   rows: TableDataRow[];
   // More rows match than were returned.
   hasMore: boolean;
@@ -62,4 +66,7 @@ export interface ApplyResult {
   // Index in the list as it was sent; null when applied, and when the commit itself failed (a deferred constraint).
   failedChange: number | null;
   error: string | null;
+  // Not applied, but the changes, or some of them, may have been saved all the same: a trigger committed, or the server
+  // was lost during the commit. (PostgreSQL's provider doesn't tell.)
+  mayBeSaved: boolean;
 }

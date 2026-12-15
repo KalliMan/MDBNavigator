@@ -1,6 +1,6 @@
 # Hosting the public demo
 
-How the demo at `demo.mdbnavigator.com` is run: one small server, Docker Compose with `compose.demo.yaml` (the app, the sample database and Caddy in front for HTTPS), DNS at Cloudflare, and email sent through Brevo. For now `mdbnavigator.com` and `www.mdbnavigator.com` redirect to the demo; the root stays free for something else later.
+How the demo at `demo.mdbnavigator.com` is run: one small server, Docker Compose with `compose.demo.yaml` (the app, the sample databases and Caddy in front for HTTPS), DNS at Cloudflare, and email sent through Brevo. For now `mdbnavigator.com` and `www.mdbnavigator.com` redirect to the demo; the root stays free for something else later.
 
 Anyone can run their own the same way with their own domain: replace `<domain>` everywhere below with the domain itself (e.g. `mdbnavigator.com`). The demo then runs at `demo.<domain>`; the emails come from `support@<domain>`.
 
@@ -22,6 +22,7 @@ Never put real addresses, emails or secrets into this file.
 10. [Uptime monitor](#10-uptime-monitor)
 11. [Day to day](#11-day-to-day)
 12. [When something is wrong](#12-when-something-is-wrong)
+13. [MS SQL Server](#13-ms-sql-server)
 
 ## 1. What you need
 
@@ -201,6 +202,7 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_SMTP_USERNAME`, `MDBNAV_SMTP_PASSWORD` | Brevo's SMTP login and key |
 | `MDBNAV_AI_CLOUDFLARE_URL`, `MDBNAV_AI_CLOUDFLARE_TOKEN` | optional, the AI assistant: `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`, and a Workers AI token (Read and Edit) made for this server only, limited to its IP address if you like, so it can be revoked without touching your local one |
 | `MDBNAV_AI_GROQ_URL`, `MDBNAV_AI_GROQ_KEY` | optional, the assistant's fallback: `https://api.groq.com/openai/v1` and a Groq API key. With all four blank the assistant is off |
+| `COMPOSE_PROFILES`, `MDBNAV_DEMO_MSSQL_SA_PASSWORD` | optional, MS SQL Server as a second sample database: `mssql`, and a random password (`openssl rand -base64 24`). See section 13 |
 
 Copy the finished `.env` into the password manager. Then, once the `nslookup` checks of section 3 pass:
 
@@ -252,12 +254,13 @@ journalctl -u mdbnavigator-update -n 30 --no-pager     # ends without errors
 sh /opt/mdbnavigator/deploy/notify-failure.sh --test   # a test email arrives at MDBNAV_DEMO_OWNER_EMAIL
 ```
 
-Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample database on fresh base images (.NET, Node, PostgreSQL 17), restarts only what changed, and removes old images and build cache.
+Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample databases on fresh base images (.NET, Node, PostgreSQL 17, SQL Server 2022), restarts only what changed, and removes old images and build cache.
 
 - It **never runs `git pull`**: new code goes live only when you pull it yourself (section 11).
 - A failed build leaves the running containers as they were, **and you get an email** with the last lines of the run (`deploy/notify-failure.sh`, sent through the app's SMTP account to `MDBNAV_DEMO_OWNER_EMAIL`). Nothing else would show it: the old containers still answer, so the uptime monitor stays green while the security fixes stop arriving. What to do then: section 12.
 - `sh deploy/update.sh` run by hand sends no email: you see its output.
 - A guest in a session at that moment loses it.
+- With MS SQL Server on, it is stopped while the images are built (the build needs its memory) and started again afterwards, also after a failed build. Guests have only PostgreSQL meanwhile. The run ends only when SQL Server is ready again; if it isn't within 15 minutes, you get the email.
 - If something stays down, the uptime monitor (section 10) tells you.
 
 ## 10. Uptime monitor
@@ -291,3 +294,41 @@ In `/opt/mdbnavigator`:
 - **The rebuild failed (an email says so):** the demo keeps running on the old images meanwhile. The email has the last lines; `journalctl -u mdbnavigator-update -n 100 --no-pager` shows more. `error NU1901` to `NU1904`: a NuGet package has a new security advisory, and the Release build refuses it. Update the version in `Directory.Packages.props`, push, then "Put new code live" (section 11). A download or registry that didn't answer: run `sh deploy/update.sh` by hand, or wait for next Sunday. `no space left on device`: `df -h /`, then `docker system prune`.
 - **No email after a failed rebuild:** `journalctl -u mdbnavigator-update-failed -n 20 --no-pager` shows why (a setting missing from `.env`, or the mail server's answer). `sh deploy/notify-failure.sh --test` tries again.
 - **The build is killed (out of memory):** `free -h` must show the swap (section 5).
+- **MS SQL Server isn't there or not healthy:** section 13.
+
+## 13. MS SQL Server
+
+Optional: guests get a second connection, the Sakila sample on SQL Server 2022 Express. Express is free, also in production, but not open source: starting it accepts [Microsoft's licence terms](https://www.microsoft.com/content/dam/microsoft/usetm/documents/sql-server/sql-server-2022-developer-express-evaluation/retail-packaged/SQLServer2022_SQLServer2022DeveloperExpressEvaluation_English.pdf) (`ACCEPT_EULA` in `docker-compose.yml`). It takes up to 2 GB of memory and about 4 GB of disk (the image 2.2 GB, the data at most 1.5 GB). It fits on the CX23 next to the rest. What guests can and can't do there: [security.md](security.md#public-demo).
+
+**Switch it on**, in `/opt/mdbnavigator`:
+
+```sh
+free -h && df -h /              # about 2.5 GB "available" and 10 GB free disk, and the swap of section 5
+cp -p .env .env.before-mssql
+printf '\nCOMPOSE_PROFILES=mssql\nMDBNAV_DEMO_MSSQL_SA_PASSWORD=%s\n' "$(openssl rand -base64 24)" >> .env
+git pull --ff-only && sh deploy/update.sh    # ends when SQL Server has its data; the first time takes minutes
+docker compose ps               # sample-db-mssql is "healthy"; a new guest session shows both connections
+```
+
+Copy the two new lines into the password manager's copy of `.env`, then `rm .env.before-mssql` (it holds the same secrets).
+
+**Switch it off** (the demo is then as before, with PostgreSQL only): put a `#` in front of `COMPOSE_PROFILES=mssql` in `.env`, then
+
+```sh
+docker compose rm -fs sample-db-mssql sample-db-mssql-load && docker compose up -d
+```
+
+The first command is needed: Compose doesn't stop a service whose profile is switched off. The data stays, so taking the `#` away and `docker compose up -d` brings it back in seconds. To free its disk as well: `docker volume rm mdbnavigator_sample-db-mssql-data` and `docker image rm mdbnavigator-sample-db-mssql:local`.
+
+| Task | How |
+|---|---|
+| Take its memory back for a moment | `docker compose stop sample-db-mssql`, later `docker compose start sample-db-mssql`. New guests see "Connection failed" for it and have PostgreSQL. It also starts again when the server restarts; to leave it off, switch it off (above) |
+| Logs | `docker compose logs sample-db-mssql` (the server), `docker compose logs sample-db-mssql-load` (loading the data) |
+| What guests ran | `docker compose cp sample-db-mssql:/var/opt/mssql/log ./mssql-log`, then open its `demo_statements*.xel` files in SQL Server Management Studio; delete the copy afterwards |
+| Start over, or after changing `MDBNAV_DEMO_READER_PASSWORD` | `docker compose rm -fs sample-db-mssql sample-db-mssql-load && docker volume rm mdbnavigator_sample-db-mssql-data && docker compose up -d`: loads the data again. `sa` is switched off and the password is set only while loading, so this is the only way to change anything in it |
+
+When something is wrong:
+
+- **`sample-db-mssql` restarts again and again:** its log says why. Usually `MDBNAV_DEMO_MSSQL_SA_PASSWORD` is missing or too weak.
+- **It stays "health: starting" or "unhealthy":** the loader's log. `Login failed for user 'demo_reader'` means the reader's password changed after the load: start over (above). A load that was cut off starts again by itself at the next `docker compose up -d`.
+- **The server is short of memory:** `docker stats --no-stream`. SQL Server keeps what it has taken (up to about 1.7 GB), which is normal. If the rest has too little, switch it off.

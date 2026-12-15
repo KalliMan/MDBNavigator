@@ -39,8 +39,10 @@ const MENU_SIZE = { width: 250, height: 190 };
 
 const READ_ONLY_TEXT: Record<ColumnReadOnlyReason, string> = {
   Generated: 'A generated column: the database computes it.',
-  Identity: 'An identity column (GENERATED ALWAYS): the database numbers it.',
+  Identity: 'An identity column: the database numbers it.',
   Binary: 'Binary data: not edited here.',
+  Hidden: 'Encrypted, or masked for this login: what you see is not the value, so it is not edited here.',
+  Unsupported: 'Values of this type are not edited here.',
 };
 
 // What a pointer event is over: a row-number cell (column null) or a data cell, or neither.

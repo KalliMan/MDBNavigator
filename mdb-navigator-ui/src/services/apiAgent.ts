@@ -5,6 +5,7 @@ import { TablesDetails } from '../models/schema/table/tablesDetails';
 import { DatabasesDetails } from '../models/schema/database/databasesDetails';
 import { ExecuteQueryRequest } from '../models/databaseCommand/query/executeQueryRequest';
 import { toast } from 'react-toastify';
+import { v4 as uuidv4 } from 'uuid';
 import { getResponseErrorMessage } from '../utils/errorMessage';
 import { ProceduresDetails } from '../models/schema/procedure/proceduresDetails';
 import { ConnectedResult } from '../models/connect/connectedResult';
@@ -37,6 +38,11 @@ declare module 'axios' {
 axios.interceptors.request.use((config) => {
   if (config.headers) {
     config.headers.set('id', LocalSessionStorage.getTabId());
+    // When the connection drops before the answer, the browser may send a POST again by itself. With the same key the
+    // server doesn't run it a second time (RunOnceAttribute).
+    if (config.method?.toLowerCase() === 'post') {
+      config.headers.set('Idempotency-Key', uuidv4());
+    }
   }
 
   return config;
@@ -227,8 +233,9 @@ const serverActivityApi = {
     requests.get<TableSizesResult>(`/serverActivity/tableSizes/${id(connectionId)}`, { database }),
   cancel: (connectionId: string, pid: number): Promise<ActivityActionResult> =>
     requests.post<ActivityActionResult>(`/serverActivity/cancel/${id(connectionId)}`, { pid }),
-  terminate: (connectionId: string, pid: number): Promise<ActivityActionResult> =>
-    requests.post<ActivityActionResult>(`/serverActivity/terminate/${id(connectionId)}`, { pid }),
+  // sessionKey: the session's own from the list, when it has one (models/activity/serverActivity.ts).
+  terminate: (connectionId: string, pid: number, sessionKey: string | null): Promise<ActivityActionResult> =>
+    requests.post<ActivityActionResult>(`/serverActivity/terminate/${id(connectionId)}`, { pid, sessionKey }),
 };
 
 // Edit Data (2.4): a table's rows, the statements of a set of changes, and applying them. Not for demo guests: the API
@@ -288,12 +295,13 @@ const assistantApi = {
     axios.post<AssistantAnswer>(`/assistant/${id(connectionId)}`, request, { quiet: true }).then(responseBody),
 };
 
-// A demo guest's connection to the sample database: the server fills in the settings, so the password never reaches
-// the browser.
+// A demo guest's connection to a sample database (sqlServer: the MS SQL Server one): the server fills in the settings,
+// so the password never reaches the browser.
 const demoApi = {
-  connect: (): Promise<ConnectedResult> => requests.post<ConnectedResult>('/demo/connect', {}),
+  connect: (sqlServer = false): Promise<ConnectedResult> => requests.post<ConnectedResult>(`/demo/connect?sqlServer=${sqlServer}`, {}),
   // The same connection again, under its id, after the server forgot it.
-  reconnect: (connectionId: string): Promise<ConnectedResult> => requests.post<ConnectedResult>(`/demo/reconnect/${id(connectionId)}`, {}),
+  reconnect: (connectionId: string, sqlServer: boolean): Promise<ConnectedResult> =>
+    requests.post<ConnectedResult>(`/demo/reconnect/${id(connectionId)}?sqlServer=${sqlServer}`, {}),
 };
 
 const agent = {

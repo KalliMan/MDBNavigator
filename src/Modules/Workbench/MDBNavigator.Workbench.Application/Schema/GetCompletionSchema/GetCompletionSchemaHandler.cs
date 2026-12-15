@@ -19,6 +19,7 @@ namespace MDBNavigator.Workbench.Application.Schema.GetCompletionSchema
                 Schemas = schema.Schemas,
                 Relations = schema.Relations,
                 Functions = schema.Functions,
+                CaseSensitive = schema.CaseSensitive,
                 Truncated = schema.Truncated
             };
         }

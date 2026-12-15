@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import useAuth from '../../contexts/auth/useAuth';
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
+import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useOpenQueryText from '../../common/sharedHooks/useOpenQueryText';
 import type {
   CsvDelimiter, CsvImportResult, CsvPreview, ImportColumnType, ImportCsvTarget, TableImportMode,
@@ -19,10 +20,12 @@ import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
 import TextInput from '../../ui/common/TextInput';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
+import { dialectOf } from '../connect/connectionFeatures';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
 import { defaultSchema, tablesIn, targetSchemas } from '../tableCopy/tableCopyForm';
+import { isOutcomeUnknown } from '../tableData/failureText';
 import {
-  cannotImportReason, columnLabel, defaultTargets, initialColumns, targetTableName, toImportRequest,
+  cannotImportReason, columnLabel, defaultTargets, existingTableOf, initialColumns, targetTableName, toImportRequest,
   type ImportColumnChoice, type ImportForm,
 } from './csvImportForm';
 import { formatBytes, readSample } from './csvSample';
@@ -58,6 +61,7 @@ const DELIMITERS: { value: CsvDelimiter; text: string }[] = [
 const MODES: { value: TableImportMode; text: string }[] = [
   { value: 'Create', text: 'A new table' }, { value: 'Append', text: 'An existing table' },
 ];
+const PICK = [{ text: '— choose —', value: '' }];
 const SKIP = [{ text: '— skip —', value: '' }];
 const PREVIEW_ROWS = 10;
 const CELL_CHARS = 40;
@@ -101,6 +105,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
   const ids = useId();
   const { user } = useAuth();
   const isGuest = !!user?.guest;
+  const { databaseServerConnections } = useDatabaseServerConnectContext();
   const { databaseSchemas, fetchTables, resetTables } = useDatabaseSchemaContext();
   const { openQueryText } = useOpenQueryText();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -132,6 +137,9 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
   // array, the file columns are matched again. null asks for a match (a new preview with other columns).
   const [targetsFor, setTargetsFor] = useState<string[] | null>(null);
 
+  const dialect = dialectOf(databaseServerConnections, target.connectionId);
+  const nameMaxLength = dialect.tableNameMaxLength ?? NAME_MAX_LENGTH;
+
   const busy = phase.kind === 'previewing' || phase.kind === 'checking' || phase.kind === 'scripting';
 
   // The schemas and tables of the database. An answer for an older choice is dropped.
@@ -158,12 +166,11 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
 
   const loaded = schemaState.state === 'loaded' ? schemaState : null;
   const tables = loaded ? tablesIn(loaded.relations, form.schema) : [];
-  // Append: the picked table, or the first when the schema changed under it.
-  const existingTable = tables.includes(form.existingTable) ? form.existingTable : (tables[0] ?? '');
+  const existingTable = existingTableOf(form.existingTable, tables, target.table);
   const effective: ImportForm = { ...form, existingTable };
   const relation = loaded?.relations.find(r => r.kind === 'table' && r.schema === form.schema && r.name === existingTable);
   const tableColumns = useMemo(() => relation?.columns.map(c => c.name) ?? [], [relation]);
-  const reason = cannotImportReason(effective, loaded ? tables : null);
+  const reason = cannotImportReason(effective, loaded ? tables : null, nameMaxLength);
   const cannotRun = preview === null || reason !== null || busy;
 
   // Append: each file column goes to the table column of its name, again whenever another table (or its columns, once
@@ -177,11 +184,11 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
     setForm(f => ({ ...f, columns: f.columns.map((c, i) => ({ ...c, target: targets[i] ?? null })) }));
   }, [preview, tableColumns, targetsFor]);
 
-  // After a table was created, the database's table list in the tree and the editor's names are out of date. The tree
+  // After a table was created (or may have been), the database's table list in the tree and the editor's names are out of date. The tree
   // is refreshed only when it already loaded that database's tables: otherwise expanding the node loads them.
   const refreshedResult = useRef<CsvImportResult | null>(null);
   useEffect(() => {
-    if (phase.kind !== 'finished' || !phase.result.imported || form.mode !== 'Create' || refreshedResult.current === phase.result) {
+    if (phase.kind !== 'finished' || !(phase.result.imported || phase.result.outcomeUnknown) || form.mode !== 'Create' || refreshedResult.current === phase.result) {
       return;
     }
     refreshedResult.current = phase.result;
@@ -349,6 +356,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
     const controller = new AbortController();
     abortRef.current = controller;
     setPhase({ kind: 'sending', sent: 0, total: file.size });
+    let isSent = false;
     try {
       const result = await agent.csvImportApi.import(
         effective.connectionId, toImportRequest(effective, sample.isWholeFile), file, controller.signal,
@@ -358,14 +366,21 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
             return;
           }
           // Once every byte is sent the server may be committing: no Stop then (it couldn't say what was written).
-          setPhase(total > 0 && sent >= total ? { kind: 'writing' } : { kind: 'sending', sent, total });
+          const isAll = total > 0 && sent >= total;
+          isSent ||= isAll;
+          setPhase(isAll ? { kind: 'writing' } : { kind: 'sending', sent, total });
         });
       setPhase({ kind: 'finished', result });
     } catch (e) {
       // Stop already moved the dialog to its own message.
-      if (!controller.signal.aborted) {
-        setPhase({ kind: 'failed', message: getErrorMessage(e) });
+      if (controller.signal.aborted) {
+        return;
       }
+      setPhase(isSent && isOutcomeUnknown(e)
+        // The server had everything, and its answer didn't arrive or doesn't say what became of the rows.
+        ? { kind: 'finished', result: { imported: false, rowsImported: 0, line: null, outcomeUnknown: true,
+          error: `No answer came back that says whether the rows are there. Look at ${where} before you import again.` } }
+        : { kind: 'failed', message: getErrorMessage(e) });
     } finally {
       abortRef.current = null;
     }
@@ -422,6 +437,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
 
   if (phase.kind === 'finished' || phase.kind === 'failed') {
     const imported = phase.kind === 'finished' && phase.result.imported;
+    const isUnknown = phase.kind === 'finished' && phase.result.outcomeUnknown;
     otherView = (
       <div data-view={view} tabIndex={-1} className="flex w-[min(560px,calc(100vw-4rem))] flex-col outline-none">
         <div className="flex flex-col gap-2 px-4 py-3">
@@ -433,8 +449,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
             // PostgreSQL's DETAIL and HINT come on lines of their own, as the query editor shows them.
             <Notice tone="error">
               <span className="whitespace-pre-wrap break-words">{sentence(phase.result.error ?? 'The import failed')}</span>
-              <br />
-              Nothing was written.
+              {!phase.result.outcomeUnknown && <><br />Nothing was written.</>}
             </Notice>
           )}
         </div>
@@ -443,7 +458,8 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
             <Button type={ButtonType.primary} onClick={onClose}>Close</Button>
           ) : (
             <>
-              <Button type={ButtonType.secondary} onClick={() => setPhase({ kind: 'form' })}>Back</Button>
+              {/* Not one click away from importing the rows twice. */}
+              {!isUnknown && <Button type={ButtonType.secondary} onClick={() => setPhase({ kind: 'form' })}>Back</Button>}
               <Button type={ButtonType.secondary} onClick={onClose}>Close</Button>
             </>
           )}
@@ -453,7 +469,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
   }
 
   const schemaValues = loaded ? loaded.schemas.map(s => ({ text: s, value: s })) : LOADING;
-  const tableValues = loaded ? tables.map(t => ({ text: t, value: t })) : LOADING;
+  const tableValues = loaded ? [...(existingTable === '' ? PICK : []), ...tables.map(t => ({ text: t, value: t }))] : LOADING;
   const targetValues = [...SKIP, ...tableColumns.map(c => ({ text: c, value: c }))];
   const create = form.mode === 'Create';
   const previewing = phase.kind === 'previewing';
@@ -556,7 +572,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                     layout="side"
                     value={form.newTable}
                     onChange={newTable => setForm({ ...form, newTable })}
-                    maxLength={NAME_MAX_LENGTH}
+                    maxLength={nameMaxLength}
                     autoComplete="off"
                     hint="The new table gets these columns and types, without a primary key. Add one later to edit its rows in Edit Data."
                   />
@@ -617,7 +633,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                                     type="text"
                                     label={`Column name for ${label}`}
                                     value={choice.name}
-                                    maxLength={NAME_MAX_LENGTH}
+                                    maxLength={nameMaxLength}
                                     autoComplete="off"
                                     onChange={name => updateColumn(choice.source, { name })}
                                   />
@@ -627,7 +643,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                                     id={`${ids}-type-${choice.source}`}
                                     label={`Type of ${label}`}
                                     value={choice.type}
-                                    values={IMPORT_COLUMN_TYPES}
+                                    values={dialect.importColumnTypes ?? IMPORT_COLUMN_TYPES}
                                     onChange={type => updateColumn(choice.source, { type: type as ImportColumnType })}
                                   />
                                 </td>

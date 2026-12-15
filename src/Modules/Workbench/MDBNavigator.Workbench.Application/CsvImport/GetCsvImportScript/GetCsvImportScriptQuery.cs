@@ -1,5 +1,6 @@
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.Abstractions.TableImport;
 using MDBNavigator.SharedKernel.Messaging;
 
 namespace MDBNavigator.Workbench.Application.CsvImport.GetCsvImportScript
@@ -19,10 +20,10 @@ namespace MDBNavigator.Workbench.Application.CsvImport.GetCsvImportScript
             using var text = CsvText.OpenReader(request.Sample);
             var reader = new CsvRecordReader(text, CsvDelimiters.CharOf(request.Options.Delimiter), inputIsCut: !request.SampleIsWholeFile);
 
-            // The row numbers are only needed to turn a database error into a line; a script has none.
+            var lines = new CsvLineMap();
             var rows = new List<string?[]>();
             var moreRows = !request.SampleIsWholeFile;
-            await foreach (var row in CsvImportRows.ReadAsync(reader, request.Options, new CsvLineMap(), cancellationToken))
+            await foreach (var row in CsvImportRows.ReadAsync(reader, request.Options, lines, cancellationToken))
             {
                 if (rows.Count == CsvImportLimits.MaxScriptRows)
                 {
@@ -32,8 +33,16 @@ namespace MDBNavigator.Workbench.Application.CsvImport.GetCsvImportScript
                 rows.Add(row);
             }
 
-            var script = await database.TableImport.BuildScript(request.Options.ToSpec(), rows, moreRows, cancellationToken);
-            return new CsvImportScriptDto { Script = script, RowsInScript = rows.Count, MoreRows = moreRows };
+            try
+            {
+                var script = await database.TableImport.BuildScript(request.Options.ToSpec(), rows, moreRows, cancellationToken);
+                return new CsvImportScriptDto { Script = script, RowsInScript = rows.Count, MoreRows = moreRows };
+            }
+            catch (TableImportFailedException ex)
+            {
+                // A 400, as for a row that can't be read.
+                throw lines.Explain(ex);
+            }
         }
     }
 }

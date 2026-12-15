@@ -1,5 +1,6 @@
 using MDBNavigator.API.Demo;
 using MDBNavigator.API.DTOs;
+using MDBNavigator.API.Filters;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.Queries;
@@ -18,6 +19,7 @@ namespace MDBNavigator.API.Controllers
     {
         // 202 at once; progress and the outcome arrive as hub messages (TableCopyProgress, TableCopyFinished).
         [HttpPost]
+        [RunOnce]
         [EnableRateLimiting(RateLimitPolicies.Query)]
         public async Task<IActionResult> Start([FromBody] TableCopyRequest value,
             [FromServices] ICommandHandler<StartTableCopyCommand, CommandAcknowledgedDto> handler, CancellationToken cancellationToken)

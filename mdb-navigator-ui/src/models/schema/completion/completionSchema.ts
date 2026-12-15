@@ -15,12 +15,15 @@ export interface CompletionRelation {
 export interface CompletionFunction {
   schema: string;
   name: string;
-  kind: 'function' | 'procedure';
+  // Synonyms only from SQL Server.
+  kind: 'function' | 'procedure' | 'synonym';
 }
 
 export interface CompletionSchema {
   connectionId: string;
   databaseName: string;
+  // Whether Film and film are two names. PostgreSQL's completion doesn't ask: there they always are.
+  caseSensitive?: boolean;
   // The schemas an unqualified name is looked up in, in order.
   searchPath: string[];
   schemas: string[];

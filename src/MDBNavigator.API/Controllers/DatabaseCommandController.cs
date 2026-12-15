@@ -1,4 +1,5 @@
 using MDBNavigator.API.DTOs;
+using MDBNavigator.API.Filters;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.Queries;
@@ -14,6 +15,7 @@ namespace MDBNavigator.API.Controllers
     {
         // Starts a streamed execution: 202 at once, results and the outcome arrive via SignalR.
         [HttpPost]
+        [RunOnce]
         [EnableRateLimiting(RateLimitPolicies.Query)]
         public async Task<IActionResult> Execute([FromBody] DatabaseSQLCommandQuery value,
             [FromServices] ICommandHandler<RunQueryCommand, CommandAcknowledgedDto> handler, CancellationToken cancellationToken)

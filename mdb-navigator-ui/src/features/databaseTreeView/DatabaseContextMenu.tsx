@@ -9,6 +9,10 @@ import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTr
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
 import { LuActivity, LuCopy, LuFileUp, LuNetwork, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
+import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
+import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
+import { featuresOf } from "../connect/connectionFeatures";
+import { treeMenuItems, TreeMenuItem } from "./menuItems";
 
 interface DatabaseContextMenuProps {
   targetPosition: CoordPosition;
@@ -51,6 +55,177 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   // Off for demo guests: they share one database role, so each would see the others' queries (the API refuses too).
   const { user } = useAuth();
   const isGuest = !!user?.guest;
+  const { databaseServerConnections } = useDatabaseServerConnectContext();
+  // The server node's id is the connection's id.
+  const connectionId = currentNode ? findFirstParentOfType(currentNode, NodeType.Server)?.id ?? '' : '';
+  // Only what the connection's server type can do (features in the connect result) and the user may do.
+  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest);
+
+  // A node without any item has no menu. handleOnNodeClick already keeps no position for it; this covers the moment
+  // the features change while a menu is open.
+  if (entries.length === 0) {
+    return null;
+  }
+
+  function renderItem(item: TreeMenuItem) {
+    switch (item) {
+      case 'NewConnection':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<PiPlugsConnectedFill />} onClick={() => handlers.handleNewServerConnection(currentNode)}>
+            New Connection
+          </Menus.MenuItem>
+        );
+      case 'Disconnect':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<TbPlugConnectedX />} onClick={() => handlers.handleDisconnect(currentNode)}>
+            Disconnect
+          </Menus.MenuItem>
+        );
+      case 'Reconnect':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<TbPlugConnected />} onClick={() => handlers.handleReconnect(currentNode)}>
+            Reconnect
+          </Menus.MenuItem>
+        );
+      case 'ServerActivity':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuActivity />} onClick={() => handlers.handleServerActivity(currentNode)}>
+            Server activity
+          </Menus.MenuItem>
+        );
+      case 'NewQuery':
+        return (
+          <Menus.MenuItem
+            key={item}
+            disabled={isLoading}
+            icon={<BsFiletypeSql />}
+            onClick={() => currentNodeType === NodeType.Database
+              ? handlers.handleNewQueryForDatabase(currentNode)
+              : handlers.handleNewQueryForTables(currentNode)}>
+            New Query for this database
+          </Menus.MenuItem>
+        );
+      case 'ShowDiagram':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuNetwork />} onClick={() => handlers.handleShowDiagram(currentNode)}>
+            Show diagram
+          </Menus.MenuItem>
+        );
+      case 'CreateNewTable':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<GrTableAdd />} onClick={() => handlers.handleCreateNewTable(currentNode)}>
+            Create New Table
+          </Menus.MenuItem>
+        );
+      case 'ImportCsv':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuFileUp />} onClick={() => handlers.handleImportCsv(currentNode)}>
+            Import CSV…
+          </Menus.MenuItem>
+        );
+      case 'Refresh':
+        return (
+          <Menus.MenuItem
+            key={item}
+            disabled={isLoading}
+            icon={<GrRefresh />}
+            onClick={() => {
+              switch (currentNodeType) {
+                case NodeType.Tables: return handlers.handleRefreshTables(currentNode);
+                case NodeType.StoredProcedures: return handlers.handleRefreshProcedures(currentNode);
+                case NodeType.Functions: return handlers.handleRefreshFunctions(currentNode);
+                default: return handlers.handleRefreshViews(currentNode);
+              }
+            }}>
+            Refresh
+          </Menus.MenuItem>
+        );
+      case 'SelectTop100':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<PiRows />} onClick={() => handlers.handleSelectTop100Records(currentNode)}>
+            Select TOP 100 Records
+          </Menus.MenuItem>
+        );
+      case 'SelectAll':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<PiRows />} onClick={() => handlers.handleSelectAllRecords(currentNode)}>
+            Select All Records
+          </Menus.MenuItem>
+        );
+      case 'EditData':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuTableProperties />} onClick={() => handlers.handleEditTableData(currentNode)}>
+            Edit Data
+          </Menus.MenuItem>
+        );
+      case 'CopyTable':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuCopy />} onClick={() => handlers.handleCopyTable(currentNode)}>
+            Copy Table…
+          </Menus.MenuItem>
+        );
+      case 'CreateTableScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<TbTablePlus />} onClick={() => handlers.handleCreateTableScript(currentNode)}>
+            Create Table Script
+          </Menus.MenuItem>
+        );
+      case 'DropTableScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<TbTrash />} onClick={() => handlers.handleDropTable(currentNode)}>
+            Drop Table Script
+          </Menus.MenuItem>
+        );
+      case 'InsertRowsScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<TbRowInsertBottom />} onClick={() => handlers.handleInsertTableScript(currentNode)}>
+            Insert Table Rows Script
+          </Menus.MenuItem>
+        );
+      case 'CreateNewProcedure':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<RiFunctionAddFill />} onClick={() => handlers.handleQueryCreateStoredProcedureScript(currentNode)}>
+            Create New Procedure
+          </Menus.MenuItem>
+        );
+      case 'CreateNewFunction':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<RiFunctionAddLine />} onClick={() => handlers.handleQueryCreateFunctionScript(currentNode)}>
+            Create New Function
+          </Menus.MenuItem>
+        );
+      case 'CreateNewView':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<GrNewWindow />} onClick={() => handlers.handleQueryCreateViewScript(currentNode)}>
+            Create New View
+          </Menus.MenuItem>
+        );
+      case 'QueryDefinition':
+        return (
+          <Menus.MenuItem
+            key={item}
+            disabled={isLoading}
+            icon={<BsFiletypeSql />}
+            onClick={() => currentNodeType === NodeType.View
+              ? handlers.handleQueryViewDefinition(currentNode)
+              : handlers.handleQueryProcedureDefinition(currentNode)}>
+            Query Definition
+          </Menus.MenuItem>
+        );
+      case 'DropScript':
+        return (
+          <Menus.MenuItem
+            key={item}
+            disabled={isLoading}
+            icon={<TbTrash />}
+            onClick={() => currentNodeType === NodeType.View
+              ? handlers.handleQueryDropViewScript(currentNode)
+              : handlers.handleQueryDropProcedureScript(currentNode)}>
+            Drop {currentNodeType === NodeType.View ? 'View' : currentNodeType === NodeType.StoredProcedure ? 'Procedure' : 'Function'} Script
+          </Menus.MenuItem>
+        );
+    }
+  }
 
   return (
     <Menus
@@ -58,149 +233,9 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
       id="DatabaseMenu"
       label={currentNode ? `${currentNode.nodeName} actions` : 'Actions'}
       clickedOutside={handlers.handleCloseContextMenu}>
-      {currentNodeType === NodeType.Servers && (
-        <Menus.MenuItem
-        disabled={isLoading}
-        icon={<PiPlugsConnectedFill />}
-        onClick={() => handlers.handleNewServerConnection(currentNode)}>
-          New Connection
-        </Menus.MenuItem>
-      )}
-
-      {currentNodeType === NodeType.Server && (<>
-          <Menus.MenuItem disabled={isLoading} icon={<TbPlugConnectedX />} onClick={() => handlers.handleDisconnect(currentNode)}>
-            Disconnect
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<TbPlugConnected />} onClick={() => handlers.handleReconnect(currentNode)}>
-            Reconnect
-          </Menus.MenuItem>
-          {!isGuest && (
-            <Menus.MenuItem disabled={isLoading} icon={<LuActivity />} onClick={() => handlers.handleServerActivity(currentNode)}>
-              Server activity
-            </Menus.MenuItem>
-          )}
-        </>
-      )}
-
-      {currentNodeType === NodeType.Database && (<>
-          <Menus.MenuItem disabled={isLoading} icon={<BsFiletypeSql />} onClick={() => handlers.handleNewQueryForDatabase(currentNode)}>
-            New Query for this database
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<LuNetwork />} onClick={() => handlers.handleShowDiagram(currentNode)}>
-            Show diagram
-          </Menus.MenuItem>
-        </>
-      )}
-
-      {currentNodeType === NodeType.Tables && (
-        <>
-          <Menus.MenuItem disabled={isLoading} icon={<GrTableAdd />} onClick={() => handlers.handleCreateNewTable(currentNode)}>
-            Create New Table
-          </Menus.MenuItem>
-          {/* Shown to demo guests too: they get the preview and the script; the dialog leaves out Import. */}
-          <Menus.MenuItem disabled={isLoading} icon={<LuFileUp />} onClick={() => handlers.handleImportCsv(currentNode)}>
-            Import CSV…
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<BsFiletypeSql />} onClick={() => handlers.handleNewQueryForTables(currentNode)}>
-            New Query for this database
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<GrRefresh />} onClick={() => handlers.handleRefreshTables(currentNode)}>
-            Refresh
-          </Menus.MenuItem>
-        </>
-      )}
-
-      {currentNodeType === NodeType.Table && (
-        <>
-          <Menus.MenuItem disabled={isLoading} icon={<PiRows />} onClick={() => handlers.handleSelectTop100Records(currentNode)}>
-            Select TOP 100 Records
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<PiRows />} onClick={() => handlers.handleSelectAllRecords(currentNode)}>
-            Select All Records
-          </Menus.MenuItem>
-          {/* Off for demo guests, as Server activity is: the API refuses too, and the demo's database role can't write. */}
-          {!isGuest && (
-            <Menus.MenuItem disabled={isLoading} icon={<LuTableProperties />} onClick={() => handlers.handleEditTableData(currentNode)}>
-              Edit Data
-            </Menus.MenuItem>
-          )}
-          {/* Off for guests too: the demo's role can't create tables, and the API answers 403. */}
-          {!isGuest && (
-            <Menus.MenuItem disabled={isLoading} icon={<LuCopy />} onClick={() => handlers.handleCopyTable(currentNode)}>
-              Copy Table…
-            </Menus.MenuItem>
-          )}
-          {/* Shown to demo guests too: they get the preview and the script; the dialog leaves out Import. */}
-          <Menus.MenuItem disabled={isLoading} icon={<LuFileUp />} onClick={() => handlers.handleImportCsv(currentNode)}>
-            Import CSV…
-          </Menus.MenuItem>
-
-          <Menus.MenuItemSeparator />
-          <Menus.MenuItem disabled={isLoading} icon={<TbTablePlus />} onClick={() => handlers.handleCreateTableScript(currentNode)}>
-            Create Table Script
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<TbTrash />} onClick={() => handlers.handleDropTable(currentNode)}>
-            Drop Table Script
-          </Menus.MenuItem>
-
-          <Menus.MenuItemSeparator />
-          <Menus.MenuItem disabled={isLoading} icon={<TbRowInsertBottom />} onClick={() => handlers.handleInsertTableScript(currentNode)}>
-            Insert Table Rows Script
-          </Menus.MenuItem>
-
-        </>
-      )}
-
-      {currentNodeType === NodeType.StoredProcedures && (<>
-          <Menus.MenuItem disabled={isLoading} icon={<RiFunctionAddFill />} onClick={() => handlers.handleQueryCreateStoredProcedureScript(currentNode)}>
-            Create New Procedure
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<GrRefresh />} onClick={() => handlers.handleRefreshProcedures(currentNode)}>
-            Refresh
-          </Menus.MenuItem>
-        </>
-      )}
-
-      {currentNodeType === NodeType.Functions && (<>
-          <Menus.MenuItem disabled={isLoading} icon={<RiFunctionAddLine />} onClick={() => handlers.handleQueryCreateFunctionScript(currentNode)}>
-            Create New Function
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<GrRefresh />} onClick={() => handlers.handleRefreshFunctions(currentNode)}>
-            Refresh
-          </Menus.MenuItem>
-        </>
-      )}
-
-      {[NodeType.StoredProcedure, NodeType.Function].some(t => t === currentNodeType) && ( <>
-          <Menus.MenuItem disabled={isLoading} icon={<BsFiletypeSql />} onClick={() => handlers.handleQueryProcedureDefinition(currentNode)}>
-            Query Definition
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<TbTrash />} onClick={() => handlers.handleQueryDropProcedureScript(currentNode)}>
-            Drop {currentNodeType === NodeType.StoredProcedure ? 'Procedure' : 'Function'} Script
-          </Menus.MenuItem>
-        </>
-      )}
-
-      {currentNodeType === NodeType.Views && (<>
-          <Menus.MenuItem disabled={isLoading} icon={<GrNewWindow />} onClick={() => handlers.handleQueryCreateViewScript(currentNode)}>
-            Create New View
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<GrRefresh />} onClick={() => handlers.handleRefreshViews(currentNode)}>
-            Refresh
-          </Menus.MenuItem>
-        </>
-      )}
-
-      {currentNodeType === NodeType.View && (<>
-          <Menus.MenuItem disabled={isLoading} icon={<BsFiletypeSql />} onClick={() => handlers.handleQueryViewDefinition(currentNode)}>
-            Query Definition
-          </Menus.MenuItem>
-          <Menus.MenuItem disabled={isLoading} icon={<TbTrash />} onClick={() => handlers.handleQueryDropViewScript(currentNode)}>
-            Drop View Script
-          </Menus.MenuItem>
-        </>
-      )}
-
+      {entries.map((entry, i) => entry === 'Separator'
+        ? <Menus.MenuItemSeparator key={`separator-${i}`} />
+        : renderItem(entry))}
     </Menus>
   );
 }

@@ -93,10 +93,10 @@ select pg_catalog.pg_terminate_backend(a.pid)
 from pg_catalog.pg_stat_activity a
 where a.pid = @pid and a.backend_type = 'client backend' and a.pid <> pg_catalog.pg_backend_pid();";
 
-        public async Task<IReadOnlyList<ServerSession>> GetSessions(CancellationToken ct = default)
+        public async Task<ServerSessions> GetSessions(CancellationToken ct = default)
         {
             var rows = await _connection.QueryAsync<SessionRow>(PostgresCommands.Command(SessionsSql, ct: ct));
-            return rows.Select(r => new ServerSession
+            var sessions = rows.Select(r => new ServerSession
             {
                 Pid = r.Pid,
                 Database = r.Database,
@@ -110,6 +110,7 @@ where a.pid = @pid and a.backend_type = 'client backend' and a.pid <> pg_catalog
                 Query = r.Query,
                 BlockedBy = SplitPids(r.BlockedBy)
             }).ToList();
+            return new ServerSessions { Sessions = sessions };
         }
 
         public async Task<IReadOnlyList<ServerLock>> GetLocks(CancellationToken ct = default)
@@ -154,7 +155,8 @@ where a.pid = @pid and a.backend_type = 'client backend' and a.pid <> pg_catalog
 
         public Task<bool> CancelQuery(int pid, CancellationToken ct = default) => Signal(CancelSql, pid, ct);
 
-        public Task<bool> TerminateSession(int pid, CancellationToken ct = default) => Signal(TerminateSql, pid, ct);
+        // The pid alone, as the server's own function takes it: PostgreSQL's sessions have no SessionKey.
+        public Task<bool> TerminateSession(int pid, string? sessionKey, CancellationToken ct = default) => Signal(TerminateSql, pid, ct);
 
         // False when no row came back (the session had gone, or it is not a client session of another connection).
         private async Task<bool> Signal(string sql, int pid, CancellationToken ct)

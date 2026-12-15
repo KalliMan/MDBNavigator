@@ -14,6 +14,9 @@ namespace MDBNavigator.API.Demo
         public const int VisitDays = 30;
         public const string LinkInvalidMessage = "This link has expired or was already used. Please ask for a new one.";
 
+        public const string ContactDailyLimitMessage = "The contact form has reached today's limit. Please try again tomorrow.";
+        public const string ContactFailedMessage = "Your message could not be sent. Please try again later.";
+
         public static string BlockedMessage(int hours)
             => $"Demo access is paused for {(hours == 1 ? "1 hour" : $"{hours} hours")} after too many refused actions.";
 
@@ -73,6 +76,34 @@ namespace MDBNavigator.API.Demo
                     return Results.NoContent();
                 })
                 .RequireRateLimiting(RateLimitPolicies.DemoLink);
+
+            // Writes to the owner by email; nothing is stored. Checks the fields first, then the CAPTCHA, then the day's total
+            // (inside DemoContact), so a typing mistake costs neither a CAPTCHA nor a place in the total. Unlike the links, the
+            // email is sent before the answer: the visitor must learn when it failed, and there is nothing to hide here.
+            demo.MapPost("contact", async (DemoContactRequest request, HttpContext http, DemoContact contact) =>
+                {
+                    var errors = new Dictionary<string, string[]>();
+                    var name = CheckName(request.Name, errors);
+                    var email = CheckEmail(request.Email, errors);
+                    var message = CheckMessage(request.Message, errors);
+                    if (errors.Count > 0)
+                    {
+                        return Results.ValidationProblem(errors);
+                    }
+                    if (await AuthEndpoints.CheckCaptchaAsync(http) is { } captchaFailed)
+                    {
+                        return captchaFailed;
+                    }
+
+                    var outcome = await contact.SendAsync(name!, email!, message!, http.RequestAborted);
+                    return outcome switch
+                    {
+                        DemoContactOutcome.Sent => Results.NoContent(),
+                        DemoContactOutcome.DailyLimit => AuthEndpoints.Error(StatusCodes.Status429TooManyRequests, ContactDailyLimitMessage),
+                        _ => AuthEndpoints.Error(StatusCodes.Status503ServiceUnavailable, ContactFailedMessage)
+                    };
+                })
+                .RequireRateLimiting(RateLimitPolicies.DemoContact);
 
             // Signs the browser in as a new guest. Per minute per address like sign-in; SessionsPerIpPerHour is counted
             // inside, over the starts that worked.
@@ -136,6 +167,19 @@ namespace MDBNavigator.API.Demo
                 return null;
             }
             return email;
+        }
+
+        // Line breaks and tabs are fine in a message; any other control character is refused.
+        private static string? CheckMessage(string? value, Dictionary<string, string[]> errors)
+        {
+            var message = value?.Trim();
+            if (string.IsNullOrEmpty(message) || message.Length > DemoContact.MessageMaxLength
+                || message.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
+            {
+                errors["InvalidMessage"] = [$"Please write a message (at most {DemoContact.MessageMaxLength} characters)."];
+                return null;
+            }
+            return message;
         }
 
         // The UI sends the version of the text it showed; an old page (cached, or open since before a change) must be

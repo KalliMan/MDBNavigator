@@ -27,7 +27,8 @@ jobs:
       # Release treats warnings as errors.
       - name: Build
         run: dotnet build MDBNavigator.slnx -c Release --no-restore
-      # The API smoke tests start PostgreSQL in a container; the runner has Docker.
+      # The API smoke tests start PostgreSQL and SQL Server in containers; the runner has Docker. SQL Server's needs about
+      # 2 GB of memory and up to a minute to start (one container for all its tests).
       - name: Test
         run: dotnet test MDBNavigator.slnx -c Release --no-build --logger "trx" --results-directory test-results
       - name: Keep the test results
@@ -70,6 +71,30 @@ jobs:
         run: docker build -t mdbnavigator:ci .
       - name: Build the sample database image
         run: docker build -t mdbnavigator-sample-db:ci docker/sample-db
+      # The MS SQL Server sample (Compose profile mssql) must build, load Sakila and the big table, and turn healthy.
+      # Only its two services: the app and the PostgreSQL sample start below, without Compose. Taken down at the end,
+      # so its 2 GB are free for the steps after it.
+      - name: Start the SQL Server sample and count its rows
+        run: |
+          docker compose --profile mssql up -d --build sample-db-mssql sample-db-mssql-load
+          # The loader exits 0 once the data is loaded (up --wait would count its exit as a failure). docker wait prints
+          # its exit code, also when it has exited already (docker compose wait then finds no container). It has no
+          # limit of its own, so timeout stops a hung load after 15 minutes and still reaches the branch below that
+          # prints the logs; GitHub's own limit (6 hours) would end the job without them.
+          code=$(timeout 900 docker wait "$(docker compose --profile mssql ps -aq sample-db-mssql-load)" || echo timeout)
+          if [ "$code" != 0 ] || ! docker compose --profile mssql up -d --wait --wait-timeout 120 sample-db-mssql; then
+            echo "The loader exited with $code."
+            docker compose --profile mssql logs sample-db-mssql-load
+            docker compose --profile mssql logs sample-db-mssql | tail -60
+            exit 1
+          fi
+          docker compose --profile mssql exec -T sample-db-mssql /opt/mssql-tools18/bin/sqlcmd -C -b \
+            -S 127.0.0.1 -U sample -P sample -d sakila -Q "set nocount on;
+              declare @films int = (select count(*) from dbo.film);
+              declare @rows int = (select count(*) from demo.measurements);
+              print concat('dbo.film: ', @films, ' rows, demo.measurements: ', @rows, ' rows');
+              if @films <> 1000 or @rows <> 1000000 throw 50000, 'The sample data is incomplete.', 1;"
+          docker compose --profile mssql down -v
       - name: Check the demo Compose file and the Caddyfile
         # Placeholders for the values the demo requires from .env.
         env:
@@ -85,6 +110,41 @@ jobs:
           # Caddy reads its file only when it starts, so a mistake would otherwise show first on the server.
           docker compose -f docker-compose.yml -f compose.demo.yaml run --rm --no-deps caddy \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      # The SQL Server sample as the public demo runs it: Express, and locked down at the end of the load (demo/lock-down.sql).
+      # The image is the one built above. Guests must be able to read, and nothing else; sa must be switched off.
+      - name: Start the demo's SQL Server and check that it is read-only
+        env:
+          MDBNAV_DEMO_CODE_LINKEDIN: ci-placeholder-invite-code
+          MDBNAV_DEMO_OWNER_EMAIL: owner@example.test
+          MDBNAV_DEMO_CONTACT_EMAIL: support@example.test
+          MDBNAV_DOMAIN: demo.example.test
+          MDBNAV_EMAIL_FROM: demo@example.test
+          MDBNAV_SMTP_USERNAME: ci
+          MDBNAV_SMTP_PASSWORD: ci
+          COMPOSE_PROFILES: mssql
+          MDBNAV_DEMO_MSSQL_SA_PASSWORD: Ci-only-password-1
+        run: |
+          demo() { docker compose -f docker-compose.yml -f compose.demo.yaml "$@"; }
+          sql() { # user, password, statement
+            demo exec -T -e SQLCMDPASSWORD="$2" sample-db-mssql /opt/mssql-tools18/bin/sqlcmd -C -b \
+              -S 127.0.0.1 -U "$1" -d sakila -Q "$3"
+          }
+          demo up -d sample-db-mssql sample-db-mssql-load
+          code=$(timeout 900 docker wait "$(demo ps -aq sample-db-mssql-load)" || echo timeout)
+          if [ "$code" != 0 ] || ! demo up -d --wait --wait-timeout 120 sample-db-mssql; then
+            echo "The loader exited with $code."
+            demo logs sample-db-mssql-load
+            demo logs sample-db-mssql | tail -60
+            exit 1
+          fi
+          sql demo_reader demo-reader "if (select count(*) from dbo.film) <> 1000 throw 50000, 'dbo.film is incomplete.', 1;"
+          if sql demo_reader demo-reader "update dbo.film set title = title where film_id = 1;"; then
+            echo "demo_reader can write."; exit 1
+          fi
+          if sql sa "$MDBNAV_DEMO_MSSQL_SA_PASSWORD" "select 1;"; then
+            echo "sa still works."; exit 1
+          fi
+          demo down -v
       # An image that builds but can't start should fail here, not on a server.
       - name: Start the app and wait for /health
         run: |

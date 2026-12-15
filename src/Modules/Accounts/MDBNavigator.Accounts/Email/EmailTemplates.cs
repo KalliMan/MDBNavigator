@@ -74,6 +74,32 @@ namespace MDBNavigator.Accounts.Email
             return Notice(to, "MDBNavigator demo visitor blocked", "Demo visitor blocked", text);
         }
 
+        // To the demo's owner, from the contact form. The visitor's address goes into Reply-To and never into From, so
+        // "Reply" answers the visitor while the mail still passes the sender's DMARC check. The name and the address were
+        // checked for line breaks by the endpoint; they must never reach a header otherwise.
+        public static EmailMessage DemoMessage(string to, string visitorName, string visitorEmail, string message)
+        {
+            var html = HtmlEncoder.Default;
+            var wrote = $"{visitorName} ({visitorEmail}) wrote:";
+            var note = "Sent with the demo's contact form. The address isn't confirmed.";
+
+            // Encode each line, then join them with <br>: the visitor's text must show as text, never as markup. (The encoder
+            // would turn a line break into a character reference, so the breaks can't be replaced after encoding.)
+            var lines = message.ReplaceLineEndings("\n").Split('\n');
+            var messageHtml = string.Join("<br>", lines.Select(html.Encode));
+            var body = $"""
+                {Paragraph(html.Encode(wrote), Text, 15)}
+                <div style="margin:0 0 20px;padding:12px 14px;background:{Page};border-radius:6px;font-family:{FontStack};font-size:15px;line-height:1.6;color:{Text}">{messageHtml}</div>
+                {Paragraph(html.Encode(note), Faint, 13, bottom: 0)}
+                """;
+            var text = $"New message\n\n{wrote}\n\n{message.ReplaceLineEndings("\n")}\n\n{note}\n";
+
+            return new EmailMessage(to, $"Message from {visitorName} (MDBNavigator demo)", Layout(preheader: wrote, "New message", body), text)
+            {
+                Headers = new Dictionary<string, string> { ["Reply-To"] = visitorEmail }
+            };
+        }
+
         // A short note without a button.
         private static EmailMessage Notice(string to, string subject, string heading, string text)
         {

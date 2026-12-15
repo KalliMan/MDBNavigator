@@ -2,6 +2,7 @@ using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
 using MDBNavigator.SharedKernel;
+using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.SharedKernel.Violations;
 using MDBNavigator.Workbench.Application.Queries.RunQuery;
 using Microsoft.Extensions.Logging;
@@ -76,6 +77,9 @@ namespace MDBNavigator.Workbench.Application.Queries
                 : null;
             var noticeCount = 0;
             var noticePump = notices is null ? Task.CompletedTask : PumpNoticesAsync(notices.Reader, command);
+
+            bool StoppedByLimit() =>
+                runLimit.IsCancellationRequested && !cancellation.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
 
             try
             {
@@ -160,9 +164,37 @@ namespace MDBNavigator.Workbench.Application.Queries
                     }
                 }
             }
+            catch (ChangesKeptException ex)
+            {
+                // Explain Analyze may have left changes behind. Before the next catch, which would only say "Cancelled": the
+                // user must learn it also after Stop or the time limit.
+                _logger.LogWarning("Query execution {ExecutionId} may have kept changes: {Error}", command.ExecutionId, LoggedError.Summary(ex));
+                status = CommandExecutionStatus.Failed;
+                string? reason;
+                if (StoppedByLimit())
+                {
+                    reason = TimeLimitMessage();
+                    violation = ViolationKind.LimitReached;
+                }
+                else if (linkedCts.IsCancellationRequested)
+                {
+                    reason = "Stopped.";
+                }
+                else if (ex.InnerException is { } inner)
+                {
+                    reason = _errorDescriber?.Describe(inner) ?? inner.Message;
+                    errorOffset = current is null ? null : _errorDescriber?.OffsetInScript(inner, command.CmdQuery, current);
+                    violation = ToViolation(inner);
+                }
+                else
+                {
+                    reason = null;
+                }
+                error = reason is null ? ex.Message : $"{reason}\n{ex.Message}";
+            }
             catch (Exception) when (linkedCts.IsCancellationRequested)
             {
-                if (runLimit.IsCancellationRequested && !cancellation.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+                if (StoppedByLimit())
                 {
                     // One of this server's limits, not the user: a failure with the reason, shown in the Error tab.
                     status = CommandExecutionStatus.Failed;
@@ -173,16 +205,19 @@ namespace MDBNavigator.Workbench.Application.Queries
                 }
                 else
                 {
-                    // Npgsql may surface a cancelled command as OperationCanceledException or PostgresException (57014).
+                    // The token decides, not the exception: once it is cancelled, whatever the driver throws (OperationCanceledException,
+                    // or its own error for a cancelled command, see IDatabaseErrorDescriber.IsCancellation) ends the run as Cancelled.
+                    // The exception alone can't tell a Stop from a statement timeout.
                     status = CommandExecutionStatus.Cancelled;
                 }
             }
-            catch (Exception ex) when (ex is DbException or NotConnectedException or ConnectionNotAllowedException or InvalidScriptException)
+            catch (Exception ex) when (ex is DbException or NotConnectedException or ConnectionNotAllowedException or InvalidScriptException or FeatureNotAvailableException)
             {
                 // An error in the user's SQL (syntax, missing table, constraint...), an expired connection, a
                 // host the connection guard now refuses (its name resolves elsewhere), or a script that can't be
-                // explained as asked (InvalidScriptException; its message is for the user) is expected, not a server fault.
-                _logger.LogWarning("Query execution {ExecutionId} failed: {Message}", command.ExecutionId, ex.Message);
+                // explained as asked (InvalidScriptException; its message is for the user), or a feature the server type
+                // doesn't have (FeatureNotAvailableException; the UI doesn't offer it) is expected, not a server fault.
+                _logger.LogWarning("Query execution {ExecutionId} failed: {Error}", command.ExecutionId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
                 // The provider's describer adds the server's detail/hint (e.g. which objects block a DROP).
                 error = AtStatement(_errorDescriber?.Describe(ex) ?? ex.Message, current);
@@ -200,7 +235,7 @@ namespace MDBNavigator.Workbench.Application.Queries
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Query execution {ExecutionId} failed unexpectedly", command.ExecutionId);
+                _logger.LogError("Query execution {ExecutionId} failed unexpectedly: {Error}", command.ExecutionId, LoggedError.Details(ex));
                 status = CommandExecutionStatus.Failed;
                 error = AtStatement(ex.Message, current);
             }
@@ -304,6 +339,7 @@ namespace MDBNavigator.Workbench.Application.Queries
             ExecutionId = command.ExecutionId,
             Index = batch.BatchIndex,
             ResultSetIndex = batch.ResultSetIndex,
+            StatementIndex = batch.StatementIndex,
             IsFirstBatch = batch.IsFirstBatch,
             IsLastBatch = batch.IsLastBatch,
             Fields = batch.IsFirstBatch

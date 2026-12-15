@@ -1,14 +1,14 @@
 namespace MDBNavigator.Providers.Abstractions.Queries
 {
-    // What IQueryRunner.StreamQuery yields, in order: a StatementStarted before each statement,
-    // then the batches of that statement's result set, if it has one.
+    // What IQueryRunner.StreamQuery yields, in order: a StatementStarted before each statement, then the batches of
+    // the statement's result sets, if any, then its StatementFinished when it ran to its end.
     public abstract class QueryStreamItem
     {
     }
 
     public sealed class StatementStarted : QueryStreamItem
     {
-        // Position in the script, from 0. Also the ResultSetIndex of the statement's batches.
+        // Position in the script, from 0. The batches of the statement's result sets carry it as QueryBatch.StatementIndex.
         public required int StatementIndex { get; init; }
         public required int StatementCount { get; init; }
         // 1-based line of the statement in the script.
@@ -30,8 +30,9 @@ namespace MDBNavigator.Providers.Abstractions.Queries
         public required int Offset { get; init; }
         // Rows this statement returned, all its result sets together.
         public required long RowCount { get; init; }
-        // How many result sets the statement sent: 1 when it returned columns (a select, also one with no rows), 0 for
-        // DDL or an update without RETURNING. Tells "0 rows" from "nothing to show".
+        // How many result sets the statement sent: 0 for DDL or an update without RETURNING, otherwise one per result
+        // (a select, also one with no rows; a T-SQL batch can send several). PostgreSQL: 1 or 0. Tells "0 rows" from
+        // "nothing to show".
         public required int ResultSetCount { get; init; }
         // -1 when the statement changes no rows (a select), as ADO.NET reports it.
         public required int RecordsAffected { get; init; }

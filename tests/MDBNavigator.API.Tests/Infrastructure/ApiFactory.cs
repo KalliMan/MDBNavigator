@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Security.Cryptography;
 
 namespace MDBNavigator.API.Tests.Infrastructure
@@ -23,12 +24,15 @@ namespace MDBNavigator.API.Tests.Infrastructure
             _configureServices = configureServices;
         }
 
+        public CapturedLog Log { get; } = new();
+
         public string AppDbPath { get; } = Path.Combine(Path.GetTempPath(), $"mdbnav-tests-{Guid.NewGuid():N}.db");
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             // Not Development: the owner's user secrets and appsettings.Development.json stay out of the tests.
             builder.UseEnvironment("Testing");
+            builder.ConfigureLogging(logging => logging.AddProvider(Log));
 
             // UseSetting, not ConfigureAppConfiguration: Program.cs reads its options while it builds the host, and only
             // UseSetting values are there that early.

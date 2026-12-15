@@ -12,9 +12,11 @@ namespace MDBNavigator.API.DTOs
     // Providers: the names of the AI services the assistant sends the user's text to, in the order they are tried.
     public record AssistantSettingsDto(IReadOnlyList<string> Providers);
 
-    // ContactEmail: for the demo terms. ConnectionName: what the guest's connection is called in the UI.
+    // ContactEmail: for the demo terms. ConnectionName: what the guest's connection is called in the UI;
+    // SqlServerConnectionName: the same for the MS SQL Server sample, null when the demo has none.
     // ViolationsBeforeBlock, BlockHours: the rule the start page names (refused actions end the session and block).
-    public record DemoSettingsDto(string ContactEmail, int SessionMinutes, string ConnectionName, int ViolationsBeforeBlock, int BlockHours);
+    public record DemoSettingsDto(string ContactEmail, int SessionMinutes, string ConnectionName, string? SqlServerConnectionName,
+        int ViolationsBeforeBlock, int BlockHours);
 
     // SignInMethod: how this session signed in, "Password" or a provider name such as "Google"; null when unknown.
     // Guest: set for a demo guest; Email is then a made-up address, and Guest.Name is the visitor's name.

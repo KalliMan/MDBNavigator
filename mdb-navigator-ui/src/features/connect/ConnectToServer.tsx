@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { ConnectionSettings } from '../../models/connect/connectionSettings';
+import { sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType, serverTypeOptions } from '../../types/serverTypeOptions';
 import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
@@ -31,6 +32,7 @@ import {
   formFromSaved,
   newConnectForm,
   rememberedPasswordId,
+  serverTypeChanges,
   toConnectionSettings,
   toDisplay,
   toSavedInput,
@@ -264,7 +266,7 @@ export default function ConnectToServer({
             id={typeId}
             values={serverTypeOptions}
             value={form.serverType}
-            onChange={(val: string) => update({ serverType: val as ServerType })}
+            onChange={(val: string) => update(serverTypeChanges(form, val as ServerType))}
           />
         </FormField>
 
@@ -290,7 +292,7 @@ export default function ConnectToServer({
                 type="text"
                 inputMode="numeric"
                 maxLength={5}
-                placeholder="5432"
+                placeholder={String(sqlDialect(form.serverType).defaultPort)}
                 invalid={!!errors.port}
                 describedBy={hostError ? hostMessageId : undefined}
                 value={form.port === 0 ? '' : String(form.port)}

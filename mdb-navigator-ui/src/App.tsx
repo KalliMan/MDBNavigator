@@ -13,7 +13,6 @@ import ModalWindow from "./ui/modalWindow/ModalWindow";
 import VerticalSidebar from "./ui/sidebar/VerticalSidebar";
 import useDatabaseCommandContext from "./contexts/databaseCommand/useDatabaseCommandContext";
 import useCommandBatchResultNotifications from "./common/sharedHooks/useCommandBatchResultNotifications";
-import { ServerType } from "./types/serverTypeOptions";
 import ExpiredConnectionsBanner from "./features/connect/ExpiredConnectionsBanner";
 import { setNotConnectedHandler } from "./services/connectionExpiry";
 
@@ -35,6 +34,7 @@ function App({ active }: Props) {
     reconnectDatabaseServerId,
     connect,
     connectDemo,
+    connectDemoSqlServer,
     reconnect,
     connectionExpired,
     cancelConnectDialog
@@ -51,14 +51,21 @@ function App({ active }: Props) {
   const [demoConnect, setDemoConnect] = useState<'none' | 'pending' | 'done'>(isGuest ? 'pending' : 'none');
   const demoConnectStarted = useRef(false);
   const demoConnectionName = settings?.demo?.connectionName ?? 'Sample database';
+  const demoSqlServerName = settings?.demo?.sqlServerConnectionName;
   useEffect(() => {
     // Once, even when React runs effects twice in development.
     if (!isGuest || demoConnectStarted.current) {
       return;
     }
     demoConnectStarted.current = true;
-    void connectDemo(demoConnectionName).then(() => setDemoConnect('done'));
-  }, [isGuest, connectDemo, demoConnectionName]);
+    void connectDemo(demoConnectionName).then(() => {
+      setDemoConnect('done');
+      // Second, so that it comes second in the tree and a slow or stopped SQL Server holds nothing up.
+      if (demoSqlServerName) {
+        void connectDemoSqlServer(demoSqlServerName);
+      }
+    });
+  }, [isGuest, connectDemo, connectDemoSqlServer, demoConnectionName, demoSqlServerName]);
 
   // The API layer and the query tabs report connections the server no longer has; this is where they land. The handler
   // is registered once and calls the latest connectionExpired through a ref. Registering it again on every render would
@@ -102,9 +109,7 @@ function App({ active }: Props) {
         <ModalWindow name="Reconnect to the server" title="Reconnect to the server"
           canClose={!isConnecting} onClose={cancelConnectDialog}>
           <ConnectToServer
-            initialConnection={
-              ServerType.PostgreSQL === reconnectedSettings?.serverType ? reconnectedSettings : null
-            }
+            initialConnection={reconnectedSettings}
             error={error}
             isConnecting={isConnecting}
             captchaRequired={captchaRequired}
