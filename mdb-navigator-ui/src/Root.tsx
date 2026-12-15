@@ -6,6 +6,7 @@ import DatabaseContextProvider from "./contexts/DatabaseContextProvider";
 import AccountPage from "./features/account/AccountPage";
 import CheckInboxPage from "./features/auth/CheckInboxPage";
 import DemoCheckInboxPage from "./features/demo/DemoCheckInboxPage";
+import DemoContactPage from "./features/demo/DemoContactPage";
 import DemoEndedPage from "./features/demo/DemoEndedPage";
 import DemoJoinPage from "./features/demo/DemoJoinPage";
 import DemoSignInPage from "./features/demo/DemoSignInPage";
@@ -94,6 +95,7 @@ export default function Root() {
             <Route path="/demo/check-inbox" element={<DemoCheckInboxPage />} />
             <Route path="/demo/start" element={<DemoStartPage />} />
             <Route path="/demo/ended" element={<DemoEndedPage />} />
+            <Route path="/contact" element={<DemoContactPage />} />
           </>
         )}
         <Route path="*" element={<Navigate to="/" replace />} />

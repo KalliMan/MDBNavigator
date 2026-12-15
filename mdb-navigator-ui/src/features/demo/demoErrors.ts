@@ -2,12 +2,13 @@ import { AxiosError } from 'axios';
 import { toAuthErrors } from '../auth/authErrors';
 
 // The demo forms' messages: per field, plus one for the whole form.
-export type DemoErrors = Partial<Record<'name' | 'email' | 'terms' | 'form', string>>;
+export type DemoErrors = Partial<Record<'name' | 'email' | 'message' | 'terms' | 'form', string>>;
 
-// Error codes of /api/demo/join and /api/demo/sign-in-link (src/MDBNavigator.API/Demo/DemoEndpoints.cs).
+// Error codes of /api/demo/join, /api/demo/sign-in-link and /api/demo/contact (src/MDBNavigator.API/Demo/DemoEndpoints.cs).
 const fieldOfCode: Record<string, keyof DemoErrors> = {
   InvalidName: 'name',
   InvalidEmail: 'email',
+  InvalidMessage: 'message',
   TermsNotAccepted: 'terms',
   TermsChanged: 'form',
 };

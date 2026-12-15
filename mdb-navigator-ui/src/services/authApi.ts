@@ -50,6 +50,9 @@ const authApi = {
     http.post('/demo/join', { inviteCode, name, email, termsVersion }, { headers: captchaHeaders(captchaToken) }).then(() => undefined),
   demoSignInLink: (email: string, termsVersion: string, captchaToken: string | null) =>
     http.post('/demo/sign-in-link', { email, termsVersion }, { headers: captchaHeaders(captchaToken) }).then(() => undefined),
+  // Writes to the demo's owner; the server sends an email and stores nothing.
+  demoContact: (name: string, email: string, message: string, captchaToken: string | null) =>
+    http.post('/demo/contact', { name, email, message }, { headers: captchaHeaders(captchaToken) }).then(() => undefined),
   // Signs this browser in as a new guest (sets the session cookie).
   demoStart: (token: string) => http.post('/demo/start', { token }).then(() => undefined),
   // The start page was opened (countVisit).

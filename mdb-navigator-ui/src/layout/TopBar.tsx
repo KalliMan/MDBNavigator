@@ -34,6 +34,12 @@ export default function TopBar({ tools }: Props) {
           Local mode
         </span>
       )}
+      {/* A new tab: leaving the workspace would lose the guest's work. */}
+      {user?.guest && (
+        <a href="/contact" target="_blank" rel="noopener" className="rounded-[3px] px-1.5 py-1 text-fg-muted hover:bg-hover hover:text-fg">
+          Contact me<span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      )}
       {user?.guest && <DemoCountdown secondsLeft={user.guest.secondsLeft} onEnd={endDemo} />}
       <ThemeToggle />
       {user && (user.guest
