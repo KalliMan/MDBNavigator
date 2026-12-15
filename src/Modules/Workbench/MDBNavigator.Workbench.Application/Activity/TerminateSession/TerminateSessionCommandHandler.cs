@@ -15,7 +15,7 @@ namespace MDBNavigator.Workbench.Application.Activity.TerminateSession
         public async Task<ActivityActionResultDto> Handle(TerminateSessionCommand request, CancellationToken cancellationToken)
         {
             await using var database = await _connector.OpenAsync(request.SessionId, request.ConnectionId, null, cancellationToken);
-            return new ActivityActionResultDto { Done = await database.Activity.TerminateSession(request.Pid, cancellationToken) };
+            return new ActivityActionResultDto { Done = await database.Activity.TerminateSession(request.Pid, request.SessionKey, cancellationToken) };
         }
     }
 }

@@ -12,6 +12,9 @@ export interface SqlDialect {
   defaultSchema: string;
   // The query editor's Monaco language.
   editorLanguage: string;
+  // Ending a session undoes its open transaction change by change, which can take as long as the changes took
+  // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
+  slowRollback?: true;
 }
 
 const POSTGRESQL: SqlDialect = {
@@ -30,6 +33,7 @@ const MSSQLSERVER: SqlDialect = {
   // Monaco's own basic SQL language, whose keywords are T-SQL's (GO, PRINT, RAISERROR, ...): monaco-sql-languages has no
   // T-SQL mode. monacoSetup.ts imports it and adds our completion (completion/tsqlCompletionProvider.ts).
   editorLanguage: 'sql',
+  slowRollback: true,
 };
 
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before

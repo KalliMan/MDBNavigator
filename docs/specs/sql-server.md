@@ -282,26 +282,30 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 ### Server activity (2.8j)
 
 - **Sessions:**
-  - From `sys.dm_exec_sessions`, with `sys.dm_exec_requests` and `sys.dm_exec_connections`: user sessions only, without the request's own (`@@SPID`), active ones first, at most 500.
+  - From `sys.dm_exec_sessions`, with `sys.dm_exec_requests`, `sys.dm_exec_connections` and `sys.dm_os_waiting_tasks`: user sessions only, without the request's own (`@@SPID`), active ones first, then those in a transaction, at most 500.
   - `state` uses the words the UI already knows:
     - `active` for a session with a running, runnable or suspended request;
     - `idle in transaction` for a sleeping session with an open transaction;
+    - `rolling back`, a new one, for a session whose transaction is being undone, for example because it was ended;
     - `idle` otherwise.
-  - `waitEvent` is the wait type, and `blockedBy` is the blocking session.
-  - `query` is the running statement's text, cut as for PostgreSQL.
+  - `waitEvent` is the wait type, and `blockedBy` are the blocking sessions, from the waiting tasks (a parallel query's request doesn't name them).
+  - `query` is the running statement's text, or the last batch of a session that runs nothing, cut as for PostgreSQL.
+  - `sessionKey` is the session's start (`login_time`): SQL Server gives a closed session's number to the next one at once, so the number alone doesn't name a session. A session that is still logging in (its start is then 1900-01-01) is left out.
 - **Locks:**
   - From `sys.dm_tran_locks`: resource type, mode, granted or waiting.
   - `relation` is `schema.table` for object, key, page and row locks in the connection's database.
+  - Locks of one session of the same type, mode and table are one row with their number, because one statement can hold 100,000.
 - **Table sizes:**
   - From `sys.dm_db_partition_stats`: rows, data bytes (heap or clustered index), index bytes and total bytes, largest first, at most 200.
-  - It takes no locks, so `lockedTables` is always 0 and there is no lock timeout.
-- **End session** is `KILL n`. A session that is already gone answers `done: false`.
+  - Reading the size of a table waits for a session that is creating or changing it, or waits to (corrected in 2.8j: this said it takes no locks). Such tables are left out and counted in `lockedTables`, and there is a lock timeout of 3 seconds, as for PostgreSQL.
+- **End session** is `KILL n`, sent only when session `n` still has the `sessionKey` from the list. A session that is already gone answers `done: false`, and so does another one under its number.
+  - It ends the connection and rolls back the open transaction, which can take as long as the changes took. The UI says so before it asks.
 - **Cancel query is not available.** T-SQL has no statement that cancels another session's query; `KILL` ends the whole session.
   - SQL Server doesn't declare `CancelQuery`, so the UI shows no Cancel button.
   - The API answers `400` "Not available for MS SQL Server."
 - **Permissions:**
-  - Without `VIEW SERVER STATE`, SQL Server shows a login only its own sessions. The panel then says that other sessions need that permission.
-  - Without `VIEW DATABASE STATE`, table sizes are a `400` with SQL Server's message.
+  - Without `VIEW SERVER PERFORMANCE STATE` (2019: `VIEW SERVER STATE`), SQL Server shows a login only the session that asks. The panel then says that other sessions need that permission.
+  - Without `VIEW DATABASE PERFORMANCE STATE` (2019: `VIEW DATABASE STATE`), table sizes are a `400` with SQL Server's message.
   - `KILL` needs `ALTER ANY CONNECTION`.
 
 ### Edit data (2.8k)
@@ -411,6 +415,8 @@ All of these are additive for existing clients, except the meaning of `resultSet
 | `IDatabaseClient` | New `ServerType` (the assistant names the database type by it). | 2.8a |
 | `serverActivity/cancel`, any endpoint of an undeclared feature | `400` "Not available for MS SQL Server." (`FeatureNotAvailableException`, a `NotSupportedException`); a run or a table copy reports it as a failed run over the hub, with that message. | 2.8a |
 | `CutCellText` | Moved from the PostgreSQL provider to `Providers.Abstractions`; behaviour unchanged. | 2.8c |
+| `GET serverActivity/sessions` | The result gains `missingPermission`, and a session `sessionKey`. Both are `null` on PostgreSQL. `IActivityReader.GetSessions` returns `ServerSessions`. | 2.8j |
+| `POST serverActivity/terminate` | The body gains `sessionKey` (at most 50 characters): required for SQL Server, ignored for PostgreSQL. | 2.8j |
 | `TableCopyLimits.NameMaxLength` | 63 → 128; providers check their own limit. | 2.8l |
 | `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. | 2.8m |
 | Assistant prompts | By server type. | 2.8a |

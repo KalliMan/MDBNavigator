@@ -5,6 +5,8 @@ import { ButtonType } from '../../ui/common/ButtonType.enum';
 interface Props {
   pid: number;
   userName: string | null;
+  // Rolling back can take long (SqlDialect.slowRollback).
+  slowRollback: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -15,11 +17,12 @@ interface BodyProps extends Props {
   onCloseModal?: () => void;
 }
 
-function TerminateConfirmBody({ pid, userName, onConfirm, onClose }: BodyProps) {
+function TerminateConfirmBody({ pid, userName, slowRollback, onConfirm, onClose }: BodyProps) {
   return (
     <div className="flex w-[min(480px,calc(100vw-4rem))] flex-col">
       <p className="px-4 py-3 leading-5">
         End session {pid}{userName ? ` of ${userName}` : ''}? Its open transaction is rolled back and its connection is closed.
+        {slowRollback && ' The rollback can take as long as the changes took and can\'t be stopped; until it is done, the session keeps its locks.'}
       </p>
       <div className="flex justify-end gap-2 border-t border-line px-4 py-3">
         <Button type={ButtonType.secondary} onClick={onClose}>
@@ -34,10 +37,10 @@ function TerminateConfirmBody({ pid, userName, onConfirm, onClose }: BodyProps) 
 }
 
 // Asked before a session is ended: it can't be undone. Confirm ends it; closing the dialog any other way does nothing.
-export default function TerminateConfirm({ pid, userName, onConfirm, onClose }: Props) {
+export default function TerminateConfirm({ pid, userName, slowRollback, onConfirm, onClose }: Props) {
   return (
     <ModalWindow name="terminateConfirm" title="End this session?" onClose={onClose}>
-      <TerminateConfirmBody pid={pid} userName={userName} onConfirm={onConfirm} onClose={onClose} />
+      <TerminateConfirmBody pid={pid} userName={userName} slowRollback={slowRollback} onConfirm={onConfirm} onClose={onClose} />
     </ModalWindow>
   );
 }

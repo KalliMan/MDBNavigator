@@ -227,8 +227,9 @@ const serverActivityApi = {
     requests.get<TableSizesResult>(`/serverActivity/tableSizes/${id(connectionId)}`, { database }),
   cancel: (connectionId: string, pid: number): Promise<ActivityActionResult> =>
     requests.post<ActivityActionResult>(`/serverActivity/cancel/${id(connectionId)}`, { pid }),
-  terminate: (connectionId: string, pid: number): Promise<ActivityActionResult> =>
-    requests.post<ActivityActionResult>(`/serverActivity/terminate/${id(connectionId)}`, { pid }),
+  // sessionKey: the session's own from the list, when it has one (models/activity/serverActivity.ts).
+  terminate: (connectionId: string, pid: number, sessionKey: string | null): Promise<ActivityActionResult> =>
+    requests.post<ActivityActionResult>(`/serverActivity/terminate/${id(connectionId)}`, { pid, sessionKey }),
 };
 
 // Edit Data (2.4): a table's rows, the statements of a set of changes, and applying them. Not for demo guests: the API

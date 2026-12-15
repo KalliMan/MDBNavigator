@@ -35,7 +35,7 @@ namespace MDBNavigator.Providers.SqlServer
             Schema = new SqlServerSchemaReader(connection);
             Scripts = new SqlServerScriptGenerator(connection);
             Queries = new SqlServerQueryRunner(connection);
-            Activity = new SqlServerActivityReader();
+            Activity = new SqlServerActivityReader(connection);
             TableData = new SqlServerTableEditor();
             TableCopy = new SqlServerTableCopier();
             TableImport = new SqlServerTableImporter();

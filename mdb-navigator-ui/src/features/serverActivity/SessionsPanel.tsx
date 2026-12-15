@@ -11,6 +11,10 @@ interface Props {
   // The server type can cancel another session's query (CancelQuery); otherwise only End session is offered. True while
   // the connection is unknown, so a disconnected view keeps its disabled buttons.
   canCancelQuery: boolean;
+  // Ending a session can take long (SqlDialect.slowRollback).
+  slowRollback: boolean;
+  // The permission the user needs to see other sessions; null when they are listed.
+  missingPermission: string | null;
   // Called after Cancel or End session, to show the new state.
   onChanged: () => void;
 }
@@ -24,7 +28,7 @@ function stateClass(state: string | null): string {
   if (state === 'active') {
     return 'text-accent';
   }
-  return state === 'idle in transaction' ? 'text-warning' : 'text-fg-muted';
+  return state === 'idle in transaction' || state === 'rolling back' ? 'text-warning' : 'text-fg-muted';
 }
 
 function summaryText(sessions: ServerSession[]): string {
@@ -36,20 +40,25 @@ function summaryText(sessions: ServerSession[]): string {
 
 // The server's client sessions. Cancel stops the running query (where the server type can); End session closes the
 // connection (after asking).
-export default function SessionsPanel({ connectionId, sessions, canCancelQuery, onChanged }: Props) {
+export default function SessionsPanel({ connectionId, sessions, canCancelQuery, slowRollback, missingPermission, onChanged }: Props) {
   const [openPid, setOpenPid] = useState<number | null>(null);
   const [ending, setEnding] = useState<ServerSession | null>(null);
   const blocking = useMemo(() => blockingPids(sessions), [sessions]);
 
-  async function signal(pid: number, kind: 'cancel' | 'terminate') {
+  // Takes the session as the user saw it, not its pid alone: the list may have changed since, and the pid with it.
+  async function signal(session: ServerSession, kind: 'cancel' | 'terminate') {
     try {
       const result = kind === 'cancel'
-        ? await agent.serverActivityApi.cancel(connectionId, pid)
-        : await agent.serverActivityApi.terminate(connectionId, pid);
+        ? await agent.serverActivityApi.cancel(connectionId, session.pid)
+        : await agent.serverActivityApi.terminate(connectionId, session.pid, session.sessionKey ?? null);
       if (!result.done) {
-        toast.info('That session had already ended.');
+        // With a key the pid may still be there: for another session, or a pooled connection that was taken out again.
+        toast.info(session.sessionKey ? 'That session has ended or started new work since the list was read. Nothing was ended.'
+          : 'That session had already ended.');
       } else {
-        toast.success(kind === 'cancel' ? 'Asked the server to cancel the query.' : 'Session ended.');
+        toast.success(kind === 'cancel' ? 'Asked the server to cancel the query.'
+          : slowRollback ? 'Asked the server to end the session. It stays listed while its transaction is rolled back.'
+          : 'Session ended.');
       }
     } catch {
       // The API layer already showed the server's message (for example that the user may not do this).
@@ -57,6 +66,13 @@ export default function SessionsPanel({ connectionId, sessions, canCancelQuery, 
     onChanged();
   }
 
+  if (missingPermission) {
+    return (
+      <div className="p-4 text-fg-muted">
+        The server shows this user no other sessions. To see them, the user needs the permission {missingPermission}.
+      </div>
+    );
+  }
   if (sessions.length === 0) {
     return <div className="p-4 text-fg-muted">No other sessions are connected.</div>;
   }
@@ -111,7 +127,7 @@ export default function SessionsPanel({ connectionId, sessions, canCancelQuery, 
                             type="button"
                             disabled={s.state !== 'active'}
                             title={s.state === 'active' ? 'Cancel the running query' : 'This session is not running a query'}
-                            onClick={e => { e.stopPropagation(); void signal(s.pid, 'cancel'); }}
+                            onClick={e => { e.stopPropagation(); void signal(s, 'cancel'); }}
                             className="h-6 rounded-[3px] border border-line px-2 text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
                           >
                             Cancel
@@ -145,11 +161,12 @@ export default function SessionsPanel({ connectionId, sessions, canCancelQuery, 
         <TerminateConfirm
           pid={ending.pid}
           userName={ending.userName}
+          slowRollback={slowRollback}
           onClose={() => setEnding(null)}
           onConfirm={() => {
-            const pid = ending.pid;
+            const session = ending;
             setEnding(null);
-            void signal(pid, 'terminate');
+            void signal(session, 'terminate');
           }}
         />
       )}

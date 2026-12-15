@@ -6,7 +6,8 @@ namespace MDBNavigator.Providers.Abstractions.Activity
         public required int Pid { get; init; }
         public string? UserName { get; init; }
         public string? Database { get; init; }
-        // relation, transactionid, tuple, advisory, ...
+        // relation, transactionid, tuple, advisory, ...; SQL Server: OBJECT, KEY, PAGE, ..., with how many when there are
+        // several of the same kind: "KEY (4999)".
         public required string LockType { get; init; }
         public required string Mode { get; init; }
         public required bool Granted { get; init; }

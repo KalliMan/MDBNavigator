@@ -5,7 +5,7 @@ import type { LocksResult, SessionsResult, TableSizesResult } from '../../models
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { databaseList, findConnection } from '../databaseCommand/queryTargets';
-import { featuresOf, offersFeature } from '../connect/connectionFeatures';
+import { dialectOf, featuresOf, offersFeature } from '../connect/connectionFeatures';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Checkbox from '../../ui/common/Checkbox';
@@ -30,7 +30,7 @@ const TABS: { tab: ActivityTab; label: string }[] = [
 const REFRESH_MS = 5000;
 // Every request keeps the connection's cached password alive on the server: a view nobody uses stops asking.
 const IDLE_LIMIT_MS = 15 * 60 * 1000;
-// The server's limit on the table list (PostgresActivityReader).
+// The server's limit on the table list (PostgresActivityReader, SqlServerActivityReader).
 const TABLE_LIMIT = 200;
 
 interface Loaded<T> {
@@ -152,7 +152,8 @@ export default function ServerActivityView({ connectionId }: Props) {
       return error ? null : <div className="p-4 text-fg-muted">Loading…</div>;
     }
     return 'sessions' in data
-      ? <SessionsPanel connectionId={connectionId} sessions={data.sessions} onChanged={refreshCurrent}
+      ? <SessionsPanel connectionId={connectionId} sessions={data.sessions} missingPermission={data.missingPermission}
+          onChanged={refreshCurrent} slowRollback={dialectOf(databaseServerConnections, connectionId).slowRollback === true}
           canCancelQuery={offersFeature(featuresOf(databaseServerConnections, connectionId), 'CancelQuery')} />
       : <LocksPanel locks={data.locks} />;
   }

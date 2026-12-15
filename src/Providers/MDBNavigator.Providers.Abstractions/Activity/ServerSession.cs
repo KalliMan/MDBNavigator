@@ -4,13 +4,16 @@ namespace MDBNavigator.Providers.Abstractions.Activity
     public class ServerSession
     {
         public required int Pid { get; init; }
+        // For a server that gives a closed session's id to a new one: what tells the two apart. It goes back with a request
+        // to end the session (IActivityReader.TerminateSession). null when the id alone is enough (PostgreSQL).
+        public string? SessionKey { get; init; }
         public string? Database { get; init; }
         public string? UserName { get; init; }
         public string? ApplicationName { get; init; }
         public string? ClientAddress { get; init; }
-        // active, idle, idle in transaction, ... as the server names it.
+        // active, idle, idle in transaction, ... as PostgreSQL names it. SQL Server also has "rolling back".
         public string? State { get; init; }
-        // "Lock: transactionid" style: wait_event_type and wait_event; null when not waiting.
+        // "Lock: transactionid" style: wait_event_type and wait_event (SQL Server: the wait type); null when not waiting.
         public string? WaitEvent { get; init; }
         // Seconds since the current query started (while active), or since the last one did.
         public long? QuerySeconds { get; init; }

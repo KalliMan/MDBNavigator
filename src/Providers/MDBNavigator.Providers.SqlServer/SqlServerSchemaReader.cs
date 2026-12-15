@@ -235,7 +235,7 @@ LEFT JOIN sys.types b ON b.user_type_id = c.system_type_id AND t.name IS NULL";
 
         // The user's own objects (o) in those schemas (s). Left out: the objects SQL Server ships itself (is_ms_shipped: msdb's
         // hundreds of tables and procedures, master's spt_ tables), and temporary tables (#name, ##name, which tempdb lists).
-        private const string UserObjects = "o.is_ms_shipped = 0 AND o.name NOT LIKE N'#%' AND " + UserSchemas;
+        internal const string UserObjects = "o.is_ms_shipped = 0 AND o.name NOT LIKE N'#%' AND " + UserSchemas;
 
         // What the tree lists of some object types, sorted by schema and name.
         // withProcedureType: the procedure and function lists carry DbProcedure.ProcedureType, sent as @ProcedureType.
