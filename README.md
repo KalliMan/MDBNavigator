@@ -134,7 +134,7 @@ Inside the Connections and Workbench modules:
   docker run --name mdbnavigator-mssql -p 1433:1433 -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=Choose-a-strong-1" -d mcr.microsoft.com/mssql/server:2022-latest
   ```
 
-  Or the one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`, then connect to `127.0.0.1`, port 1433, as `sample` with the password `sample`.
+  Or the one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`, then connect to `127.0.0.1`, port 1433, as `sample` with the password `sample`. In development sign-up is open, and then the [connection guard](docs/security.md#connection-guardrails) refuses SQL Server. On your own machine, switch it off: `dotnet user-secrets set "ConnectionGuard:Mode" "Off" --project src/MDBNavigator.API`, and restart the API.
 
 ### 1. Start the API
 
