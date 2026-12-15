@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions;
+using System.Text;
 
 namespace MDBNavigator.Providers.SqlServer
 {
@@ -41,7 +42,35 @@ namespace MDBNavigator.Providers.SqlServer
             "SAVE", "SEND", "SET", "SETUSER", "SHUTDOWN", "THROW", "TRUNCATE", "UPDATE", "UPDATETEXT", "USE", "WRITETEXT",
         };
 
-        public static IReadOnlyList<SqlServerBatch> Split(string script)
+        public static IReadOnlyList<SqlServerBatch> Split(string script) => Scan(script, null);
+
+        // The same text as one batch for Split, whatever it holds. To SQL Server, GO is a name like any other, so a stored
+        // procedure may have a line with only GO (a table alias, say); a script with that line would end there, and what
+        // follows would run on its own. Every GO that Split would see as a GO line becomes [GO], which is the same name to
+        // SQL Server (with a count or a comment after it too). Except after GOTO: a label can't be bracketed, so a comment
+        // before it hides it from the GO rule.
+        // A lone '\r' ends a line here, because the editor turns it into a line break before the script is run.
+        internal static string BracketGoLines(string text)
+        {
+            var goWords = new List<(int Start, bool AfterGoto)>();
+            Scan(text, goWords);
+            if (goWords.Count == 0)
+            {
+                return text;
+            }
+            var result = new StringBuilder(text.Length + (goWords.Count * 4));
+            var copied = 0;
+            foreach (var (start, afterGoto) in goWords)
+            {
+                var word = text.Substring(start, 2);
+                result.Append(text, copied, start - copied).Append(afterGoto ? $"/**/{word}" : $"[{word}]");
+                copied = start + 2;
+            }
+            return result.Append(text, copied, text.Length - copied).ToString();
+        }
+
+        // Reads a script once. With goWords, a GO line splits nothing: the place of its GO is added there.
+        private static List<SqlServerBatch> Scan(string script, List<(int Start, bool AfterGoto)>? goWords)
         {
             var batches = new List<SqlServerBatch>();
             var length = script.Length;
@@ -101,8 +130,12 @@ namespace MDBNavigator.Providers.SqlServer
                 if (atLineStart)
                 {
                     atLineStart = false;
-                    var goLine = ReadGoLine(script, i);
-                    if (goLine is { } go)
+                    var goLine = ReadGoLine(script, i, endsAtCarriageReturn: goWords is not null);
+                    if (goLine is { } found && goWords is not null)
+                    {
+                        goWords.Add((found.Start, previousWord == "GOTO"));
+                    }
+                    else if (goLine is { } go)
                     {
                         if (go.HasCount)
                         {
@@ -124,17 +157,19 @@ namespace MDBNavigator.Providers.SqlServer
                     atLineStart = true;
                     continue;
                 }
-                if (char.IsWhiteSpace(c))
+                if (IsBlank(c))
                 {
+                    atLineStart = c == '\r' && goWords is not null;
                     i++;
                     continue;
                 }
 
-                // Rule 2: a line comment.
+                // Rule 2: a line comment. SQL Server ends it at a lone '\r' too, and at no other control character or
+                // Unicode space (checked on 2022), though it counts lines by '\n' only.
                 if (c == '-' && Peek(script, i + 1) == '-')
                 {
                     StartText();
-                    while (i < length && script[i] != '\n')
+                    while (i < length && script[i] is not ('\n' or '\r'))
                     {
                         i++;
                     }
@@ -287,19 +322,21 @@ namespace MDBNavigator.Providers.SqlServer
         }
 
         // A GO line starting at index (the start of a line): blanks, GO in any case, blanks, maybe a count, blanks, maybe
-        // a -- comment, then the end of the line. End: the index of the line's '\n' (or the script's end), which the
-        // caller reads next. Null when the line is anything else.
-        private static (int End, bool HasCount)? ReadGoLine(string s, int index)
+        // a -- comment, then the end of the line. Start: the index of its GO. End: the index of the line's '\n' (or the
+        // script's end), which the caller reads next. Null when the line is anything else.
+        // endsAtCarriageReturn: a lone '\r' ends the line too (BracketGoLines).
+        private static (int Start, int End, bool HasCount)? ReadGoLine(string s, int index, bool endsAtCarriageReturn)
         {
-            var j = SkipBlanks(s, index);
+            var j = SkipBlanks(s, index, endsAtCarriageReturn);
             if (j + 2 > s.Length || (s[j] is not ('G' or 'g')) || (s[j + 1] is not ('O' or 'o')))
             {
                 return null;
             }
+            var start = j;
             j += 2;
             // "GO" must be a word of its own: GOTO and GO1 are not GO lines.
             var afterGo = j;
-            j = SkipBlanks(s, j);
+            j = SkipBlanks(s, j, endsAtCarriageReturn);
             var hasCount = false;
             if (j < s.Length && IsAsciiDigit(s[j]))
             {
@@ -312,27 +349,34 @@ namespace MDBNavigator.Providers.SqlServer
                     j++;
                 }
                 hasCount = true;
-                j = SkipBlanks(s, j);
+                j = SkipBlanks(s, j, endsAtCarriageReturn);
             }
             if (j + 1 < s.Length && s[j] == '-' && s[j + 1] == '-')
             {
-                while (j < s.Length && s[j] != '\n')
+                while (j < s.Length && s[j] is not ('\n' or '\r'))
                 {
                     j++;
                 }
+                // The '\r' of a Windows line end. After a lone one the line goes on: with code there, it is no GO line.
+                j = SkipBlanks(s, j, endsAtCarriageReturn);
             }
-            return j == s.Length || s[j] == '\n' ? (j, hasCount) : null;
+            return j == s.Length || s[j] == '\n' || (endsAtCarriageReturn && s[j] == '\r') ? (start, j, hasCount) : null;
         }
 
-        // Blanks on one line: white space other than the line break ('\r' of a Windows line end included).
-        private static int SkipBlanks(string s, int index)
+        // Blanks on one line: white space other than the line break ('\r' of a Windows line end included, unless it ends
+        // the line itself).
+        private static int SkipBlanks(string s, int index, bool endsAtCarriageReturn)
         {
-            while (index < s.Length && s[index] != '\n' && char.IsWhiteSpace(s[index]))
+            while (index < s.Length && s[index] != '\n' && !(endsAtCarriageReturn && s[index] == '\r') && char.IsWhiteSpace(s[index]))
             {
                 index++;
             }
             return index;
         }
+
+        // What SQL Server reads as a blank between two words (checked on 2022): the control characters, Unicode's spaces,
+        // and the zero-width space (U+200B), which .NET doesn't count as white space.
+        internal static bool IsBlank(char c) => c is (> '\0' and <= ' ') or (char)0x200B || char.IsWhiteSpace(c);
 
         private static char Peek(string s, int index) => index < s.Length ? s[index] : '\0';
 
@@ -340,9 +384,9 @@ namespace MDBNavigator.Providers.SqlServer
 
         private static bool IsAsciiLetter(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z');
 
-        // A letter, an underscore, @ (variables), # (temporary tables) or any character from U+0080 up that is not white space:
+        // A letter, an underscore, @ (variables), # (temporary tables) or any character from U+0080 up that is not a blank:
         // SQL Server reads a no-break space (U+00A0) or an ideographic space (U+3000) between two words as a blank, so
         // "create<NBSP>table" is two keywords, not one name.
-        private static bool IsWordStart(char c) => IsAsciiLetter(c) || c is '_' or '@' or '#' || (c >= '\u0080' && !char.IsWhiteSpace(c));
+        private static bool IsWordStart(char c) => IsAsciiLetter(c) || c is '_' or '@' or '#' || (c >= '\u0080' && !IsBlank(c));
     }
 }

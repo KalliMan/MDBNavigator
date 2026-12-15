@@ -48,13 +48,15 @@ ORDER BY database_id DESC;", ct: ct));
             // bytes for binary and varbinary, -1 for max (the UI shows "max"), null for other types and alias types.
             // DataType: an alias type keeps its own name; decimal/numeric carry precision and scale, time/datetime2/
             // datetimeoffset their scale, as SSMS shows them.
+            // The catalog hides a user-defined type (v) from a login without a permission on it. Its column is listed all the
+            // same, with its base type (t), as the table's create script writes it. A hidden CLR type has no base type.
             const string query = @"
 SELECT c.name AS ColumnName,
        CASE WHEN t.is_user_defined = 0 AND t.name IN (N'decimal', N'numeric')
                 THEN CONCAT(t.name, N'(', c.precision, N',', c.scale, N')')
             WHEN t.is_user_defined = 0 AND t.name IN (N'time', N'datetime2', N'datetimeoffset')
                 THEN CONCAT(t.name, N'(', c.scale, N')')
-            ELSE t.name
+            ELSE ISNULL(t.name, N'unknown type')
        END AS DataType,
        CASE WHEN t.is_user_defined = 1 THEN NULL
             WHEN t.name IN (N'char', N'varchar', N'binary', N'varbinary') THEN CAST(c.max_length AS int)
@@ -62,7 +64,8 @@ SELECT c.name AS ColumnName,
        END AS MaxLength,
        c.is_nullable AS IsNullable
 FROM sys.columns c
-JOIN sys.types t ON t.user_type_id = c.user_type_id
+LEFT JOIN sys.types v ON v.user_type_id = c.user_type_id
+LEFT JOIN sys.types t ON t.user_type_id = ISNULL(v.user_type_id, c.system_type_id)
 JOIN sys.tables tb ON tb.object_id = c.object_id
 JOIN sys.schemas s ON s.schema_id = tb.schema_id
 WHERE s.name = @Schema AND tb.name = @Table

@@ -138,7 +138,7 @@ Each section says what a SQL Server connection does and names its step. Where no
 
 **Splitting:**
 - A line that holds only `GO` splits the script. Case doesn't matter, and blanks and a trailing `--` comment are allowed on the line.
-- A `GO` inside a `/* */` comment (they nest in T-SQL), a `'…'` string or an `N'…'` string, a `[…]` name or a `"…"` name does not split.
+- A `GO` inside a `/* */` comment (they nest in T-SQL), a `'…'` string or an `N'…'` string, a `[…]` name or a `"…"` name does not split. A `--` comment ends at a line break or a lone carriage return, as it does for SQL Server (checked).
 - **`GO` with a count (`GO 5`) is refused before anything runs**, with a message that names its line. Repeating a batch would make one "statement" run several times, which the Messages tab can't show honestly.
 - Empty batches are dropped. A batch's line is that of its first character that isn't blank or a comment; its offset is where its text starts, comments before it included, as for PostgreSQL.
 
@@ -222,11 +222,11 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 |---|---|
 | Select Top 100 / All | `SELECT TOP (100) * FROM [s].[t]` / `SELECT * FROM [s].[t]` |
 | New table | `CREATE TABLE [s].[MyTable] ([Id] int IDENTITY(1,1) NOT NULL, CONSTRAINT [PK_MyTable] PRIMARY KEY ([Id]));` |
-| Create script of a table | Read from the catalog:<br>• columns with type, `NULL`/`NOT NULL`, `IDENTITY(seed, increment)`, computed columns with `PERSISTED`, and the column collation when it differs from the database's;<br>• named defaults, primary key, unique, foreign key and check constraints;<br>• the other indexes.<br>Left out: triggers, permissions, partitioning, compression, filegroups and system versioning, as noted in a comment at the top. |
-| Insert script | `INSERT INTO [s].[t] (cols) VALUES (DEFAULT, …);` without identity, computed and `rowversion` columns, which SQL Server doesn't take in an insert. |
+| Create script of a table | Read from the catalog:<br>• columns with type, `NULL`/`NOT NULL`, `IDENTITY(seed,increment)`, computed columns with `PERSISTED`, and the column collation when it differs from the database's;<br>• defaults, primary key, unique, check and foreign key constraints; one that SQL Server named itself gets no name;<br>• the other indexes, except special ones (XML, spatial and the like).<br>The other indexes, the foreign keys, and then the statements that switch off disabled constraints and indexes are batches of their own, after the table.<br>A comment at the top names the main things this table has and the script leaves out: triggers, permissions, statistics, special indexes, partitioning, compression, filegroups, system versioning and so on. It is absent when nothing is left out. A second one names what the login may not see (no `VIEW DEFINITION` permission) and what can't be made without it, and says that it may not see everything the table has (security policies and permissions are hidden from it). A column of a type it may not see gets its base type, here and in the tree. When every column is left out, only the comments remain. |
+| Insert script | `INSERT INTO [s].[t] (cols) VALUES (DEFAULT, …);` without identity, computed, `rowversion` and period columns, which SQL Server doesn't take in an insert. With no other column: `INSERT INTO [s].[t] DEFAULT VALUES;` |
 | Drop | `DROP TABLE` / `DROP VIEW` / `DROP PROCEDURE` / `DROP FUNCTION` `[s].[n];` |
-| Procedure, function and view definitions | The text as stored (`sys.sql_modules`), followed by `GO`. An encrypted module gives `-- The definition of [s].[n] is encrypted.` |
-| New procedure, function and view templates | `CREATE OR ALTER PROCEDURE` / `FUNCTION` / `VIEW` with a short T-SQL body: `SET NOCOUNT ON`, a parameter with `OUTPUT` |
+| Procedure, function and view definitions | The text as stored (`sys.sql_modules`), with `CREATE OR ALTER` for `CREATE` and the object's current schema and name, followed by `GO`: as stored it would fail next to the original, or bring back an old name. A `GO` alone on a line of the text is written `[GO]`, so the definition is one batch. An indexed view's indexes follow, because altering the view drops them, and a comment names what is not made again and that a script stopped in between leaves the view without its indexes. A module with `EXECUTE AS SELF` gets a comment too (SQL Server makes SELF whoever runs the `ALTER`), and one that is signed (running it drops the signature). `SET` lines only for a module made with `QUOTED_IDENTIFIER` or `ANSI_NULLS` off.<br>An encrypted module gives `-- The definition of [s].[n] is encrypted.`; a CLR module, and one the login may not see, a comment that says so. |
+| New procedure, function and view templates | `CREATE OR ALTER PROCEDURE` / `FUNCTION` / `VIEW` with a short T-SQL body: `SET NOCOUNT ON`, a parameter with `OUTPUT`; followed by `GO` |
 
 ### Autocomplete (2.8g)
 

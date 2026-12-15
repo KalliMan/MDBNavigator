@@ -33,7 +33,7 @@ namespace MDBNavigator.Providers.SqlServer
         {
             _connection = connection;
             Schema = new SqlServerSchemaReader(connection);
-            Scripts = new SqlServerScriptGenerator();
+            Scripts = new SqlServerScriptGenerator(connection);
             Queries = new SqlServerQueryRunner(connection);
             Activity = new SqlServerActivityReader();
             TableData = new SqlServerTableEditor();

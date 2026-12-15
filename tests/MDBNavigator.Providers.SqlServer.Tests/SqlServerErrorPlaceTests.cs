@@ -54,6 +54,7 @@ namespace MDBNavigator.Providers.SqlServer.Tests
         [InlineData("select 1\n'b'", 9, false)]
         [InlineData("-- it's\nb", 8, false)]
         [InlineData("/* it's /* nested */ still */\nb", 30, false)]
+        [InlineData("select 1 -- it's\r'\nb'", 19, true)]
         [InlineData("select [it's]\nb", 14, false)]
         [InlineData("select \"it's\"\nb", 14, false)]
         public void A_line_can_start_inside_a_string(string text, int index, bool expected)

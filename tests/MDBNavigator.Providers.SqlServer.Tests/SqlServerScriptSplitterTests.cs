@@ -49,6 +49,34 @@ namespace MDBNavigator.Providers.SqlServer.Tests
             Assert.Equal([1, 3], Lines(script));
         }
 
+        // SQL Server ends a -- comment at a lone \r, but counts lines by \n only.
+        [Fact]
+        public void A_lone_carriage_return_ends_a_line_comment()
+        {
+            Assert.Equal(["select 1 -- c\r/* x\nGO\n*/", "select 2"], Texts("select 1 -- c\r/* x\nGO\n*/\nGO\nselect 2"));
+            Assert.Equal([1], Lines("-- c\rselect 1"));
+            Assert.Equal([2], Lines("-- c\r\nselect 1"));
+            Assert.True(SqlServerScriptSplitter.Split("select 1 -- c\rdelete from t")[0].HasNonReadingWord);
+        }
+
+        // "GO -- c\rselect 2" isn't a line with only GO: the server would run the select.
+        [Fact]
+        public void Code_after_a_GO_lines_comment_makes_it_no_GO_line()
+        {
+            Assert.Single(SqlServerScriptSplitter.Split("select 1 as\nGO -- c\r, 2 as b\nselect 3"));
+            Assert.Equal(["select 1", "select 2"], Texts("select 1\r\nGO -- c\r\nselect 2"));
+        }
+
+        // SQL Server reads a zero-width space as a blank, so this inserts.
+        [Fact]
+        public void A_zero_width_space_ends_a_word()
+        {
+            var batch = Assert.Single(SqlServerScriptSplitter.Split("select\u200B1 insert\u200Binto t values (1)"));
+
+            Assert.Equal("SELECT", batch.LeadingWord);
+            Assert.True(batch.HasNonReadingWord);
+        }
+
         [Theory]
         [InlineData("GOTO done")]
         [InlineData("GO1")]

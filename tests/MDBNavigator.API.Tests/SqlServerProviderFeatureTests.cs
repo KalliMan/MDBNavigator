@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // MS SQL Server declares RunQueries from 2.8c and nothing else yet: the connect result lists only it, and every
-    // endpoint behind another feature is refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
+    // MS SQL Server declares RunQueries from 2.8c and Scripts from 2.8f, and nothing else yet: the connect result lists
+    // only those, and every endpoint behind another feature is refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
     [Collection(SqlServerCollection.Name)]
     public class SqlServerProviderFeatureTests
     {
@@ -18,7 +18,7 @@ namespace MDBNavigator.API.Tests
         public SqlServerProviderFeatureTests(SqlServerAppFixture fixture) => _fixture = fixture;
 
         [Fact]
-        public async Task A_SQL_Server_connection_runs_queries_and_has_no_other_feature_yet()
+        public async Task A_SQL_Server_connection_runs_queries_and_has_scripts_and_no_other_feature_yet()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -26,7 +26,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -40,11 +40,10 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Theory]
-        [InlineData("databaseCommand/tableRecordsScript/{0}?database=smoke&schema=dbo&table=smoke_items&recordsNumber=10")]
         [InlineData("databaseSchema/completion/{0}?database=smoke")]
         [InlineData("databaseSchema/diagram/{0}?database=smoke")]
         [InlineData("serverActivity/sessions/{0}")]
@@ -189,7 +188,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")
