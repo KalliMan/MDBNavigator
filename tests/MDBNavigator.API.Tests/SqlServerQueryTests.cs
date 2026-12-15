@@ -16,6 +16,8 @@ namespace MDBNavigator.API.Tests
 
         public SqlServerQueryTests(SqlServerAppFixture fixture) => _fixture = fixture;
 
+        private static int ErrorOffset(QueryRun run) => run.Finished.GetProperty("errorOffset").GetInt32();
+
         [Fact]
         public async Task A_select_streams_its_rows_and_finishes()
         {
@@ -145,8 +147,7 @@ namespace MDBNavigator.API.Tests
 
             Assert.Equal("Failed", Status(run));
             Assert.Equal("Msg 208, Level 16, State 1: Invalid object name 'no_such_table'.", Error(run));
-            // The place in the script comes with 2.8d.
-            Assert.Equal(JsonValueKind.Null, run.Finished.GetProperty("errorOffset").ValueKind);
+            Assert.Equal(0, ErrorOffset(run));
         }
 
         [Fact]
@@ -379,6 +380,165 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("Failed", Status(failed));
             Assert.Equal("Completed", Status(check));
             Assert.Equal(["[0]"], Rows(check).Select(row => row.GetRawText()));
+        }
+
+        // SQL Server reports a line, not a character: the place is the first character on it that isn't blank.
+        [Fact]
+        public async Task An_error_says_where_it_is()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            const string sql = "select 1 as a\n    select nosuch from dbo.smoke_items";
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, sql, hub);
+
+            Assert.Equal("Failed", Status(run));
+            Assert.Equal("Msg 207, Level 16, State 1: Invalid column name 'nosuch'.", Error(run));
+            Assert.Equal(sql.IndexOf("select nosuch", StringComparison.Ordinal), ErrorOffset(run));
+        }
+
+        // A batch's lines count from its text, the comment before its first word included (checked); the offset counts
+        // from the start of the script.
+        [Fact]
+        public async Task The_place_counts_from_the_start_of_the_script()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            const string sql = "select 1\nGO\n-- second\nselect * from no_such_table";
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, sql, hub);
+
+            Assert.Equal("Failed", Status(run));
+            Assert.StartsWith("Statement 2 of 2 (line 4): ", Error(run));
+            Assert.Equal(sql.IndexOf("select * from", StringComparison.Ordinal), ErrorOffset(run));
+        }
+
+        [Fact]
+        public async Task The_place_follows_Windows_line_ends()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            const string sql = "select 1 as a\r\nselect 2 as b\r\nselect * from no_such_table";
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, sql, hub);
+
+            Assert.Equal(sql.IndexOf("select * from", StringComparison.Ordinal), ErrorOffset(run));
+        }
+
+        // Unlike PostgreSQL, SQL Server names a line for an error found while the statement ran: the line where the
+        // statement starts.
+        [Fact]
+        public async Task A_runtime_error_is_placed_where_its_statement_starts()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            const string sql = "select 1 as a;\nselect\n  1/0 as z";
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, sql, hub);
+
+            Assert.Equal("Msg 8134, Level 16, State 1: Divide by zero error encountered.", Error(run));
+            Assert.Equal(sql.IndexOf("select\n", StringComparison.Ordinal), ErrorOffset(run));
+        }
+
+        // The procedure line takes the place of PostgreSQL's QUERY and CONTEXT; its line counts in the procedure's text,
+        // so there is no place in the user's.
+        [Fact]
+        public async Task An_error_inside_a_procedure_names_it_and_has_no_place()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            var procedure = $"dbo.smoke_fails_{Guid.NewGuid():N}";
+
+            var create = await SqlServerAppFixture.RunAsync(session, connectionId, $"create procedure {procedure} as\nselect 1 as a;\nselect 1/0 as z", hub);
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, $"exec {procedure}", hub);
+            var drop = await SqlServerAppFixture.RunAsync(session, connectionId, $"drop procedure {procedure}", hub);
+
+            Assert.Equal("Completed", Status(create));
+            Assert.Equal("Failed", Status(run));
+            Assert.Equal($"Msg 8134, Level 16, State 1: Divide by zero error encountered.\nProcedure: {procedure}, line 3", Error(run));
+            Assert.Equal(JsonValueKind.Null, run.Finished.GetProperty("errorOffset").ValueKind);
+            Assert.Equal("Completed", Status(drop));
+        }
+
+        // The procedure a batch creates is the batch's own text: SQL Server names it bare and counts its lines in the batch.
+        [Fact]
+        public async Task An_error_in_a_procedure_being_created_has_its_place()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            var name = $"smoke_bad_{Guid.NewGuid():N}";
+            var sql = $"-- a new procedure\ncreate procedure dbo.{name} as\nselect 1 as a\nselect from where";
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, sql, hub);
+
+            Assert.Equal("Failed", Status(run));
+            Assert.Equal($"Msg 156, Level 15, State 1: Incorrect syntax near the keyword 'from'.\nProcedure: {name}, line 4", Error(run));
+            Assert.Equal(sql.IndexOf("select from", StringComparison.Ordinal), ErrorOffset(run));
+        }
+
+        // SQL Server's "The statement has been terminated." follows the error that ended the statement, as in SSMS: part of
+        // the error, not a message. (The insert fails, so dbo.smoke_items doesn't change.)
+        [Fact]
+        public async Task A_statement_the_server_ended_is_followed_by_the_line_that_says_so()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, "insert into dbo.smoke_items (id, name) values (1, N'again')", hub);
+
+            Assert.Equal("Failed", Status(run));
+            var lines = Error(run)!.Split('\n');
+            Assert.Equal(2, lines.Length);
+            Assert.StartsWith("Msg 2627, Level 14, State 1: Violation of PRIMARY KEY constraint ", lines[0]);
+            Assert.Equal("The statement has been terminated.", lines[1]);
+            Assert.Empty(run.Notices!);
+        }
+
+        [Fact]
+        public async Task A_permission_error_reads_as_in_SSMS()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session,
+                _fixture.ConnectBody(SqlServerAppFixture.LimitedUser, SqlServerAppFixture.LimitedPassword));
+            await using var hub = await session.ListenAsync();
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, "select * from dbo.smoke_items", hub);
+
+            Assert.Equal("Failed", Status(run));
+            Assert.Equal("Msg 229, Level 14, State 5: The SELECT permission was denied on the object 'smoke_items', database 'smoke', schema 'dbo'.", Error(run));
+            Assert.Equal(0, ErrorOffset(run));
+        }
+
+        // SQL Server counts an error in dynamic SQL in the string: line 3 here, which in the batch starts inside the
+        // string. No mark rather than a wrong one.
+        [Fact]
+        public async Task An_error_in_dynamic_SQL_isnt_marked_inside_its_string()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+
+            var run = await SqlServerAppFixture.RunAsync(session, connectionId, "select 1 as a\nexec ('select 1 as b\nselect 2 as c\nselect nosuch')", hub);
+
+            Assert.Equal("Failed", Status(run));
+            Assert.Equal("Msg 207, Level 16, State 1: Invalid column name 'nosuch'.", Error(run));
+            Assert.Equal(JsonValueKind.Null, run.Finished.GetProperty("errorOffset").ValueKind);
         }
 
         private static string? Status(QueryRun run) => run.Finished.GetProperty("status").GetString();

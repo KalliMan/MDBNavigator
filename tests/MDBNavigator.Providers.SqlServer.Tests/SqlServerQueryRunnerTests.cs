@@ -2,8 +2,9 @@ using MDBNavigator.Providers.Abstractions.Queries;
 
 namespace MDBNavigator.Providers.SqlServer.Tests
 {
-    // The runner's pure parts: how a column is read, its category and type name, and how a large value is cut. The
-    // streaming itself is tested against SQL Server in the API tests (SqlServerQueryTests, SqlServerQueryLimitTests).
+    // The runner's pure parts: how a column is read, its category and type name, how a large value is cut, and where a
+    // message SQL Server sends goes. The streaming itself is tested against SQL Server in the API tests (SqlServerQueryTests,
+    // SqlServerQueryLimitTests).
     public class SqlServerQueryRunnerTests
     {
         [Theory]
@@ -139,6 +140,75 @@ namespace MDBNavigator.Providers.SqlServer.Tests
         {
             var stream = new MemoryStream(data);
             return buffer => ValueTask.FromResult(stream.Read(buffer, 0, buffer.Length));
+        }
+
+        private static SqlServerBatchError Message(int number, int level, string text = "said") => new(number, (byte)level, 1, 1, "", text);
+
+        [Theory]
+        [InlineData(11)]
+        [InlineData(16)]
+        public void An_error_goes_to_the_batchs_errors(int level)
+        {
+            var errors = new SqlServerBatchErrors();
+            var notices = new List<string>();
+
+            SqlServerQueryRunner.OnServerMessage(Message(50000, level), errors, notices.Add);
+
+            Assert.True(errors.Any);
+            Assert.Empty(notices);
+        }
+
+        // PRINT (number 0), RAISERROR with 5 (SQL Server sends 10 as 0), a warning (8153), USE (5701).
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(50000, 5)]
+        [InlineData(8153, 0)]
+        [InlineData(5701, 10)]
+        public void A_message_of_class_10_or_less_is_a_notice(int number, int level)
+        {
+            var errors = new SqlServerBatchErrors();
+            var notices = new List<string>();
+
+            SqlServerQueryRunner.OnServerMessage(Message(number, level), errors, notices.Add);
+
+            Assert.Equal(["said"], notices);
+            Assert.False(errors.Any);
+        }
+
+        [Fact]
+        public void The_statement_terminated_line_goes_under_its_error()
+        {
+            var errors = new SqlServerBatchErrors();
+            var notices = new List<string>();
+
+            SqlServerQueryRunner.OnServerMessage(Message(2627, 14, "Violation of PRIMARY KEY constraint 'PK_t'."), errors, notices.Add);
+            SqlServerQueryRunner.OnServerMessage(Message(SqlServerBatchErrors.StatementTerminated, 0, "The statement has been terminated."), errors, notices.Add);
+
+            Assert.Empty(notices);
+            Assert.Equal("Msg 2627, Level 14, State 1: Violation of PRIMARY KEY constraint 'PK_t'.\nThe statement has been terminated.", errors.ToException().Message);
+        }
+
+        [Fact]
+        public void The_statement_terminated_line_without_an_error_is_a_notice()
+        {
+            var errors = new SqlServerBatchErrors();
+            var notices = new List<string>();
+
+            SqlServerQueryRunner.OnServerMessage(Message(SqlServerBatchErrors.StatementTerminated, 0, "The statement has been terminated."), errors, notices.Add);
+
+            Assert.Equal(["The statement has been terminated."], notices);
+            Assert.False(errors.Any);
+        }
+
+        // No listener (a caller that doesn't want messages): nothing is thrown inside SqlClient's read.
+        [Fact]
+        public void Without_a_listener_a_message_is_dropped()
+        {
+            var errors = new SqlServerBatchErrors();
+
+            SqlServerQueryRunner.OnServerMessage(Message(0, 0, "hello"), errors, notice: null);
+
+            Assert.False(errors.Any);
         }
     }
 }

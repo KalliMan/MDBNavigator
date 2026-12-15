@@ -21,12 +21,15 @@ const POSTGRESQL: SqlDialect = {
   editorLanguage: 'pgsql',
 };
 
-// SQL Server's own values join in the steps that use them (spec decision 13): the port now, the editor language in
-// 2.8d, the default schema (dbo) in 2.8f. Until then PostgreSQL's, which nothing uses for a SQL Server connection yet:
-// the scripts need the Scripts feature, and the editor can't run anything.
+// SQL Server's own values join in the steps that use them (spec decision 13): the port (2.8b), the editor language
+// (2.8d), the default schema (dbo) in 2.8f. Until then PostgreSQL's, which nothing uses for a SQL Server connection yet:
+// the scripts need the Scripts feature.
 const MSSQLSERVER: SqlDialect = {
   ...POSTGRESQL,
   defaultPort: 1433,
+  // Monaco's own basic SQL language, whose keywords are T-SQL's (GO, PRINT, RAISERROR, ...): monaco-sql-languages has no
+  // T-SQL mode. Highlighting only (monacoSetup.ts imports it); completion for SQL Server comes with 2.8g.
+  editorLanguage: 'sql',
 };
 
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before

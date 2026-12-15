@@ -18,11 +18,13 @@ namespace MDBNavigator.Providers.SqlServer
     //   batch (decision 16). SqlClient still throws an error of class 17 to 19 (RAISERROR 17, 701 out of memory, 1105
     //   a full filegroup) and a timeout; InBatchAsync turns them into the batch's last error, after those before them,
     //   and the batch is not read further. Stop and errors of class 20 and up (the connection is gone) stay as they are.
+    // - Messages of class 10 or less (PRINT, RAISERROR up to 10, warnings) go to onNotice as INFO, tagged with the batch
+    //   that is running; SQL Server's "The statement has been terminated." goes under the error it follows instead
+    //   (OnServerMessage).
     // - At the row limit a cancel ends the whole batch on the server, so SqlServerStatementRules allows it only for a batch
     //   that is one SELECT and nothing else.
     // - A transaction the script leaves open is rolled back here: the pool would keep it, locks included, until the
     //   connection is used again.
-    // Server messages (PRINT, warnings) and the error's place come with 2.8d.
     // StreamPlan comes in 2.8i (DatabaseFeature.Plan): until then it refuses before anything reaches the server. It is
     // not an iterator, so QueryExecution's try block catches the exception where it calls it.
     internal sealed class SqlServerQueryRunner : IQueryRunner
@@ -67,16 +69,19 @@ namespace MDBNavigator.Providers.SqlServer
             var batches = SqlServerScriptSplitter.Split(script);
             var nextResultSetIndex = 0;
 
-            // Filled by SqlClient's thread while it reads; only added to here, never thrown from (it runs inside the read).
+            // The running batch's errors: a new collection for each batch, which also keeps the batch, for the error's place.
+            // Filled by SqlClient's thread while it reads; only added to there, never thrown from (it runs inside the read).
             var errors = new SqlServerBatchErrors();
+            // The batch that is running: SQL Server's messages are tagged with it, as PostgresQueryRunner tags its notices.
+            var runningBatch = 0;
+            Action<string>? notice = onNotice is null
+                ? null
+                : text => onNotice(new QueryNotice(runningBatch, NoticeSeverity, text, Detail: null, Hint: null));
             void OnMessage(object sender, SqlInfoMessageEventArgs e)
             {
                 foreach (SqlError error in e.Errors)
                 {
-                    if (error.Class >= 11)
-                    {
-                        errors.Add(ToBatchError(error));
-                    }
+                    OnServerMessage(SqlServerBatchError.From(error), errors, notice);
                 }
             }
 
@@ -93,6 +98,8 @@ namespace MDBNavigator.Providers.SqlServer
                     ct.ThrowIfCancellationRequested();
 
                     var batch = batches[index];
+                    errors = new SqlServerBatchErrors(batch);
+                    runningBatch = index;
                     // The transaction is asked about before the batch, and only for a batch the rules would cancel: while
                     // its reader is open the connection can't run anything else (no MARS).
                     var mayCancel = maxRowsPerResultSet.HasValue
@@ -313,12 +320,31 @@ namespace MDBNavigator.Providers.SqlServer
             }
             catch (SqlException ex) when (!ct.IsCancellationRequested && ex.Class < 20 && !SqlServerErrorDescriber.IsCancellation(ex.Errors.Cast<SqlError>().Select(e => (e.Number, e.Class, e.State))))
             {
-                throw errors.ToException(ex.Errors.Cast<SqlError>().Select(ToBatchError));
+                throw errors.ToException(ex.Errors.Cast<SqlError>().Select(SqlServerBatchError.From));
             }
         }
 
-        private static SqlServerBatchError ToBatchError(SqlError error)
-            => new(error.Number, error.Class, error.State, error.LineNumber, error.Procedure, error.Message);
+        // SQL Server rates a message by a number (class 0 to 10 for these), not by a word like PostgreSQL's NOTICE or
+        // WARNING, so every one is INFO (spec, errors and messages).
+        internal const string NoticeSeverity = "INFO";
+
+        // Where one message SQL Server sent while a batch ran goes: an error (class 11 and up) to the batch's errors; "The
+        // statement has been terminated." under the error it follows, as SSMS shows it; anything else (PRINT, RAISERROR up
+        // to 10, warnings such as "Null value is eliminated by an aggregate", "Changed database context to ...", SET
+        // STATISTICS IO output) to the Messages tab. Runs inside SqlClient's read: it only adds and queues, never throws.
+        internal static void OnServerMessage(SqlServerBatchError message, SqlServerBatchErrors errors, Action<string>? notice)
+        {
+            if (message.Class >= 11)
+            {
+                errors.Add(message);
+                return;
+            }
+            if (message.Number == SqlServerBatchErrors.StatementTerminated && errors.TryAddFollowUp(message.Message))
+            {
+                return;
+            }
+            notice?.Invoke(message.Message);
+        }
 
         private static async Task StopReaderAsync(SqlCommand command, SqlDataReader reader)
         {

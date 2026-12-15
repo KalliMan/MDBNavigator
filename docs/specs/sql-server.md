@@ -195,16 +195,18 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 
 - **The error message** is SQL Server's, in the SSMS style: `Msg 207, Level 16, State 1: Invalid column name 'x'.`
   - When the server sends several errors (for example "Cannot insert…" followed by "The statement has been terminated."), all of them come, one per line.
-  - For an error inside a procedure, a function or a trigger, the line `Procedure: dbo.name, line 12` follows. It takes the place of PostgreSQL's `QUERY` and `CONTEXT` lines.
+  - For an error inside a procedure or a trigger, and for a compile error in the procedure, function, trigger or view the batch creates or alters, the line `Procedure: dbo.name, line 12` follows. The name is as SQL Server reports it: as the call names it (`p`, `dbo.p`, `db.dbo.p`), bare for a trigger and for the module being created (checked in 2.8d). It takes the place of PostgreSQL's `QUERY` and `CONTEXT` lines. An error inside a function the batch calls has no such line: SQL Server reports it at the calling statement.
+  - `The statement has been terminated.` (3621, which SQL Server sends after an error that ended its statement) follows the error it belongs to, as in SSMS, and is not a message.
 - **The error place:**
   - SQL Server reports a line within the batch, not a character position. The describer turns it into an offset in the script: the first character on that line that isn't blank.
   - The editor marks the word there, and the Error tab names the line.
-  - An error inside a procedure, function or trigger has no place in the user's text (`errorOffset` is null), as for PostgreSQL.
+  - An error inside a procedure or trigger the batch calls has no place in the user's text (`errorOffset` is null), as for PostgreSQL. An error in the procedure, function, trigger or view the batch itself creates or alters has one: its text is the batch, and SQL Server counts its lines there. SQL Server reports an error inside a function at the statement that called it (checked in 2.8d), so it is placed there.
+  - An error inside dynamic SQL (`EXEC ('…')`, `sp_executesql`) comes with a line of that string, and nothing says so. When that line of the batch starts inside a string literal, the error has no place, since a wrong mark is worse than none. When it doesn't, it is marked on the batch's line with that number, which may be the wrong line.
 - **Classification for the demo's violation count** (`DatabaseErrorKind`):
-  - **PermissionDenied:** a missing permission or a read-only database (errors such as 229, 230, 262, 297, 300, 916, 3906, 6102).
-  - **LimitReached:** a timeout, lock timeout or resource limit (-2, 1222, 701, 1105, 9002).
-  - **Other:** everything else.
-  - The plan for 2.8d settles the exact list, with a unit test per number.
+  - **PermissionDenied:** an error that only means "not allowed", or a read-only database: 229, 230, 262, 297, 300, 916, 2571, 3505, 3906, 4834, 5812, 6102, 8189, 15247, 27219.
+  - **LimitReached:** a timeout, lock timeout or resource limit: -2, 701, 1101, 1105, 1204, 1222, 1827, 8645, 8649, 8651, 9002.
+  - **Other:** everything else, including the errors SQL Server words as "does not exist or you do not have permission" (1088, 3701, 5011, 15151, 15406, 15517): SQL Server hides on purpose which of the two it is, and a mistake must not count.
+  - The first listed error of a batch decides. Each number has a unit test (2.8d). Azure SQL Database's own numbers are added in 2.8n if the demo uses it.
 - **Messages:**
   - `PRINT` and `RAISERROR` with severity 10 or less arrive as `Notice` with severity `INFO`. SQL Server has no word like PostgreSQL's NOTICE or WARNING, only a number.
   - Informational warnings, such as "Null value is eliminated by an aggregate", come the same way.
@@ -496,4 +498,5 @@ Not in 2.8, and possible afterwards:
 - checking TLS certificates (both types);
 - Windows and Entra ID sign-in;
 - named instances;
-- "Copy a table across database types", which is already on the roadmap.
+- "Copy a table across database types", which is already on the roadmap;
+- the editor language of a tab whose connection is gone: `sqlDialect` falls back to PostgreSQL's for no server type, so a SQL Server tab without its connection gets `pgsql`, and its PostgreSQL grammar may log errors on `GO` lines in the browser's console (found in 2.8d's review). Remembering the tab's last server type would fix it.
