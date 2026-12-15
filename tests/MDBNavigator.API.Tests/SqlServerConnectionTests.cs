@@ -26,7 +26,7 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("MS SQL Server", connection.GetProperty("serverType").GetString());
             Assert.Equal("smoke", connection.GetProperty("databaseName").GetString());
             Assert.Equal(_fixture.Port, connection.GetProperty("port").GetInt32());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant"], connection.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram"], connection.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]

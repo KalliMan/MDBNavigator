@@ -9,11 +9,12 @@ namespace MDBNavigator.Providers.SqlServer
         public ServerType ServerType => ServerType.MSSQLServer;
 
         // Connecting and the tree need no feature; running scripts came in 2.8c, scripts from the tree in 2.8f, autocomplete
-        // in 2.8g, and with it the assistant, which reads the same names. Each later step of 2.8 adds the one it builds (spec
-        // decision 12).
+        // in 2.8g, and with it the assistant, which reads the same names; the diagram in 2.8h. Each later step of 2.8 adds the
+        // one it builds (spec decision 12).
         public IReadOnlySet<DatabaseFeature> Features { get; } = new[]
         {
-            DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant
+            DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant,
+            DatabaseFeature.Diagram
         }.ToFrozenSet();
 
         public async Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)

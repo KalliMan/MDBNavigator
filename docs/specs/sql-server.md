@@ -258,9 +258,12 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 
 ### ER diagram (2.8h)
 
-- Tables and foreign keys from the catalog, with the same caps (200 tables, 20,000 column rows) and `truncated`.
+- Tables and foreign keys from the catalog, with the same caps (200 tables, 20,000 column rows) and `truncated`. The endpoint's answer and the UI are PostgreSQL's, unchanged.
+- The tables are those the tree lists, temporal history tables too; no views, as for PostgreSQL. The history tables come last, so the caps cut them first: SQL Server names an unnamed one `MSSQL_TemporalHistoryFor_<id>`, which by name would sort among the real tables and take boxes from them.
 - SQL Server partitions are not separate tables, so nothing needs lifting.
-- Graph node and edge tables are ordinary tables here.
+- Graph node and edge tables are ordinary tables here. The columns SQL Server adds to them are left out, as in autocomplete; an edge constraint is no foreign key and is not drawn.
+- Every foreign key is drawn the same way, a disabled one too.
+- A login sees its own tables and the keys between them; a key to a table it may not see is missing.
 
 ### Plan viewer (2.8i)
 

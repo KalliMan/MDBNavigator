@@ -101,9 +101,45 @@ ORDER BY CASE o.type WHEN 'PK' THEN 0 WHEN 'UQ' THEN 1 WHEN 'F' THEN 2 WHEN 'C' 
             };
         }
 
-        // The ER diagram comes in 2.8h; until then refused as the other parts are.
-        public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.MSSQLServer, DatabaseFeature.Diagram);
+        // The tree's tables and the foreign keys between them; views have no keys. What the catalog hides from the login is
+        // missing here too: a key to a table it may not see has no row in the second query. A disabled key stays: it still
+        // says how the tables belong together. SqlServerDiagram keeps the limits and relies on this order: whole tables
+        // by schema and name, the columns of a table together, and the temporal history tables last, so the limits cut them
+        // first. SQL Server names an unnamed history table MSSQL_TemporalHistoryFor_<id>, which sorts among the real tables:
+        // by name alone, 110 temporal tables would take 110 of the 200 boxes with their history, and 90 real tables the rest.
+        // (temporal_type 1 is the history table; ledger_type would do the same job but is new in SQL Server 2022.)
+        public async Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
+        {
+            var query = $@"
+SELECT TOP (@Rows) s.name AS [Schema], o.name AS [Table], c.name AS ColumnName, {TypeColumns},
+       ISNULL(c.is_nullable, 0) AS IsNullable,
+       CAST(CASE WHEN pkc.column_id IS NULL THEN 0 ELSE 1 END AS bit) AS IsPrimaryKey
+FROM sys.objects o
+JOIN sys.tables tb ON tb.object_id = o.object_id
+JOIN sys.schemas s ON s.schema_id = o.schema_id
+{ColumnsWithTypes}
+LEFT JOIN sys.indexes pk ON pk.object_id = o.object_id AND pk.is_primary_key = 1
+LEFT JOIN sys.index_columns pkc ON pkc.object_id = pk.object_id AND pkc.index_id = pk.index_id AND pkc.column_id = c.column_id
+WHERE o.type = 'U' AND {UserObjects}
+ORDER BY CASE WHEN tb.temporal_type = 1 THEN 1 ELSE 0 END, s.name, o.name, c.column_id;
+
+SELECT f.object_id AS Id, f.name AS Name,
+       fs.name AS FromSchema, ft.name AS FromTable, fc.name AS FromColumn,
+       ts.name AS ToSchema, tt.name AS ToTable, tc.name AS ToColumn
+FROM sys.foreign_keys f
+JOIN sys.tables ft ON ft.object_id = f.parent_object_id
+JOIN sys.schemas fs ON fs.schema_id = ft.schema_id
+JOIN sys.tables tt ON tt.object_id = f.referenced_object_id
+JOIN sys.schemas ts ON ts.schema_id = tt.schema_id
+JOIN sys.foreign_key_columns k ON k.constraint_object_id = f.object_id
+JOIN sys.columns fc ON fc.object_id = k.parent_object_id AND fc.column_id = k.parent_column_id
+JOIN sys.columns tc ON tc.object_id = k.referenced_object_id AND tc.column_id = k.referenced_column_id
+ORDER BY fs.name, ft.name, f.name, k.constraint_column_id;";
+
+            using var multi = await _connection.QueryMultipleAsync(SqlServerCommands.Command(query, new { Rows = SqlServerDiagram.MaxColumnRows + 1 }, ct));
+            var columnRows = (await multi.ReadAsync<SqlServerDiagramColumnRow>()).ToList();
+            return SqlServerDiagram.Build(columnRows, await multi.ReadAsync<SqlServerDiagramKeyRow>());
+        }
 
         // The caps of PostgreSQL's completion (PostgresSchemaReader).
         private const int MaxCompletionColumns = 50_000;
@@ -117,9 +153,7 @@ ORDER BY CASE o.type WHEN 'PK' THEN 0 WHEN 'UQ' THEN 1 WHEN 'F' THEN 2 WHEN 'C' 
         public async Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
         {
             // SCHEMA_NAME(): the login's default schema in this database, where SQL Server looks a name up before dbo.
-            // One row per column; a relation without columns still gives one row (null column), so it is listed. A graph
-            // table's own columns ($node_id_1A2B... and hidden ones) are left out: nobody writes those names.
-            // A type the login may not see (t) gives its base type (b), as in GetTableDefinition.
+            // One row per column; a relation without columns still gives one row (null column), so it is listed.
             // CATALOG_DEFAULT: the collation names are compared in, the database's own unless it is a contained one.
             var query = $@"
 SELECT SCHEMA_NAME();
@@ -132,13 +166,10 @@ WHERE {UserSchemas}
 ORDER BY s.name;
 
 SELECT TOP (@Columns) s.name AS [Schema], o.name AS Name, CASE o.type WHEN 'V' THEN 'view' ELSE 'table' END AS Kind,
-       c.name AS ColumnName, COALESCE(t.name, b.name) AS TypeName, ISNULL(t.is_user_defined, 0) AS IsUserDefinedType,
-       ISNULL(c.max_length, 0) AS MaxLength, ISNULL(c.precision, 0) AS Precision, ISNULL(c.scale, 0) AS Scale
+       c.name AS ColumnName, {TypeColumns}
 FROM sys.objects o
 JOIN sys.schemas s ON s.schema_id = o.schema_id
-LEFT JOIN sys.columns c ON c.object_id = o.object_id AND c.graph_type IS NULL
-LEFT JOIN sys.types t ON t.user_type_id = c.user_type_id
-LEFT JOIN sys.types b ON b.user_type_id = c.system_type_id AND t.name IS NULL
+{ColumnsWithTypes}
 WHERE o.type IN ('U', 'V') AND {UserObjects}
 ORDER BY {SearchPathFirst}, s.name, o.name, c.column_id;
 
@@ -169,7 +200,7 @@ ORDER BY {SearchPathFirst}, s.name, o.name;";
                         Name = relation.Key.Name,
                         Kind = relation.Key.Kind,
                         Columns = relation.Where(row => row.ColumnName is not null)
-                            .Select(row => new CompletionColumn { Name = row.ColumnName!, DataType = TypeText(row) })
+                            .Select(row => new CompletionColumn { Name = row.ColumnName!, DataType = row.TypeText })
                             .ToList()
                     })
                     .ToList(),
@@ -179,28 +210,24 @@ ORDER BY {SearchPathFirst}, s.name, o.name;";
             };
         }
 
-        // Built-in types as the table's create script writes them, with their length; a type the user made by its name alone,
-        // as the tree shows it. A CLR type the login may not see has no base type.
-        private static string TypeText(CompletionRow row)
-            => row.TypeName is null ? "unknown type"
-                : row.IsUserDefinedType ? row.TypeName
-                : SqlServerTableScript.TypeText(new SqlServerColumnInfo
-                {
-                    TypeName = row.TypeName, MaxLength = row.MaxLength, Precision = row.Precision, Scale = row.Scale
-                });
-
-        private sealed class CompletionRow
+        private sealed class CompletionRow : SqlServerTypedColumn
         {
             public string Schema { get; init; } = "";
             public string Name { get; init; } = "";
             public string Kind { get; init; } = "";
             public string? ColumnName { get; init; }
-            public string? TypeName { get; init; }
-            public bool IsUserDefinedType { get; init; }
-            public short MaxLength { get; init; }
-            public byte Precision { get; init; }
-            public byte Scale { get; init; }
         }
+
+        // The columns (c) of each object (o) with their types, for the completion and the diagram. An object without columns
+        // keeps its row. A graph table's own columns ($node_id_1A2B... and hidden ones) are left out: nobody writes those
+        // names. A type the login may not see (t) gives its base type (b), as in GetTableDefinition.
+        private const string ColumnsWithTypes = @"LEFT JOIN sys.columns c ON c.object_id = o.object_id AND c.graph_type IS NULL
+LEFT JOIN sys.types t ON t.user_type_id = c.user_type_id
+LEFT JOIN sys.types b ON b.user_type_id = c.system_type_id AND t.name IS NULL";
+
+        // What SqlServerTypedColumn reads of them.
+        private const string TypeColumns = @"COALESCE(t.name, b.name) AS TypeName, ISNULL(t.is_user_defined, 0) AS IsUserDefinedType,
+       ISNULL(c.max_length, 0) AS MaxLength, ISNULL(c.precision, 0) AS Precision, ISNULL(c.scale, 0) AS Scale";
 
         // The schemas (s) that aren't built in: without sys, INFORMATION_SCHEMA, guest, and the db_* role schemas, ids
         // 16384-16393; by id, so a user's own schema called db_something stays.
