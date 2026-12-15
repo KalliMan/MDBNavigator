@@ -85,7 +85,7 @@ namespace MDBNavigator.Workbench.Application.CsvImport.PreviewCsv
         }
 
         // To PreviewValueChars, without leaving half of a surrogate pair.
-        private static string Cut(string value)
+        internal static string Cut(string value)
         {
             if (value.Length <= CsvImportLimits.PreviewValueChars)
             {

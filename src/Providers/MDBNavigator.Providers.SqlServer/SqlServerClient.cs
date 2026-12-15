@@ -39,7 +39,7 @@ namespace MDBNavigator.Providers.SqlServer
             Activity = new SqlServerActivityReader(connection);
             TableData = new SqlServerTableEditor(connection);
             TableCopy = new SqlServerTableCopier(this, connection);
-            TableImport = new SqlServerTableImporter();
+            TableImport = new SqlServerTableImporter(connection);
         }
 
         public string DataSource => _connection.DataSource;

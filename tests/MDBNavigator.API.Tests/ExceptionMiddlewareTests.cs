@@ -1,10 +1,12 @@
 using MDBNavigator.API.Middleware;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.PostgreSQL;
+using MDBNavigator.Workbench.Application.CsvImport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using System.Text.Json;
@@ -23,7 +25,7 @@ namespace MDBNavigator.API.Tests
         }
 
         // Runs the middleware around an action that throws; returns what it wrote.
-        private static async Task<(int Status, string Body)> RunAsync(Exception thrown, bool aborted = false)
+        private static async Task<(int Status, string Body)> RunAsync(Exception thrown, bool aborted = false, ILogger<ExceptionMiddleware>? log = null)
         {
             var services = new ServiceCollection();
             services.AddSingleton<IProviderErrorDescriber, PostgresErrorDescriber>();
@@ -37,7 +39,7 @@ namespace MDBNavigator.API.Tests
                 context.RequestAborted = new CancellationToken(canceled: true);
             }
 
-            await new ExceptionMiddleware(_ => throw thrown, NullLogger<ExceptionMiddleware>.Instance, new ProductionEnvironment())
+            await new ExceptionMiddleware(_ => throw thrown, log ?? NullLogger<ExceptionMiddleware>.Instance, new ProductionEnvironment())
                 .InvokeAsync(context);
 
             context.Response.Body.Position = 0;
@@ -62,6 +64,27 @@ namespace MDBNavigator.API.Tests
 
             Assert.Equal(400, status);
             Assert.Equal("No provider registered for server type 'MSSQLServer'.", MessageOf(body));
+        }
+
+        private sealed class Recorder : ILogger<ExceptionMiddleware>
+        {
+            public List<string> Lines { get; } = [];
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                => Lines.Add($"{formatter(state, exception)} {exception}");
+        }
+
+        [Fact]
+        public async Task A_value_from_a_file_is_in_the_answer_and_not_in_the_log()
+        {
+            var log = new Recorder();
+            var (status, body) = await RunAsync(new CsvFormatException("Line 2, column id: not a number.", 2, "secret"), log: log);
+
+            Assert.Equal(400, status);
+            Assert.Equal("Line 2, column id: not a number. The value is \"secret\".", MessageOf(body));
+            Assert.Contains("Line 2, column id", Assert.Single(log.Lines));
+            Assert.DoesNotContain("secret", log.Lines[0]);
         }
 
         [Fact]

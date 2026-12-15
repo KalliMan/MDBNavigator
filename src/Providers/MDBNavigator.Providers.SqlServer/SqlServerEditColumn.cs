@@ -33,6 +33,8 @@ namespace MDBNavigator.Providers.SqlServer
         public string? BaseTypeName { get; init; }
         public string? Collation { get; init; }
         public bool IsAnsiPadded { get; init; }
+        // An xml column with an XML schema collection.
+        public bool HasXmlSchema { get; init; }
         public bool IsNullable { get; init; }
         public bool IsIdentity { get; init; }
         // Computed, a period or ledger column, or a column set (which shows the sparse columns together).
@@ -65,8 +67,9 @@ namespace MDBNavigator.Providers.SqlServer
             Precision = row.Precision;
             Scale = row.Scale;
             Collation = row.Collation;
-            // text always says 0, and keeps the blanks.
-            KeepsTrailingBlanks = row.IsAnsiPadded || BaseType == "text";
+            // text and image keep them always; the catalog has 0 for them all the same.
+            KeepsTrailingBlanks = row.IsAnsiPadded || BaseType is "text" or "image";
+            HasXmlSchema = row.HasXmlSchema;
             IsMasked = row.IsMasked;
             Column = new EditableColumn
             {
@@ -90,8 +93,10 @@ namespace MDBNavigator.Providers.SqlServer
         internal int Precision { get; }
         internal int Scale { get; }
         internal string? Collation { get; }
-        // False for a char or varchar column made with ANSI_PADDING OFF: SQL Server cuts the blanks at a value's end.
+        // False for a column made with ANSI_PADDING OFF: SQL Server cuts the blanks at a value's end (of bytes: the zeros).
         internal bool KeepsTrailingBlanks { get; }
+        // SQL Server then writes the values as the schema's types have them (007.50 as 7.5), and adds its defaults.
+        internal bool HasXmlSchema { get; }
         internal bool IsMasked { get; }
         internal EditableColumn Column { get; }
 

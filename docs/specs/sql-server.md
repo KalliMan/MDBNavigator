@@ -370,25 +370,27 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
   | Text | `nvarchar(max)` |
   | Integer | `int` |
   | BigInt | `bigint` |
-  | Numeric | `decimal(38, 10)` (more decimal places are rounded) |
+  | Numeric | `decimal(38, 10)`, or with as many decimal places as the values need |
   | Boolean | `bit` |
   | Date | `date` |
   | Timestamp | `datetime2` |
   | TimestampTz | `datetimeoffset` |
   | Uuid | `uniqueidentifier` |
-  | Jsonb | `nvarchar(max)` |
+  | Jsonb | `nvarchar(max)`, not in the list: it would be there twice |
 
   The labels come from the dialect module.
+- **No value is changed.** One that its column wouldn't hold exactly ends the import, with its line, its column and the reason: no rounding, no cut text, no character that the column's code page lacks, no date read by the login's language. A new number column also refuses a leading 0 (`007`), which a type guessed from the first rows would lose. The rules are those of Edit Data (2.8k), listed in [api.md](../api.md#importing-into-sql-server).
 - **Import:**
-  1. The rows go with `SqlBulkCopy` into a temporary staging table of text columns, with the file line of each row.
-  2. One `INSERT … SELECT` then converts them on the server, in the same transaction.
-  3. When a value doesn't convert, the import looks for the first row and column that fail (`TRY_CONVERT`) and reports `Line 4, column amount: <SQL Server's message>`, as for PostgreSQL.
-  - Why a staging table: `SqlBulkCopy` converts text to the column types in .NET, by .NET's rules. A staging table keeps the rule "the database converts the text" and makes the failing line findable.
-- **Booleans:** the values PostgreSQL accepts (`true`/`false`, `yes`/`no`, `t`/`f`, `y`/`n`, `on`/`off`, `1`/`0`, any case) become `1`/`0` for a `bit` column. That way a file that imports into PostgreSQL imports here too.
+  1. While the file arrives, the app reads every value and stops at the first that doesn't fit: `Line 4, column amount: <reason>`, as for PostgreSQL. The rows go with `SqlBulkCopy` into temporary staging tables of text columns, with their number.
+  2. When the whole file is there, one transaction makes the table (or takes the existing one), and one `INSERT … SELECT` converts the rows on the server, by the same expressions as the script.
+  - Why staging tables: `SqlBulkCopy` converts text to the column types in .NET, by .NET's rules. And the user's table isn't locked while the file is uploaded.
+  - Triggers run, once for all rows, as for any `INSERT`; the transaction is guarded as Edit Data's is, and its marker also finds a trigger that nobody looked for (made during the upload, of the server, or hidden from the login) and says "it isn't known whether the rows are there". Constraint errors have SQL Server's message, without a line.
+  - The writing transaction waits at most 30 seconds for a lock (`SET LOCK_TIMEOUT`, taken off again at the end): the dialog has no Stop then.
+- **Booleans:** the values PostgreSQL accepts (`true`/`false`, `yes`/`no`, `t`/`f`, `y`/`n`, `on`/`off`, `1`/`0`, any case) become `1`/`0` for a `bit` column. That way both servers read a file's booleans alike.
 - **Limits:** names of at most 128 characters; at most 1,024 columns, SQL Server's per-table limit.
   - The shared limits stay the larger of the two, and each provider checks its own.
   - The UI uses the dialect's limits.
-- **The script** uses `INSERT … VALUES` with `N'…'` literals, 100 rows a statement, inside `BEGIN TRANSACTION;` … `COMMIT;`.
+- **The script** uses `INSERT … VALUES` with `N'…'` literals, 100 rows a statement, in one transaction that rolls back on any error.
 
 ### AI assistant (2.8a)
 
@@ -428,7 +430,7 @@ All of these are additive for existing clients, except the meaning of `resultSet
 | `POST tableData/apply` | The result gains `mayBeSaved` (on PostgreSQL `true` only when the connection is lost during the commit, since the fixes after 2.8k). | 2.8k |
 | `TableCopyLimits.NameMaxLength` | 63 → 128; `NameMaxLengthOf` gives the target server type's (63, 128); providers check their own limit. `IDatabaseConnector` gains `ServerTypeOf`. | 2.8l |
 | `TableCopyFinished` | Gains `notes` (empty on PostgreSQL) and the `errorCode` `OutcomeUnknown`. | 2.8l |
-| `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. | 2.8m |
+| `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. `outcomeUnknown` in the answer. | 2.8m |
 | Assistant prompts | By server type. | 2.8a |
 
 `docs/api.md` describes each change in the step that makes it, and says where SQL Server differs (splitting at `GO`, the error place being a line, no cancel in server activity).

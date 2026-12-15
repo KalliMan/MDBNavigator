@@ -1,14 +1,13 @@
 using MDBNavigator.API.Tests.Infrastructure;
 using System.Net;
 using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json;
 
 namespace MDBNavigator.API.Tests
 {
     // MS SQL Server declares RunQueries from 2.8c, Scripts from 2.8f, Autocomplete and Assistant from 2.8g, Diagram from
-    // 2.8h, Plan from 2.8i, ServerActivity from 2.8j, EditData from 2.8k, and CopyTable from 2.8l, and nothing else yet: the connect result lists only
-    // those, and every endpoint behind another feature is refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
+    // 2.8h, Plan from 2.8i, ServerActivity from 2.8j, EditData from 2.8k, CopyTable from 2.8l, and ImportCsv from 2.8m: all
+    // but CancelQuery, which SQL Server doesn't have, so its endpoint refuses. ProviderFeatureNames.All (ProviderFeatureTests.cs)
+    // is PostgreSQL's list.
     [Collection(SqlServerCollection.Name)]
     public class SqlServerProviderFeatureTests
     {
@@ -19,7 +18,7 @@ namespace MDBNavigator.API.Tests
         public SqlServerProviderFeatureTests(SqlServerAppFixture fixture) => _fixture = fixture;
 
         [Fact]
-        public async Task A_SQL_Server_connection_lists_the_features_built_so_far()
+        public async Task A_SQL_Server_connection_lists_its_features()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -27,7 +26,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -41,45 +40,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
-        }
-
-        // The endpoints that take a body (Edit Data, a CSV import). Each body is valid, so the refusal comes from the
-        // provider's part, not from a validator.
-        [Theory]
-        [InlineData("csvImport/script/{0}")]
-        [InlineData("csvImport/import/{0}")]
-        public async Task A_post_to_a_missing_feature_is_refused(string route)
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-            var url = "/api/" + string.Format(route, connectionId);
-
-            var response = await session.Client.PostAsync(url, CsvUpload()).ShouldBeAsync(HttpStatusCode.BadRequest);
-
-            Assert.Equal(NotAvailable, await response.ErrorMessageAsync());
-        }
-
-        private static MultipartFormDataContent CsvUpload()
-        {
-            var options = new
-            {
-                database = "smoke",
-                schema = "dbo",
-                table = "csv_target",
-                mode = "Create",
-                delimiter = "Comma",
-                hasHeader = true,
-                emptyAsNull = true,
-                columns = new[] { new { source = 0, name = "id", type = "Integer" } },
-                sampleIsWholeFile = true
-            };
-            return new MultipartFormDataContent
-            {
-                { new StringContent(JsonSerializer.Serialize(options), Encoding.UTF8, "application/json"), "options" },
-                { new ByteArrayContent(Encoding.UTF8.GetBytes("id\n1\n")), "file", "data.csv" }
-            };
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -107,7 +68,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

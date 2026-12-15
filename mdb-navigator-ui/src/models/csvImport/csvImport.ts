@@ -16,13 +16,16 @@ export interface CsvImportRequest {
   sampleIsWholeFile: boolean;
 }
 export interface CsvImportScript { script: string; rowsInScript: number; moreRows: boolean }
-export interface CsvImportResult { imported: boolean; rowsImported: number; error: string | null; line: number | null }
+// outcomeUnknown: the connection broke while the rows were being saved, so they may be there.
+export interface CsvImportResult { imported: boolean; rowsImported: number; error: string | null; line: number | null; outcomeUnknown: boolean }
 
 // Where the dialog starts: a table (append) or a database's Tables node (create; schema and table null).
 export interface ImportCsvTarget { connectionId: string; databaseName: string; schema: string | null; table: string | null }
 
-// Labels in the type list: PostgreSQL's own names.
-export const IMPORT_COLUMN_TYPES: { value: ImportColumnType; text: string }[] = [
+export interface ImportColumnTypeOption { value: ImportColumnType; text: string }
+
+// The type list: PostgreSQL's own names. Another server type's are in its dialect (sqlDialect.ts).
+export const IMPORT_COLUMN_TYPES: ImportColumnTypeOption[] = [
   { value: 'Text', text: 'text' }, { value: 'Integer', text: 'integer' }, { value: 'BigInt', text: 'bigint' },
   { value: 'Numeric', text: 'numeric' }, { value: 'Boolean', text: 'boolean' }, { value: 'Date', text: 'date' },
   { value: 'Timestamp', text: 'timestamp' }, { value: 'TimestampTz', text: 'timestamptz' }, { value: 'Uuid', text: 'uuid' },

@@ -22,7 +22,7 @@ namespace MDBNavigator.Providers.SqlServer
     internal sealed class SqlServerGuardedTransaction
     {
         // For the commit and for the rollback, each. With the time SqlClient takes to give up, they must fit between the
-        // editor's own limit and the browser's (SqlServerTableEditor.TimeoutSeconds).
+        // editor's own limit and the browser's (SqlServerTableEditor.TimeoutSeconds). An import has no limit (0).
         private const int EndTimeoutSeconds = 5;
 
         // "The transaction ended in the trigger. The batch has been aborted."
@@ -49,10 +49,12 @@ SET @intact = CASE WHEN EXISTS (SELECT 1 FROM #mdbnavigator_changes WHERE x = @m
         private const string UndoSql = "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; SELECT CASE WHEN EXISTS (SELECT 1 FROM #mdbnavigator_changes) THEN 1 ELSE 0 END;";
 
         private readonly SqlConnection _connection;
+        private readonly int _endTimeoutSeconds;
 
-        internal SqlServerGuardedTransaction(SqlConnection connection)
+        internal SqlServerGuardedTransaction(SqlConnection connection, int endTimeoutSeconds = EndTimeoutSeconds)
         {
             _connection = connection;
+            _endTimeoutSeconds = endTimeoutSeconds;
         }
 
         internal async Task BeginAsync(CancellationToken ct)
@@ -81,16 +83,21 @@ SET @intact = CASE WHEN EXISTS (SELECT 1 FROM #mdbnavigator_changes WHERE x = @m
             }
         }
 
+        // True once UndoAsync has found the marker: something was committed, which only a trigger (or something else that
+        // ended the transaction) can have done. Known for certain, unlike the other reason for UndoAsync's true.
+        internal bool WasCommitted { get; private set; }
+
         // Rolls back, in every case but a confirmed commit. Returns whether something may have been saved all the same: the
-        // marker says that something was committed, or the server doesn't answer, when nobody can tell. Then the connection
-        // is closed instead of pooled, and the server ends whatever is still open.
+        // marker says that something was committed (and then WasCommitted), or the server doesn't answer, when nobody can
+        // tell. Then the connection is closed instead of pooled, and the server ends whatever is still open.
         internal async Task<bool> UndoAsync()
         {
             try
             {
                 if (await AskAsync(UndoSql) is int marked)
                 {
-                    return marked == 1;
+                    WasCommitted = marked == 1;
+                    return WasCommitted;
                 }
             }
             catch (Exception)
@@ -103,7 +110,7 @@ SET @intact = CASE WHEN EXISTS (SELECT 1 FROM #mdbnavigator_changes WHERE x = @m
 
         private async Task<object?> AskAsync(string sql)
         {
-            await using var command = new SqlCommand(sql, _connection) { CommandTimeout = EndTimeoutSeconds };
+            await using var command = new SqlCommand(sql, _connection) { CommandTimeout = _endTimeoutSeconds };
             return await command.ExecuteScalarAsync(CancellationToken.None);
         }
     }

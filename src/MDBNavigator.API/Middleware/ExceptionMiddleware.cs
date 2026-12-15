@@ -113,8 +113,9 @@ namespace MDBNavigator.API.Middleware
                 // NotSupportedException: a server type without a provider, or a feature the connection's server type doesn't
                 // have (FeatureNotAvailableException).
                 or NotSupportedException
-                or CsvFormatException
                 or ArgumentException => ((int)HttpStatusCode.BadRequest, ex.Message),
+            // The value from the file is for the answer, not for the log above.
+            CsvFormatException csv => ((int)HttpStatusCode.BadRequest, csv.MessageWithValue),
             // The request body was refused by Kestrel (too large, or cut off): its own status. The text for 413 is ours,
             // because Import CSV is the only place a body can be that big.
             BadHttpRequestException bad => (bad.StatusCode, bad.StatusCode == StatusCodes.Status413PayloadTooLarge

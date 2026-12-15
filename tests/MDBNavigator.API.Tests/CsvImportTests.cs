@@ -574,6 +574,90 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public async Task A_column_name_over_PostgreSQLs_limit_is_a_bad_request_not_cut()
+        {
+            await using var env = await NewEnvAsync();
+
+            var response = await env.ImportAsync(env.Options("Create", env.NewTable(), [Column(0, new string('c', 64), "Text")]), Text("a\n1\n"))
+                .ShouldBeAsync(HttpStatusCode.BadRequest);
+
+            Assert.Contains("is longer than PostgreSQL's limit of 63 bytes.", await response.ErrorMessageAsync());
+        }
+
+        // The browser does that by itself when its connection drops before the answer (RunOnceAttribute).
+        [Fact]
+        public async Task A_request_that_is_sent_twice_imports_once()
+        {
+            await using var env = await NewEnvAsync();
+            var table = env.NewTable();
+            await env.RunAsync($"create table {env.Schema}.{table} (id int);");
+            var key = Guid.NewGuid().ToString();
+
+            for (var time = 0; time < 2; time++)
+            {
+                var request = new HttpRequestMessage(HttpMethod.Post, $"/api/csvImport/import/{env.ConnectionId}")
+                {
+                    Content = Upload(env.Options("Append", table, [Column(0, "id")]), Text("id\n1\n2\n"))
+                };
+                request.Headers.Add("Idempotency-Key", key);
+                var answer = await (await env.Session.Client.SendAsync(request).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+                Assert.Equal(2, answer.GetProperty("rowsImported").GetInt64());
+            }
+
+            Assert.Equal(2, (await env.ValuesAsync(table)).Length);
+        }
+
+        // The server ends the connection while it commits: nobody can tell from outside whether the commit was done.
+        [Fact]
+        public async Task A_connection_lost_during_the_commit_is_not_reported_as_nothing_written()
+        {
+            await using var env = await NewEnvAsync();
+            var (table, options) = await EndingAsync(env, "create constraint trigger t after insert on @T deferrable initially deferred for each row execute function @T_end();");
+
+            var answer = await (await env.ImportAsync(options, Text("id\n1\n2\n")).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.False(answer.GetProperty("imported").GetBoolean());
+            Assert.True(answer.GetProperty("outcomeUnknown").GetBoolean());
+            Assert.EndsWith($"so it isn't known whether they are there. Look at {env.Schema}.{table} before you import again: either all 2 rows were added, or none.",
+                answer.GetProperty("error").GetString());
+        }
+
+        // One row is not "all 1 rows".
+        [Fact]
+        public async Task The_unknown_outcome_of_one_row_is_told_in_the_singular()
+        {
+            await using var env = await NewEnvAsync();
+            var (table, options) = await EndingAsync(env, "create constraint trigger t after insert on @T deferrable initially deferred for each row execute function @T_end();");
+
+            var answer = await (await env.ImportAsync(options, Text("id\n1\n")).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.True(answer.GetProperty("outcomeUnknown").GetBoolean());
+            Assert.EndsWith($"Look at {env.Schema}.{table} before you import again: either the row was added, or it wasn't.", answer.GetProperty("error").GetString());
+        }
+
+        [Fact]
+        public async Task A_connection_lost_before_the_commit_writes_nothing()
+        {
+            await using var env = await NewEnvAsync();
+            var (table, options) = await EndingAsync(env, "create trigger t after insert on @T for each row when (new.id = 2) execute function @T_end();");
+
+            var answer = await (await env.ImportAsync(options, Text("id\n1\n2\n")).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.False(answer.GetProperty("imported").GetBoolean());
+            Assert.False(answer.GetProperty("outcomeUnknown").GetBoolean());
+            Assert.Empty(await env.ValuesAsync(table));
+        }
+
+        // A table whose trigger ends the connection.
+        private static async Task<(string Table, object Options)> EndingAsync(Env env, string trigger)
+        {
+            var table = env.NewTable();
+            await env.RunAsync($"create table @T (id int); create function @T_end() returns trigger language plpgsql as 'begin perform pg_terminate_backend(pg_backend_pid()); return null; end'; {trigger}"
+                .Replace("@T", $"{env.Schema}.{table}"));
+            return (table, env.Options("Append", table, [Column(0, "id")]));
+        }
+
+        [Fact]
         public async Task Import_without_a_connection_is_a_bad_request()
         {
             await using var env = await NewEnvAsync();

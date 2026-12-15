@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CsvPreview, CsvPreviewColumn } from '../../models/csvImport/csvImport';
 import {
-  cannotImportReason, columnLabel, defaultTargets, importColumns, initialColumns, targetTableName, toImportRequest,
+  cannotImportReason, columnLabel, defaultTargets, existingTableOf, importColumns, initialColumns, targetTableName, toImportRequest,
   type ImportColumnChoice, type ImportForm,
 } from './csvImportForm';
 
@@ -79,6 +79,10 @@ describe('targetTableName', () => {
     expect(targetTableName(form({ newTable: '  sales ' }))).toBe('sales');
     expect(targetTableName(form({ mode: 'Append', existingTable: 'orders' }))).toBe('orders');
   });
+
+  it('is a picked name as it is: "orders" and "orders " can both be there', () => {
+    expect(targetTableName(form({ mode: 'Append', existingTable: ' orders ' }))).toBe(' orders ');
+  });
 });
 
 describe('importColumns', () => {
@@ -124,6 +128,20 @@ describe('toImportRequest', () => {
   });
 });
 
+describe('existingTableOf', () => {
+  it('is the table picked, or the first one of another schema', () => {
+    expect(existingTableOf('b', ['a', 'b'], null)).toBe('b');
+    expect(existingTableOf('b', ['c', 'd'], null)).toBe('c');
+    expect(existingTableOf('', [], null)).toBe('');
+  });
+
+  it('is never another table than the one whose menu opened the dialog', () => {
+    expect(existingTableOf('orders', ['customers'], 'orders')).toBe('');
+    expect(existingTableOf('orders ', ['orders'], 'orders ')).toBe('');
+    expect(existingTableOf('customers', ['customers'], 'orders')).toBe('customers');
+  });
+});
+
 describe('cannotImportReason', () => {
   it('is null for an import that can run', () => {
     expect(cannotImportReason(form(), ['orders'])).toBeNull();
@@ -143,6 +161,13 @@ describe('cannotImportReason', () => {
   it('refuses a table name over the limit', () => {
     expect(cannotImportReason(form({ newTable: 'x'.repeat(64) }), [])).toBe('The table name can be at most 63 characters.');
     expect(cannotImportReason(form({ newTable: 'x'.repeat(63) }), [])).toBeNull();
+  });
+
+  it("takes another server type's limit for names", () => {
+    const long = 'x'.repeat(128);
+    expect(cannotImportReason(form({ newTable: long, columns: [choice({ name: long })] }), [], 128)).toBeNull();
+    expect(cannotImportReason(form({ newTable: `${long}x` }), [], 128)).toBe('The table name can be at most 128 characters.');
+    expect(cannotImportReason(form({ columns: [choice({ name: `${long}x` })] }), [], 128)).toContain('is longer than 128 characters.');
   });
 
   it('refuses a new name that exists, but not while the tables are unknown', () => {

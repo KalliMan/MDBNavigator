@@ -1,3 +1,6 @@
+using MDBNavigator.Providers.Abstractions.TableImport;
+using MDBNavigator.Workbench.Application.CsvImport.PreviewCsv;
+
 namespace MDBNavigator.Workbench.Application.CsvImport
 {
     // Data row number (1-based, as COPY counts) -> file line. Stores only the rows where the offset changes, so memory
@@ -29,6 +32,16 @@ namespace MDBNavigator.Workbench.Application.CsvImport
                 index = ~index - 1;
             }
             return index < 0 ? row + (_offsets.Count > 0 ? _offsets[0] : 0) : row + _offsets[index];
+        }
+
+        // What the database says about a row, with the place in front as the user can find it in their editor: the database
+        // counts data rows. The provider's message leaves out its own place when it named the row, so the user sees one line
+        // number, not two that differ.
+        public CsvFormatException Explain(TableImportFailedException ex)
+        {
+            long? line = ex.Row is { } row ? LineOf(row) : null;
+            var place = line is null ? null : ex.Column is null ? $"Line {line}: " : $"Line {line}, column {ex.Column}: ";
+            return new CsvFormatException(place + ex.Message, line, ex.Value is null ? null : PreviewCsvHandler.Cut(ex.Value));
         }
     }
 }

@@ -41,6 +41,7 @@ SELECT c.name AS Name, COALESCE(t.name, b.name) AS TypeName, ISNULL(t.is_user_de
        CASE WHEN t.is_user_defined = 0 AND t.name <> N'sysname' THEN t.name ELSE b.name END AS BaseTypeName,
        ISNULL(c.max_length, 0) AS MaxLength, ISNULL(c.precision, 0) AS Precision, ISNULL(c.scale, 0) AS Scale,
        c.collation_name AS Collation, ISNULL(c.is_ansi_padded, 1) AS IsAnsiPadded, ISNULL(c.is_nullable, 0) AS IsNullable, ISNULL(c.is_identity, 0) AS IsIdentity,
+       CAST(CASE WHEN c.xml_collection_id <> 0 THEN 1 ELSE 0 END AS bit) AS HasXmlSchema,
        CAST(CASE WHEN c.is_computed = 1 OR c.generated_always_type <> 0 OR c.is_column_set = 1 THEN 1 ELSE 0 END AS bit) AS IsComputed,
        CAST(CASE WHEN c.encryption_type IS NULL THEN 0 ELSE 1 END AS bit) AS IsEncrypted,
        " + SqlServerMasking.IsMaskedForLogin + @" AS IsMasked,
@@ -58,9 +59,10 @@ LEFT JOIN sys.index_columns k ON k.object_id = i.object_id AND k.index_id = i.in
 WHERE o.object_id = " + TheTable + @"
 ORDER BY c.column_id;";
 
-        private async Task<SqlServerEditTable> ReadTableAsync(string schema, string table, CancellationToken ct)
+        // Also for an import (SqlServerTableImporter). timeout: as for SqlServerCommands.Command.
+        internal static async Task<SqlServerEditTable> ReadTableAsync(SqlConnection connection, string schema, string table, CancellationToken ct, int? timeout = null)
         {
-            var rows = (await _connection.QueryAsync<SqlServerEditColumnRow>(SqlServerCommands.Command(ColumnsSql, new { schema, table }, ct))).ToList();
+            var rows = (await connection.QueryAsync<SqlServerEditColumnRow>(SqlServerCommands.Command(ColumnsSql, new { schema, table }, ct, timeout: timeout))).ToList();
             return rows.Count == 0
                 ? throw new DatabaseObjectNotFoundException($"Table {schema}.{table} was not found.")
                 : new SqlServerEditTable(schema, table, rows);
@@ -70,7 +72,7 @@ ORDER BY c.column_id;";
 
         public async Task<TableRows> GetRows(string schema, string table, string? filter, int maxRows, int maxValueChars, CancellationToken ct = default)
         {
-            var info = await ReadTableAsync(schema, table, ct);
+            var info = await ReadTableAsync(_connection, schema, table, ct);
 
             filter = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
             if (filter is not null && SqlServerFilter.Problem(filter) is { } problem)
@@ -190,7 +192,7 @@ ORDER BY c.column_id;";
 
         public async Task<string> BuildScript(string schema, string table, IReadOnlyList<TableChange> changes, CancellationToken ct = default)
         {
-            var info = await ReadTableAsync(schema, table, ct);
+            var info = await ReadTableAsync(_connection, schema, table, ct);
             await ValidateAsync(info, changes, ct);
 
             return SqlServerTableEdits.Script(info, changes);
@@ -230,7 +232,7 @@ ORDER BY c.column_id;";
         public async Task<int> Apply(string schema, string table, IReadOnlyList<TableChange> changes, CancellationToken ct = default)
         {
             var clock = Stopwatch.StartNew();
-            var info = await ReadTableAsync(schema, table, ct);
+            var info = await ReadTableAsync(_connection, schema, table, ct);
             await ValidateAsync(info, changes, ct);
 
             var transaction = new SqlServerGuardedTransaction(_connection);

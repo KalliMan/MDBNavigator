@@ -1,9 +1,9 @@
 import { ServerType } from '../../types/serverTypeOptions';
+import type { ImportColumnTypeOption } from '../csvImport/csvImport';
 
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
-// Later steps of 2.8 add the import type labels (2.8m), with their callers. How names
-// are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
+// How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
 // for pgsql, completion/tsqlWords.ts for sql).
 export interface SqlDialect {
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
@@ -12,8 +12,11 @@ export interface SqlDialect {
   defaultSchema: string;
   // The query editor's Monaco language.
   editorLanguage: string;
-  // The longest table name, where it isn't PostgreSQL's 63 (models/tableCopy/tableCopyLimits.ts).
+  // The longest table or column name, where it isn't PostgreSQL's 63 (models/tableCopy/tableCopyLimits.ts and
+  // models/csvImport/csvImportLimits.ts).
   tableNameMaxLength?: number;
+  // The types a CSV import can give a new column, where they don't have PostgreSQL's names (IMPORT_COLUMN_TYPES).
+  importColumnTypes?: ImportColumnTypeOption[];
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
   slowRollback?: true;
@@ -36,6 +39,12 @@ const MSSQLSERVER: SqlDialect = {
   // T-SQL mode. monacoSetup.ts imports it and adds our completion (completion/tsqlCompletionProvider.ts).
   editorLanguage: 'sql',
   tableNameMaxLength: 128,
+  // SqlServerImportColumn.cs makes them. Without Jsonb: it would be a second nvarchar(max).
+  importColumnTypes: [
+    { value: 'Text', text: 'nvarchar(max)' }, { value: 'Integer', text: 'int' }, { value: 'BigInt', text: 'bigint' },
+    { value: 'Numeric', text: 'decimal' }, { value: 'Boolean', text: 'bit' }, { value: 'Date', text: 'date' },
+    { value: 'Timestamp', text: 'datetime2' }, { value: 'TimestampTz', text: 'datetimeoffset' }, { value: 'Uuid', text: 'uniqueidentifier' },
+  ],
   slowRollback: true,
 };
 
