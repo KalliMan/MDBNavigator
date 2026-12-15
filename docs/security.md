@@ -80,6 +80,25 @@ Connection settings are held in server memory only, per browser tab and connecti
 
 `EXPLAIN ANALYZE` measures a statement by running it. The server always runs it inside a transaction and rolls the transaction back, and the UI asks first when the statement may change data. A rollback undoes the statement's changes to the data, but not everything: sequence values stay used, and anything done outside the database (`dblink`, a function that writes files or sends messages) stays done. It is an ordinary run otherwise: the same run limits, rate limits and database permissions apply, so on the public demo it can only read.
 
+On MS SQL Server a transaction alone isn't enough, because a trigger can end it. So for Explain Analyze the server:
+
+- **refuses** a batch with `COMMIT`, `ROLLBACK`, `EXEC`, DDL, `TRUNCATE`, an administrative statement, or `OPENQUERY`, `OPENROWSET` or `OPENDATASOURCE` in it, before anything is sent (`SqlServerScriptSplitter.NotForAnalyzeWords`);
+- **opens the transaction many times over**, so a trigger's own `COMMIT` commits nothing, and with `IMPLICIT_TRANSACTIONS`, so that what runs after a trigger's `ROLLBACK` is in a transaction again;
+- **waits for the rollback and checks it**: a row written inside the transaction shows whether it was undone, committed, or ended before the batch did. The run says so, also after Stop or a time limit, and never reports success without the server's answer. Without one the connection is closed, and SQL Server then undoes the changes when it ends the session, unless a trigger committed them: the run can't tell, and says so.
+
+What is undone is every change the batch and its triggers make to tables in that transaction. What can stay:
+
+- identity and sequence values stay used;
+- a trigger that commits until no transaction is left makes everything before it permanent. The run then fails and says so;
+- a trigger that does `ROLLBACK` and then changes and commits something keeps that change. The run says that it may have;
+- what a trigger, or a procedure it calls, does on another server or outside the database (a linked server, `xp_cmdshell`, mail) may stay, and the run can't see it. A view can hide an `OPENQUERY` too, whose text runs on the other server.
+
+A trigger's `ROLLBACK` without an error of its own ends an ordinary run with Msg 3609; Explain Analyze may not show that error, only the message above. A memory-optimized table can't be read or updated in such a transaction without a hint (Msg 41368): write `WITH (SNAPSHOT)` after its name. A batch that Explain Analyze runs can't set the isolation level `SNAPSHOT` either (Msg 3951), because the transaction has already begun.
+
+Explain, without Analyze, never runs anything on either server type. On SQL Server the switch that makes it answer with plans (`SHOWPLAN_XML`) is checked with a harmless statement before the batch is sent, and it can't be switched off from inside a batch. The session is put back after every plan run, or its connection is closed, so no later run is affected.
+
+SQL Server's cached plans remember the parameter values they were compiled for, possibly from someone else's query. The server takes those out of the plan (`ParameterCompiledValue`).
+
 ## Remembered passwords
 
 Off unless `SavedConnections:PasswordKey` is set. Then the connect dialog offers "Remember password" for a saved connection, and the server keeps that password encrypted with AES-GCM in the app database.

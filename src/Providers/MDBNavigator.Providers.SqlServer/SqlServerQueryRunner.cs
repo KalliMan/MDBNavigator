@@ -6,6 +6,7 @@ using System.Data.Common;
 using System.Data.SqlTypes;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text;
 
 namespace MDBNavigator.Providers.SqlServer
@@ -25,8 +26,7 @@ namespace MDBNavigator.Providers.SqlServer
     //   that is one SELECT and nothing else.
     // - A transaction the script leaves open is rolled back here, and the isolation level set back: the pool would keep the
     //   transaction, locks included, until the connection is used again, and the isolation level even then.
-    // StreamPlan comes in 2.8i (DatabaseFeature.Plan): until then it refuses before anything reaches the server. It is
-    // not an iterator, so QueryExecution's try block catches the exception where it calls it.
+    // StreamPlan asks for plans with SQL Server's own switches, SHOWPLAN_XML and STATISTICS XML (SqlServerShowplan).
     internal sealed class SqlServerQueryRunner : IQueryRunner
     {
         // Values of this size or less are always read whole: numbers, dates, short text. Only big values are cut.
@@ -267,13 +267,291 @@ namespace MDBNavigator.Providers.SqlServer
             }
         }
 
-        public IAsyncEnumerable<QueryStreamItem> StreamPlan(
+        // The plans of one batch. Explain: SET SHOWPLAN_XML, which makes SQL Server answer every batch with its plan instead
+        // of running it. Explain Analyze: SET STATISTICS XML, which runs the batch and sends a plan after each statement's
+        // results, in a transaction that is rolled back. The batch is checked before anything goes to the server.
+        public async IAsyncEnumerable<QueryStreamItem> StreamPlan(
             string script,
             bool analyze,
             int? commandTimeoutSeconds = null,
             int? maxRowBytes = null,
-            CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.MSSQLServer, DatabaseFeature.Plan);
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            var batch = SqlServerShowplan.Check(script, analyze);
+            yield return new StatementStarted { StatementIndex = 0, StatementCount = 1, Line = batch.Line, Offset = batch.Offset };
+
+            var plan = await ReadPlanAsync(batch, analyze, commandTimeoutSeconds, maxRowBytes, ct);
+            yield return new QueryBatch
+            {
+                StatementIndex = 0,
+                ResultSetIndex = 0,
+                IsFirstBatch = true,
+                IsLastBatch = true,
+                BatchIndex = 0,
+                // The type name tells the UI which plan format this is.
+                Columns = [new ColumnInfo("QUERY PLAN", DbTypeCategory.Text, "xml")],
+                Rows = [[plan]]
+            };
+        }
+
+        // Begins Explain Analyze. A BEGIN TRANSACTION alone isn't enough, because a trigger can end the transaction. So:
+        // - IMPLICIT_TRANSACTIONS: what runs after the transaction ended begins a new one, instead of committing by itself.
+        // - The many BEGINs: each COMMIT only takes one off the count, so a trigger's COMMIT commits nothing. More than the
+        //   statements a run may have (SqlServerShowplan.MaxPlans), each of which can fire such a trigger.
+        // - The marker: a row written inside the transaction, into a table made before it. EndAnalyze reads from it what
+        //   became of the transaction. (A table made inside it would lock tempdb's catalog for everyone.)
+        private static readonly string BeginAnalyze =
+            "CREATE TABLE #mdbnavigator_analyze (x int); SET IMPLICIT_TRANSACTIONS ON; "
+            + string.Concat(Enumerable.Repeat("BEGIN TRANSACTION; ", 128))
+            + "INSERT #mdbnavigator_analyze VALUES (1); SET STATISTICS XML ON";
+
+        // Undoes the batch and answers what became of the transaction (AnalyzeEnd). The marker's row is looked for twice:
+        // - before the rollback: gone means that something in the batch rolled the transaction back. If one is open again all
+        //   the same (Restarted), something ran after that, and may have committed.
+        // - after the rollback: still there means that something committed it.
+        // NOEXEC, FMTONLY and PARSEONLY first: with one of them on, SQL Server answers everything with success and runs
+        // nothing. Then the isolation level: the batch may have set one that can't read the marker. STATISTICS PROFILE
+        // too: left on, it puts a result set of its own before the answer.
+        private const string EndAnalyze =
+            "SET PARSEONLY OFF; SET FMTONLY OFF; SET NOEXEC OFF; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; "
+            + "SET STATISTICS XML OFF; SET STATISTICS PROFILE OFF; SET IMPLICIT_TRANSACTIONS OFF; "
+            + "DECLARE @intact bit = 0, @open bit = IIF(@@TRANCOUNT > 0, 1, 0), @kept bit = 0; "
+            + "IF EXISTS (SELECT 1 FROM #mdbnavigator_analyze) SET @intact = 1; "
+            + "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; "
+            + "IF EXISTS (SELECT 1 FROM #mdbnavigator_analyze) SET @kept = 1; "
+            + "DROP TABLE #mdbnavigator_analyze; "
+            + "SELECT CASE WHEN @kept = 1 THEN 1 WHEN @intact = 1 THEN 0 WHEN @open = 1 THEN 2 ELSE 3 END";
+
+        private enum AnalyzeEnd { Undone = 0, Committed = 1, Restarted = 2, RolledBackInside = 3, Unknown = 4 }
+
+        private async Task<string> ReadPlanAsync(SqlServerBatch batch, bool analyze, int? commandTimeoutSeconds, int? maxRowBytes, CancellationToken ct)
+        {
+            ExceptionDispatchInfo? failure = null;
+            var plans = new SqlServerShowplan.Plans();
+            var batchSent = false;
+            try
+            {
+                if (analyze)
+                {
+                    await using var begin = NewCommand(BeginAnalyze, commandTimeoutSeconds);
+                    await begin.ExecuteNonQueryAsync(ct);
+                }
+                else
+                {
+                    await TurnOnShowplanAsync(commandTimeoutSeconds, ct);
+                }
+                batchSent = true;
+                await ReadPlansAsync(batch, plans, commandTimeoutSeconds, maxRowBytes, ct);
+            }
+            catch (Exception ex)
+            {
+                // Rethrown below: first the session is put back, which also tells whether something stayed.
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+
+            if (!analyze)
+            {
+                await EndExplainAsync();
+            }
+            else
+            {
+                var end = await EndAnalyzeAsync(commandTimeoutSeconds);
+                if (batchSent && WarningOf(end, batch, failure?.SourceException) is { } warning)
+                {
+                    throw new ChangesKeptException(warning, failure?.SourceException);
+                }
+            }
+            failure?.Throw();
+            // Stopped while the rollback ran, which nothing can stop: the run still ends as stopped.
+            ct.ThrowIfCancellationRequested();
+            return plans.ToString();
+        }
+
+        // What the user must be told about the rollback, or null when everything was undone.
+        private static string? WarningOf(AnalyzeEnd end, SqlServerBatch batch, Exception? failure) => end switch
+        {
+            AnalyzeEnd.Undone => null,
+            AnalyzeEnd.Committed => SqlServerShowplan.CommittedMessage,
+            AnalyzeEnd.Restarted => SqlServerShowplan.RolledBackInsideMessage,
+            // Error 3609, or no error at all: a trigger did it.
+            AnalyzeEnd.RolledBackInside when failure is null || failure is SqlServerBatchException error && error.Errors.Any(e => e.Number == EndedInTrigger)
+                => SqlServerShowplan.RolledBackInsideMessage,
+            // Another error, or Stop: SQL Server itself rolls back for some (a failed conversion), but a trigger may have done
+            // it before and the batch caught its error. Nothing tells the two apart.
+            AnalyzeEnd.RolledBackInside => SqlServerShowplan.MayFireTrigger(batch) ? SqlServerShowplan.EndedEarlyMessage : null,
+            _ => SqlServerShowplan.NotConfirmedMessage
+        };
+
+        // "The transaction ended in the trigger. The batch has been aborted."
+        private const int EndedInTrigger = 3609;
+
+        // SHOWPLAN_XML must be a batch of its own. If it were not on, the user's batch would run, and the user asked for an
+        // estimate: so it is proved with a harmless batch first. SqlClient throws an error in the SET (the event flag isn't
+        // set yet), and never reconnects by itself in between (ConnectRetryCount=0). The user's batch can't turn it off:
+        // SQL Server refuses a SET SHOWPLAN_XML next to other statements, and EXEC only compiles.
+        private async Task TurnOnShowplanAsync(int? commandTimeoutSeconds, CancellationToken ct)
+        {
+            await using (var command = NewCommand("SET SHOWPLAN_XML ON", commandTimeoutSeconds))
+            {
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            await using var probe = NewCommand("SELECT 1", commandTimeoutSeconds);
+            await using var reader = await probe.ExecuteReaderAsync(ct);
+            if (reader.FieldCount != 1 || reader.GetName(0) != SqlServerShowplan.ColumnName)
+            {
+                throw new InvalidOperationException("SQL Server did not switch to showing plans, so the batch was not sent.");
+            }
+        }
+
+        // Sends the batch and keeps the plans among its result sets; the user's own rows are read and dropped. Errors as in
+        // StreamQuery. Messages (PRINT) are dropped: a plan run has no Messages tab.
+        private async Task ReadPlansAsync(SqlServerBatch batch, SqlServerShowplan.Plans plans, int? commandTimeoutSeconds, int? maxRowBytes, CancellationToken ct)
+        {
+            var errors = new SqlServerBatchErrors(batch);
+            void OnMessage(object sender, SqlInfoMessageEventArgs e)
+            {
+                foreach (SqlError error in e.Errors)
+                {
+                    OnServerMessage(SqlServerBatchError.From(error), errors, notice: null);
+                }
+            }
+
+            _connection.FireInfoMessageEventOnUserErrors = true;
+            _connection.InfoMessage += OnMessage;
+            try
+            {
+                await using var command = NewCommand(batch.Text, commandTimeoutSeconds);
+                // SqlClient's TextReader doesn't look at the token while it waits, and it does wait: the end of a plan often
+                // stays in SQL Server's buffer until the next statement is done. So Stop and the time limit cancel the command.
+                await using var stop = ct.Register(() => Cancel(command));
+                SqlDataReader? reader = null;
+                var readToEnd = false;
+                try
+                {
+                    reader = await InBatchAsync(command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct), errors, ct);
+                    long bytes = 0;
+                    do
+                    {
+                        var isPlan = reader.FieldCount == 1 && reader.GetName(0) == SqlServerShowplan.ColumnName;
+                        while (await InBatchAsync(reader.ReadAsync(ct), errors, ct))
+                        {
+                            if (!isPlan || await reader.IsDBNullAsync(0, ct))
+                            {
+                                continue;
+                            }
+                            var (plan, chars) = await InBatchAsync(ReadPlanTextAsync(reader, (maxRowBytes - bytes) / sizeof(char), ct), errors, ct);
+                            bytes += chars * sizeof(char);
+                            if (plan is null)
+                            {
+                                // Refused rather than cut: half a plan can't be read.
+                                throw new InvalidScriptException(
+                                    $"The plan is {CutCellText.Size(bytes)}, more than this server's limit of {CutCellText.Size(maxRowBytes!.Value)} per row (QueryExecution:MaxRowBytes).");
+                            }
+                            plans.Add(plan);
+                        }
+                    }
+                    while (await InBatchAsync(reader.NextResultAsync(ct), errors, ct));
+                    await reader.DisposeAsync();
+                    readToEnd = true;
+                }
+                finally
+                {
+                    if (!readToEnd && reader is { IsClosed: false })
+                    {
+                        await AbandonReaderAsync(command, reader);
+                    }
+                }
+
+                if (errors.Any)
+                {
+                    throw errors.ToException();
+                }
+            }
+            finally
+            {
+                _connection.InfoMessage -= OnMessage;
+                _connection.FireInfoMessageEventOnUserErrors = false;
+            }
+        }
+
+        // The whole text, or null when it is longer than maxChars; its length either way, for the message.
+        private static async Task<(string? Text, long Chars)> ReadPlanTextAsync(SqlDataReader reader, long? maxChars, CancellationToken ct)
+        {
+            using var text = reader.GetTextReader(0);
+            var kept = new StringBuilder();
+            var buffer = new char[ChunkSize];
+            long chars = 0;
+            int count;
+            while ((count = await text.ReadAsync(buffer.AsMemory(), ct)) > 0)
+            {
+                chars += count;
+                if (chars <= (maxChars ?? long.MaxValue))
+                {
+                    kept.Append(buffer, 0, count);
+                }
+            }
+            return (chars <= (maxChars ?? long.MaxValue) ? kept.ToString() : null, chars);
+        }
+
+        // Both put the session back in every outcome, Stop included. When no answer comes, ClearPool marks this connection to
+        // be closed instead of pooled when the client disposes it, and the server ends the session.
+
+        private async Task EndExplainAsync()
+        {
+            if (_connection.State != ConnectionState.Open)
+            {
+                return;
+            }
+            try
+            {
+                await using var off = NewCommand("SET SHOWPLAN_XML OFF", RollbackTimeoutSeconds);
+                await off.ExecuteNonQueryAsync(CancellationToken.None);
+                await using var probe = NewCommand("SELECT 1", RollbackTimeoutSeconds);
+                if (await probe.ExecuteScalarAsync(CancellationToken.None) is int)
+                {
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // Closed below.
+            }
+            SqlConnection.ClearPool(_connection);
+        }
+
+        // With the run's own timeout, as PostgreSQL's ROLLBACK: undoing can take longer than the changes did, and nobody can
+        // say "rolled back" before it is done. Not stopped by the token either; SQL Server can't stop a rollback.
+        private async Task<AnalyzeEnd> EndAnalyzeAsync(int? commandTimeoutSeconds)
+        {
+            if (_connection.State != ConnectionState.Open)
+            {
+                return AnalyzeEnd.Unknown;
+            }
+            try
+            {
+                await using var command = NewCommand(EndAnalyze, commandTimeoutSeconds);
+                if (await command.ExecuteScalarAsync(CancellationToken.None) is int end)
+                {
+                    return (AnalyzeEnd)end;
+                }
+            }
+            catch (Exception)
+            {
+                // Closed below; the user is told that it isn't confirmed.
+            }
+            SqlConnection.ClearPool(_connection);
+            return AnalyzeEnd.Unknown;
+        }
+
+        private SqlCommand NewCommand(string text, int? commandTimeoutSeconds)
+        {
+            var command = new SqlCommand(text, _connection);
+            if (commandTimeoutSeconds.HasValue)
+            {
+                command.CommandTimeout = commandTimeoutSeconds.Value;
+            }
+            return command;
+        }
 
         private async Task<bool> TransactionOpenAsync(int? commandTimeoutSeconds, CancellationToken ct)
         {
@@ -286,10 +564,18 @@ namespace MDBNavigator.Providers.SqlServer
         }
 
         // Puts the session back as the next run expects it. The pool resets most of a session, but only when it uses the
-        // connection again, and never the isolation level. NOEXEC and FMTONLY come first: with one of them on, SQL Server
-        // answers the rollback with success and doesn't run it.
+        // connection again, and never the isolation level. PARSEONLY, FMTONLY and NOEXEC come first: with one of them on,
+        // SQL Server answers the rollback with success and doesn't run it. The SELECT is read back: it
+        // answers 1 only when everything above ran, and the session is the one that signed in. Not so when
+        // - SHOWPLAN_XML or SHOWPLAN_TEXT is on: it can't be switched off in a batch with other statements, so the batch
+        //   comes back as a plan, not as 1, and nothing in it ran (the transaction stays open);
+        // - EXECUTE AS or SETUSER is on: SUSER_SNAME() is then another name than ORIGINAL_LOGIN(), and the pool couldn't
+        //   reset such a session (the next run on it would fail, "the session is in the kill state"). The names, not
+        //   SUSER_SID, because a contained database's user has a SID but ORIGINAL_LOGIN() has none for it.
+        // Then the connection is closed instead of pooled, and the server rolls back.
         private const string EndSession =
-            "SET FMTONLY OFF; SET NOEXEC OFF; IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
+            "SET PARSEONLY OFF; SET FMTONLY OFF; SET NOEXEC OFF; IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; "
+            + "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SELECT CASE WHEN SUSER_SNAME() = ORIGINAL_LOGIN() THEN 1 END";
 
         // Runs in every outcome, Stop and the run limits included: a cancelled batch leaves its transaction open too.
         // CancellationToken.None, because the run's token may be cancelled by then. When the connection is no longer
@@ -306,16 +592,21 @@ namespace MDBNavigator.Providers.SqlServer
                 {
                     CommandTimeout = RollbackTimeoutSeconds
                 };
-                await command.ExecuteNonQueryAsync(CancellationToken.None);
+                if (await command.ExecuteScalarAsync(CancellationToken.None) is 1)
+                {
+                    return;
+                }
             }
             catch (Exception)
             {
-                // The rollback failed or took too long, so the transaction and its locks may still be open. ClearPool marks
-                // this connection to be closed instead of pooled when the client disposes it; the server then ends the
-                // session and rolls back. (It also closes the pool's idle connections for the same connection string,
-                // which only costs their reopening.) Nothing is thrown: the run's own outcome is what the user sees.
-                SqlConnection.ClearPool(_connection);
+                // Closed below.
             }
+            // The rollback failed or took too long, or the session isn't back (see EndSession), so the transaction and its
+            // locks may still be open. ClearPool marks this connection to be closed instead of pooled when the client
+            // disposes it; the server then ends the session and rolls back. (It also closes the pool's idle connections for
+            // the same connection string, which only costs their reopening.) Nothing is thrown: the run's own outcome is
+            // what the user sees.
+            SqlConnection.ClearPool(_connection);
         }
 
         // Turns an error SqlClient throws while it reads a batch into the batch's error, after the ones the batch raised

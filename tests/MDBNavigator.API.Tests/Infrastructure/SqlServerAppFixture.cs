@@ -110,6 +110,12 @@ namespace MDBNavigator.API.Tests.Infrastructure
             }
         }
 
+        // Freezes the whole SQL Server, to make it not answer: a test that does must unpause it in a finally. Tests of this
+        // collection run one after another, and nothing else uses this container, so no other test can be caught by it.
+        public Task PauseAsync() => _container.PauseAsync();
+
+        public Task UnpauseAsync() => _container.UnpauseAsync();
+
         public async Task DisposeAsync()
         {
             await Limits.DisposeAsync();
@@ -139,14 +145,15 @@ namespace MDBNavigator.API.Tests.Infrastructure
         }
 
         // ApiSession.PostExecuteAsync and RunAsync run in PostgreSQL's database; these are their SQL Server twins, in
-        // "smoke" unless the test names another database.
-        public static Task<HttpResponseMessage> PostExecuteAsync(ApiSession session, string connectionId, string sql, string executionId, string database = Database)
+        // "smoke" unless the test names another database. plan: "Estimate" or "Analyze" asks for the batch's plan.
+        public static Task<HttpResponseMessage> PostExecuteAsync(ApiSession session, string connectionId, string sql, string executionId, string database = Database, string plan = "None")
             => session.Client.PostAsJsonAsync("/api/databaseCommand", new
             {
                 connectionId,
                 databaseName = database,
                 cmdQuery = sql,
-                executionId
+                executionId,
+                plan
             });
 
         // The hubs known to receive the run's messages (EnsureListeningAsync).
@@ -187,11 +194,11 @@ namespace MDBNavigator.API.Tests.Infrastructure
             throw new InvalidOperationException($"The hub received no message after {ProbeAttempts} probe runs.");
         }
 
-        public static async Task<QueryRun> RunAsync(ApiSession session, string connectionId, string sql, HubListener hub, string database = Database)
+        public static async Task<QueryRun> RunAsync(ApiSession session, string connectionId, string sql, HubListener hub, string database = Database, string plan = "None")
         {
             await EnsureListeningAsync(session, connectionId, hub, database);
             var executionId = Guid.NewGuid().ToString();
-            var response = await PostExecuteAsync(session, connectionId, sql, executionId, database);
+            var response = await PostExecuteAsync(session, connectionId, sql, executionId, database, plan);
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 
             var finished = await hub.WaitForFinishedAsync(executionId, RunTimeout);

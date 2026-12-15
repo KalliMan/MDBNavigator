@@ -7,8 +7,8 @@ using System.Text.Json;
 namespace MDBNavigator.API.Tests
 {
     // MS SQL Server declares RunQueries from 2.8c, Scripts from 2.8f, Autocomplete and Assistant from 2.8g, Diagram from
-    // 2.8h, and nothing else yet: the connect result lists only those, and every endpoint behind another feature is
-    // refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
+    // 2.8h, Plan from 2.8i, and nothing else yet: the connect result lists only those, and every endpoint behind another
+    // feature is refused. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
     [Collection(SqlServerCollection.Name)]
     public class SqlServerProviderFeatureTests
     {
@@ -27,7 +27,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -41,7 +41,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Theory]
@@ -126,26 +126,6 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
-        public async Task A_plan_run_fails_over_the_hub()
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-            await using var hub = await session.ListenAsync();
-            // The run's only message comes at once; make sure the hub has joined the tab's group first.
-            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
-            var executionId = Guid.NewGuid().ToString();
-
-            await session.Client.PostAsJsonAsync("/api/databaseCommand",
-                    new { connectionId, databaseName = "smoke", cmdQuery = "select 1", executionId, plan = "Estimate" })
-                .ShouldBeAsync(HttpStatusCode.Accepted);
-
-            var finished = await hub.WaitForFinishedAsync(executionId, TimeSpan.FromSeconds(30));
-            Assert.Equal("Failed", finished.GetProperty("status").GetString());
-            Assert.Equal(NotAvailable, finished.GetProperty("error").GetString());
-        }
-
-        [Fact]
         public async Task A_table_copy_fails_over_the_hub()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
@@ -187,7 +167,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

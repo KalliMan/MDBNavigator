@@ -355,6 +355,76 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(["[0]"], Rows(check).Select(row => row.GetRawText()));
         }
 
+        // Other changes of the session that the run's rollback can't undo, or that the pool's reset can't: PARSEONLY hides the
+        // rollback, SHOWPLAN can't be switched off next to it, and the pool fails on a session that is impersonating
+        // someone ("the session is in the kill state"). The run closes such a connection instead of pooling it.
+        [Theory]
+        [InlineData("set parseonly on")]
+        [InlineData("set showplan_xml on")]
+        [InlineData("set showplan_text on")]
+        [InlineData("execute as login = 'schema_limited'")]
+        [InlineData("setuser 'schema_limited'")]
+        public async Task A_session_left_changed_by_a_run_is_closed_and_its_transaction_rolled_back(string change)
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            var table = $"smoke_changed_{Guid.NewGuid():N}";
+
+            await SqlServerAppFixture.RunAsync(session, connectionId, $"create table dbo.{table} (id int)", hub);
+            var changed = await SqlServerAppFixture.RunAsync(session, connectionId, $"begin transaction; insert dbo.{table} values (1)\nGO\n{change}", hub);
+            // Another database, so another connection: it waits for a lock the changed connection still held.
+            var check = await SqlServerAppFixture.RunAsync(session, connectionId,
+                $"set lock_timeout 2000; select count(*) from smoke.dbo.{table}", hub, database: "master");
+            // The same pool as the changed run: it must get a working connection.
+            var next = await SqlServerAppFixture.RunAsync(session, connectionId, "select suser_sname()", hub);
+            await SqlServerAppFixture.RunAsync(session, connectionId, $"drop table dbo.{table}", hub);
+
+            Assert.Equal("Completed", Status(changed));
+            Assert.Equal("Completed", Status(check));
+            Assert.Equal(["[0]"], Rows(check).Select(row => row.GetRawText()));
+            Assert.Equal("Completed", Status(next));
+            Assert.Equal(["[\"sa\"]"], Rows(next).Select(row => row.GetRawText()));
+        }
+
+        // A contained database's user has no login, so SUSER_SID(ORIGINAL_LOGIN()) is NULL for it: a check by SID would take
+        // every one of its sessions for an impersonated one and close it after each run. Its connection stays in the pool.
+        [Fact]
+        public async Task The_connection_of_a_contained_database_user_goes_back_to_the_pool()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            const string database = "smoke_contained";
+            const string user = "contained_user";
+            const string password = "Contained-pw-1";
+
+            await SqlServerAppFixture.RunAsync(session, connectionId,
+                $"exec sp_configure 'contained database authentication', 1; reconfigure; create database {database} containment = partial", hub, "master");
+            try
+            {
+                await SqlServerAppFixture.RunAsync(session, connectionId,
+                    $"create user {user} with password = '{password}'; alter role db_owner add member {user}", hub, database);
+                var userConnectionId = await _fixture.ConnectAsync(session, _fixture.ConnectBody(user, password, database));
+
+                var run = await SqlServerAppFixture.RunAsync(session, userConnectionId, "select suser_sname()", hub, database);
+                var sessions = await SqlServerAppFixture.RunAsync(session, connectionId,
+                    $"select count(*) from sys.dm_exec_sessions where login_name = '{user}'", hub, "master");
+
+                Assert.Equal("Completed", Status(run));
+                Assert.Equal([$"[\"{user}\"]"], Rows(run).Select(row => row.GetRawText()));
+                // The pool still holds the connection of the run.
+                Assert.NotEqual(["[0]"], Rows(sessions).Select(row => row.GetRawText()));
+            }
+            finally
+            {
+                await SqlServerAppFixture.RunAsync(session, connectionId,
+                    $"alter database {database} set single_user with rollback immediate; drop database {database}", hub, "master");
+            }
+        }
+
         // The pool gives the next run the same connection, and its reset keeps the isolation level.
         [Theory]
         [InlineData("select 1")]

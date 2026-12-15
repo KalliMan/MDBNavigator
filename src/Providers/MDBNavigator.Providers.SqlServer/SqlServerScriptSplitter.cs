@@ -13,7 +13,9 @@ namespace MDBNavigator.Providers.SqlServer
     // TopLevelSelects: SELECT keywords outside parentheses, without those that a UNION, EXCEPT or INTERSECT joins on.
     // HasNonReadingWord: one of SqlServerScriptSplitter.NonReadingWords appears in it as a keyword, or FETCH other than
     //   right after ROW or ROWS.
-    public sealed record SqlServerBatch(string Text, int Line, int Offset, string? LeadingWord, int TopLevelSelects, bool HasNonReadingWord);
+    // NotForAnalyzeWord: the first of SqlServerScriptSplitter.NotForAnalyzeWords in it, or null.
+    public sealed record SqlServerBatch(string Text, int Line, int Offset, string? LeadingWord, int TopLevelSelects, bool HasNonReadingWord,
+        string? NotForAnalyzeWord = null);
 
     // Splits a script into its batches at the GO lines, as SSMS and sqlcmd do (spec decision 3). A batch is what the app
     // calls a statement everywhere else: one StatementStarted, one StatementFinished, one line in the Messages tab.
@@ -40,6 +42,16 @@ namespace MDBNavigator.Providers.SqlServer
             "DEALLOCATE", "DELETE", "DENY", "DISABLE", "DROP", "ENABLE", "EXEC", "EXECUTE", "GRANT", "INSERT", "INTO", "KILL",
             "MERGE", "OPEN", "PRINT", "RAISERROR", "READTEXT", "RECEIVE", "RECONFIGURE", "RESTORE", "REVERT", "REVOKE", "ROLLBACK",
             "SAVE", "SEND", "SET", "SETUSER", "SHUTDOWN", "THROW", "TRUNCATE", "UPDATE", "UPDATETEXT", "USE", "WRITETEXT",
+        };
+
+        // Words that keep a batch from Explain Analyze, which runs it and rolls it back (SqlServerShowplan): they end the
+        // transaction (COMMIT, ROLLBACK), may hide a statement that does (EXEC) or runs on another server (OPENQUERY), stop the guard against that
+        // (SqlServerQueryRunner.BeginAnalyze), or begin a statement that isn't a query and that a rollback may not undo. All but
+        // the two SET options are reserved, so a column can't be named like one without brackets.
+        internal static readonly IReadOnlySet<string> NotForAnalyzeWords = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ALTER", "ANSI_DEFAULTS", "BACKUP", "CHECKPOINT", "COMMIT", "CREATE", "DBCC", "DENY", "DROP", "EXEC", "EXECUTE", "GRANT",
+            "IMPLICIT_TRANSACTIONS", "KILL", "OPENDATASOURCE", "OPENQUERY", "OPENROWSET", "RECONFIGURE", "RESTORE", "REVOKE", "ROLLBACK", "SHUTDOWN", "TRUNCATE", "UPDATETEXT", "WRITETEXT",
         };
 
         public static IReadOnlyList<SqlServerBatch> Split(string script) => Scan(script, null);
@@ -89,6 +101,7 @@ namespace MDBNavigator.Providers.SqlServer
             string? previousWord = null;   // the previous keyword at any depth, for FETCH
             var topLevelSelects = 0;
             var hasNonReadingWord = false;
+            string? notForAnalyzeWord = null;
 
             void MarkSignificant()
             {
@@ -111,7 +124,7 @@ namespace MDBNavigator.Providers.SqlServer
                 if (firstLine != 0)
                 {
                     var text = script.Substring(textStart, end - textStart).TrimEnd();
-                    batches.Add(new SqlServerBatch(text, firstLine, textStart, leadingWord, topLevelSelects, hasNonReadingWord));
+                    batches.Add(new SqlServerBatch(text, firstLine, textStart, leadingWord, topLevelSelects, hasNonReadingWord, notForAnalyzeWord));
                 }
                 textStart = -1;
                 firstLine = 0;
@@ -122,6 +135,7 @@ namespace MDBNavigator.Providers.SqlServer
                 previousWord = null;
                 topLevelSelects = 0;
                 hasNonReadingWord = false;
+                notForAnalyzeWord = null;
             }
 
             while (i < length)
@@ -272,6 +286,10 @@ namespace MDBNavigator.Providers.SqlServer
                         {
                             hasNonReadingWord = true;
                         }
+                        if (notForAnalyzeWord is null && NotForAnalyzeWords.Contains(word))
+                        {
+                            notForAnalyzeWord = word;
+                        }
                         if (parenDepth == 0)
                         {
                             if (word == "SELECT" && previousTopLevelWord is not ("UNION" or "ALL" or "EXCEPT" or "INTERSECT"))
@@ -401,6 +419,11 @@ namespace MDBNavigator.Providers.SqlServer
             if (isMoney)
             {
                 i++;
+                // One sign after it belongs to the amount: "$-.commit" is an amount and COMMIT (checked on 2022).
+                if (Peek(s, i) is '+' or '-')
+                {
+                    i++;
+                }
             }
             while (IsAsciiDigit(Peek(s, i)))
             {

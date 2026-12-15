@@ -93,6 +93,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   const isHubBusy = hubStatus === 'connecting' || hubStatus === 'reconnecting';
   const serverType = serverTypeOf(databaseServerConnections, target.connectionId);
   const dialect = sqlDialect(serverType);
+  const tsql = dialect.editorLanguage === 'sql';
   // Which actions the tab offers: what its connection's server type can do (features in the connect result) hides or
   // disables them; a disconnected tab hides nothing (see queryBarActions).
   const { canExecute, executeDisabledReason, connectionDisabledReason, showPlan, showAsk, canComplete } = queryBarActions({
@@ -101,9 +102,9 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   });
   // The editor's Ctrl+Enter command is bound once on mount, so it reads the current values through a ref
   // (otherwise it would keep calling the execute function and state of the first render).
-  const latest = useRef({ canExecute, showPlan, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
+  const latest = useRef({ canExecute, showPlan, tsql, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
   useEffect(() => {
-    latest.current = { canExecute, showPlan, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
+    latest.current = { canExecute, showPlan, tsql, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
   });
   const [sqlQuery, setSqlQuery] = useState<string>(databaseCommandQuery.cmdQuery);
   // The editor, for the selection: Explain works on the selected statement.
@@ -309,7 +310,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
     if (!latest.current.canExecute || !latest.current.showPlan) return;
     const picked = explainText();
     // Analyze runs the statement (rolled back): the user is asked first when it may change data.
-    if (plan === 'Analyze' && mayChangeData(picked.text)) {
+    if (plan === 'Analyze' && mayChangeData(picked.text, latest.current.tsql)) {
       setPendingAnalyze(picked);
       return;
     }
@@ -460,7 +461,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
             scrollBeyondLastLine: false,
             padding: { top: 6 },
             // For T-SQL, Enter after a word typed in full makes a line break: BEGIN and END stand alone on their lines.
-            acceptSuggestionOnEnter: dialect.editorLanguage === 'sql' ? 'smart' : 'on',
+            acceptSuggestionOnEnter: tsql ? 'smart' : 'on',
           }}
           onMount={handleEditorMount}
         />
@@ -485,6 +486,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       )}
       {pendingAnalyze !== null && (
         <AnalyzeConfirm
+          tsql={tsql}
           onConfirm={() => {
             const pending = pendingAnalyze;
             setPendingAnalyze(null);

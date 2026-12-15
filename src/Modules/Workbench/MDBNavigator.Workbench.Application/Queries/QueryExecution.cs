@@ -77,6 +77,9 @@ namespace MDBNavigator.Workbench.Application.Queries
             var noticeCount = 0;
             var noticePump = notices is null ? Task.CompletedTask : PumpNoticesAsync(notices.Reader, command);
 
+            bool StoppedByLimit() =>
+                runLimit.IsCancellationRequested && !cancellation.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
+
             try
             {
                 linkedCts.Token.ThrowIfCancellationRequested();
@@ -160,9 +163,37 @@ namespace MDBNavigator.Workbench.Application.Queries
                     }
                 }
             }
+            catch (ChangesKeptException ex)
+            {
+                // Explain Analyze may have left changes behind. Before the next catch, which would only say "Cancelled": the
+                // user must learn it also after Stop or the time limit.
+                _logger.LogWarning("Query execution {ExecutionId} may have kept changes: {Message}", command.ExecutionId, ex.Message);
+                status = CommandExecutionStatus.Failed;
+                string? reason;
+                if (StoppedByLimit())
+                {
+                    reason = TimeLimitMessage();
+                    violation = ViolationKind.LimitReached;
+                }
+                else if (linkedCts.IsCancellationRequested)
+                {
+                    reason = "Stopped.";
+                }
+                else if (ex.InnerException is { } inner)
+                {
+                    reason = _errorDescriber?.Describe(inner) ?? inner.Message;
+                    errorOffset = current is null ? null : _errorDescriber?.OffsetInScript(inner, command.CmdQuery, current);
+                    violation = ToViolation(inner);
+                }
+                else
+                {
+                    reason = null;
+                }
+                error = reason is null ? ex.Message : $"{reason}\n{ex.Message}";
+            }
             catch (Exception) when (linkedCts.IsCancellationRequested)
             {
-                if (runLimit.IsCancellationRequested && !cancellation.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+                if (StoppedByLimit())
                 {
                     // One of this server's limits, not the user: a failure with the reason, shown in the Error tab.
                     status = CommandExecutionStatus.Failed;

@@ -456,4 +456,9 @@ describe('mayChangeData', () => {
   it('does not take a comment marker inside a string for a comment', () => {
     expect(mayChangeData("select '--'; delete from t")).toBe(true)
   })
+
+  it("is not misled by a quote inside one of T-SQL's [names]", () => {
+    expect(mayChangeData("select [it's] from a; delete b where c = 'x'", true)).toBe(true)
+    expect(mayChangeData('select * from a', true)).toBe(false)
+  })
 })

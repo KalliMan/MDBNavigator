@@ -5,5 +5,7 @@ namespace MDBNavigator.Providers.Abstractions
     public class InvalidScriptException : Exception
     {
         public InvalidScriptException(string message) : base(message) { }
+
+        protected InvalidScriptException(string message, Exception? inner) : base(message, inner) { }
     }
 }

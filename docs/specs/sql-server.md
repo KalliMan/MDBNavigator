@@ -145,7 +145,7 @@ Each section says what a SQL Server connection does and names its step. Where no
 **Running:**
 - Each batch is sent as one command, as it is.
 - Each batch commits on its own unless the script opens a transaction.
-- A transaction still open when the script ends is rolled back by the run itself (`IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION`, after `NOEXEC` and `FMTONLY` are switched off, which would hide it) before it reports its end. The isolation level is set back to `READ COMMITTED`, because the pool never resets it. The pool alone would keep the closed connection's transaction, and its locks, until the connection is used again.
+- A transaction still open when the script ends is rolled back by the run itself (`IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION`, after `NOEXEC`, `FMTONLY` and `PARSEONLY` are switched off, which would hide it) before it reports its end. The isolation level is set back to `READ COMMITTED`, because the pool never resets it. A value is read back (`SUSER_SNAME() = ORIGINAL_LOGIN()`, which holds for a login and for a contained database's user alike, unlike a comparison of SIDs): when it doesn't come, because `SHOWPLAN_XML` or `SHOWPLAN_TEXT` is on (can't be switched off in that batch) or `EXECUTE AS` or `SETUSER` is on (the pool can't reset such a session), the connection is closed instead of pooled and the server rolls back. The pool alone would keep the closed connection's transaction, and its locks, until the connection is used again.
 
 **Result sets:**
 - A batch may return any number of result sets, and each one gets its own tab.
@@ -267,17 +267,17 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 
 ### Plan viewer (2.8i)
 
-- **Explain** runs the batch with `SET SHOWPLAN_XML ON`: nothing executes.
-- **Explain Analyze** runs it with `SET STATISTICS XML ON`, inside a transaction that is rolled back afterwards.
-- The plan comes back as SQL Server's showplan XML, as one string in a column `QUERY PLAN`. The provider's own format is the contract `IQueryRunner.StreamPlan` already describes.
-- **Accepted input:** one batch (no `GO`) whose first word is `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`. Anything else is refused before it runs, as for PostgreSQL. A batch with several statements gets one plan tree per statement, in order.
+- **Explain** runs the batch with `SET SHOWPLAN_XML ON`: nothing executes. The switch is proved with a harmless batch before the user's is sent.
+- **Explain Analyze** runs it with `SET STATISTICS XML ON`, inside a transaction that is rolled back afterwards. A trigger can end a transaction, so it is guarded, and the run says so if changes stayed or may have (the 2.8i plan, P3 and P4; docs/security.md lists what can stay).
+- The plan comes back as SQL Server's showplan XML, as one string in a column `QUERY PLAN` of type `xml`. The provider's own format is the contract `IQueryRunner.StreamPlan` already describes.
+- **Accepted input:** one batch (no `GO`) whose first word is `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE` or `DECLARE` (a statement with variables needs the line that declares them). Anything else is refused before it runs, as for PostgreSQL. Explain Analyze also refuses a batch with a word that could get around the rollback (`COMMIT`, `EXEC`, DDL, `OPENQUERY`, …). A batch with several statements gets one plan tree per statement, in order.
 - **The UI reads showplan XML** into the same plan model the PostgreSQL JSON parser fills:
   - the operator (`PhysicalOp`, with `LogicalOp` when it differs) and its object;
   - estimated rows and subtree cost;
-  - with Analyze: actual rows, executions and elapsed time, summed over threads;
-  - SQL Server's plan warnings.
+  - with Analyze: actual rows and executions over all threads, and the elapsed time of the slowest one (threads run side by side);
+  - SQL Server's plan warnings and missing indexes.
   - Expensive steps and bad estimates are marked by the same rules.
-- The parser is picked by the run's server type. The viewer's PostgreSQL-specific wording ("PostgreSQL expected…") follows the server type.
+- The parser is picked by the plan column's type (`json` or `xml`), so a plan stays readable after its server is disconnected. The viewer's PostgreSQL-specific wording ("PostgreSQL expected…") follows the server type.
 
 ### Server activity (2.8j)
 

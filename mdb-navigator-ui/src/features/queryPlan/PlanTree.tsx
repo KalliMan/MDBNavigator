@@ -17,8 +17,8 @@ interface Props {
 // The same columns for the header and every row. Step takes what is left; the others have a fixed width.
 const COLUMNS = 'grid grid-cols-[minmax(260px,1fr)_130px_56px_96px_120px] items-center gap-x-2';
 
-function misestimateTitle(node: PlanNode): string {
-  return `PostgreSQL expected ${formatPlanValue(node.estimatedRows)} rows per loop and got ${formatPlanValue(node.actualRows)}.`;
+function misestimateTitle(server: ParsedPlan['server'], node: PlanNode): string {
+  return `${server} expected ${formatPlanValue(node.estimatedRows)} rows per loop and got ${formatPlanValue(node.actualRows)}.`;
 }
 
 function fillClass(level: PlanNode['level']): string {
@@ -115,26 +115,31 @@ export default function PlanTree({ plan, selectedId, collapsed, onSelect, onTogg
                     {node.neverExecuted && <span className="ml-2 text-fg-faint">never executed</span>}
                   </span>
                   {node.misestimate && (
-                    <span className="ml-2 flex-none text-xs text-warning" title={misestimateTitle(node)}>
+                    <span className="ml-2 flex-none text-xs text-warning" title={misestimateTitle(plan.server, node)}>
                       rows ×{node.misestimate.factor} {node.misestimate.direction}
                     </span>
                   )}
+                  {node.marks?.map(mark => (
+                    <span key={mark.text} className="ml-2 flex-none text-xs text-warning" title={mark.title}>{mark.text}</span>
+                  ))}
                 </span>
                 <span className="truncate tabular-nums">
-                  {analyzed
+                  {analyzed && node.actualRows !== null
                     ? `${formatPlanValue(node.estimatedRows)} → ${formatPlanValue(node.actualRows)}`
                     : formatPlanValue(node.estimatedRows)}
                 </span>
                 <span className="text-right tabular-nums">{analyzed ? formatPlanValue(node.loops) : ''}</span>
                 <span className={`text-right tabular-nums ${node.level === 'high' ? 'font-semibold' : ''}`}>
-                  {analyzed ? `${formatPlanValue(node.ownMs)} ms` : formatPlanValue(node.ownCost)}
+                  {node.group ? '' : analyzed ? `${formatPlanValue(node.ownMs)} ms` : formatPlanValue(node.ownCost)}
                 </span>
-                <span className="flex items-center gap-2">
-                  <span className="h-1.5 w-16 flex-none rounded bg-hover" aria-hidden="true">
-                    <span className={`block h-full rounded ${fillClass(node.level)}`} style={{ width: `${node.share * 100}%` }} />
+                {!node.group && (
+                  <span className="flex items-center gap-2">
+                    <span className="h-1.5 w-16 flex-none rounded bg-hover" aria-hidden="true">
+                      <span className={`block h-full rounded ${fillClass(node.level)}`} style={{ width: `${node.share * 100}%` }} />
+                    </span>
+                    <span className="tabular-nums">{formatShare(node.share)}</span>
                   </span>
-                  <span className="tabular-nums">{formatShare(node.share)}</span>
-                </span>
+                )}
               </div>
             );
           })}

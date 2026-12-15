@@ -1,8 +1,8 @@
 import { CellValue } from '../../models/databaseCommand/result/cellValue';
 
 // Reads PostgreSQL's EXPLAIN (FORMAT JSON), which the server sends as one string cell (see docs/api.md, "plan"),
-// and works out what the plan viewer shows. Pure functions, no React. A later provider with another plan format
-// would bring its own parser.
+// and works out what the plan viewer shows. Pure functions, no React. SQL Server's plans have their own reader
+// (showplan.ts), which fills the same model and marks its steps by the same rules.
 
 export const HIGH_SHARE = 0.3;
 export const MEDIUM_SHARE = 0.1;
@@ -17,6 +17,9 @@ export function formatShare(share: number): string {
   return share > 0 && percent === 0 ? '<1 %' : `${percent} %`;
 }
 
+// Something the server says about a step, shown beside it in the tree. title: the whole text.
+export interface PlanMark { text: string; title: string }
+
 export interface PlanNode {
   // Path from the root: "0", "0.1", "0.1.0". Unique within a plan, and stable for the same plan.
   id: string;
@@ -24,8 +27,12 @@ export interface PlanNode {
   label: string;                 // planNodeLabel
   // "SubPlan 1", "InitPlan 2", "CTE films": EXPLAIN's "Subplan Name"; null when absent.
   subplanName: string | null;
-  estimatedRows: number;         // "Plan Rows" (per loop)
-  actualRows: number | null;     // "Actual Rows" (per loop); null without ANALYZE
+  // Not a step but a row that holds steps together: SQL Server's statements, procedures and functions. No rows, cost or
+  // share of its own.
+  group?: boolean;
+  estimatedRows: number | null;  // "Plan Rows" (per loop); null for a group
+  // "Actual Rows" (per loop); null without ANALYZE, and for a step SQL Server measured nothing for
+  actualRows: number | null;
   loops: number | null;          // "Actual Loops"; null without ANALYZE
   neverExecuted: boolean;        // ANALYZE and Actual Loops = 0
   totalCost: number;             // "Total Cost"
@@ -34,8 +41,10 @@ export interface PlanNode {
   ownMs: number | null;          // totalMs minus the children's totalMs, at least 0
   share: number;                 // 0..1: ownMs (ANALYZE) or ownCost, divided by the sum over all steps
   level: ShareLevel;             // share >= HIGH_SHARE: 'high', >= MEDIUM_SHARE: 'medium'
-  // PostgreSQL expected far fewer ('under') or far more ('over') rows than it got. ANALYZE only, not for steps never run.
+  // The server expected far fewer ('under') or far more ('over') rows than it got. ANALYZE only, not for steps never run.
   misestimate: { factor: number; direction: 'under' | 'over' } | null;
+  // SQL Server's warnings and missing indexes; PostgreSQL's plans have none.
+  marks?: PlanMark[];
   // The step's own properties as EXPLAIN gave them, in its order, without "Plans", formatted (formatPlanValue).
   details: [string, string][];
   children: PlanNode[];
@@ -44,13 +53,16 @@ export interface PlanNode {
 export interface PlanTrigger { name: string; relation: string | null; ms: number; calls: number }
 
 export interface ParsedPlan {
+  server: 'PostgreSQL' | 'SQL Server';
+  // What the server sent, and the name of the raw view and of its Copy button.
+  format: 'JSON' | 'XML';
   analyzed: boolean;
   root: PlanNode;
   planningMs: number | null;     // "Planning Time"
   executionMs: number | null;    // "Execution Time"
   totalCost: number;             // the root's Total Cost
   triggers: PlanTrigger[];       // "Triggers" (ANALYZE of a statement that fired triggers); [] otherwise
-  // The plan as EXPLAIN gave it, indented with 2 spaces: the JSON view and Copy JSON.
+  // The plan as the server gave it, indented with 2 spaces: the raw view and Copy. XML for SQL Server (format).
   json: string;
 }
 
@@ -75,7 +87,7 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
-function unreadable(reason: string): { error: string } {
+export function unreadable(reason: string): { error: string } {
   return { error: `The plan couldn't be read: ${reason}` };
 }
 
@@ -99,13 +111,7 @@ export function parsePlan(cell: CellValue): PlanParseResult {
   const nodes: PlanNode[] = [];
   const root = buildNode(rootRaw, '0', 0, analyzed, nodes);
 
-  // The shares: each step's own time (ANALYZE) or cost, over the sum of all steps.
-  const own = (node: PlanNode) => (analyzed ? node.ownMs ?? 0 : node.ownCost);
-  const sum = nodes.reduce((total, node) => total + own(node), 0);
-  for (const node of nodes) {
-    node.share = sum > 0 ? own(node) / sum : 0;
-    node.level = node.share >= HIGH_SHARE ? 'high' : node.share >= MEDIUM_SHARE ? 'medium' : null;
-  }
+  markShares(nodes, analyzed);
 
   const triggersRaw = first['Triggers'];
   const triggers: PlanTrigger[] = Array.isArray(triggersRaw)
@@ -119,6 +125,8 @@ export function parsePlan(cell: CellValue): PlanParseResult {
 
   return {
     plan: {
+      server: 'PostgreSQL',
+      format: 'JSON',
       analyzed,
       root,
       planningMs: optionalNum(first['Planning Time']),
@@ -128,6 +136,26 @@ export function parsePlan(cell: CellValue): PlanParseResult {
       json: JSON.stringify(top, null, 2),
     },
   };
+}
+
+// The shares: each step's own time (ANALYZE) or cost, over the sum of all steps.
+export function markShares(steps: PlanNode[], analyzed: boolean): void {
+  const own = (node: PlanNode) => (analyzed ? node.ownMs ?? 0 : node.ownCost);
+  const sum = steps.reduce((total, node) => total + own(node), 0);
+  for (const node of steps) {
+    node.share = sum > 0 ? own(node) / sum : 0;
+    node.level = node.share >= HIGH_SHARE ? 'high' : node.share >= MEDIUM_SHARE ? 'medium' : null;
+  }
+}
+
+// How far the estimate was off, if far enough to be marked. Both numbers are per loop.
+export function misestimateOf(estimatedRows: number, actualRows: number): PlanNode['misestimate'] {
+  const hi = Math.max(estimatedRows, actualRows);
+  const lo = Math.max(Math.min(estimatedRows, actualRows), 1);
+  const factor = hi / lo;
+  return factor >= MISESTIMATE_FACTOR
+    ? { factor: Math.round(factor), direction: actualRows > estimatedRows ? 'under' : 'over' }
+    : null;
 }
 
 // Builds the node and its children; every node, in depth-first order, is also pushed to `all` for the shares.
@@ -171,12 +199,7 @@ function buildNode(raw: Raw, id: string, depth: number, analyzed: boolean, all: 
   }
 
   if (analyzed && !neverExecuted && actualRows !== null) {
-    const hi = Math.max(estimatedRows, actualRows);
-    const lo = Math.max(Math.min(estimatedRows, actualRows), 1);
-    const factor = hi / lo;
-    if (factor >= MISESTIMATE_FACTOR) {
-      node.misestimate = { factor: Math.round(factor), direction: actualRows > estimatedRows ? 'under' : 'over' };
-    }
+    node.misestimate = misestimateOf(estimatedRows, actualRows);
   }
 
   return node;
@@ -322,6 +345,7 @@ const IGNORED_TEXT = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|\$
 
 // True when the SQL may change data: insert, update, delete or merge as a word outside comments and quoted text.
 // A wrong "yes" only costs one click in the confirmation; a wrong "no" is still rolled back by the server.
-export function mayChangeData(sql: string): boolean {
-  return /\b(insert|update|delete|merge)\b/i.test(sql.replace(IGNORED_TEXT, ' '));
+// tsql: the words count anywhere, because a quote inside one of T-SQL's [names] would hide what follows it.
+export function mayChangeData(sql: string, tsql = false): boolean {
+  return /\b(insert|update|delete|merge)\b/i.test(tsql ? sql : sql.replace(IGNORED_TEXT, ' '));
 }
