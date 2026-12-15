@@ -18,14 +18,17 @@ export function statementAround(text: string, offset: number): string {
 const NAME = String.raw`"(?:[^"]|"")*"|[A-Za-z_][\w$]*`;
 
 // Words that can follow a table name without being its alias. The reserved words cover most of them (an alias
-// without AS can't be one); the rest are the clause words that are not reserved.
+// without AS can't be one); the rest are the clause words that are not reserved, and the words that begin a statement: the text
+// can hold the one before, commented out or without its semicolon.
 const NOT_AN_ALIAS: ReadonlySet<string> = new Set([
   ...RESERVED_WORDS,
   'where', 'on', 'join', 'left', 'right', 'inner', 'outer', 'cross', 'full', 'group', 'order', 'limit', 'set', 'values',
   'using', 'natural', 'returning', 'having', 'union', 'window', 'offset', 'fetch', 'for', 'select',
+  'insert', 'update', 'delete', 'merge', 'alter', 'drop', 'truncate',
 ]);
 
-const KEYWORD = new RegExp(String.raw`\b(from|join|update|into)\s+`, 'gi');
+// CREATE INDEX names its table after ON, which elsewhere begins a condition.
+const KEYWORD = new RegExp(String.raw`\b(from|join|update|into|using|create\s+(?:unique\s+)?index\s[^(]*?\bon)\s+(?:only\s+)?`, 'gi');
 // A table reference: name or schema.name.
 const REFERENCE = new RegExp(String.raw`(${NAME})(?:\s*\.\s*(${NAME}))?`, 'iy');
 const ALIAS_WITH_AS = new RegExp(String.raw`\s+as\s+(${NAME})`, 'iy');
@@ -47,8 +50,8 @@ function aliasAt(statement: string, position: number): { alias: string; length: 
   return null;
 }
 
-// The fallback for text the parser can't read yet: names after from / join / update / into, with an alias when one
-// follows. Comma-separated lists after `from` (`from a x, b y`) are followed too.
+// The fallback for text the parser can't read yet: names after from / join / update / into / using and an index's on, with
+// an alias when one follows. Comma-separated lists after `from` and `using` (`from a x, b y`) are followed too.
 export function tablesInStatement(statement: string): StatementTable[] {
   const tables: StatementTable[] = [];
   KEYWORD.lastIndex = 0;
@@ -70,7 +73,7 @@ export function tablesInStatement(statement: string): StatementTable[] {
       tables.push(second
         ? { schema: unquoteIdentifier(first), name: unquoteIdentifier(second), alias: alias?.alias ?? null }
         : { schema: null, name: unquoteIdentifier(first), alias: alias?.alias ?? null });
-      if (keyword[1].toLowerCase() !== 'from') {
+      if (!['from', 'using'].includes(keyword[1].toLowerCase())) {
         break;
       }
       COMMA.lastIndex = position;
@@ -82,6 +85,14 @@ export function tablesInStatement(statement: string): StatementTable[] {
     }
   }
   return tables;
+}
+
+const CHANGED_TABLE = new RegExp(String.raw`\b(?:delete\s+from|update|merge\s+into)\s+(?:only\s+)?(${NAME})(?:\.(?:${NAME}))?\s+[\w$]*$`, 'i');
+
+// Whether the word at the end of the text stands after the table of DELETE, UPDATE or MERGE, where an alias is typed.
+export function followsChangedTable(text: string): boolean {
+  const match = CHANGED_TABLE.exec(text);
+  return match !== null && !NOT_AN_ALIAS.has(match[1].toLowerCase());
 }
 
 // A chain of "name." pieces ending the text, then whatever partial word is being typed after the last dot.

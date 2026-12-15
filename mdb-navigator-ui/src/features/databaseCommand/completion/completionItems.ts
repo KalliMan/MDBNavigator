@@ -11,7 +11,7 @@ export interface Suggestion {
   detail: string;       // column: its type; table/view: "schema · table"; function: "schema · function"; schema: "schema"
   sortText: string;     // group digit + lower-cased label: 1 column, 2 table/view, 3 schema, 4 function or variable, 5 keyword
   filterText?: string;  // what the typed text is matched with; the label when left out
-  // Where the object's schema stands in the search path; its length when it isn't on it (NameRules.searchPathFirst).
+  // Where the object's schema stands in the search path; its length when it isn't on it. Not after a dot.
   place?: number;
 }
 
@@ -22,18 +22,30 @@ export interface NameRules {
   key: (name: string) => string;
   // A function is called with its schema even when that is on the search path (SQL Server's scalar functions).
   functionsNeedSchema: boolean;
-  // Of the objects with one name in several schemas, the one a plain name means comes first in the list, and only that one
-  // is inserted without its schema.
-  searchPathFirst: boolean;
+  // A function doesn't hide a table of the same name in a later schema, nor the other way round.
+  functionsApart: boolean;
+  // Whether a plain name can mean one of the server's own tables or views, which aren't in the list, instead of this one.
+  maybeSystem?: (schema: CompletionSchema, relation: CompletionRelation) => boolean;
 }
 
 // Names compare exactly: they arrive unquoted and folded.
-const POSTGRES_NAMES: NameRules = { quote: quoteIdentifier, key: name => name, functionsNeedSchema: false, searchPathFirst: false };
+const POSTGRES_NAMES: NameRules = {
+  quote: quoteIdentifier,
+  key: name => name,
+  functionsNeedSchema: false,
+  functionsApart: true,
+  // PostgreSQL looks in pg_catalog first, unless the search path gives it another place. All its tables and views begin
+  // with pg_.
+  maybeSystem: ({ searchPath }, { schema, name }) =>
+    name.startsWith('pg_') && searchPath.indexOf('pg_catalog') < searchPath.indexOf(schema),
+};
 
 // What the parser says fits at the cursor, reduced to what this module needs.
 export interface CursorContext {
   wantsRelations: boolean;
   wantsColumns: boolean;
+  // Only a column's own name may stand here, without its table's: UPDATE ... SET title, INSERT INTO film (title. Left out: false.
+  bareColumns?: boolean;
   wantsFunctions: boolean;
   keywords: string[];
   // Typed directly before the cursor, see dottedPrefix.
@@ -84,7 +96,7 @@ export function findRelation(
     if (found) {
       return found;
     }
-    if (names.searchPathFirst && schema.functions.some(f => f.schema === searched && names.key(f.name) === names.key(name))) {
+    if (!names.functionsApart && schema.functions.some(f => f.schema === searched && names.key(f.name) === names.key(name))) {
       // A synonym or a function, whose columns aren't known.
       return null;
     }
@@ -103,20 +115,22 @@ function qualified(schema: CompletionSchema, name: string, inSchema: string, nam
     : `${names.quote(inSchema)}.${names.quote(name)}`;
 }
 
-type SchemaObject = { schema: string; name: string };
-// By the name's key, the object a plain name means: the first along the search path.
+type SchemaObject = CompletionRelation | CompletionFunction;
+// By pathKey, the object a plain name means: the first along the search path. PostgreSQL's functions can share a name and
+// differ in their arguments, which aren't known here: the first is what the name means unless only a later one takes them.
 type PathObjects = ReadonlyMap<string, SchemaObject>;
 
-// null: the server type doesn't ask for it (NameRules.searchPathFirst).
-function pathObjects(schema: CompletionSchema, names: NameRules): PathObjects | null {
-  if (!names.searchPathFirst) {
-    return null;
-  }
+function pathKey(object: SchemaObject, names: NameRules): string {
+  const group = names.functionsApart && !('columns' in object) ? 'function' : '';
+  return `${group}\u0000${names.key(object.name)}`;
+}
+
+function pathObjects(schema: CompletionSchema, names: NameRules): PathObjects {
   const found = new Map<string, SchemaObject>();
   for (const searched of schema.searchPath) {
     for (const object of [...schema.relations, ...schema.functions]) {
-      if (object.schema === searched && !found.has(names.key(object.name))) {
-        found.set(names.key(object.name), object);
+      if (object.schema === searched && !found.has(pathKey(object, names))) {
+        found.set(pathKey(object, names), object);
       }
     }
   }
@@ -124,16 +138,13 @@ function pathObjects(schema: CompletionSchema, names: NameRules): PathObjects | 
 }
 
 // The object of another schema that a plain name would mean instead of this one.
-function hiddenBy(object: SchemaObject, names: NameRules, path: PathObjects | null): SchemaObject | null {
-  const first = path?.get(names.key(object.name));
+function hiddenBy(object: SchemaObject, names: NameRules, path: PathObjects): SchemaObject | null {
+  const first = path.get(pathKey(object, names));
   return first && first.schema !== object.schema ? first : null;
 }
 
-// Says where an object stands among those with the same name, see inTypedOrder in tsqlSuggestions.ts.
-function inPathOrder(item: Suggestion, schema: CompletionSchema, object: SchemaObject, names: NameRules, path: PathObjects | null): Suggestion {
-  if (!path) {
-    return item;
-  }
+// Says where an object stands among those with the same name, see inTypedOrder in tsqlSuggestions.ts and postgresOrder.ts.
+function inPathOrder(item: Suggestion, schema: CompletionSchema, object: SchemaObject, names: NameRules, path: PathObjects): Suggestion {
   const place = schema.searchPath.indexOf(object.schema);
   const ordered = { ...item, place: place < 0 ? schema.searchPath.length : place };
   const first = hiddenBy(object, names, path);
@@ -142,16 +153,17 @@ function inPathOrder(item: Suggestion, schema: CompletionSchema, object: SchemaO
 }
 
 // Without the schema (path left out) after a schema's dot.
-function relationSuggestion(schema: CompletionSchema, relation: CompletionRelation, names: NameRules, path?: PathObjects | null): Suggestion {
+function relationSuggestion(schema: CompletionSchema, relation: CompletionRelation, names: NameRules, path?: PathObjects): Suggestion {
   const detail = `${relation.schema} · ${relation.kind}`;
   if (path === undefined) {
     return suggestion(relation.kind, relation.name, names.quote(relation.name), detail);
   }
-  const insertText = qualified(schema, relation.name, relation.schema, names, hiddenBy(relation, names, path) !== null);
+  const needsSchema = hiddenBy(relation, names, path) !== null || !!names.maybeSystem?.(schema, relation);
+  const insertText = qualified(schema, relation.name, relation.schema, names, needsSchema);
   return inPathOrder(suggestion(relation.kind, relation.name, insertText, detail), schema, relation, names, path);
 }
 
-function functionSuggestion(schema: CompletionSchema, fn: CompletionFunction, names: NameRules, path?: PathObjects | null): Suggestion {
+function functionSuggestion(schema: CompletionSchema, fn: CompletionFunction, names: NameRules, path?: PathObjects): Suggestion {
   // The name only: the user types the brackets, and the arguments are not known here.
   const detail = `${fn.schema} · ${fn.kind}`;
   // Among the tables: usually it stands for one, and one it hides must not come first.
@@ -217,8 +229,9 @@ function afterDot(schema: CompletionSchema | null, context: CursorContext, names
 }
 
 // The columns of every table of the statement. A column name more than one of them has is inserted qualified, as
-// `alias.column` (or `table.column` without an alias), because the bare name would be ambiguous.
-function columnsOfStatement(schema: CompletionSchema, tables: StatementTable[], names: NameRules): Suggestion[] {
+// `alias.column` (or `table.column` without an alias), because the bare name would be ambiguous; not where only a bare name
+// may stand.
+function columnsOfStatement(schema: CompletionSchema, { tables, bareColumns }: CursorContext, names: NameRules): Suggestion[] {
   // The parser and the fallback can both name the same table; it counts once.
   const seen = new Set<string>();
   const resolved = tables
@@ -237,7 +250,7 @@ function columnsOfStatement(schema: CompletionSchema, tables: StatementTable[], 
     }
   }
   return resolved.flatMap(({ table, relation }) => relation.columns.map(column => {
-    if ((counts.get(names.key(column.name)) ?? 0) < 2) {
+    if (bareColumns || (counts.get(names.key(column.name)) ?? 0) < 2) {
       return suggestion('column', column.name, names.quote(column.name), column.dataType);
     }
     const qualifier = table.alias ?? table.name;
@@ -274,7 +287,7 @@ export function buildSuggestions(schema: CompletionSchema | null, context: Curso
   if (schema) {
     const path = pathObjects(schema, names);
     if (wantsColumns) {
-      suggestions.push(...columnsOfStatement(schema, context.tables, names));
+      suggestions.push(...columnsOfStatement(schema, context, names));
     }
     if (wantsRelations || context.fitting?.naming) {
       suggestions.push(...relationsFor(schema, context, names).map(r => relationSuggestion(schema, r, names, path)));

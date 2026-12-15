@@ -1,4 +1,5 @@
 using MDBNavigator.API.Tests.Infrastructure;
+using Npgsql;
 using System.Net;
 using System.Text.Json;
 
@@ -12,12 +13,12 @@ namespace MDBNavigator.API.Tests
 
         public CompletionSchemaTests(AppFixture fixture) => _fixture = fixture;
 
-        private async Task<JsonElement> GetCompletionAsync()
+        private async Task<JsonElement> GetCompletionAsync(string database = AppFixture.Database)
         {
             var (session, _, _) = await _fixture.NewUserAsync();
             using var signedIn = session;
             var connectionId = await session.ConnectAsync();
-            var response = await session.Client.GetAsync($"/api/databaseSchema/completion/{connectionId}?database=postgres").ShouldBeAsync(HttpStatusCode.OK);
+            var response = await session.Client.GetAsync($"/api/databaseSchema/completion/{connectionId}?database={database}").ShouldBeAsync(HttpStatusCode.OK);
             return await response.JsonAsync();
         }
 
@@ -76,6 +77,44 @@ namespace MDBNavigator.API.Tests
             Assert.Contains("public", completion.GetProperty("searchPath").EnumerateArray().Select(schema => schema.GetString()));
             Assert.DoesNotContain("pg_catalog", completion.GetProperty("schemas").EnumerateArray().Select(schema => schema.GetString()));
             Assert.False(completion.GetProperty("truncated").GetBoolean());
+        }
+
+        // The caps cut the end of the lists, so the order decides which names are lost: the other schemas' first.
+        [Fact]
+        public async Task The_search_paths_schemas_come_first()
+        {
+            var database = $"completion_{Guid.NewGuid():N}";
+            await ExecuteAsync(AppFixture.Database, $"create database {database}");
+            await ExecuteAsync(database, $"alter database {database} set search_path = sales, public");
+            await ExecuteAsync(database, """
+                create schema archive;
+                create schema sales;
+                create table archive.film (archive_id int, title text);
+                create table public.film (public_id int, title text);
+                create table sales.film (sales_id int, title text);
+                create function archive.rate(a int) returns int language sql as 'select 1';
+                create function public.rate(a int) returns int language sql as 'select 1';
+                create function public.rate(a text) returns int language sql as 'select 1';
+                create procedure sales.rate() language sql as 'select 1';
+                """);
+
+            var completion = await GetCompletionAsync(database);
+
+            string[] order = ["sales", "public", "archive"];
+            Assert.Equal(["sales", "public"], completion.GetProperty("searchPath").EnumerateArray().Select(schema => schema.GetString()));
+            Assert.Equal(order, completion.GetProperty("relations").Strings("schema"));
+            Assert.Equal(order, completion.GetProperty("functions").Strings("schema"));
+            Assert.Equal(["public_id", "title"], Relation(completion, "public", "film").GetProperty("columns").Strings("name"));
+        }
+
+        // In a database of the test's own, past the app: a run in the app only reaches the sample database.
+        private async Task ExecuteAsync(string database, string sql)
+        {
+            await using var connection = new NpgsqlConnection(
+                $"Host={_fixture.PgHost};Port={_fixture.PgPort};Username={AppFixture.PgUser};Password={AppFixture.PgPassword};Database={database};Pooling=false");
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            await command.ExecuteNonQueryAsync();
         }
 
         [Fact]

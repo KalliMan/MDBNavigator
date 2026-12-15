@@ -298,6 +298,10 @@ where c.relispartition;", ct: ct)))
         private const int MaxCompletionColumns = 50_000;
         private const int MaxCompletionFunctions = 5_000;
 
+        // The search path's schemas first, in its order, then the others: a cap must not cut public.film and leave the film of
+        // another schema, which the editor would then offer for a plain film.
+        private const string SearchPathFirst = "pg_catalog.array_position((select pg_catalog.current_schemas(false)), n.nspname) nulls last";
+
         public async Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
         {
             // array_to_string, not a string[]: it needs no Npgsql array mapping through Dapper. chr(31) cannot occur in a schema name that matters here.
@@ -315,7 +319,7 @@ where c.relispartition;", ct: ct)))
 
             // One row per column; a relation without columns still gives one row (null column), so it is listed.
             var rows = (await _connection.QueryAsync<CompletionRow>(PostgresCommands.Command(
-                @"select n.nspname as schema, c.relname as name,
+                $@"select n.nspname as schema, c.relname as name,
                          case when c.relkind in ('v', 'm') then 'view' else 'table' end as kind,
                          a.attname as columnname, pg_catalog.format_type(a.atttypid, a.atttypmod) as datatype
                   from pg_catalog.pg_class c
@@ -324,18 +328,19 @@ where c.relispartition;", ct: ct)))
                   where c.relkind in ('r', 'p', 'v', 'm', 'f')
                     and n.nspname not in ('pg_catalog', 'information_schema')
                     and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'
-                  order by n.nspname, c.relname, a.attnum
+                  order by {SearchPathFirst}, n.nspname, c.relname, a.attnum
                   limit @Limit;", new { Limit = MaxCompletionColumns + 1 }, ct))).ToList();
 
-            // DISTINCT: overloads are listed once.
+            // GROUP BY: overloads are listed once.
             var functionRows = (await _connection.QueryAsync<CompletionFunction>(PostgresCommands.Command(
-                @"select distinct n.nspname as schema, p.proname as name,
+                $@"select n.nspname as schema, p.proname as name,
                          case when p.prokind = 'p' then 'procedure' else 'function' end as kind
                   from pg_catalog.pg_proc p
                   join pg_catalog.pg_namespace n on n.oid = p.pronamespace
                   where n.nspname not in ('pg_catalog', 'information_schema')
                     and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp%'
-                  order by 1, 2
+                  group by 1, 2, 3
+                  order by {SearchPathFirst}, 1, 2
                   limit @Limit;", new { Limit = MaxCompletionFunctions + 1 }, ct))).ToList();
 
             var truncated = rows.Count > MaxCompletionColumns || functionRows.Count > MaxCompletionFunctions;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dottedPrefix, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables'
+import { dottedPrefix, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables'
 
 describe('statementAround', () => {
   it('returns the statement the offset is in', () => {
@@ -53,14 +53,50 @@ describe('tablesInStatement', () => {
     expect(tablesInStatement('select * from actor order by 1')).toEqual([{ schema: null, name: 'actor', alias: null }])
   })
 
+  it('does not take the next statement for an alias', () => {
+    for (const next of ['delete from', 'update', 'insert into', 'merge into', 'DELETE FROM']) {
+      const film = { schema: null, name: 'film', alias: null }
+      expect(tablesInStatement(`select * from film\n${next} film`), next).toEqual([film, film])
+    }
+  })
+
   it('finds the table of update and insert', () => {
     expect(tablesInStatement('update actor set x = 1')).toEqual([{ schema: null, name: 'actor', alias: null }])
     expect(tablesInStatement('insert into actor values (1)')).toEqual([{ schema: null, name: 'actor', alias: null }])
   })
 
+  it('finds the tables of using, only and an index', () => {
+    const film = { schema: null, name: 'film', alias: null }
+    expect(tablesInStatement('delete from film f using actor a where a.x = f.y')).toEqual([{ ...film, alias: 'f' }, { schema: null, name: 'actor', alias: 'a' }])
+    expect(tablesInStatement('delete from film using actor a, place p where')).toEqual(
+      [film, { schema: null, name: 'actor', alias: 'a' }, { schema: null, name: 'place', alias: 'p' }])
+    expect(tablesInStatement('delete from only film where')).toEqual([film])
+    expect(tablesInStatement('update only film set')).toEqual([film])
+    for (const index of ['create index', 'create unique index i', 'CREATE INDEX CONCURRENTLY IF NOT EXISTS i']) {
+      expect(tablesInStatement(`${index} on film (title`), index).toEqual([film])
+    }
+    expect(tablesInStatement('select * from film join b on film.x = b.x')).toEqual([film, { ...film, name: 'b' }])
+    expect(tablesInStatement('select * from film join b using (x)')).toEqual([film, { ...film, name: 'b' }])
+  })
+
   it('finds nothing in text without a table', () => {
     expect(tablesInStatement('select 1')).toEqual([])
     expect(tablesInStatement('select * from ')).toEqual([])
+  })
+})
+
+describe('followsChangedTable', () => {
+  it('is true where the alias of a changed table is typed', () => {
+    for (const text of ['delete from film f', 'update film ', 'UPDATE ONLY public.film f', 'update "My Film" m', 'merge into film\nf']) {
+      expect(followsChangedTable(text), text).toBe(true)
+    }
+  })
+
+  it('is false on the table itself, further on, and in other statements', () => {
+    for (const text of ['delete from film', 'update only film', 'update film set ti', 'delete from film f where', 'select * from film f',
+      'create trigger t before update on film', 'insert into film (id) values (1) on conflict (id) do update set id']) {
+      expect(followsChangedTable(text), text).toBe(false)
+    }
   })
 })
 

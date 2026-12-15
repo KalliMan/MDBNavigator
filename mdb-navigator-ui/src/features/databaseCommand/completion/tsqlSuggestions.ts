@@ -9,7 +9,7 @@ import type { TsqlTable } from './tsqlStatement';
 import { quoteTsqlIdentifier } from './tsqlWords';
 
 const ANY_CASE: NameRules = {
-  quote: quoteTsqlIdentifier, key: name => name.toLowerCase(), functionsNeedSchema: true, searchPathFirst: true,
+  quote: quoteTsqlIdentifier, key: name => name.toLowerCase(), functionsNeedSchema: true, functionsApart: false,
 };
 // The database's collation says whether Film and film are two tables.
 const EXACT_CASE: NameRules = { ...ANY_CASE, key: name => name };
