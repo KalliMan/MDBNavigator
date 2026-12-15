@@ -1,4 +1,4 @@
-// A textarea turns every line break of its text into LF. A value that had CR LF (usual in SQL Server) would then come back
+// A textarea turns every line break of its text into LF. A value that had CR LF (usual for text from Windows) would then come back
 // with other line breaks than the user was shown: another value, in places nobody touched. So the dialog puts them back.
 
 // The line break a value uses. With more than one kind they can't be put back one by one, so all become CR LF, and the

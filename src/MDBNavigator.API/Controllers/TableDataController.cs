@@ -1,5 +1,6 @@
 using MDBNavigator.API.DTOs;
 using MDBNavigator.API.Demo;
+using MDBNavigator.API.Filters;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.TableData;
@@ -33,6 +34,7 @@ namespace MDBNavigator.API.Controllers
         // 200 also when a change failed (Applied is false): the tab shows which one. 400 or 404 for a request that can't
         // be done as asked.
         [HttpPost("apply/{connectionId}")]
+        [RunOnce]
         public async Task<IActionResult> Apply(string connectionId, [FromBody] TableChangesRequest value,
             [FromServices] ICommandHandler<ApplyTableChangesCommand, ApplyTableChangesResultDto> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new ApplyTableChangesCommand(SessionId, connectionId, value.Database, value.Schema, value.Table,

@@ -193,7 +193,7 @@ function Mainbar() {
       )}
       {closeAsk && (
         <DiscardChangesConfirm
-          text="Close this tab? Its changes have not been saved."
+          text="Close this tab? Its pending changes will be lost."
           confirmLabel="Close tab"
           onConfirm={() => {
             handleCloseTab(closeAsk);

@@ -2,6 +2,7 @@ using MDBNavigator.API;
 using MDBNavigator.API.Auth;
 using MDBNavigator.API.Captcha;
 using MDBNavigator.API.Demo;
+using MDBNavigator.API.Filters;
 using MDBNavigator.API.Middleware;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.API.ReverseProxy;
@@ -62,6 +63,8 @@ builder.Services.AddHsts(hsts => hsts.MaxAge = TimeSpan.FromDays(365));
 // No CORS: the UI always comes from the API's own origin (production: wwwroot; development: the Vite dev server
 // proxies /api and /batchCommandResult), which the SameSite sign-in cookie needs anyway.
 builder.Services.AddControllers();
+// For [RunOnce]: one instance, because it remembers the answers.
+builder.Services.AddSingleton<RunOnceFilter>();
 builder.Services.AddEndpointsApiExplorer();
 
 var app = builder.Build();

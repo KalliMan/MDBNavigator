@@ -88,7 +88,7 @@ Decisions 1–8 and 8a are the owner's (2026-12-14; 8a was added after the 2.8b 
 13. **The UI knows the dialect from the connection's `serverType`.** It looks it up by `connectionId` (`findConnection(...).connectedResult.serverType`), because the tree, the workspace views and the editor target carry only the connection id. A query tab switched to another server (1.2d) follows its new server's dialect.
     - One small module, `sqlDialect.ts`, holds per server type the following. Each value joins it with the first caller that needs it; a server type gets its own values in the step that uses them, and until then PostgreSQL's (what the app did before it knew a second type).
       - default port (5432, 1433), default schema (`public`, `dbo`) and the editor language: in 2.8a, with PostgreSQL's values; SQL Server's port in 2.8b, editor language in 2.8d, schema in 2.8f;
-      - whether the edit dialog keeps a value's kind of line breaks: 2.8k, for SQL Server only;
+      - whether the edit dialog keeps a value's kind of line breaks: 2.8k, first for SQL Server only, and for both servers since the fixes after it;
       - name length limit (63, 128) and the system schemas a copy target leaves out: 2.8l, and for the import 2.8m;
       - the import type labels: 2.8m.
     - Everything else asks it, and nothing compares `serverType` by hand.
@@ -422,7 +422,7 @@ All of these are additive for existing clients, except the meaning of `resultSet
 | `GET serverActivity/sessions` | The result gains `missingPermission`, and a session `sessionKey`. Both are `null` on PostgreSQL. `IActivityReader.GetSessions` returns `ServerSessions`. | 2.8j |
 | `POST serverActivity/terminate` | The body gains `sessionKey` (at most 50 characters): required for SQL Server, ignored for PostgreSQL. | 2.8j |
 | `POST tableData/rows` | The result gains `readOnlyReason` (`null` on PostgreSQL); `readOnly` can also be `Hidden` or `Unsupported`. | 2.8k |
-| `POST tableData/apply` | The result gains `mayBeSaved` (always `false` on PostgreSQL). | 2.8k |
+| `POST tableData/apply` | The result gains `mayBeSaved` (on PostgreSQL `true` only when the connection is lost during the commit, since the fixes after 2.8k). | 2.8k |
 | `TableCopyLimits.NameMaxLength` | 63 → 128; providers check their own limit. | 2.8l |
 | `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. | 2.8m |
 | Assistant prompts | By server type. | 2.8a |

@@ -5,6 +5,7 @@ import { TablesDetails } from '../models/schema/table/tablesDetails';
 import { DatabasesDetails } from '../models/schema/database/databasesDetails';
 import { ExecuteQueryRequest } from '../models/databaseCommand/query/executeQueryRequest';
 import { toast } from 'react-toastify';
+import { v4 as uuidv4 } from 'uuid';
 import { getResponseErrorMessage } from '../utils/errorMessage';
 import { ProceduresDetails } from '../models/schema/procedure/proceduresDetails';
 import { ConnectedResult } from '../models/connect/connectedResult';
@@ -37,6 +38,11 @@ declare module 'axios' {
 axios.interceptors.request.use((config) => {
   if (config.headers) {
     config.headers.set('id', LocalSessionStorage.getTabId());
+    // When the connection drops before the answer, the browser may send a POST again by itself. With the same key the
+    // server doesn't run it a second time (RunOnceAttribute).
+    if (config.method?.toLowerCase() === 'post') {
+      config.headers.set('Idempotency-Key', uuidv4());
+    }
   }
 
   return config;

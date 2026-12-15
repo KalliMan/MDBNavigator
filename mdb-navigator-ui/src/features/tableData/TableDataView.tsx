@@ -2,19 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import agent from '../../services/apiAgent';
 import { getErrorMessage } from '../../utils/errorMessage';
-import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useWorkspaceViews from '../../contexts/workspaceViews/useWorkspaceViews';
-import type { TableChange, TableData } from '../../models/tableData/tableData';
+import type { ApplyResult, TableChange, TableData } from '../../models/tableData/tableData';
 import { MAX_ROWS } from '../../models/tableData/tableDataLimits';
 import type { CellPosition } from '../../ui/dataGrid/selection';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Notice from '../../ui/common/Notice';
 import DiscardChangesConfirm from '../../layout/DiscardChangesConfirm';
-import { dialectOf } from '../connect/connectionFeatures';
 import CellEditDialog from './CellEditDialog';
 import EditGrid from './EditGrid';
-import { failureText } from './failureText';
+import { failureText, isOutcomeUnknown, NO_ANSWER_TEXT } from './failureText';
 import ReviewChangesDialog from './ReviewChangesDialog';
 import TableDataToolbar from './TableDataToolbar';
 import { tableDataViewKey } from './tableDataViewKey';
@@ -48,9 +46,6 @@ interface Failure {
 // mounted while open, so the pending changes survive a switch to another tab.
 export default function TableDataView({ connectionId, databaseName, schema, table }: Props) {
   const { setViewDirty } = useWorkspaceViews();
-  const { databaseServerConnections } = useDatabaseServerConnectContext();
-  // As it was when the tab opened: after a disconnect the server type is unknown, but the changes are still for it.
-  const [dialect] = useState(() => dialectOf(databaseServerConnections, connectionId));
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [data, setData] = useState<TableData | null>(null);
@@ -70,7 +65,11 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
   const active = data && activeState && isCellInGrid(data, edits, activeState) ? activeState : null;
   const dialogCell = data && dialogCellState && isCellInGrid(data, edits, dialogCellState) ? dialogCellState : null;
   const [review, setReview] = useState<Review | null>(null);
+  const [applying, setApplying] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  // An apply may have saved the changes that are still pending here. It stays so until the rows are loaded again, whatever
+  // a second apply answers.
+  const [mayBeSaved, setMayBeSaved] = useState(false);
   const [discardAsk, setDiscardAsk] = useState<'load' | 'discard' | null>(null);
 
   // A slow answer that arrives after a newer request was made is dropped.
@@ -88,6 +87,7 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
         setEdits(emptyEdits);
         setActive(null);
         setFailure(null);
+        setMayBeSaved(false);
         setLoadError(null);
         setLoading(false);
       })
@@ -194,6 +194,10 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
     // An active cell in an added row is gone with it.
     setActive(prev => (prev && data && prev.row < data.rows.length ? prev : null));
     setDiscardAsk(null);
+    if (mayBeSaved) {
+      // The rows on screen may lack what was saved, and the same row would then be typed again.
+      startLoad(loadedFilter.current);
+    }
   }
 
   function handleLoad() {
@@ -209,19 +213,36 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
       return;
     }
     const sent = review;
-    const result = await agent.tableDataApi.apply(connectionId, databaseName, schema, table, sent.changes);
+    let result: ApplyResult;
+    setApplying(true);
+    try {
+      result = await agent.tableDataApi.apply(connectionId, databaseName, schema, table, sent.changes);
+    } catch (error) {
+      // The API layer's toast said what went wrong. After a refused request the dialog stays, to try again.
+      if (isOutcomeUnknown(error)) {
+        setReview(null);
+        setFailure({ text: NO_ANSWER_TEXT, row: null });
+        setMayBeSaved(true);
+      }
+      return;
+    } finally {
+      setApplying(false);
+    }
     setReview(null);
     if (result.applied) {
       toast.success(`Saved ${sent.changes.length} ${sent.changes.length === 1 ? 'change' : 'changes'}.`);
       setEdits(emptyEdits);
       setFailure(null);
+      setMayBeSaved(false);
       // The added rows are gone until the reload brings them back as loaded rows; an active cell in one goes with them.
       setActive(prev => (prev && prev.row < data.rows.length ? prev : null));
       // Inserted rows show their generated keys and defaults after the reload.
       startLoad(loadedFilter.current);
     } else {
+      const uncertain = mayBeSaved || result.mayBeSaved;
+      setMayBeSaved(uncertain);
       setFailure({
-        text: failureText(result, sent.changes.length),
+        text: failureText({ ...result, mayBeSaved: uncertain }, sent.changes.length),
         row: result.failedChange === null ? null : sent.origins[result.failedChange] ?? null,
       });
     }
@@ -254,7 +275,6 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
         dataTypeName={column.dataTypeName}
         value={cellView(data, edits, origin, dialogCell.column).value}
         nullable={column.isNullable}
-        keepLineBreaks={dialect.keepLineBreaks ?? false}
         onOk={text => { commitText(dialogCell, text); closeDialog(); }}
         onSetNull={() => { commitText(dialogCell, null); closeDialog(); }}
         onClose={closeDialog}
@@ -344,13 +364,17 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
           schema={schema}
           table={table}
           changes={review.changes}
-          onApply={handleApply}
+          applying={applying}
+          mayBeSaved={mayBeSaved}
+          onApply={() => void handleApply()}
           onClose={() => setReview(null)}
         />
       )}
       {discardAsk && (
         <DiscardChangesConfirm
-          text="Its changes have not been saved and will be lost."
+          text={mayBeSaved
+            ? 'Its changes may have been saved already. They will be removed from this tab.'
+            : 'Its changes have not been saved and will be lost.'}
           confirmLabel="Discard"
           onConfirm={() => {
             if (discardAsk === 'load') {

@@ -14,8 +14,13 @@ interface Props {
   schema: string;
   table: string;
   changes: TableChange[];
-  // Runs the apply. The view closes this dialog when the outcome is known; after an HTTP error it stays open.
-  onApply: () => Promise<void>;
+  // While the changes are being applied the dialog can't be closed: that wouldn't stop them, and applying again could add
+  // the same rows twice. The request has a time limit, so this ends.
+  applying: boolean;
+  // An earlier apply may have saved these changes already: the dialog warns before they are applied again.
+  mayBeSaved: boolean;
+  // Runs the apply. The view closes this dialog, except when the request was refused before anything ran.
+  onApply: () => void;
   onClose: () => void;
 }
 
@@ -25,10 +30,9 @@ interface BodyProps extends Props {
   onCloseModal?: () => void;
 }
 
-function ReviewBody({ connectionId, databaseName, schema, table, changes, onApply, onClose }: BodyProps) {
+function ReviewBody({ connectionId, databaseName, schema, table, changes, applying, mayBeSaved, onApply, onClose }: BodyProps) {
   const [script, setScript] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [applying, setApplying] = useState(false);
   const { openQueryText } = useOpenQueryText();
 
   // The statements come from the server, which builds them from the same changes Apply will run.
@@ -46,22 +50,16 @@ function ReviewBody({ connectionId, databaseName, schema, table, changes, onAppl
     }
   }
 
-  async function apply() {
-    setApplying(true);
-    try {
-      await onApply();
-    } catch {
-      // An HTTP error was explained by the API layer's toast; the dialog stays as it was.
-    } finally {
-      setApplying(false);
-    }
-  }
-
   return (
     <div className="flex w-[min(900px,calc(100vw-4rem))] flex-col">
       <p className="px-4 pt-3 text-xs text-fg-muted">
         These statements run in one transaction. If one fails, or a row was changed by someone else since it was loaded, the changes are rolled back.
       </p>
+      {mayBeSaved && (
+        <div className="px-4 pt-3">
+          <Notice tone="error">These changes may have been saved already. Applying them again could add the same rows twice.</Notice>
+        </div>
+      )}
       {error ? (
         <div className="p-4"><Notice tone="error">{error}</Notice></div>
       ) : (
@@ -75,9 +73,9 @@ function ReviewBody({ connectionId, databaseName, schema, table, changes, onAppl
         </pre>
       )}
       <div className="flex justify-end gap-2 border-t border-line px-4 py-3">
-        <Button type={ButtonType.secondary} onClick={onClose}>Cancel</Button>
-        <Button type={ButtonType.secondary} disabled={script === null} onClick={openAsScript}>Open as script</Button>
-        <Button type={ButtonType.primary} disabled={script === null || applying} onClick={() => void apply()}>
+        <Button type={ButtonType.secondary} disabled={applying} onClick={onClose}>Cancel</Button>
+        <Button type={ButtonType.secondary} disabled={script === null || applying} onClick={openAsScript}>Open as script</Button>
+        <Button type={ButtonType.primary} disabled={script === null || applying} onClick={onApply}>
           {applying ? 'Applying…' : 'Apply'}
         </Button>
       </div>
@@ -87,8 +85,14 @@ function ReviewBody({ connectionId, databaseName, schema, table, changes, onAppl
 
 // The statements the changes make, as the server will run them. Apply them, or open them as a script in a query tab.
 export default function ReviewChangesDialog(props: Props) {
+  function close() {
+    if (!props.applying) {
+      props.onClose();
+    }
+  }
+
   return (
-    <ModalWindow name="reviewChanges" title={`Review changes · ${props.table}`} onClose={props.onClose}>
+    <ModalWindow name="reviewChanges" title={`Review changes · ${props.table}`} onClose={close}>
       <ReviewBody {...props} />
     </ModalWindow>
   );

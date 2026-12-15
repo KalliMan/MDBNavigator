@@ -11,8 +11,6 @@ interface Props {
   // The cell's current value; null is SQL NULL.
   value: string | null;
   nullable: boolean;
-  // See SqlDialect.keepLineBreaks.
-  keepLineBreaks: boolean;
   // Only called when the text was changed; leaving it alone closes the dialog without a change.
   onOk: (value: string) => void;
   onSetNull: () => void;
@@ -26,7 +24,7 @@ interface BodyProps extends Omit<Props, 'columnName' | 'dataTypeName'> {
   onCloseModal?: () => void;
 }
 
-function CellEditBody({ columnName, value, nullable, keepLineBreaks, onOk, onSetNull, onClose }: BodyProps) {
+function CellEditBody({ columnName, value, nullable, onOk, onSetNull, onClose }: BodyProps) {
   const [text, setText] = useState(value ?? '');
   // Whether the user typed anything: a NULL cell opened and closed again stays NULL, not an empty string.
   const [touched, setTouched] = useState(false);
@@ -35,7 +33,7 @@ function CellEditBody({ columnName, value, nullable, keepLineBreaks, onOk, onSet
 
   function ok() {
     if (touched) {
-      onOk(keepLineBreaks ? withLineBreak(text, lineBreak) : text);
+      onOk(withLineBreak(text, lineBreak));
     } else {
       onClose();
     }
@@ -64,7 +62,7 @@ function CellEditBody({ columnName, value, nullable, keepLineBreaks, onOk, onSet
           className="block max-h-[60vh] min-h-24 w-full resize-y rounded-[3px] border border-line bg-canvas px-2 py-1.5 font-mono text-[13px] leading-5 text-fg outline-none placeholder:italic placeholder:text-fg-muted focus:border-accent focus:ring-2 focus:ring-accent/30"
         />
         <span id={`${fieldId}-note`} className="text-xs text-fg-muted">
-          {keepLineBreaks && mixed
+          {mixed
             ? 'This value has more than one kind of line break: a change makes them all CR LF.'
             : 'Line breaks are kept.'} Ctrl+Enter is OK.
         </span>
@@ -84,10 +82,10 @@ function CellEditBody({ columnName, value, nullable, keepLineBreaks, onOk, onSet
 }
 
 // A long or multi-line value is edited here, in a textarea; a text input would drop its line breaks.
-export default function CellEditDialog({ columnName, dataTypeName, value, nullable, keepLineBreaks, onOk, onSetNull, onClose }: Props) {
+export default function CellEditDialog({ columnName, dataTypeName, value, nullable, onOk, onSetNull, onClose }: Props) {
   return (
     <ModalWindow name="cellEdit" title={`${columnName} (${dataTypeName})`} onClose={onClose}>
-      <CellEditBody columnName={columnName} value={value} nullable={nullable} keepLineBreaks={keepLineBreaks}
+      <CellEditBody columnName={columnName} value={value} nullable={nullable}
         onOk={onOk} onSetNull={onSetNull} onClose={onClose} />
     </ModalWindow>
   );
