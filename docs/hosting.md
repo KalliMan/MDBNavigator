@@ -275,6 +275,7 @@ In `/opt/mdbnavigator`:
 | Put new code live | `git pull --ff-only && sh deploy/update.sh` |
 | Change a setting, rotate or blank an invite code | edit `.env`, then `docker compose up -d` (and update the password manager's copy) |
 | Logs | `docker compose logs --since 1h app` (or `sample-db`, `caddy`) |
+| Visitors per day | sign in as the admin: the account page has "Demo visits" |
 | Restart | `docker compose restart app` |
 | After a reboot | nothing: the containers start by themselves |
 | Start over | `docker compose down -v` deletes the visitor list, the admin account and the certificates; mind Let's Encrypt's limit of 5 identical certificates a week |

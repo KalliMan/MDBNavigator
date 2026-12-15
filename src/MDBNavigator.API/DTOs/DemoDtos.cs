@@ -8,4 +8,10 @@ namespace MDBNavigator.API.DTOs
 
     // Token: from the emailed link (/demo/start?token=...).
     public record DemoStartRequest(string? Token);
+
+    // The demo's last days, newest first (for the admin's account page).
+    public record DemoVisitsDto(IReadOnlyList<DemoDayDto> Days);
+
+    // One day in UTC. Visitors is an estimate (DemoVisitCounter).
+    public record DemoDayDto(DateOnly Day, int PageOpens, int Visitors, int LinksSent, int DemoStarts);
 }

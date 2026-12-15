@@ -13,6 +13,7 @@ import TextField from "../../ui/common/TextField";
 import { hasErrors, PASSWORD_MIN_LENGTH, validateAuthFields } from "../auth/authValidation";
 import ProviderLogo from "../auth/ProviderLogo";
 import { clearHistory, historyKey } from "../queryHistory/historyStore";
+import DemoVisitsTable from "../demo/DemoVisitsTable";
 
 // The signed-in user's own account: password, sign-in providers, deletion.
 // ?linked= and ?error= come back from linking a provider (a round trip through the provider).
@@ -68,6 +69,12 @@ export default function AccountPage() {
 
               {(providers.length > 0 || account.linkedProviders.length > 0) && (
                 <ProvidersSection account={account} providers={providers} onChanged={load} />
+              )}
+
+              {user?.isAdmin && settings?.demo && (
+                <Section title="Demo visits">
+                  <DemoVisitsTable />
+                </Section>
               )}
 
               <DeleteSection account={account} />
