@@ -53,11 +53,11 @@ Decisions 1–8 and 8a are the owner's (2026-12-14; 8a was added after the 2.8b 
 4. **TLS works as it does for PostgreSQL today: encrypted, certificate not checked** (`Encrypt=True; TrustServerCertificate=True`). Npgsql's default (`SslMode=Prefer`) doesn't check the certificate either, so both server types behave alike. Local and Docker SQL Servers, which have self-signed certificates, connect without extra steps. Checking certificates for both types is a later roadmap item.
 5. **The sample database is Sakila** (the SQL Server port of the database Pagila was made from), plus a `demo.measurements` table of a million rows, as on the PostgreSQL side. The same data on both sides makes the later cross-type copy easy to show.
 6. **SQL Server's Docker image is allowed for tests, CI and Compose.** It is free (Developer and Express editions) but not open source, so it is a second exception to the licence rule, like axe-core: never part of the app's image. The NuGet packages stay permissive: `Microsoft.Data.SqlClient` (MIT), `Testcontainers.MsSql` (MIT).
-7. **The public demo is decided at its own step (2.8n), the last one.** The options on the table are:
-   - SQL Server Express (free, production use allowed) on a bigger server: CX33 with 8 GB, about €3 a month more than today's CX23;
+7. **The public demo runs SQL Server Express in a container on the current server** (decided 2026-12-15, at step 2.8n; CX23, 4 GB), limited to 2 GB, and one setting in `.env` switches it off. How: "The public demo (2.8n)" below. The options were:
+   - SQL Server Express (free, production use allowed), on the current server or on a bigger one (CX33 with 8 GB, about €3 a month more than today's CX23);
    - the Azure SQL Database free offer;
    - no SQL Server in the demo.
-   Nothing before 2.8n changes the demo.
+   Nothing before 2.8n changed the demo.
 8. **The spec and the plans should show good practice to someone reading the repository.** Decisions come with their reasons, steps are small, and each step's verification is a list of commands and what their output proves.
 8a. **The connection guard's `Public` mode refuses MS SQL Server; `AllowList` and `Off` allow it** (2026-12-14, from the 2.8b plan review). SQL Server can answer a login with "go on to this other server" (TDS routing, as Azure SQL Database's `Redirect` connection policy and Always On read-only routing use it), and SqlClient follows it to a host it resolves itself, past the guard's address check. With open sign-up, a SQL Server anyone can set up could otherwise send the app's connection into the server's own network. An allow-listed server is one the administrator trusts, redirects included; `Off` checks nothing. The guard refuses before anything is sent, on connect, reconnect, a saved connection and every request, with `400` and the guard's usual error. The UI still offers MS SQL Server and shows the message. The demo runs in `AllowList`, so this doesn't stand in the way of 2.8n.
 
@@ -120,7 +120,7 @@ Each section says what a SQL Server connection does and names its step. Where no
 
 ### Tree (2.8b)
 
-- **Databases:** every online database the login can open (`HAS_DBACCESS`), newest first, as for PostgreSQL.
+- **Databases:** every online database the login can open (`HAS_DBACCESS`), newest first, as for PostgreSQL. A contained database's own user gets only that database: `HAS_DBACCESS` says yes for `master` and `tempdb` too, but such a user can't connect to them.
   - `model` is left out. It is the template for new databases, and PostgreSQL's templates are left out too.
   - `master`, `msdb` and `tempdb` are listed.
 - **Tables, views, procedures and functions:**
@@ -208,7 +208,7 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
   - **PermissionDenied:** an error that only means "not allowed", or a read-only database: 229, 230, 262, 297, 300, 916, 2571, 3505, 3906, 4834, 5812, 6102, 8189, 15247, 27219.
   - **LimitReached:** a timeout, lock timeout or resource limit: -2, 701, 1101, 1105, 1204, 1222, 1827, 8645, 8649, 8651, 9002.
   - **Other:** everything else, including the errors SQL Server words as "does not exist or you do not have permission" (1088, 3701, 5011, 15151, 15406, 15517): SQL Server hides on purpose which of the two it is, and a mistake must not count.
-  - The first listed error of a batch decides. Each number has a unit test (2.8d). Azure SQL Database's own numbers are added in 2.8n if the demo uses it.
+  - The first listed error of a batch decides. Each number has a unit test (2.8d). Azure SQL Database's own numbers are not listed: the demo doesn't use it.
 - **Messages:**
   - `PRINT` and `RAISERROR` with severity 10 or less arrive as `Notice` with severity `INFO`. SQL Server has no word like PostgreSQL's NOTICE or WARNING, only a number.
   - Informational warnings, such as "Null value is eliminated by an aggregate", come the same way.
@@ -407,9 +407,17 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
   - SQL Server's image has no init-script folder like PostgreSQL's. A one-shot service, `sample-db-mssql-load`, runs the same image with `sqlcmd` and loads the scripts once: it runs at every `up` and stops at once when a marker in `sakila`, written last, says the data is there. The server's healthcheck reports healthy only once that marker exists; the loader waits for the server by retrying.
   - The login `sample` (password `sample`) owns `sakila`, as `sample` owns `pagila`; `sa`'s password is `MDBNAV_MSSQL_SA_PASSWORD`.
   - The port is published on `127.0.0.1` only (`MDBNAV_MSSQL_PORT`, default 1433), so the app run outside Docker reaches it too.
-- **It is in a Compose profile, `mssql`, so the plain `docker compose up` doesn't need 2 GB more memory:** `docker compose --profile mssql up` starts it as well. The public demo's setup doesn't start it (decision 7).
+- **It is in a Compose profile, `mssql`, so the plain `docker compose up` doesn't need 2 GB more memory:** `docker compose --profile mssql up` starts it as well. The public demo's setup starts it with `COMPOSE_PROFILES=mssql` in `.env` (next section).
 - The README explains how to connect to it.
 - CI builds and starts it and checks the row counts of `dbo.film` and `demo.measurements`.
+
+### The public demo (2.8n)
+
+- **The same two services as above, changed by `compose.demo.yaml`:** Express, 1,400 MB for SQL Server in a container of 2 GB and one CPU, no published port, the demo's internal network. On with `COMPOSE_PROFILES=mssql`, which also sets `Demo:SqlServerConnection`, so the app offers the sample exactly when it runs.
+- **With `DEMO_READER_PASSWORD` set, the loader ends with `demo/lock-down.sql` instead of the login `sample`:** the contained user `demo_reader` (read, definitions, plans), `sakila` read-only, `tempdb` capped, one CPU per query, statements logged with Extended Events, errors that any query can cause kept out of the error log (it has no size limit), and `sa` switched off at the very end.
+- **A guest's session opens both samples, PostgreSQL first.** If SQL Server doesn't answer, the guest sees a message and works with PostgreSQL.
+- **`deploy/update.sh` stops SQL Server while it builds** and waits for it at the end.
+- What protects it: [security.md](../security.md#public-demo); running it: [hosting.md](../hosting.md#13-ms-sql-server).
 
 ## Contract changes
 
@@ -432,6 +440,8 @@ All of these are additive for existing clients, except the meaning of `resultSet
 | `TableCopyLimits.NameMaxLength` | 63 → 128; `NameMaxLengthOf` gives the target server type's (63, 128); providers check their own limit. `IDatabaseConnector` gains `ServerTypeOf`. | 2.8l |
 | `TableCopyFinished` | Gains `notes` (empty on PostgreSQL) and the `errorCode` `OutcomeUnknown`. | 2.8l |
 | `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. `outcomeUnknown` in the answer. | 2.8m |
+| `GET auth/settings` | `demo` gains `sqlServerConnectionName` (`null` without an MS SQL Server sample). | 2.8n |
+| `POST demo/connect`, `demo/reconnect` | New optional query parameter `sqlServer` (default `false`: unchanged). | 2.8n |
 | Assistant prompts | By server type. | 2.8a |
 
 `docs/api.md` describes each change in the step that makes it, and says where SQL Server differs (splitting at `GO`, the error place being a line, no cancel in server activity).
@@ -484,7 +494,7 @@ Each step ends with a working app, green tests and its docs updated. One commit 
 | **2.8k** Edit data | Rows as text, filter, review script, apply with the concurrency check. | M | 2.8c |
 | **2.8l** Copy a table | SQL Server to SQL Server with `SqlBulkCopy`; name limits per provider. | M | 2.8f, 2.8g |
 | **2.8m** Import CSV | Staging table and server-side conversion, failing line and column, SQL Server type labels, limits per provider. | M | 2.8l |
-| **2.8n** Public demo | Asks the owner first (decision 7); then the demo's SQL Server, a read-only login, limits, guard (the demo runs in `AllowList`, which lets its own SQL Server in: decision 8a), start page. | M | all |
+| **2.8n** Public demo | SQL Server Express in the demo's Compose setup, switched on by `COMPOSE_PROFILES` (decision 7): a read-only user, limits, guard (the demo runs in `AllowList`, which lets its own SQL Server in: decision 8a), the second connection for guests. | M | all |
 
 The order puts what a user needs first (connect, run, see errors) and what reuses earlier parts later. Once 2.8e is built, the owner can try every later step on Sakila.
 

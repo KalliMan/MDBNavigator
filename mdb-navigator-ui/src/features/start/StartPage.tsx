@@ -44,6 +44,7 @@ export default function StartPage() {
   const [searchParams] = useSearchParams();
   const code = searchParams.get('code')?.trim() || null;
   const minutes = settings?.demo?.sessionMinutes ?? 10;
+  const samples = settings?.demo?.sqlServerConnectionName ? 'sample PostgreSQL and SQL Server databases' : 'a sample PostgreSQL database';
 
   return (
     <div className="min-h-screen bg-surface text-fg">
@@ -68,7 +69,7 @@ export default function StartPage() {
                 Try the demo
               </Link>
               <p className="text-sm text-fg-muted">
-                Free: a {minutes}-minute session with a sample PostgreSQL database. You get a sign-in link by email.
+                Free: a {minutes}-minute session with {samples}. You get a sign-in link by email.
               </p>
             </>
           ) : (

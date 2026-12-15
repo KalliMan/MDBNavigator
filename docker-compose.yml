@@ -48,7 +48,8 @@ services:
 
   # MS SQL Server 2022 with Sakila and demo.measurements, only with --profile mssql: it needs about 2 GB of memory.
   # Starting it accepts the SQL Server licence (ACCEPT_EULA); the Developer edition is free, for development and tests
-  # only. The app doesn't wait for it: nothing connects to it until you do.
+  # only (the public demo runs Express, compose.demo.yaml). The app doesn't wait for it: nothing connects to it until
+  # you do.
   sample-db-mssql:
     profiles: [mssql]
     build: docker/sample-db-mssql

@@ -295,12 +295,13 @@ const assistantApi = {
     axios.post<AssistantAnswer>(`/assistant/${id(connectionId)}`, request, { quiet: true }).then(responseBody),
 };
 
-// A demo guest's connection to the sample database: the server fills in the settings, so the password never reaches
-// the browser.
+// A demo guest's connection to a sample database (sqlServer: the MS SQL Server one): the server fills in the settings,
+// so the password never reaches the browser.
 const demoApi = {
-  connect: (): Promise<ConnectedResult> => requests.post<ConnectedResult>('/demo/connect', {}),
+  connect: (sqlServer = false): Promise<ConnectedResult> => requests.post<ConnectedResult>(`/demo/connect?sqlServer=${sqlServer}`, {}),
   // The same connection again, under its id, after the server forgot it.
-  reconnect: (connectionId: string): Promise<ConnectedResult> => requests.post<ConnectedResult>(`/demo/reconnect/${id(connectionId)}`, {}),
+  reconnect: (connectionId: string, sqlServer: boolean): Promise<ConnectedResult> =>
+    requests.post<ConnectedResult>(`/demo/reconnect/${id(connectionId)}?sqlServer=${sqlServer}`, {}),
 };
 
 const agent = {

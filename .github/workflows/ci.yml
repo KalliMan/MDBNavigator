@@ -110,6 +110,41 @@ jobs:
           # Caddy reads its file only when it starts, so a mistake would otherwise show first on the server.
           docker compose -f docker-compose.yml -f compose.demo.yaml run --rm --no-deps caddy \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      # The SQL Server sample as the public demo runs it: Express, and locked down at the end of the load (demo/lock-down.sql).
+      # The image is the one built above. Guests must be able to read, and nothing else; sa must be switched off.
+      - name: Start the demo's SQL Server and check that it is read-only
+        env:
+          MDBNAV_DEMO_CODE_LINKEDIN: ci-placeholder-invite-code
+          MDBNAV_DEMO_OWNER_EMAIL: owner@example.test
+          MDBNAV_DEMO_CONTACT_EMAIL: support@example.test
+          MDBNAV_DOMAIN: demo.example.test
+          MDBNAV_EMAIL_FROM: demo@example.test
+          MDBNAV_SMTP_USERNAME: ci
+          MDBNAV_SMTP_PASSWORD: ci
+          COMPOSE_PROFILES: mssql
+          MDBNAV_DEMO_MSSQL_SA_PASSWORD: Ci-only-password-1
+        run: |
+          demo() { docker compose -f docker-compose.yml -f compose.demo.yaml "$@"; }
+          sql() { # user, password, statement
+            demo exec -T -e SQLCMDPASSWORD="$2" sample-db-mssql /opt/mssql-tools18/bin/sqlcmd -C -b \
+              -S 127.0.0.1 -U "$1" -d sakila -Q "$3"
+          }
+          demo up -d sample-db-mssql sample-db-mssql-load
+          code=$(timeout 900 docker wait "$(demo ps -aq sample-db-mssql-load)" || echo timeout)
+          if [ "$code" != 0 ] || ! demo up -d --wait --wait-timeout 120 sample-db-mssql; then
+            echo "The loader exited with $code."
+            demo logs sample-db-mssql-load
+            demo logs sample-db-mssql | tail -60
+            exit 1
+          fi
+          sql demo_reader demo-reader "if (select count(*) from dbo.film) <> 1000 throw 50000, 'dbo.film is incomplete.', 1;"
+          if sql demo_reader demo-reader "update dbo.film set title = title where film_id = 1;"; then
+            echo "demo_reader can write."; exit 1
+          fi
+          if sql sa "$MDBNAV_DEMO_MSSQL_SA_PASSWORD" "select 1;"; then
+            echo "sa still works."; exit 1
+          fi
+          demo down -v
       # An image that builds but can't start should fail here, not on a server.
       - name: Start the app and wait for /health
         run: |

@@ -17,11 +17,15 @@ namespace MDBNavigator.Providers.SqlServer
         // Only the databases this login can open (HAS_DBACCESS): opening any other one fails, and a tree node that can only
         // show an error is no use. Only online ones (state 0), for the same reason. model is the template for new databases,
         // left out as PostgreSQL's templates are; master, msdb and tempdb stay. Newest first, as for PostgreSQL.
+        // A contained database's own user (a user with a password, without a login) can open that database only, but
+        // HAS_DBACCESS says 1 for master and tempdb too: it may USE them, not connect to them, which is what the app does.
+        // authenticating_database_id tells the two apart: 1 (master) for a login. Everyone sees their own session.
         public async Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default)
             => await _connection.QueryAsync<DbDatabase>(SqlServerCommands.Command(@"
 SELECT CAST(database_id AS nvarchar(11)) AS InternalId, name AS Name
 FROM sys.databases
 WHERE state = 0 AND HAS_DBACCESS(name) = 1 AND name <> N'model'
+    AND (name = DB_NAME() OR (SELECT authenticating_database_id FROM sys.dm_exec_sessions WHERE session_id = @@SPID) = 1)
 ORDER BY database_id DESC;", ct: ct));
 
         public async Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default)

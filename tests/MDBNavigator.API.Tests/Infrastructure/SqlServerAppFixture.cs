@@ -27,6 +27,9 @@ namespace MDBNavigator.API.Tests.Infrastructure
         public const string LimitedPassword = "Schema-limited-1";
         public const string ClosedDatabase = "schema_closed";
         public const string OfflineDatabase = "schema_offline";
+        public const string ContainedDatabase = "schema_contained";
+        public const string ContainedUser = "schema_contained_user";
+        public const string ContainedPassword = "Schema-contained-1";
         public const string QuotedSchema = "Smoke \"Quoted]";
         public const string QuotedTable = "Mixed Case";
 
@@ -83,6 +86,15 @@ namespace MDBNavigator.API.Tests.Infrastructure
             GO
             ALTER DATABASE schema_offline SET OFFLINE;
             GO
+            EXEC sp_configure 'contained database authentication', 1;
+            RECONFIGURE;
+            GO
+            CREATE DATABASE schema_contained CONTAINMENT = PARTIAL;
+            GO
+            USE schema_contained;
+            GO
+            CREATE USER schema_contained_user WITH PASSWORD = N'Schema-contained-1';
+            GO
             """;
 
         private readonly MsSqlContainer _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest")
@@ -94,6 +106,8 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
         public AppFixture App { get; } = new();
         public LimitsAppFixture Limits { get; } = new();
+        // A third app, with the demo on and this SQL Server as its second sample.
+        public DemoSqlServerAppFixture Demo { get; private set; } = null!;
         public string Host { get; private set; } = "";
         public int Port { get; private set; }
 
@@ -102,6 +116,9 @@ namespace MDBNavigator.API.Tests.Infrastructure
             await Task.WhenAll(_container.StartAsync(), App.InitializeAsync(), Limits.InitializeAsync());
             Host = _container.Hostname;
             Port = _container.GetMappedPublicPort(MsSqlBuilder.MsSqlPort);
+            // Its settings name the SQL Server, so only now.
+            Demo = new DemoSqlServerAppFixture(Host, Port);
+            await Demo.InitializeAsync();
 
             var schema = await _container.ExecScriptAsync(SampleSchema);
             if (schema.ExitCode != 0)
@@ -118,6 +135,10 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
         public async Task DisposeAsync()
         {
+            if (Demo is not null)
+            {
+                await Demo.DisposeAsync();
+            }
             await Limits.DisposeAsync();
             await App.DisposeAsync();
             await _container.DisposeAsync();

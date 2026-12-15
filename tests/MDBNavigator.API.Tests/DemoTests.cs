@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace MDBNavigator.API.Tests
 {
@@ -28,6 +29,7 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(DemoAppFixture.ConnectionName, demo.GetProperty("connectionName").GetString());
             // The demo connection's password stays on the server.
             Assert.DoesNotContain(AppFixture.PgPassword, settings.GetRawText());
+            Assert.Equal(JsonValueKind.Null, demo.GetProperty("sqlServerConnectionName").ValueKind);
         }
 
         [Fact]
@@ -225,6 +227,15 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(DemoAppFixture.ConnectionName, connection.GetProperty("connectionName").GetString());
             var connectionId = connection.GetProperty("connectionId").GetString();
             await guest.Client.GetAsync($"/api/databaseSchema/databases/{connectionId}").ShouldBeAsync(HttpStatusCode.OK);
+        }
+
+        [Fact]
+        public async Task Without_a_sql_server_sample_there_is_nothing_to_connect_to()
+        {
+            using var guest = await _fixture.NewGuestAsync();
+
+            await guest.Client.PostAsync("/api/demo/connect?sqlServer=true", null).ShouldBeAsync(HttpStatusCode.NotFound);
+            await guest.Client.PostAsync($"/api/demo/reconnect/{Guid.NewGuid():N}?sqlServer=true", null).ShouldBeAsync(HttpStatusCode.NotFound);
         }
 
         [Fact]

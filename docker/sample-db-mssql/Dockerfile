@@ -31,5 +31,7 @@ RUN sed -i 's/^;$/;\nGO/' /usr/local/share/mdbnavigator/sample/20-sakila-data.sq
 # Ours, after Sakila, and the loader.
 COPY --chmod=644 90-measurements.sql 95-sample-login.sql /usr/local/share/mdbnavigator/sample/
 COPY --chmod=755 load-sample.sh /usr/local/share/mdbnavigator/load-sample.sh
+# Used only by compose.demo.yaml: the read-only login and the limits for strangers.
+COPY --chmod=644 demo/lock-down.sql /usr/local/share/mdbnavigator/demo-lock-down.sql
 
 USER mssql

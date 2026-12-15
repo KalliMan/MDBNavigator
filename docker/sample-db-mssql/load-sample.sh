@@ -24,13 +24,23 @@ state_query="set nocount on;
     if db_id(N'sakila') is null select 'none'
     else select case when exists (select 1 from sakila.sys.extended_properties where class = 0 and name = N'$marker')
                      then 'loaded' else 'partial' end"
+# The public demo (compose.demo.yaml sets DEMO_READER_PASSWORD): when the load is complete, sa is switched off and
+# demo_reader can log in (demo/lock-down.sql, its last batch). So demo_reader is asked first; while sa still works, the
+# load isn't finished, and whatever sakila is there is half-done.
+demo=${DEMO_READER_PASSWORD:+yes}
+ask() {
+    if [ -n "$demo" ] && SQLCMDPASSWORD=$DEMO_READER_PASSWORD sql -U demo_reader -d sakila -l 5 -h -1 -W -Q "$state_query" 2> /dev/null; then
+        return
+    fi
+    sql -l 5 -h -1 -W -Q "$state_query" 2> "$last_error" | sed "${demo:+s/loaded/partial/}"
+}
 # The last attempt's error is kept: a wrong sa password (the volume keeps the one of the first start) must say so.
 last_error=$(mktemp)
 # The wait is limited by time, not by a number of tries: with the server's container down, each try takes the whole
 # login timeout, so a count would run for many minutes (a sa password too weak for SQL Server's policy makes it exit
 # and restart in a loop). 300 seconds from the start of the script (SECONDS) leave room for the first start on a slow or
 # emulated machine. The limit is only for waiting for the server, never for the load below.
-until loaded=$(sql -l 5 -h -1 -W -Q "$state_query" 2> "$last_error"); do
+until loaded=$(ask); do
     if [ "$SECONDS" -ge 300 ]; then
         echo "SQL Server at $SQLCMDSERVER did not answer in time, or refused the login. Its last answer:" >&2
         cat "$last_error" >&2
@@ -63,6 +73,13 @@ sql -Q "alter database sakila set recovery simple; alter database sakila set del
 sql -d sakila -i "$scripts/20-sakila-data.sql" > /dev/null
 echo "Generating demo.measurements (a million rows)..."
 sql -d sakila -i "$scripts/90-measurements.sql"
+if [ -n "$demo" ]; then
+    # Not the login sample: its password is public and it may write.
+    sql -Q "alter database sakila set delayed_durability = disabled;"
+    sql -i /usr/local/share/mdbnavigator/demo-lock-down.sql
+    echo "The sample data is loaded and locked down: database sakila, read-only user demo_reader, sa switched off."
+    exit 0
+fi
 sql -i "$scripts/95-sample-login.sql"
 sql -Q "alter database sakila set delayed_durability = disabled;"
 sql -d sakila -Q "exec sys.sp_addextendedproperty @name = N'$marker',

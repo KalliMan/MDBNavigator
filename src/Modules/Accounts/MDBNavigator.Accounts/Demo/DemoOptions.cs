@@ -56,6 +56,11 @@ namespace MDBNavigator.Accounts.Demo
 
         public DemoConnectionOptions Connection { get; set; } = new();
 
+        // A second sample database, MS SQL Server, next to Connection. Optional: off while ServerName is empty.
+        public DemoConnectionOptions SqlServerConnection { get; set; } = new() { Name = "SQL Server sample database", Port = 1433 };
+
+        public bool HasSqlServer => !string.IsNullOrWhiteSpace(SqlServerConnection.ServerName);
+
         // Fails at startup rather than when the first visitor arrives.
         internal void Validate(EmailOptions email)
         {
@@ -92,10 +97,13 @@ namespace MDBNavigator.Accounts.Demo
             {
                 problems.Add("Demo:BlockHours must be between 1 and 168");
             }
-            if (string.IsNullOrWhiteSpace(Connection.ServerName) || Connection.Port < 1 || string.IsNullOrWhiteSpace(Connection.UserName)
-                || string.IsNullOrEmpty(Connection.Password) || string.IsNullOrWhiteSpace(Connection.DatabaseName))
+            if (!Connection.IsComplete)
             {
                 problems.Add("Demo:Connection needs ServerName, Port, UserName, Password and DatabaseName");
+            }
+            if (HasSqlServer && !SqlServerConnection.IsComplete)
+            {
+                problems.Add("Demo:SqlServerConnection needs Port, UserName, Password and DatabaseName (or no ServerName, to leave it out)");
             }
 
             if (problems.Count > 0)
@@ -169,9 +177,8 @@ namespace MDBNavigator.Accounts.Demo
             => name.Length is >= 1 and <= NameMaxLength && name.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_');
     }
 
-    // The sample database guests are connected to. The server connects them itself, so the password never reaches the
+    // A sample database guests are connected to. The server connects them itself, so the password never reaches the
     // browser and a guest can't point the connection elsewhere.
-    // PostgreSQL only.
     public class DemoConnectionOptions
     {
         // The connection's name in the UI.
@@ -179,8 +186,11 @@ namespace MDBNavigator.Accounts.Demo
         public string ServerName { get; set; } = string.Empty;
         public int Port { get; set; } = 5432;
         public string UserName { get; set; } = string.Empty;
-        // Environment variable Demo__Connection__Password.
+        // Environment variable Demo__Connection__Password or Demo__SqlServerConnection__Password.
         public string Password { get; set; } = string.Empty;
         public string DatabaseName { get; set; } = string.Empty;
+
+        internal bool IsComplete => !string.IsNullOrWhiteSpace(ServerName) && Port >= 1 && !string.IsNullOrWhiteSpace(UserName)
+            && !string.IsNullOrEmpty(Password) && !string.IsNullOrWhiteSpace(DatabaseName);
     }
 }

@@ -1,15 +1,20 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 import { toast } from "react-toastify";
-import { DatabaseServerConnectContextType } from "./DatabaseServerConnectReducer";
+import { DatabaseServerConnectContextType, DatabaseServerConnection } from "./DatabaseServerConnectReducer";
 import { ConnectionSettings } from "../../models/connect/connectionSettings";
 import { ConnectedResult } from "../../models/connect/connectedResult";
 import { ConnectionDisplay, DatabaseServerConnectActionTypes } from "./DatabaseServerConnectActionTypes";
+import { ServerType } from "../../types/serverTypeOptions";
 import agent, { isCaptchaRequired } from "../../services/apiAgent";
 import { getErrorMessage } from "../../utils/errorMessage";
 import { formFromConnected, toConnectionSettings } from "../../features/connect/savedConnectionForm";
 import { invalidateCompletionSchema } from "../../features/databaseCommand/completion/completionSchemaCache";
 
 export const DatabaseServerConnectContext = createContext<DatabaseServerConnectContextType | null>(null);
+
+// The server has forgotten which of the two samples it was.
+const reconnectDemo = ({ connectedResult }: DatabaseServerConnection) =>
+  agent.demoApi.reconnect(connectedResult!.connectionId, connectedResult!.serverType === ServerType.MSSQLServer);
 
 // Connections being reconnected silently right now. Reports for one connection come in bursts (the tree loads several
 // nodes at once, a query tab may report too), and the state only shows the first one after the next render. Kept here,
@@ -70,6 +75,17 @@ export default function useDatabaseServerConnectContext() {
     }
   }
 
+  // The demo's second sample, MS SQL Server, in the background: the guest already works with the first one, so there is
+  // no "Connecting…", and when it doesn't answer, the message the API layer shows is all.
+  async function connectDemoSqlServer(name: string): Promise<void> {
+    try {
+      const result = await agent.demoApi.connect(true);
+      context!.dispatch({ type: DatabaseServerConnectActionTypes.Connected, payload: result, display: { name, color: null }, demo: true });
+    } catch {
+      // Shown already.
+    }
+  }
+
   // Opens the reconnect dialog; the request happens in reconnect(). A demo connection has no password to type, so
   // it is reconnected at once instead (the tree's Reconnect and the expired-connection banner both come here).
   function promptReconnectWithSettings(connectionId: string) {
@@ -79,7 +95,7 @@ export default function useDatabaseServerConnectContext() {
         // The banner says "Reconnecting…" instead of offering the buttons again.
         context!.dispatch({ type: DatabaseServerConnectActionTypes.ConnectionExpired, payload: { connectionId, autoReconnecting: true } });
       }
-      void reconnectSilently(connectionId, connection.name, () => agent.demoApi.reconnect(connectionId), connection.expired);
+      void reconnectSilently(connectionId, connection.name, () => reconnectDemo(connection), connection.expired);
       return;
     }
     context!.dispatch({
@@ -169,7 +185,7 @@ export default function useDatabaseServerConnectContext() {
     // password the server uses it again (an empty password and the saved connection's id, as the dialog sends).
     const rememberedId = connected.savedConnectionId ?? null;
     const request = connection.demo
-      ? () => agent.demoApi.reconnect(connectionId)
+      ? () => reconnectDemo(connection)
       : rememberedId
         ? () => agent.databaseConnectionApi.reconnect(connectionId, toConnectionSettings(formFromConnected(connected), rememberedId))
         : null;
@@ -224,6 +240,7 @@ export default function useDatabaseServerConnectContext() {
     reconnectDatabaseServerId,
     connect,
     connectDemo,
+    connectDemoSqlServer,
     connectNewDatabase,
     cancelConnectDialog,
     disconnect,

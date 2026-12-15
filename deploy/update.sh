@@ -10,8 +10,22 @@ compose() {
     docker compose -f docker-compose.yml -f compose.demo.yaml "$@"
 }
 
-# Caddy is a ready-made image. The app and the sample database are built here on fresh base images (.NET, Node,
-# PostgreSQL 17), so their security fixes arrive without a code change.
+# MS SQL Server runs only with COMPOSE_PROFILES=mssql in .env. Compose leaves it running when that is taken out again.
+if compose config --services | grep -qx sample-db-mssql; then
+    sql_server=yes
+    # It holds 1 to 2 GB of memory and gives none back, and the UI's build may need up to 4 GB: too much for a 4 GB
+    # server. So it rests while the images are built, and starts again whatever happens: a failed build must leave
+    # the demo as it was.
+    compose stop sample-db-mssql
+    trap 'compose start sample-db-mssql' EXIT
+    trap 'exit 1' HUP INT TERM
+else
+    sql_server=
+    compose rm -fs sample-db-mssql sample-db-mssql-load
+fi
+
+# Caddy is a ready-made image. The app and the sample databases are built here on fresh base images (.NET, Node,
+# PostgreSQL 17, SQL Server 2022), so their security fixes arrive without a code change.
 compose pull --ignore-buildable
 compose build --pull
 # Recreates only the containers whose image or settings changed. Data stays in the volumes.
@@ -19,3 +33,11 @@ compose up -d --remove-orphans
 # Old images and build cache would fill the disk over the weeks.
 docker image prune -f
 docker builder prune -f
+
+# A new SQL Server image updates its system databases at its first start, and an empty volume is loaded first: minutes
+# on this server. If it never gets ready, guests get only PostgreSQL and nothing else would show it, so fail here: the
+# owner gets the email.
+if [ -n "$sql_server" ]; then
+    trap - EXIT
+    compose up -d --wait --wait-timeout 900 sample-db-mssql
+fi

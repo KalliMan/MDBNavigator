@@ -68,6 +68,16 @@ namespace MDBNavigator.API.Tests
             Assert.DoesNotContain("schema_closed", names);
         }
 
+        // A user of one database only, as the public demo's reader is: no other database can be opened.
+        [Fact]
+        public async Task Databases_lists_only_its_own_for_a_contained_user()
+        {
+            var response = await GetAsync(id => $"/api/databaseSchema/databases/{id}",
+                _fixture.ConnectBody(SqlServerAppFixture.ContainedUser, SqlServerAppFixture.ContainedPassword, SqlServerAppFixture.ContainedDatabase));
+
+            Assert.Equal([SqlServerAppFixture.ContainedDatabase], (await response.JsonAsync()).GetProperty("databases").Strings("name"));
+        }
+
         [Fact]
         public async Task Tables_come_sorted_by_schema_and_name()
         {
