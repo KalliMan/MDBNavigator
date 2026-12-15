@@ -243,6 +243,31 @@ namespace MDBNavigator.Providers.SqlServer.Tests
             Assert.Equal(expected, Assert.Single(SqlServerScriptSplitter.Split(sql)).HasNonReadingWord);
         }
 
+        // SQL Server ends a number before the keyword (each was run on 2022, in a transaction: these commit, the others don't).
+        [Theory]
+        [InlineData("select 1commit", true)]
+        [InlineData("select 1.commit", true)]
+        [InlineData("select .5commit", true)]
+        [InlineData("select 1e5commit", true)]
+        [InlineData("select 1ecommit", true)]
+        [InlineData("select 1.5E+commit", true)]
+        [InlineData("select $1commit", true)]
+        [InlineData("select $.commit", true)]
+        [InlineData("select $1,0commit", true)]
+        [InlineData("select \u20AC1commit", true)]
+        [InlineData("select \u00A3commit", true)]
+        [InlineData("select a from t where 1=1rollback", true)]
+        [InlineData("select 0x1g drop table t", true)]
+        [InlineData("select 0x1commit", false)]
+        [InlineData("select 0xdrop", false)]
+        [InlineData("select 1xcommit", false)]
+        [InlineData("select a\u20ACcommit from t", false)]
+        [InlineData("select t1.commit from t1", false)]
+        public void A_keyword_right_after_a_number_is_noticed(string sql, bool expected)
+        {
+            Assert.Equal(expected, Assert.Single(SqlServerScriptSplitter.Split(sql)).HasNonReadingWord);
+        }
+
         // SQL Server reads a no-break space or an ideographic space as a blank, so keywords on either side stay keywords.
         [Theory]
         [InlineData("\u00A0")]

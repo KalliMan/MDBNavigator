@@ -333,6 +333,58 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(["[0]"], Rows(check).Select(row => row.GetRawText()));
         }
 
+        // With these on, SQL Server answers a ROLLBACK with success and doesn't run it.
+        [Theory]
+        [InlineData("noexec")]
+        [InlineData("fmtonly")]
+        public async Task A_transaction_left_open_by_a_run_that_turned_running_off_is_rolled_back(string option)
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            var table = $"smoke_{option}_{Guid.NewGuid():N}";
+
+            await SqlServerAppFixture.RunAsync(session, connectionId, $"create table dbo.{table} (id int)", hub);
+            await SqlServerAppFixture.RunAsync(session, connectionId, $"begin transaction; insert into dbo.{table} values (1); set {option} on", hub);
+            var check = await SqlServerAppFixture.RunAsync(session, connectionId,
+                $"set lock_timeout 2000; select count(*) from smoke.dbo.{table}", hub, database: "master");
+            await SqlServerAppFixture.RunAsync(session, connectionId, $"drop table dbo.{table}", hub);
+
+            Assert.Equal("Completed", Status(check));
+            Assert.Equal(["[0]"], Rows(check).Select(row => row.GetRawText()));
+        }
+
+        // The pool gives the next run the same connection, and its reset keeps the isolation level.
+        [Theory]
+        [InlineData("select 1")]
+        [InlineData("select 1 / 0")]
+        [InlineData("waitfor delay '00:00:40'")]
+        public async Task The_isolation_level_of_a_run_does_not_reach_the_next_one(string rest)
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            var connectionId = await _fixture.ConnectAsync(session);
+            await using var hub = await session.ListenAsync();
+            await SqlServerAppFixture.EnsureListeningAsync(session, connectionId, hub);
+            var executionId = Guid.NewGuid().ToString();
+
+            await SqlServerAppFixture.PostExecuteAsync(session, connectionId,
+                $"set transaction isolation level serializable; {rest}", executionId).ShouldBeAsync(HttpStatusCode.Accepted);
+            if (rest.StartsWith("waitfor"))
+            {
+                await hub.WaitForStatementStartedAsync(executionId, Timeout);
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                await session.Client.PostAsync($"/api/databaseCommand/cancel/{executionId}", content: null).ShouldBeAsync(HttpStatusCode.NoContent);
+            }
+            await hub.WaitForFinishedAsync(executionId, CancelTimeout);
+            var level = await SqlServerAppFixture.RunAsync(session, connectionId,
+                "select transaction_isolation_level from sys.dm_exec_sessions where session_id = @@spid", hub);
+
+            // 2: READ COMMITTED.
+            Assert.Equal(["[2]"], Rows(level).Select(row => row.GetRawText()));
+        }
+
         // After Stop the batch's transaction is still open (checked): the run rolls it back all the same.
         [Fact]
         public async Task A_transaction_left_open_by_a_stopped_run_is_rolled_back()

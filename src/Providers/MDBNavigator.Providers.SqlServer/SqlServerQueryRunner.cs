@@ -23,8 +23,8 @@ namespace MDBNavigator.Providers.SqlServer
     //   (OnServerMessage).
     // - At the row limit a cancel ends the whole batch on the server, so SqlServerStatementRules allows it only for a batch
     //   that is one SELECT and nothing else.
-    // - A transaction the script leaves open is rolled back here: the pool would keep it, locks included, until the
-    //   connection is used again.
+    // - A transaction the script leaves open is rolled back here, and the isolation level set back: the pool would keep the
+    //   transaction, locks included, until the connection is used again, and the isolation level even then.
     // StreamPlan comes in 2.8i (DatabaseFeature.Plan): until then it refuses before anything reaches the server. It is
     // not an iterator, so QueryExecution's try block catches the exception where it calls it.
     internal sealed class SqlServerQueryRunner : IQueryRunner
@@ -42,7 +42,7 @@ namespace MDBNavigator.Providers.SqlServer
         // them (bigint, float, datetime); none is more than 17 bytes, except a sql_variant holding text.
         private const int FixedValueBytes = 8;
 
-        // A rollback at the end of a run that takes longer gives up, and the connection is taken out of the pool instead
+        // EndSession at the end of a run that takes longer gives up, and the connection is taken out of the pool instead
         // (RollBackOpenTransactionAsync).
         private const int RollbackTimeoutSeconds = 5;
 
@@ -114,6 +114,10 @@ namespace MDBNavigator.Providers.SqlServer
                     {
                         command.CommandTimeout = commandTimeoutSeconds.Value;
                     }
+                    // SqlClient's readers of a long value (TextReader, Stream, GetChars) don't look at the token while they
+                    // wait for the rest of it, which can stay in SQL Server's buffer until the next statement is done. So
+                    // Stop and the run limits cancel the command itself.
+                    await using var stop = ct.Register(() => Cancel(command));
 
                     var batchClock = Stopwatch.StartNew();
                     long batchRows = 0;
@@ -281,6 +285,12 @@ namespace MDBNavigator.Providers.SqlServer
             return await command.ExecuteScalarAsync(ct) is not int count || count > 0;
         }
 
+        // Puts the session back as the next run expects it. The pool resets most of a session, but only when it uses the
+        // connection again, and never the isolation level. NOEXEC and FMTONLY come first: with one of them on, SQL Server
+        // answers the rollback with success and doesn't run it.
+        private const string EndSession =
+            "SET FMTONLY OFF; SET NOEXEC OFF; IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
+
         // Runs in every outcome, Stop and the run limits included: a cancelled batch leaves its transaction open too.
         // CancellationToken.None, because the run's token may be cancelled by then. When the connection is no longer
         // open, the server has already ended the session and rolled back.
@@ -292,7 +302,7 @@ namespace MDBNavigator.Providers.SqlServer
             }
             try
             {
-                await using var command = new SqlCommand("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION", _connection)
+                await using var command = new SqlCommand(EndSession, _connection)
                 {
                     CommandTimeout = RollbackTimeoutSeconds
                 };
@@ -344,6 +354,18 @@ namespace MDBNavigator.Providers.SqlServer
                 return;
             }
             notice?.Invoke(message.Message);
+        }
+
+        private static void Cancel(SqlCommand command)
+        {
+            try
+            {
+                command.Cancel();
+            }
+            catch (Exception)
+            {
+                // The batch is over or the connection is gone; an exception here would come out of the token's Cancel.
+            }
         }
 
         private static async Task StopReaderAsync(SqlCommand command, SqlDataReader reader)

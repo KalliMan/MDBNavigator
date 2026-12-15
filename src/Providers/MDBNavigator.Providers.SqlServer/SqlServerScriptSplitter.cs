@@ -84,6 +84,7 @@ namespace MDBNavigator.Providers.SqlServer
             var leadingDone = false;       // the first significant token (other than ;) has been seen
             string? leadingWord = null;
             var parenDepth = 0;
+            var numberEnd = -1;            // where the last number ended
             string? previousTopLevelWord = null;
             string? previousWord = null;   // the previous keyword at any depth, for FETCH
             var topLevelSelects = 0;
@@ -237,19 +238,18 @@ namespace MDBNavigator.Providers.SqlServer
                     continue;
                 }
 
-                // Rule 5: a number; 1e5 and 0x1F are not words.
-                if (IsAsciiDigit(c))
+                // Rule 5: a number or an amount of money. It ends where SQL Server ends it, because a keyword may follow
+                // without a blank: "select 1commit" commits.
+                if (IsAsciiDigit(c) || IsMoneySign(c))
                 {
                     leadingDone = true;
-                    while (i < length && (IsAsciiLetter(script[i]) || IsAsciiDigit(script[i]) || script[i] == '_'))
-                    {
-                        i++;
-                    }
+                    i = SkipNumber(script, i);
+                    numberEnd = i;
                     continue;
                 }
 
                 // Rule 6: a word: a keyword, a name, a @variable or a #temporary table. A word right after a dot is the
-                // later part of a name (dbo.[update] written dbo.update), not a keyword.
+                // later part of a name (dbo.[update] written dbo.update), not a keyword, unless the dot ends a number (1.).
                 if (IsWordStart(c))
                 {
                     var start = i;
@@ -259,7 +259,7 @@ namespace MDBNavigator.Providers.SqlServer
                         i++;
                     }
                     var word = script.Substring(start, i - start).ToUpperInvariant();
-                    var isNamePart = start > 0 && script[start - 1] == '.';
+                    var isNamePart = start > 0 && script[start - 1] == '.' && start != numberEnd;
 
                     if (!leadingDone)
                     {
@@ -381,6 +381,58 @@ namespace MDBNavigator.Providers.SqlServer
         private static char Peek(string s, int index) => index < s.Length ? s[index] : '\0';
 
         private static bool IsAsciiDigit(char c) => c is >= '0' and <= '9';
+
+        // The index after the number that starts at index, read as SQL Server reads it (checked on 2022): 0x and hexadecimal
+        // digits; a money sign with or without a number; or digits, a fraction and an exponent, each as short as "1." or
+        // "1e". So "1ecommit" is 1e and COMMIT, and "0x1commit" is 0x1c and a name.
+        private static int SkipNumber(string s, int index)
+        {
+            var i = index;
+            if (s[i] == '0' && Peek(s, i + 1) is 'x' or 'X')
+            {
+                i += 2;
+                while (char.IsAsciiHexDigit(Peek(s, i)))
+                {
+                    i++;
+                }
+                return i;
+            }
+            var isMoney = IsMoneySign(s[i]);
+            if (isMoney)
+            {
+                i++;
+            }
+            while (IsAsciiDigit(Peek(s, i)))
+            {
+                i++;
+            }
+            if (Peek(s, i) == '.')
+            {
+                i++;
+                while (IsAsciiDigit(Peek(s, i)))
+                {
+                    i++;
+                }
+            }
+            if (!isMoney && Peek(s, i) is 'e' or 'E')
+            {
+                i++;
+                if (Peek(s, i) is '+' or '-')
+                {
+                    i++;
+                }
+                while (IsAsciiDigit(Peek(s, i)))
+                {
+                    i++;
+                }
+            }
+            return i;
+        }
+
+        // The signs SQL Server takes as the start of an amount of money (checked on 2022, every character of Unicode's
+        // basic plane). Inside a word they are part of it.
+        private static bool IsMoneySign(char c) => c is '$' or (>= '\u00A2' and <= '\u00A5') or '\u09F2' or '\u09F3' or '\u0E3F' or '\u17DB'
+            or (>= '\u20A0' and <= '\u20B1') or '\uFDFC' or '\uFE69' or '\uFF04' or '\uFFE0' or '\uFFE1' or '\uFFE5' or '\uFFE6';
 
         private static bool IsAsciiLetter(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z');
 

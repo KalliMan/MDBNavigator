@@ -97,6 +97,19 @@ namespace MDBNavigator.API.Tests
             Assert.True(run.Finished.GetProperty("elapsedMs").GetInt64() < 8000);
         }
 
+        // The end of the value stays in SQL Server's buffer while the batch waits, so the limit comes while it is being read.
+        [Theory]
+        [InlineData("replicate(cast('x' as varchar(max)), 9000)")]
+        [InlineData("cast(replicate(cast(N'<a/>' as nvarchar(max)), 9000) as xml)")]
+        [InlineData("cast(replicate(cast('x' as varchar(max)), 9000) as varbinary(max))")]
+        public async Task The_time_limit_also_stops_a_run_that_is_reading_a_long_value(string value)
+        {
+            var run = await RunAsync($"select {value} as v; waitfor delay '00:00:40'");
+
+            Assert.Equal("Stopped after 3 seconds, this server's time limit for one run.", run.Finished.GetProperty("error").GetString());
+            Assert.InRange(run.Finished.GetProperty("elapsedMs").GetInt64(), 0, 20_000);
+        }
+
         [Fact]
         public async Task A_script_stops_after_more_rows_than_the_run_limit()
         {

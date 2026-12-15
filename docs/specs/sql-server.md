@@ -145,7 +145,7 @@ Each section says what a SQL Server connection does and names its step. Where no
 **Running:**
 - Each batch is sent as one command, as it is.
 - Each batch commits on its own unless the script opens a transaction.
-- A transaction still open when the script ends is rolled back by the run itself (`IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION`) before it reports its end. The pool alone would keep the closed connection's transaction, and its locks, until the connection is used again.
+- A transaction still open when the script ends is rolled back by the run itself (`IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION`, after `NOEXEC` and `FMTONLY` are switched off, which would hide it) before it reports its end. The isolation level is set back to `READ COMMITTED`, because the pool never resets it. The pool alone would keep the closed connection's transaction, and its locks, until the connection is used again.
 
 **Result sets:**
 - A batch may return any number of result sets, and each one gets its own tab.
