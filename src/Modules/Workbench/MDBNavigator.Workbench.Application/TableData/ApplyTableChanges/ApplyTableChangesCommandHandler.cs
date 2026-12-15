@@ -33,7 +33,8 @@ namespace MDBNavigator.Workbench.Application.TableData.ApplyTableChanges
                     Applied = false,
                     RowsAffected = 0,
                     FailedChange = ex.ChangeIndex,
-                    Error = ex.InnerException is null ? ex.Message : _errorDescriber.Describe(ex.InnerException)
+                    Error = ex.InnerException is null ? ex.Message : _errorDescriber.Describe(ex.InnerException),
+                    MayBeSaved = ex.MayBeSaved
                 };
             }
         }

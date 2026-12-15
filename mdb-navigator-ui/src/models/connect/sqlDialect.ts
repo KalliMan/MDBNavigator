@@ -12,6 +12,9 @@ export interface SqlDialect {
   defaultSchema: string;
   // The query editor's Monaco language.
   editorLanguage: string;
+  // The Edit Data dialog gives a changed value its own kind of line breaks back (CR LF is usual on SQL Server). PostgreSQL
+  // has no value here: its values get LF, as they always did.
+  keepLineBreaks?: true;
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
   slowRollback?: true;
@@ -33,6 +36,7 @@ const MSSQLSERVER: SqlDialect = {
   // Monaco's own basic SQL language, whose keywords are T-SQL's (GO, PRINT, RAISERROR, ...): monaco-sql-languages has no
   // T-SQL mode. monacoSetup.ts imports it and adds our completion (completion/tsqlCompletionProvider.ts).
   editorLanguage: 'sql',
+  keepLineBreaks: true,
   slowRollback: true,
 };
 

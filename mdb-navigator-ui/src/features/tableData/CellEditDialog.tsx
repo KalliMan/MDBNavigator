@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
+import { lineBreakOf, withLineBreak } from './lineBreaks';
 
 interface Props {
   columnName: string;
@@ -10,6 +11,8 @@ interface Props {
   // The cell's current value; null is SQL NULL.
   value: string | null;
   nullable: boolean;
+  // See SqlDialect.keepLineBreaks.
+  keepLineBreaks: boolean;
   // Only called when the text was changed; leaving it alone closes the dialog without a change.
   onOk: (value: string) => void;
   onSetNull: () => void;
@@ -23,15 +26,16 @@ interface BodyProps extends Omit<Props, 'columnName' | 'dataTypeName'> {
   onCloseModal?: () => void;
 }
 
-function CellEditBody({ columnName, value, nullable, onOk, onSetNull, onClose }: BodyProps) {
+function CellEditBody({ columnName, value, nullable, keepLineBreaks, onOk, onSetNull, onClose }: BodyProps) {
   const [text, setText] = useState(value ?? '');
   // Whether the user typed anything: a NULL cell opened and closed again stays NULL, not an empty string.
   const [touched, setTouched] = useState(false);
   const fieldId = useId();
+  const { lineBreak, mixed } = lineBreakOf(value);
 
   function ok() {
     if (touched) {
-      onOk(text);
+      onOk(keepLineBreaks ? withLineBreak(text, lineBreak) : text);
     } else {
       onClose();
     }
@@ -50,6 +54,7 @@ function CellEditBody({ columnName, value, nullable, onOk, onSetNull, onClose }:
         <label htmlFor={fieldId} className="sr-only">Value of {columnName}</label>
         <textarea
           id={fieldId}
+          aria-describedby={`${fieldId}-note`}
           value={text}
           rows={12}
           spellCheck={false}
@@ -58,7 +63,11 @@ function CellEditBody({ columnName, value, nullable, onOk, onSetNull, onClose }:
           onKeyDown={handleKeyDown}
           className="block max-h-[60vh] min-h-24 w-full resize-y rounded-[3px] border border-line bg-canvas px-2 py-1.5 font-mono text-[13px] leading-5 text-fg outline-none placeholder:italic placeholder:text-fg-muted focus:border-accent focus:ring-2 focus:ring-accent/30"
         />
-        <span className="text-xs text-fg-muted">Line breaks are kept. Ctrl+Enter is OK.</span>
+        <span id={`${fieldId}-note`} className="text-xs text-fg-muted">
+          {keepLineBreaks && mixed
+            ? 'This value has more than one kind of line break: a change makes them all CR LF.'
+            : 'Line breaks are kept.'} Ctrl+Enter is OK.
+        </span>
       </div>
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <Button type={ButtonType.secondary} disabled={!nullable} title={nullable ? undefined : 'This column does not allow NULL.'}
@@ -75,10 +84,11 @@ function CellEditBody({ columnName, value, nullable, onOk, onSetNull, onClose }:
 }
 
 // A long or multi-line value is edited here, in a textarea; a text input would drop its line breaks.
-export default function CellEditDialog({ columnName, dataTypeName, value, nullable, onOk, onSetNull, onClose }: Props) {
+export default function CellEditDialog({ columnName, dataTypeName, value, nullable, keepLineBreaks, onOk, onSetNull, onClose }: Props) {
   return (
     <ModalWindow name="cellEdit" title={`${columnName} (${dataTypeName})`} onClose={onClose}>
-      <CellEditBody columnName={columnName} value={value} nullable={nullable} onOk={onOk} onSetNull={onSetNull} onClose={onClose} />
+      <CellEditBody columnName={columnName} value={value} nullable={nullable} keepLineBreaks={keepLineBreaks}
+        onOk={onOk} onSetNull={onSetNull} onClose={onClose} />
     </ModalWindow>
   );
 }

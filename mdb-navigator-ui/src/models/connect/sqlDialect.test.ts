@@ -9,7 +9,7 @@ describe('sqlDialect', () => {
 
   it("has SQL Server's values", () => {
     expect(sqlDialect(ServerType.MSSQLServer)).toEqual({
-      defaultPort: 1433, defaultSchema: 'dbo', editorLanguage: 'sql', slowRollback: true,
+      defaultPort: 1433, defaultSchema: 'dbo', editorLanguage: 'sql', keepLineBreaks: true, slowRollback: true,
     })
   })
 

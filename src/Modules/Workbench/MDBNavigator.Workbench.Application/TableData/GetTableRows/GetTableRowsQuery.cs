@@ -35,6 +35,7 @@ namespace MDBNavigator.Workbench.Application.TableData.GetTableRows
                     ReadOnly = c.ReadOnly?.ToString()
                 }).ToList(),
                 HasPrimaryKey = rows.HasPrimaryKey,
+                ReadOnlyReason = rows.ReadOnlyReason,
                 Rows = rows.Rows,
                 HasMore = rows.HasMore
             };

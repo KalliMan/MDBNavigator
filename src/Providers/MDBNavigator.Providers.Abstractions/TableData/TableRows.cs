@@ -13,7 +13,10 @@ namespace MDBNavigator.Providers.Abstractions.TableData
     public class TableRows
     {
         public required IReadOnlyList<EditableColumn> Columns { get; init; }
+        // Whether rows can be told apart by the primary key, and so be changed.
         public required bool HasPrimaryKey { get; init; }
+        // Why not, for the user, when the reason is another one than a missing primary key; null otherwise.
+        public string? ReadOnlyReason { get; init; }
         public required IReadOnlyList<TableRow> Rows { get; init; }
         // More rows match than were returned.
         public required bool HasMore { get; init; }

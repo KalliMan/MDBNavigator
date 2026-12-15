@@ -60,7 +60,7 @@ function ReviewBody({ connectionId, databaseName, schema, table, changes, onAppl
   return (
     <div className="flex w-[min(900px,calc(100vw-4rem))] flex-col">
       <p className="px-4 pt-3 text-xs text-fg-muted">
-        These statements run in one transaction. If one fails, or a row was changed by someone else since it was loaded, nothing is saved.
+        These statements run in one transaction. If one fails, or a row was changed by someone else since it was loaded, the changes are rolled back.
       </p>
       {error ? (
         <div className="p-4"><Notice tone="error">{error}</Notice></div>

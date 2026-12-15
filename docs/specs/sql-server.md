@@ -88,6 +88,7 @@ Decisions 1–8 and 8a are the owner's (2026-12-14; 8a was added after the 2.8b 
 13. **The UI knows the dialect from the connection's `serverType`.** It looks it up by `connectionId` (`findConnection(...).connectedResult.serverType`), because the tree, the workspace views and the editor target carry only the connection id. A query tab switched to another server (1.2d) follows its new server's dialect.
     - One small module, `sqlDialect.ts`, holds per server type the following. Each value joins it with the first caller that needs it; a server type gets its own values in the step that uses them, and until then PostgreSQL's (what the app did before it knew a second type).
       - default port (5432, 1433), default schema (`public`, `dbo`) and the editor language: in 2.8a, with PostgreSQL's values; SQL Server's port in 2.8b, editor language in 2.8d, schema in 2.8f;
+      - whether the edit dialog keeps a value's kind of line breaks: 2.8k, for SQL Server only;
       - name length limit (63, 128) and the system schemas a copy target leaves out: 2.8l, and for the import 2.8m;
       - the import type labels: 2.8m.
     - Everything else asks it, and nothing compares `serverType` by hand.
@@ -312,24 +313,27 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 
 - **Tables only:** a view is `404`.
 - **Text forms:**
-  - Values travel as text, in one text form per type that `CONVERT` produces and reads back exactly. Examples: style 121 for date and time types, 3 for `float`, 2 for `money`, 1 (`0x…`) for binary.
-  - These text forms are what the grid shows and what the concurrency check compares.
-  - The plan for 2.8k lists every type's form with a round-trip test.
+  - Values travel as text, in the form the query results show (corrected in 2.8k: this named `CONVERT`'s styles, which would show the same value in two forms in two tabs).
+  - A typed text is saved as exactly the value it says, or refused with the reason. SQL Server's own conversions round, cut, read dates by the session's language and replace characters the column's code page lacks, all without an error. (PostgreSQL rounds a `numeric` by its column's scale; that stays.)
+  - The concurrency check and the key compare exactly, not by the column's collation.
 - **The filter:**
-  - It runs inside a transaction that is always rolled back, with a 60-second timeout.
-  - PostgreSQL's filter runs in a read-only transaction. SQL Server has none, so anything a filter might change is undone instead.
-  - A filter that contains `GO` or a `;` outside strings and comments is refused, as for PostgreSQL.
+  - It runs inside a transaction that is always rolled back, with a 45-second timeout: less than the 60 seconds after which the browser gives up.
+  - PostgreSQL's filter runs in a read-only transaction. SQL Server has none, so what a filter might change in this server by way of a function is undone instead. `OPENQUERY`, `OPENROWSET` and `OPENDATASOURCE` are refused, because what they do elsewhere isn't.
+  - A filter that contains a `;` outside strings and comments, or whose parentheses, quotes or comments don't match, is refused: T-SQL needs no `;` between two statements. A `GO` line is a syntax error, because it is no separator here.
+- **Tables that are read-only as a whole:** without an enabled primary key (a unique index doesn't count, as for PostgreSQL), and those whose key column is masked for the login, encrypted, or of type `sql_variant` or a CLR type; also while one of the rows shown has a key that reads like another one (a character that can't be shown, or that the column's code page has twice).
 - **Read-only columns:**
   - `Identity` for identity columns: SQL Server never updates them, and inserts leave them out.
   - `Generated` for computed columns.
   - `Binary` for `binary`, `varbinary`, `image`, `rowversion`, `hierarchyid`, `geometry` and `geography`.
+  - `Hidden` for encrypted columns and those masked for the login; `Unsupported` for `sql_variant`, `json`, `vector` and every type not known here.
 - **Apply:**
   - One transaction, deletes, then updates, then inserts, as for PostgreSQL.
-  - Values are `nvarchar(max)` parameters assigned to the column, so SQL Server converts them. A value that is too long is an error, never cut silently: `ANSI_WARNINGS` is on, as SqlClient sets it.
-  - An update finds its row by the key and the changed cells' loaded text forms, null-safe.
+  - Values are `nvarchar` parameters; dates, `money` and `xml` are converted with an explicit style, so the session's language doesn't matter.
+  - An update finds its row by the key and the changed cells' loaded values, null-safe; a delete by the key.
   - A statement that touches anything but exactly one row means the row changed since it was loaded. The count is the statement's own, not including what triggers touched.
   - An insert without values is `INSERT … DEFAULT VALUES`.
-- **The review script** uses `BEGIN TRANSACTION;` … `COMMIT;` and `N'…'` literals.
+  - Each statement runs inside nested `BEGIN TRANSACTION`s, so a trigger's `COMMIT` saves nothing by itself; a marker row tells whether something was committed all the same. When something was, or when the server doesn't answer, the answer says that the changes may have been saved.
+- **The review script** has the same statements with `N'…'` literals for the parameters, in `BEGIN TRANSACTION` … `COMMIT TRANSACTION` with `TRY`/`CATCH`, and stops, like the apply, at a statement that doesn't touch exactly one row. It is without the nested `BEGIN TRANSACTION`s, and says in a comment when the table has triggers.
 
 ### Copy a table (2.8l)
 
@@ -417,6 +421,8 @@ All of these are additive for existing clients, except the meaning of `resultSet
 | `CutCellText` | Moved from the PostgreSQL provider to `Providers.Abstractions`; behaviour unchanged. | 2.8c |
 | `GET serverActivity/sessions` | The result gains `missingPermission`, and a session `sessionKey`. Both are `null` on PostgreSQL. `IActivityReader.GetSessions` returns `ServerSessions`. | 2.8j |
 | `POST serverActivity/terminate` | The body gains `sessionKey` (at most 50 characters): required for SQL Server, ignored for PostgreSQL. | 2.8j |
+| `POST tableData/rows` | The result gains `readOnlyReason` (`null` on PostgreSQL); `readOnly` can also be `Hidden` or `Unsupported`. | 2.8k |
+| `POST tableData/apply` | The result gains `mayBeSaved` (always `false` on PostgreSQL). | 2.8k |
 | `TableCopyLimits.NameMaxLength` | 63 → 128; providers check their own limit. | 2.8l |
 | `CsvImportLimits` | Names 63 → 128; providers check their own name and column limits. | 2.8m |
 | Assistant prompts | By server type. | 2.8a |

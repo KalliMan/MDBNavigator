@@ -2,16 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import agent from '../../services/apiAgent';
 import { getErrorMessage } from '../../utils/errorMessage';
+import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useWorkspaceViews from '../../contexts/workspaceViews/useWorkspaceViews';
-import type { ApplyResult, TableChange, TableData } from '../../models/tableData/tableData';
+import type { TableChange, TableData } from '../../models/tableData/tableData';
 import { MAX_ROWS } from '../../models/tableData/tableDataLimits';
 import type { CellPosition } from '../../ui/dataGrid/selection';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Notice from '../../ui/common/Notice';
 import DiscardChangesConfirm from '../../layout/DiscardChangesConfirm';
+import { dialectOf } from '../connect/connectionFeatures';
 import CellEditDialog from './CellEditDialog';
 import EditGrid from './EditGrid';
+import { failureText } from './failureText';
 import ReviewChangesDialog from './ReviewChangesDialog';
 import TableDataToolbar from './TableDataToolbar';
 import { tableDataViewKey } from './tableDataViewKey';
@@ -40,23 +43,14 @@ interface Failure {
   row: ChangeOrigin | null;
 }
 
-function failureText(result: ApplyResult, total: number): string {
-  const reason = (result.error ?? 'The change was refused.').trim();
-  const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
-  // The server's own text for a row changed since it was loaded already says nothing was saved.
-  const saved = /nothing was saved/i.test(reason) ? '' : ' Nothing was saved.';
-  // No index: the commit failed on a deferred constraint, which PostgreSQL checks for all the changes together.
-  if (result.failedChange === null) {
-    return `The changes failed when they were committed: ${sentence}${saved}`;
-  }
-  return `Change ${result.failedChange + 1} of ${total} failed: ${sentence}${saved}`;
-}
-
 // Edit Data (2.4): a table's rows (up to 1,000, optionally filtered) in a grid where cells can be changed, rows added
 // and deleted. Nothing is written until the changes are reviewed and applied (all in one transaction). The tab stays
 // mounted while open, so the pending changes survive a switch to another tab.
 export default function TableDataView({ connectionId, databaseName, schema, table }: Props) {
   const { setViewDirty } = useWorkspaceViews();
+  const { databaseServerConnections } = useDatabaseServerConnectContext();
+  // As it was when the tab opened: after a disconnect the server type is unknown, but the changes are still for it.
+  const [dialect] = useState(() => dialectOf(databaseServerConnections, connectionId));
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [data, setData] = useState<TableData | null>(null);
@@ -260,6 +254,7 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
         dataTypeName={column.dataTypeName}
         value={cellView(data, edits, origin, dialogCell.column).value}
         nullable={column.isNullable}
+        keepLineBreaks={dialect.keepLineBreaks ?? false}
         onOk={text => { commitText(dialogCell, text); closeDialog(); }}
         onSetNull={() => { commitText(dialogCell, null); closeDialog(); }}
         onClose={closeDialog}
@@ -320,7 +315,7 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
       />
       {data && !data.hasPrimaryKey && (
         <div className="flex-none p-3">
-          <Notice tone="info">This table has no primary key, so its rows can&apos;t be changed here.</Notice>
+          <Notice tone="info">{data.readOnlyReason ?? "This table has no primary key, so its rows can't be changed here."}</Notice>
         </div>
       )}
       {loadError && (
