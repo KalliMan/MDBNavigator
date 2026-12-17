@@ -3,7 +3,7 @@
 [![CI](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml/badge.svg)](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live%20demo-try%20it-2ea44f)](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)
 
-A database client that runs in the browser: connect to a database server, browse its databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
+An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL or MS SQL Server database server, browse its databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
 
 **Query results stream into the grid while the query is still running**: the first rows show at once, even for a million-row result, and the run can be cancelled at any time.
 
