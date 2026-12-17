@@ -65,7 +65,7 @@ export default function StartPage() {
 
       <main className="mx-auto grid w-full max-w-5xl gap-10 px-4 pb-12">
         <section className="grid justify-items-center gap-4 pt-6 text-center sm:pt-10">
-          <h1 className="text-3xl font-semibold sm:text-4xl">A database client in your browser</h1>
+          <h1 className="text-3xl font-semibold sm:text-4xl">A database navigator and SQL client in your browser</h1>
           <p className="max-w-2xl text-fg-muted">
             Connect to a server, browse its databases, and run SQL with results that stream in while the query runs.
             Nothing to install.
