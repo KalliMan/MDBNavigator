@@ -45,11 +45,14 @@
 	}
 }
 
-# Names separated by spaces, e.g. "mdbnavigator.com www.mdbnavigator.com". Temporary (302), not permanent: browsers
-# would remember a permanent one, and the root may serve something else one day.
+# Names separated by spaces, e.g. "mdbnavigator.com www.mdbnavigator.com". Permanent (301): with a temporary one,
+# Google kept the root as the canonical URL and left the demo's own address out of its index (Search Console,
+# 2026-12-17). Browsers keep a 301 for as long as its Cache-Control says, so a day: the root may serve something else
+# one day.
 {$MDBNAV_REDIRECT_DOMAINS} {
 	import no_server_headers
-	redir https://{$MDBNAV_DOMAIN}{uri} temporary
+	header Cache-Control "max-age=86400"
+	redir https://{$MDBNAV_DOMAIN}{uri} permanent
 }
 
 # HTTP to HTTPS for every name (see auto_https above). Caddy still answers Let's Encrypt's checks on port 80 before

@@ -220,8 +220,8 @@ From your own machine:
 |---|---|
 | `curl -sI https://demo.<domain>/` | `HTTP/2 200`, `strict-transport-security: max-age=31536000`, `content-security-policy`, no `server` or `via` line |
 | `curl -sI http://demo.<domain>/` | `308`, `location: https://demo.<domain>/` |
-| `curl -sI "https://<domain>/?code=x"` | `302`, `location: https://demo.<domain>/?code=x` |
-| `curl -sI https://www.<domain>/x` | `302`, `location: https://demo.<domain>/x` |
+| `curl -sI "https://<domain>/?code=x"` | `301`, `location: https://demo.<domain>/?code=x`, `cache-control: max-age=86400` |
+| `curl -sI https://www.<domain>/x` | `301`, `location: https://demo.<domain>/x`, `cache-control: max-age=86400` |
 | `curl -s https://demo.<domain>/health` | `Healthy` |
 | `curl -m 5 http://<server address>:8080/` | times out (the app's own port is not reachable from outside) |
 | `ssh root@<server address>` | `Permission denied (publickey)` |
