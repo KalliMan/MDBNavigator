@@ -3,6 +3,7 @@ import { NodeType } from "./NodeType";
 import { LuBraces, LuCircleAlert, LuColumns2, LuDatabase, LuEye, LuFolder, LuFolderOpen, LuList, LuServer, LuShieldCheck, LuSquareFunction, LuTable } from "react-icons/lu";
 import { findFirstParentOfType, findNodeOfType } from "../../ui/treeView/treeViewUtils";
 import { fullTypeName, shortTypeName } from "./columnTypeText";
+import { objectText } from "./objectText";
 
 export function createLoaderNode(parentNode: TreeViewNodeData): TreeViewNodeData {
   return {
@@ -104,11 +105,11 @@ function createTableFoldersNode(parentNode: TreeViewNodeData): TreeViewNodeData 
   return result;
 }
 
-export function createTableNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, createDefinitionLoaderNode: boolean): TreeViewNodeData {
+export function createTableNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, createDefinitionLoaderNode: boolean, showSchema: boolean): TreeViewNodeData {
   const result: TreeViewNodeData = {
     id: `${parentNode.id}::table::${databaseSchema}::${name}`,
     nodeName: name,
-    nodeText: `${databaseSchema}.${name}`,
+    nodeText: objectText(databaseSchema, name, showSchema),
     isExpanded: false,
     Icon: <LuTable size={14} />,
     nodes: [],
@@ -227,7 +228,8 @@ export function createTableConstraintNode(constraintName: string, constraintType
   );
 
   return {
-    id: `${parentNode.id}::constraint::${constraintName}`,
+    // The type is in the id because two constraints of a table can share a name (MySQL and MariaDB allow a unique and a foreign key named alike).
+    id: `${parentNode.id}::constraint::${constraintType}::${constraintName}`,
     nodeName: constraintName,
     nodeText: undefined,
     nodeTextElement,
@@ -274,11 +276,11 @@ function createStoredProceduresFoldersNode(parentNode: TreeViewNodeData): TreeVi
   return result;
 }
 
-export function createStoredProcedureNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData): TreeViewNodeData {
+export function createStoredProcedureNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, showSchema: boolean): TreeViewNodeData {
   return {
     id: `${parentNode.id}::procedure::${databaseSchema}::${name}`,
     nodeName: name,
-    nodeText: `${databaseSchema}.${name}`,
+    nodeText: objectText(databaseSchema, name, showSchema),
     isExpanded: true,
     Icon: <LuBraces size={14} />,
     nodes: [],
@@ -304,11 +306,11 @@ function createFunctionsFoldersNode(parentNode: TreeViewNodeData): TreeViewNodeD
   return result;
 }
 
-export function createFunctionNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData): TreeViewNodeData {
+export function createFunctionNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, showSchema: boolean): TreeViewNodeData {
   return {
     id: `${parentNode.id}::function::${databaseSchema}::${name}`,
     nodeName: name,
-    nodeText: `${databaseSchema}.${name}`,
+    nodeText: objectText(databaseSchema, name, showSchema),
     isExpanded: true,
     Icon: <LuSquareFunction size={14} />,
     nodes: [],
@@ -333,11 +335,11 @@ export function createViewsNode(parentNode: TreeViewNodeData): TreeViewNodeData 
   return result;
 }
 
-export function createViewNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData): TreeViewNodeData {
+export function createViewNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, showSchema: boolean): TreeViewNodeData {
   return {
     id: `${parentNode.id}::view::${databaseSchema}::${name}`,
     nodeName: name,
-    nodeText: `${databaseSchema}.${name}`,
+    nodeText: objectText(databaseSchema, name, showSchema),
     isExpanded: true,
     Icon: <LuEye size={14} />,
     nodes: [],

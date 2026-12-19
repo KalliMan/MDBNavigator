@@ -1,0 +1,123 @@
+using MDBNavigator.Providers.Abstractions;
+using MySqlConnector;
+using System.Net;
+using System.Security.Authentication;
+
+namespace MDBNavigator.Providers.MySql
+{
+    // Owns the connection. The parts share it. One client for both MySQL and MariaDB: the few differences ask MySqlServerInfo.
+    public sealed class MySqlClient : IDatabaseClient
+    {
+        // Sent to the server with every connection, so a DBA can tell this app's sessions from others.
+        private const string ApplicationName = "MDBNavigator";
+
+        internal const string SignInNeedsTls = "This account's sign-in method needs an encrypted connection, and the server doesn't offer one. "
+            + "Switch TLS on on the database server.";
+        internal const string SignInNotSupported = "This account's sign-in method isn't supported. "
+            + "Use an account that signs in with caching_sha2_password or mysql_native_password.";
+
+        private readonly MySqlConnection _connection;
+
+        private MySqlClient(MySqlConnection connection)
+        {
+            _connection = connection;
+            Schema = new MySqlSchemaReader(connection, MySqlServerInfo.Parse(connection.ServerVersion));
+            Scripts = new MySqlScriptGenerator();
+            Queries = new MySqlQueryRunner();
+            Activity = new MySqlActivityReader();
+            TableData = new MySqlTableEditor();
+            TableCopy = new MySqlTableCopier();
+            TableImport = new MySqlTableImporter();
+        }
+
+        public string DataSource => _connection.DataSource;
+        public ServerType ServerType => ServerType.MySQL;
+        public ISchemaReader Schema { get; }
+        public IScriptGenerator Scripts { get; }
+        public IQueryRunner Queries { get; }
+        public IActivityReader Activity { get; }
+        public ITableEditor TableData { get; }
+        public ITableCopier TableCopy { get; }
+        public ITableImporter TableImport { get; }
+
+        // The addresses come from IConnectionGuard; settings.ServerName is never handed to the driver (see IDatabaseProvider).
+        internal static string ConnectionString(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName)
+        {
+            var builder = new MySqlConnectionStringBuilder
+            {
+                // FailOver: in the given order, and on to the next only when the network connection itself failed, never after
+                // the server answered.
+                // The order is part of the pool's key (the connection string), so a host whose DNS answers rotate gets one pool per
+                // order. That is harmless: a few more pooled connections, never a wrong one.
+                Server = string.Join(',', addresses),
+                LoadBalance = MySqlLoadBalance.FailOver,
+                ConnectionProtocol = MySqlConnectionProtocol.Sockets,
+                UserID = settings.UserName,
+                Password = settings.Password,
+                // Never VerifyCA or VerifyFull: with those the driver also accepts a bad certificate from a MariaDB server that
+                // proves it knows the password's hash, and doesn't ask our own check (MySqlDataSources).
+                SslMode = settings.EffectiveEncryption.Mode == EncryptionMode.Prefer ? MySqlSslMode.Preferred : MySqlSslMode.Required,
+                // A server may answer a login with "go to this other server", which the guard never saw.
+                ServerRedirectionMode = MySqlServerRedirectionMode.Disabled,
+                // On, a hostile server could ask for any file this app can read.
+                AllowLoadLocalInfile = false,
+                // On, someone in between could get the password in plain text.
+                AllowPublicKeyRetrieval = false,
+                AllowUserVariables = true,
+                AllowZeroDateTime = true,
+                ConvertZeroDateTime = false,
+                TreatTinyAsBoolean = false,
+                GuidFormat = MySqlGuidFormat.None,
+                UseAffectedRows = false,
+                Pooling = true,
+                ConnectionReset = true,
+                ApplicationName = ApplicationName,
+                // On Windows a false server can ask for a Windows sign-in, and the driver would start one with the account this app
+                // runs as. A target name that can't exist (RFC 6761) normally makes Windows refuse before it answers the server.
+                ServerSPN = "MySQL/none.invalid",
+            };
+            if (settings.Port > 0) builder.Port = (uint)settings.Port;
+            // Without it no database is open, which MySQL allows.
+            if (!string.IsNullOrEmpty(databaseName)) builder.Database = databaseName;
+            return builder.ConnectionString;
+        }
+
+        internal static async Task<MySqlClient> OpenAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName, CancellationToken ct)
+        {
+            var connection = MySqlDataSources
+                .For(ConnectionString(settings, addresses, databaseName), settings.ServerName, settings.EffectiveEncryption.ChecksCertificate)
+                .CreateConnection();
+            try
+            {
+                await connection.OpenAsync(ct);
+                return new MySqlClient(connection);
+            }
+            catch (Exception ex)
+            {
+                await connection.DisposeAsync();
+                if (SignInProblem(ex) is { } problem)
+                {
+                    // No inner exception: ConnectionOpener would append its text.
+                    throw new NotSupportedException(problem);
+                }
+                throw;
+            }
+        }
+
+        // The driver's own advice is about its settings, which the user can't change.
+        internal static string? SignInProblem(Exception exception) => exception switch
+        {
+            MySqlException ex when NeedsTls(ex.ErrorCode, ex.Message) => SignInNeedsTls,
+            // AuthenticationException: a Windows sign-in, which ServerSPN makes fail. The driver wraps its TLS errors.
+            NotSupportedException or AuthenticationException => SignInNotSupported,
+            _ => null
+        };
+
+        // The driver has no error number of its own for this (1042 is also "unreachable"), so the text decides; a text it changes
+        // one day is shown as it is. Apart from SignInProblem, because a MySqlException can't be built outside the driver.
+        internal static bool NeedsTls(MySqlErrorCode code, string message)
+            => code == MySqlErrorCode.UnableToConnectToHost && message.StartsWith("Authentication method '", StringComparison.Ordinal);
+
+        public ValueTask DisposeAsync() => _connection.DisposeAsync();
+    }
+}

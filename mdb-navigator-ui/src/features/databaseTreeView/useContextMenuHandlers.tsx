@@ -6,6 +6,7 @@ import { getDatabaseParentNode, getNodeHierarchy, getServerNodeFromDatabaseNode,
 import { NodeType } from "./NodeType";
 import { treeMenuItems } from "./menuItems";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
+import { hasSchemas } from "../../models/connect/sqlDialect";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
@@ -178,7 +179,7 @@ export default function useContextMenuHandlers({
       const serverNode = getServerNodeFromDatabaseNode(targetNode);
 
       if (serverNode) {
-        queryForDatabase(serverNode?.id, targetNode.nodeName, targetNode?.metaData || "");
+        queryForDatabase(serverNode?.id, targetNode.nodeName, targetNode?.metaData || "", hasSchemas(dialectOf(databaseServerConnections, serverNode.id)));
       }
     }
   }
@@ -305,7 +306,8 @@ export default function useContextMenuHandlers({
       queryForDatabase(
         nodes.serverNode?.id,
         nodes.databaseNode.nodeName,
-        targetNode.metaData || ""
+        targetNode.metaData || "",
+        hasSchemas(dialectOf(databaseServerConnections, nodes.serverNode.id))
       );
     }
   }

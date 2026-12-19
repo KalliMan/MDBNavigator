@@ -5,7 +5,7 @@ namespace MDBNavigator.Providers.Abstractions
     {
         // An unknown name in a request: refused by the validators, as ServerType.None.
         None,
-        Prefer, Require, VerifyFull,   // PostgreSQL
+        Prefer, Require, VerifyFull,   // PostgreSQL, MySQL and MariaDB
         Mandatory, Strict              // MS SQL Server
     }
 

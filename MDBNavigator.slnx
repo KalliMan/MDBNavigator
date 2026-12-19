@@ -18,6 +18,7 @@
   <Folder Name="/src/Providers/">
     <Project Path="src/Providers/MDBNavigator.Providers.Abstractions/MDBNavigator.Providers.Abstractions.csproj" />
     <Project Path="src/Providers/MDBNavigator.Providers.PostgreSQL/MDBNavigator.Providers.PostgreSQL.csproj" />
+    <Project Path="src/Providers/MDBNavigator.Providers.MySql/MDBNavigator.Providers.MySql.csproj" />
     <Project Path="src/Providers/MDBNavigator.Providers.SqlServer/MDBNavigator.Providers.SqlServer.csproj" />
   </Folder>
   <Folder Name="/src/Modules/" />
@@ -39,6 +40,7 @@
     <Project Path="tests/MDBNavigator.API.Tests/MDBNavigator.API.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Architecture.Tests/MDBNavigator.Architecture.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Domain.Tests/MDBNavigator.Domain.Tests.csproj" />
+    <Project Path="tests/MDBNavigator.Providers.MySql.Tests/MDBNavigator.Providers.MySql.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.PostgreSQL.Tests/MDBNavigator.Providers.PostgreSQL.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.SqlServer.Tests/MDBNavigator.Providers.SqlServer.Tests.csproj" />
   </Folder>

@@ -21,6 +21,8 @@ export interface SqlDialect {
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
   slowRollback?: true;
+  // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
+  hasSchemas?: false;
   // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
   // the mode a new connection starts with (the same as the server's default: ConnectionEncryption.DefaultFor), the choices
   // and what each one does.
@@ -73,10 +75,37 @@ const MSSQLSERVER: SqlDialect = {
   },
 };
 
+// MySQL and MariaDB.
+const MYSQL: SqlDialect = {
+  defaultPort: 3306,
+  hasSchemas: false,
+  // Only the tree's scripts use it, which come in 2.10e.
+  defaultSchema: '',
+  // Until 2.10c brings the mysql language.
+  editorLanguage: 'pgsql',
+  // MySQL's own names (--ssl-mode). VERIFY_CA is left out, as PostgreSQL's verify-ca is.
+  encryption: {
+    label: 'SSL mode',
+    defaultMode: 'prefer',
+    options: [
+      { value: 'prefer', text: 'PREFERRED', hint: 'Encrypted if the server offers it. The certificate is not checked.' },
+      { value: 'require', text: 'REQUIRED', hint: 'Always encrypted. The certificate is not checked.' },
+      { value: 'verify-full', text: 'VERIFY_IDENTITY', hint: 'Always encrypted. The certificate and its host name are checked.' },
+    ],
+  },
+};
+
+// Whether a database has schemas inside it (PostgreSQL and SQL Server do). Hides the undefined of the optional field.
+export function hasSchemas(dialect: SqlDialect): boolean {
+  return dialect.hasSchemas !== false;
+}
+
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before
 // it knew more than one server type.
 export function sqlDialect(serverType: ServerType | null | undefined): SqlDialect {
   switch (serverType) {
+    case ServerType.MySQL:
+      return MYSQL;
     case ServerType.MSSQLServer:
       return MSSQLSERVER;
     case ServerType.PostgreSQL:

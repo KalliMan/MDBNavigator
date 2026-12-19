@@ -1,0 +1,130 @@
+using Dapper;
+using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.Abstractions.Schema;
+using MySqlConnector;
+
+namespace MDBNavigator.Providers.MySql
+{
+    // In MySQL a database and a schema are the same thing: "databaseSchema" of every object is the name of the database it is in,
+    // and the connection's open database (DATABASE()) is the one whose objects are listed. Names are case-sensitive on Linux
+    // servers, so they are passed on as they came from the list.
+    internal sealed class MySqlSchemaReader : ISchemaReader
+    {
+        private readonly MySqlConnection _connection;
+        private readonly MySqlServerInfo _server;
+
+        public MySqlSchemaReader(MySqlConnection connection, MySqlServerInfo server)
+        {
+            _connection = connection;
+            _server = server;
+        }
+
+        // The server lists only the databases the user has some right in. They have no creation date to sort by, so by name,
+        // with the server's own four last (as PostgreSQL's templates and SQL Server's system databases are).
+        public async Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default)
+            => await _connection.QueryAsync<DbDatabase>(MySqlCommands.Command(@"
+SELECT SCHEMA_NAME AS InternalId, SCHEMA_NAME AS Name
+FROM information_schema.SCHEMATA
+ORDER BY SCHEMA_NAME IN ('information_schema', 'performance_schema', 'mysql', 'sys'), SCHEMA_NAME;", ct: ct));
+
+        // 'SYSTEM VERSIONED': MariaDB's tables with history. Its SEQUENCE rows are left out.
+        public async Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default)
+            => await _connection.QueryAsync<DbTable>(MySqlCommands.Command(ObjectsQuery("'BASE TABLE', 'SYSTEM VERSIONED'"), ct: ct));
+
+        // 'SYSTEM VIEW': what information_schema consists of. Without it that database's node would be empty.
+        public async Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default)
+            => await _connection.QueryAsync<DbView>(MySqlCommands.Command(ObjectsQuery("'VIEW', 'SYSTEM VIEW'"), ct: ct));
+
+        // The types are constants, never input. TABLE_SCHEMA = DATABASE() is never true without an open database, so the
+        // lists are then empty, not an error.
+        private static string ObjectsQuery(string types) => $@"
+SELECT TABLE_SCHEMA AS DatabaseSchema, TABLE_NAME AS Name
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE IN ({types})
+ORDER BY TABLE_NAME;";
+
+        // A user sees the routines they have a right on (and none with only SELECT).
+        // The second schema condition is for MariaDB, which compares ROUTINE_SCHEMA ignoring case once the query has an ORDER BY:
+        // on a server that tells names apart by case (Linux), the routines of casetest and CaseTest would be mixed. It is
+        // skipped where lower_case_table_names is 1 or 2 (Windows, macOS): there the stored name and DATABASE() may differ in case,
+        // and an exact comparison would empty the list.
+        public Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default)
+            => RoutinesAsync("PROCEDURE", ProcedureType.Procedure, ct);
+
+        public Task<IEnumerable<DbProcedure>> GetFunctions(CancellationToken ct = default)
+            => RoutinesAsync("FUNCTION", ProcedureType.Function, ct);
+
+        private async Task<IEnumerable<DbProcedure>> RoutinesAsync(string routineType, ProcedureType procedureType, CancellationToken ct)
+            => await _connection.QueryAsync<DbProcedure>(MySqlCommands.Command(@"
+SELECT ROUTINE_SCHEMA AS DatabaseSchema, ROUTINE_NAME AS Name, @ProcedureType AS ProcedureType
+FROM information_schema.ROUTINES
+WHERE ROUTINE_SCHEMA = DATABASE()
+  AND (@@lower_case_table_names <> 0 OR ROUTINE_SCHEMA = DATABASE() COLLATE utf8mb3_bin)
+  AND ROUTINE_TYPE = @RoutineType
+ORDER BY ROUTINE_NAME;", new { ProcedureType = (int)procedureType, RoutineType = routineType }, ct));
+
+        // A name that isn't a table gives three empty lists, as for PostgreSQL.
+        public async Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default)
+        {
+            using var multi = await _connection.QueryMultipleAsync(MySqlCommands.Command(
+                ColumnsAndIndexesQuery + (_server.IsMariaDb ? MariaDbConstraintsQuery : MySqlConstraintsQuery),
+                new { Schema = schema, Table = table }, ct));
+            return new TableDefinition
+            {
+                Columns = await multi.ReadAsync<TableColumn>(),
+                Indexes = await multi.ReadAsync<TableIndex>(),
+                Constraints = await multi.ReadAsync<TableConstraint>()
+            };
+        }
+
+        // The full type as the server writes it ("int unsigned", "enum('A','b''c')"), so there is no MaxLength.
+        // One row per index column in STATISTICS, so grouped. A unique index is listed as type 3 (unique constraint):
+        // neither server tells a unique index from a unique constraint. The order must not use the alias IndexType:
+        // MariaDB refuses that (error 1247).
+        private const string ColumnsAndIndexesQuery = @"
+SELECT COLUMN_NAME AS ColumnName, COLUMN_TYPE AS DataType, IS_NULLABLE = 'YES' AS IsNullable
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = @Schema AND TABLE_NAME = @Table
+ORDER BY ORDINAL_POSITION;
+
+SELECT INDEX_NAME AS IndexName,
+       MAX(NON_UNIQUE) = 0 AS IsUnique,
+       CASE WHEN INDEX_NAME = 'PRIMARY' THEN 2 WHEN MAX(NON_UNIQUE) = 0 THEN 3 ELSE 0 END AS IndexType
+FROM information_schema.STATISTICS
+WHERE TABLE_SCHEMA = @Schema AND TABLE_NAME = @Table
+GROUP BY INDEX_NAME
+ORDER BY INDEX_NAME <> 'PRIMARY', MAX(NON_UNIQUE), INDEX_NAME;
+";
+
+        // MySQL. It can't use MariaDB's query: its CHECK_CONSTRAINTS doesn't name the table.
+        private const string MySqlConstraintsQuery = @"
+SELECT CONSTRAINT_NAME AS ConstraintName, CONSTRAINT_TYPE AS ConstraintType
+FROM information_schema.TABLE_CONSTRAINTS
+WHERE TABLE_SCHEMA = @Schema AND TABLE_NAME = @Table
+ORDER BY FIELD(CONSTRAINT_TYPE, 'PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY', 'CHECK'), CONSTRAINT_NAME;";
+
+        // MariaDB. Its TABLE_CONSTRAINTS is empty for a user who may only read, which would look like "this table has none";
+        // these two views aren't.
+        private const string MariaDbConstraintsQuery = @"
+SELECT ConstraintName, ConstraintType
+FROM (
+    SELECT DISTINCT CONSTRAINT_NAME AS ConstraintName,
+           CASE WHEN REFERENCED_TABLE_NAME IS NOT NULL THEN 'FOREIGN KEY'
+                WHEN CONSTRAINT_NAME = 'PRIMARY' THEN 'PRIMARY KEY'
+                ELSE 'UNIQUE' END AS ConstraintType
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA = @Schema AND TABLE_NAME = @Table
+    UNION ALL
+    SELECT CONSTRAINT_NAME, 'CHECK'
+    FROM information_schema.CHECK_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = @Schema AND TABLE_NAME = @Table
+) AS c
+ORDER BY FIELD(ConstraintType, 'PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY', 'CHECK'), ConstraintName;";
+
+        public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
+            => throw new FeatureNotAvailableException(ServerType.MySQL, DatabaseFeature.Diagram);
+
+        public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
+            => throw new FeatureNotAvailableException(ServerType.MySQL, DatabaseFeature.Autocomplete);
+    }
+}

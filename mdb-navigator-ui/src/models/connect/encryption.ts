@@ -1,6 +1,6 @@
 // How a connection is encrypted and whether the server's certificate is checked. Kept in sync with EncryptionMode.cs and
 // ConnectionEncryption.cs (the names, the rules and IsWeakerThan). The words are those of the users' own tools: pgAdmin's
-// SSL mode for PostgreSQL, SSMS's Encryption for SQL Server (what each option says: models/connect/sqlDialect.ts).
+// SSL mode for PostgreSQL, MySQL's own --ssl-mode names for MySQL and MariaDB, SSMS's Encryption for SQL Server (what each option says: models/connect/sqlDialect.ts).
 export type EncryptionMode = 'prefer' | 'require' | 'verify-full' | 'mandatory' | 'strict';
 
 export interface ConnectionEncryption {

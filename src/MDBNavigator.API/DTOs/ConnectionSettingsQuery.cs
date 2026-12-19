@@ -10,7 +10,7 @@ namespace MDBNavigator.API.DTOs
         public required string UserName { get; set; }
 
         // The database to open when a request names none: the connect test and the database list. Null: the server's
-        // default (PostgreSQL: the database named like the user), which hosted servers often don't let the user open.
+        // default (PostgreSQL: the database named like the user; MySQL: none), which hosted servers often don't let the user open.
         public string? DatabaseName { get; set; }
 
         public required string Password { get; set; }
@@ -19,7 +19,7 @@ namespace MDBNavigator.API.DTOs
         public Guid? SavedConnectionId { get; set; }
 
         // How the connection is encrypted (2.9), by the names of the server type's own tools: "prefer", "require",
-        // "verify-full" (PostgreSQL) or "mandatory", "strict" (MS SQL Server). All three optional: missing means the
+        // "verify-full" (PostgreSQL, MySQL and MariaDB) or "mandatory", "strict" (MS SQL Server). All three optional: missing means the
         // server type's default (EncryptionRequest). TrustServerCertificate counts only for "mandatory"; HostNameInCertificate
         // only when the certificate is checked.
         public string? Encryption { get; set; }

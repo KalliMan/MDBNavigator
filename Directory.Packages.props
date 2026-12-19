@@ -24,6 +24,7 @@
   <ItemGroup Label="Database providers">
     <PackageVersion Include="Dapper" Version="2.1.35" />                                              <!-- Apache-2.0 -->
     <PackageVersion Include="Npgsql" Version="10.0.3" />                                              <!-- PostgreSQL -->
+    <PackageVersion Include="MySqlConnector" Version="3.0.0" />                                       <!-- MIT; brings only Microsoft.Extensions.Logging.Abstractions and .DependencyInjection.Abstractions (MIT) -->
     <!-- MIT. Brings, all MIT: Microsoft.Data.SqlClient.Extensions.Abstractions and .Internal.Logging 8.0.0,
          Microsoft.SqlServer.Server 1.0.0, and at 10.0.15 Microsoft.Bcl.Cryptography, Microsoft.Extensions.Caching.Abstractions,
          .Caching.Memory, .DependencyInjection.Abstractions, .Logging.Abstractions, .Options, .Primitives,
@@ -48,6 +49,8 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />                             <!-- MIT -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />                           <!-- MIT -->
     <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />                                <!-- MIT; SQL Server's image itself is not open source: tests, CI and Compose only -->
+    <PackageVersion Include="Testcontainers.MySql" Version="4.16.0" />                                <!-- MIT; the server's image is GPL: tests, CI and sample databases only -->
+    <PackageVersion Include="Testcontainers.MariaDb" Version="4.16.0" />                              <!-- MIT; the image as above -->
     <PackageVersion Include="xunit" Version="2.9.3" />                                                <!-- Apache-2.0 -->
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />                            <!-- Apache-2.0 -->
   </ItemGroup>

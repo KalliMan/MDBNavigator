@@ -67,7 +67,7 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - **Query history.** Every run is remembered in the browser, never on the server: the last 200 per user, with where and when it ran and how it ended. The History button in the top bar searches them, shows one in full, copies it or opens it in a new tab.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
-- **Encrypted connections you can check.** Choose how a connection to the database server is encrypted and whether its certificate is checked, in the words of the tool you know: pgAdmin's SSL mode (`prefer`, `require`, `verify-full`) for PostgreSQL, and SQL Server Management Studio's Encryption (Mandatory, Strict) with "Trust server certificate" and "Host name in certificate" for MS SQL Server.
+- **Encrypted connections you can check.** Choose how a connection to the database server is encrypted and whether its certificate is checked, in the words of the tool you know: pgAdmin's SSL mode (`prefer`, `require`, `verify-full`) for PostgreSQL, MySQL's own SSL modes (`PREFERRED`, `REQUIRED`, `VERIFY_IDENTITY`) for MySQL and MariaDB, and SQL Server Management Studio's Encryption (Mandatory, Strict) with "Trust server certificate" and "Host name in certificate" for MS SQL Server.
 - Saved queries: save the editor's text under a name (Save in the query bar) and open it again in a new tab from "Saved queries" in the top bar, in any browser where you sign in. They are kept with the account, up to 200 per user.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
@@ -76,6 +76,8 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - **Keyboard and screen reader basics**: the connection tree, its menus, the workspace tabs and the dialogs work with the keyboard; landmarks, a skip link and ARIA names for screen readers. An axe-core scan of the main screens runs in CI.
 
 **Supported servers:** PostgreSQL, and MS SQL Server 2019 or later, for connecting, browsing the tree (databases, tables, views, procedures, functions, and a table's columns, indexes and constraints), scripts from the tree, autocomplete, the AI assistant, the ER diagram, the plan viewer, server activity, editing table data, copying tables, importing CSV files, and running scripts, with their errors, the error's place and the server's messages (see [how a script runs](docs/api.md#how-a-script-runs)). SQL Server has everything that PostgreSQL has here, except cancelling another session's query, which T-SQL can't do. SQL Server logins only (user name and password), by host and port. Azure SQL Database and Azure SQL Managed Instance should work but are not tested. Azure SQL Database's gateway needs to know the server name, and a login made by IP address (which is how this app connects, to the addresses the guard checked) is refused with error 40532 unless the user name is written as `user@servername`.
+
+**MySQL and MariaDB are being added** (step 2.10 of the [roadmap](docs/ROADMAP.md)). So far you can connect and browse the tree; running scripts and the rest follow. One entry in the connect dialog, MySQL / MariaDB, is for both. MySQL 8.4 and later and MariaDB 11.4 and later are supported. The tests run on MySQL 8.4 and MariaDB 11.8; other versions may work but are not tested. Sign-in is with a user name and password, by host and port; MariaDB accounts that use `ed25519`, `parsec` or `gssapi` don't work. MySQL has no schemas inside a database, so the tree shows `film`, not `sakila.film`.
 
 With open sign-up, the [connection guard](docs/security.md#connection-guardrails)'s default mode, `Public`, refuses MS SQL Server: SQL Server can send a connection on to another server (Azure SQL Database's `Redirect` connection policy, Always On read-only routing), past the guard's address check. To offer a SQL Server you trust on such an instance, use `AllowList` and list it. A listed server's redirects are followed, wherever they lead, so list only servers you trust; for Azure SQL Database, its `Proxy` connection policy keeps connections on the listed address. Without accounts, or with closed sign-up, the guard is `Off` by default, and SQL Server connects like PostgreSQL.
 
@@ -89,6 +91,7 @@ MDBNavigator.API ──► Accounts                  sign-in, providers, email, 
                  ├─► Workbench ──► Connections.Contracts
                  │                             schema tree, scripts, running queries, saved queries
                  ├─► Providers.PostgreSQL ──► Providers.Abstractions
+                 ├─► Providers.MySql      ──► Providers.Abstractions
                  └─► Providers.SqlServer  ──► Providers.Abstractions
 ```
 
@@ -106,7 +109,7 @@ Inside the Connections and Workbench modules:
 - **Dependencies point inward:** Infrastructure → Application → Domain. Application names no ASP.NET Core, EF Core or SignalR, and Domain uses no packages at all. A layer can only use what its project references, so a wrong dependency doesn't compile.
 - **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections.
 - **Accounts is one project**, the one module without layers: it is almost entirely ASP.NET Core Identity wiring (sign-in, external providers, email, the Data Protection keys), so its Domain and Application projects would be nearly empty. Nothing references it: the other modules know a user only as the id in the session key.
-- **A database provider** references only `Providers.Abstractions`. PostgreSQL and MS SQL Server are two projects side by side, each registered with one line in `Program.cs`; neither knows the other. A provider declares which features its connections have, and the UI offers only those.
+- **A database provider** references only `Providers.Abstractions`. PostgreSQL, MS SQL Server and MySQL (with MariaDB) are three projects side by side, each registered with one line in `Program.cs`; none knows the others. A provider declares which features its connections have, and the UI offers only those.
 - **A use case** is a command or a query with one handler (`ICommandHandler`, `IQueryHandler`). A controller action gets its handler injected; logging and validation are decorators around every handler. There is no mediator library.
 
 `tests/MDBNavigator.Architecture.Tests` checks every project's references and packages against these rules.
@@ -136,6 +139,12 @@ Inside the Connections and Workbench modules:
   ```
 
   Or the one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`, then connect to `127.0.0.1`, port 1433, as `sample` with the password `sample`. In development sign-up is open, and then the [connection guard](docs/security.md#connection-guardrails) refuses SQL Server. On your own machine, switch it off: `dotnet user-secrets set "ConnectionGuard:Mode" "Off" --project src/MDBNavigator.API`, and restart the API.
+
+- Optionally, a MySQL (8.4 or later) or MariaDB (11.4 or later) server. With Docker (the images are GPL-licensed, used here only as the database server you connect to):
+
+  ```sh
+  docker run --name mdbnavigator-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=secret -d mysql:8.4
+  ```
 
 ### 1. Start the API
 
@@ -315,7 +324,7 @@ The server opens database connections for its users, so an instance with open si
 
 - **Sign-in** with accounts; each user's connections and results are separate ([design](docs/specs/authentication.md)).
 - **Connection guardrails:** with open sign-up, the server's own network (localhost, private ranges, cloud metadata) can't be reached. MS SQL Server is then refused, because it can redirect a connection past that check; an allow list lets trusted SQL Servers in.
-- **Encryption to the database server** is chosen per connection, in the words of pgAdmin and SQL Server Management Studio. PostgreSQL's `verify-full`, and SQL Server's Strict or "Trust server certificate" unticked, check the server's certificate and its host name; the default encrypts without checking, as before. [Details](docs/security.md#encryption-to-the-database-server).
+- **Encryption to the database server** is chosen per connection, in the words of pgAdmin, MySQL and SQL Server Management Studio. PostgreSQL's `verify-full`, MySQL's `VERIFY_IDENTITY`, and SQL Server's Strict or "Trust server certificate" unticked, check the server's certificate and its host name; the default encrypts without checking, as before. [Details](docs/security.md#encryption-to-the-database-server).
 - **Rate limits** on connecting and running queries, per user, and an optional CAPTCHA on sign-up and after repeated failed connects.
 - **Run limits** for public instances: time and rows per run, and a size limit per row, so one query can't hold a worker or fill the server's memory. The [public demo setup](docs/security.md#public-demo) uses them with a read-only database user.
 - **Demo guests** come in by invitation and an emailed link, for 10-minute sessions in throwaway accounts, with limits per visitor, per address and in total.
@@ -329,9 +338,9 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 ## Development
 
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
-- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL and SQL Server providers, unit tests of the domain entities, API smoke tests against PostgreSQL and SQL Server in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
+- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server and MySQL providers, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL and MariaDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
-- TLS: `tools/tls-check` connects the image to PostgreSQL and SQL Server servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
+- TLS: `tools/tls-check` connects the image to PostgreSQL, SQL Server, MySQL and MariaDB servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
 - How this project is built with AI (Claude Code, one model planning and another building, and the checks every step passes): [docs/how-it-was-built.md](docs/how-it-was-built.md). The rules the AI works by are in [CLAUDE.md](CLAUDE.md), and the plans in [docs/plans](docs/plans).
@@ -343,6 +352,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Shared/MDBNavigator.SharedKernel` | Handler interfaces with their logging and validation decorators, the common errors, the session key. |
 | `src/Providers/MDBNavigator.Providers.Abstractions` | What a database provider must offer, and the types that cross between the app and a provider. No dependencies. |
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
+| `src/Providers/MDBNavigator.Providers.MySql` | MySQL and MariaDB provider (MySqlConnector + Dapper): connecting and the tree so far. |
 | `src/Providers/MDBNavigator.Providers.SqlServer` | MS SQL Server provider (Microsoft.Data.SqlClient + Dapper): connecting, the tree, autocomplete's names, the ER diagram, script generation, running scripts, their plans, their errors and messages, server activity, editing table data, copying tables and importing CSV files. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
 | `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Domain`, `Application`, `Infrastructure`). |

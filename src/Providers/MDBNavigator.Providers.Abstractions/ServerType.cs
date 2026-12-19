@@ -4,6 +4,7 @@ namespace MDBNavigator.Providers.Abstractions
     {
         None,
         PostgreSQL,
-        MSSQLServer
+        MSSQLServer,
+        MySQL
     }
 }

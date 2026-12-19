@@ -1,0 +1,37 @@
+using System.Globalization;
+
+namespace MDBNavigator.Providers.MySql
+{
+    // Which of the two servers this is, and its version, from the text it sends when a connection opens ("8.4.13",
+    // "11.8.10-MariaDB-ubu2404"). Everything that differs between MySQL and MariaDB asks here; nothing else compares
+    // versions (spec, decision 7).
+    internal sealed record MySqlServerInfo(bool IsMariaDb, Version Version)
+    {
+        // MariaDB 10 and older put this in front of their real version, so that old MySQL replicas accept them.
+        private const string ReplicationPrefix = "5.5.5-";
+
+        internal static MySqlServerInfo Parse(string text)
+        {
+            var isMariaDb = text.Contains("MariaDB", StringComparison.OrdinalIgnoreCase);
+            if (isMariaDb && text.StartsWith(ReplicationPrefix, StringComparison.Ordinal))
+            {
+                text = text[ReplicationPrefix.Length..];
+            }
+
+            // Up to three leading numbers; hosts add their own text after them ("8.0.39-0ubuntu0.22.04.1",
+            // "8.0.mysql_aurora.3.05.2"). What isn't there is 0.
+            var numbers = new int[3];
+            var parts = text.Split('.', 4);
+            for (var i = 0; i < Math.Min(3, parts.Length); i++)
+            {
+                var digits = parts[i].TakeWhile(char.IsAsciiDigit).Count();
+                if (!int.TryParse(parts[i].AsSpan(0, digits), NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i])
+                    || digits < parts[i].Length)
+                {
+                    break;
+                }
+            }
+            return new MySqlServerInfo(isMariaDb, new Version(numbers[0], numbers[1], numbers[2]));
+        }
+    }
+}

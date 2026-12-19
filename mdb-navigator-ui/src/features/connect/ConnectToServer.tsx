@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { ConnectionSettings } from '../../models/connect/connectionSettings';
-import { sqlDialect } from '../../models/connect/sqlDialect';
+import { hasSchemas, sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType, serverTypeOptions } from '../../types/serverTypeOptions';
 import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
@@ -313,7 +313,7 @@ export default function ConnectToServer({
           layout="side"
           label="Database"
           type="text"
-          placeholder="Optional: the user's default"
+          placeholder={hasSchemas(sqlDialect(form.serverType)) ? "Optional: the user's default" : 'Optional'}
           maxLength={128}
           value={form.databaseName}
           onChange={val => update({ databaseName: val })}

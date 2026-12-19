@@ -25,6 +25,7 @@ The server opens database connections itself, so on an instance where strangers 
 - A host name `Allow` entry matches what the user typed and allows whatever it resolves to. Ranges and addresses match the resolved address.
 - The host must be a host name or an IP address. Unix socket paths, host lists (`a,b`) and `host:port` are refused; the port has its own field.
 - **MS SQL Server is refused in `Public` mode**, before anything is sent, even when an `Allow` entry covers the host. SQL Server can answer a login with "go on to this other server" (TDS routing): Azure SQL Database's `Redirect` connection policy and Always On read-only routing work that way, and SqlClient follows it to a host and port it resolves itself, which the guard never sees. On an instance where anyone can sign up, a SQL Server anyone can set up could otherwise send the app's connection to `localhost`, a private address or a cloud metadata address. SqlClient has no setting that turns routing off, so the server type is refused instead. `AllowList` and `Off` allow SQL Server: an allow-listed server is one the administrator trusts, including where it redirects, so list only servers you control or trust (for Azure SQL Database, the `Proxy` connection policy keeps connections on the listed address). PostgreSQL has no such message and is checked as before. The public demo runs in `AllowList`.
+- **MySQL and MariaDB are allowed in `Public` mode.** They too can answer a login with another address, but their driver has a switch for following it, and it is off. This was checked with a MariaDB server that redirects.
 - An invalid `Allow` entry stops the app at startup, and the mode in effect is logged.
 - In Docker, `localhost` is the container itself: allow the database's service name or `host.docker.internal` instead.
 
@@ -79,23 +80,30 @@ Connection settings are held in server memory only, per browser tab and connecti
 
 ## Encryption to the database server
 
-Each connection says how it is encrypted and whether the server's certificate is checked, with the options people know from their own tools: pgAdmin's SSL mode for PostgreSQL, and SQL Server Management Studio's Encryption and Trust server certificate for MS SQL Server.
+Each connection says how it is encrypted and whether the server's certificate is checked, with the options people know from their own tools: pgAdmin's SSL mode for PostgreSQL, MySQL's own `--ssl-mode` for MySQL and MariaDB, and SQL Server Management Studio's Encryption and Trust server certificate for MS SQL Server.
 
 | Server type | Option | Encrypted | Certificate checked |
 |---|---|---|---|
 | PostgreSQL, "SSL mode" | `prefer` (default) | if the server offers it | no |
 | | `require` | always | no |
 | | `verify-full` | always | yes: trusted authority and host name |
+| MySQL / MariaDB, "SSL mode" | `PREFERRED` (`prefer`, default) | if the server offers it | no |
+| | `REQUIRED` (`require`) | always | no |
+| | `VERIFY_IDENTITY` (`verify-full`) | always | yes: trusted authority and host name |
 | MS SQL Server, "Encryption" | `mandatory` (default) | always | unless "Trust server certificate" is ticked (ticked by default) |
 | | `strict` (SQL Server 2022, Azure SQL) | always, TLS first | always; the tick box is disabled |
 
 - **The defaults are as before 2.9** and protect from someone listening on the way, but not from someone pretending to be the database server: nothing is compared with the certificate. They are what lets local and Docker servers with self-signed certificates connect without extra steps. Existing saved connections, the public demo and a client that sends none of the fields use them.
-- **For a database over the internet choose `verify-full`** (PostgreSQL), **or untick "Trust server certificate"** (SQL Server, or choose `strict`).
-- There are no unencrypted options (pgAdmin's `disable` and `allow`, SSMS's Optional). `prefer` still works with a PostgreSQL server that has no TLS. There is no `verify-ca`: it checks the authority but not the name, and with public authorities anyone can get a valid certificate for some name, so it looks safe without being safe.
+- **For a database over the internet choose `verify-full`** (PostgreSQL), **`VERIFY_IDENTITY`** (MySQL and MariaDB), **or untick "Trust server certificate"** (SQL Server, or choose `strict`).
+- There are no unencrypted options (pgAdmin's `disable` and `allow`, SSMS's Optional). `prefer` still works with a PostgreSQL server that has no TLS. `PREFERRED` also connects to a MySQL or MariaDB server without TLS, but most MySQL accounts can't sign in there (see below). There is no `verify-ca` (MySQL's `VERIFY_CA` either): it checks the authority but not the name, and with public authorities anyone can get a valid certificate for some name, so it looks safe without being safe.
+- **For MySQL and MariaDB the app checks the certificate itself.** The driver's own check isn't used, because it also accepts an untrusted certificate from a MariaDB server that proves it knows the password's hash. The server isn't told the host name, so a hosting service that picks the database by it won't work.
+- **`PREFERRED` and `REQUIRED` don't protect the password from a false server:** such a server can offer TLS with any certificate and ask for the password itself (`mysql_clear_password`), and the driver sends it. The password is encrypted then, but on its way to the false server. Only `VERIFY_IDENTITY` prevents this, because the certificate is checked before anything of the password is sent.
+- **A MySQL server without TLS** refuses most accounts from another machine, because MySQL's default sign-in method would not protect the password. The message says to switch TLS on. The driver makes an exception for a server on the same machine.
+- **If the app runs on Windows, a false MySQL server can ask for a Windows sign-in** (`auth_gssapi_client`). The driver would then sign in with the account the app runs as. The app gives it a target name that can't exist, which normally makes this fail before anything useful is sent, but Windows may still send an NTLM answer. With `VERIFY_IDENTITY` the certificate is checked first. The Docker image has no such account. On Windows, run the app under an account without rights on other machines, or block outgoing NTLM.
 - **The connection still goes only to the address the connection guard checked.** The host name the user typed is used for one thing: it is compared with the certificate (PostgreSQL's TLS server name, which is also sent to the server in every mode so hosts that pick the database by name work, and SQL Server's `HostNameInCertificate`), and for a name that differs from the host the user can give the certificate's name apart ("Certificate name"). A host typed as an IP address is checked against the certificate's IP entries; most certificates have none, so it fails with the name message, which is right.
 - **A refused certificate is never given up for an unchecked connection**, and no other address of the host is tried after it. The message says what was wrong (not for this name, expired, authority not trusted) and how to connect without the check.
 - **Private authorities** (a company's own, Amazon RDS, Supabase): the administrator puts the authority's certificate (`.crt` or `.pem`) into a folder on the server. In the image it is `/app/ca-certificates`, read through `SSL_CERT_DIR` next to the system's public authorities, so those stay trusted. Mount a folder there (`-v ./my-ca:/app/ca-certificates:ro`) and restart the app: the folder is read at startup. It is not per connection, because SqlClient has no such option, and it applies to all of the app's outgoing TLS (email, sign-in providers, the assistant). On Windows the Windows certificate store is used instead.
-- **Don't count on revocation.** For PostgreSQL it is not checked (no CRL or OCSP lookup), so a certificate that was withdrawn but hasn't expired is still accepted. For SQL Server it is up to SqlClient, which does look it up on Windows and has no setting for it.
+- **Don't count on revocation.** For PostgreSQL, MySQL and MariaDB it is not checked (no CRL or OCSP lookup), so a certificate that was withdrawn but hasn't expired is still accepted. For SQL Server it is up to SqlClient, which does look it up on Windows and has no setting for it.
 - **A weaker choice forgets the remembered password** (see [Remembered passwords](#remembered-passwords)).
 
 ## Explain Analyze
