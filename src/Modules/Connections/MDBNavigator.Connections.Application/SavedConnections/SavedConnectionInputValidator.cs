@@ -36,6 +36,15 @@ namespace MDBNavigator.Connections.Application.SavedConnections
                 .When(x => !string.IsNullOrEmpty(x.Color))
                 .WithMessage("Color must be a hex color like #16a34a.");
 
+            // None (an unknown name) fits no server type. A missing server type has its own message above.
+            RuleFor(x => x.Encryption).Custom((encryption, context) =>
+            {
+                if (encryption?.ProblemFor(context.InstanceToValidate.ServerType) is { } problem)
+                {
+                    context.AddFailure(nameof(SavedConnectionInput.Encryption), problem);
+                }
+            });
+
             // Not trimmed: passwords are used exactly as typed.
             RuleFor(x => x.Password).Must(p => p!.Length <= SavedConnectionLimits.PasswordMaxLength)
                 .When(x => !string.IsNullOrEmpty(x.Password))

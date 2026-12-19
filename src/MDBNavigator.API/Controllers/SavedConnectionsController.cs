@@ -57,9 +57,12 @@ namespace MDBNavigator.API.Controllers
         }
 
         // An unknown server type name becomes ServerType.None, which the validator rejects (as in DatabaseConnectionController).
-        private static SavedConnectionInput MapToInput(SavedConnectionRequest r) => new(
-            r.Name,
-            ServerTypes.TryParse(r.ServerType, out var serverType) ? serverType : ServerType.None,
-            r.ServerName, r.Port, r.DatabaseName, r.UserName, r.Color, r.RememberPassword, r.Password);
+        private static SavedConnectionInput MapToInput(SavedConnectionRequest r)
+        {
+            var serverType = ServerTypes.TryParse(r.ServerType, out var parsed) ? parsed : ServerType.None;
+            return new(
+                r.Name, serverType, r.ServerName, r.Port, r.DatabaseName, r.UserName, r.Color, r.RememberPassword, r.Password,
+                EncryptionRequest.ToEncryption(serverType, r.Encryption, r.TrustServerCertificate, r.HostNameInCertificate));
+        }
     }
 }

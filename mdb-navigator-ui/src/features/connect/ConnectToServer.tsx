@@ -20,6 +20,7 @@ import agent from '../../services/apiAgent';
 import { autoConnectionColor } from '../../utils/connectionColor';
 import Captcha from '../captcha/Captcha';
 import ConnectionColorPicker from './ConnectionColorPicker';
+import EncryptionFields from './EncryptionFields';
 import SavedConnectionList from './SavedConnectionList';
 import useSavedConnections from './useSavedConnections';
 import { getLastUsedConnectionId, setLastUsedConnectionId } from './lastUsedConnection';
@@ -155,6 +156,10 @@ export default function ConnectToServer({
     if ('serverName' in changes || 'port' in changes) {
       edited.add('name');
     }
+    // Another choice may hide the certificate name, with its message.
+    if ('encryption' in changes || 'trustServerCertificate' in changes) {
+      edited.add('hostNameInCertificate');
+    }
     setErrors(Object.fromEntries(Object.entries(errors).filter(([key]) => !edited.has(key))));
   }
 
@@ -246,7 +251,9 @@ export default function ConnectToServer({
   const formPane = (
     // A fixed width: a long error message wraps instead of widening the dialog.
     <div className="flex w-[26rem] flex-col gap-4 p-4">
-      <div className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-3">
+      {/* The label column is at least as wide as its longest label, "Certificate name", which only shows for some encryption
+          choices: the fields would jump to the right when it appears. */}
+      <div className="grid grid-cols-[minmax(6.5rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-3">
         {allowSaved && (
           <TextField
             layout="side"
@@ -335,6 +342,7 @@ export default function ConnectToServer({
           value={form.password}
           onChange={val => update({ password: val })}
         />
+        <EncryptionFields form={form} error={errors.hostNameInCertificate} disabled={isConnecting} onChange={update} />
 
         {allowSaved && (
           <>

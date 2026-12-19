@@ -15,13 +15,15 @@ interface Props {
   // An accessible name for a select that has no visible <label for>.
   label?: string;
   disabled?: boolean;
+  // The id of the paragraph that explains the choice (a hint under it).
+  describedBy?: string;
 }
 
-export default function Select({ id, value, values, onChange, size = 'md', label, disabled }: Props) {
+export default function Select({ id, value, values, onChange, size = 'md', label, disabled, describedBy }: Props) {
   return (
     // A native select (keyboard, phones and screen readers know it) with our own chevron in place of the browser's.
     <div className="relative">
-      <select id={id} value={value} onChange={e => onChange(e.target.value)} aria-label={label} disabled={disabled}
+      <select id={id} value={value} onChange={e => onChange(e.target.value)} aria-label={label} aria-describedby={describedBy} disabled={disabled}
         className={`${fieldClass(size, false)} appearance-none pr-7`}>
         {values.map(v => <option value={v.value} key={v.value}>{v.text}</option>)}
       </select>

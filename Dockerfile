@@ -30,6 +30,10 @@ COPY --from=build /app/publish/ ./
 # so a new volume mounted here is writable.
 RUN mkdir /app/data && chown $APP_UID /app/data
 VOLUME /app/data
+# Certificates of private authorities (a company's own, Amazon RDS) that database servers' certificates come from: mount
+# a folder with .crt or .pem files here. Trusted next to the system's public authorities, for all of the app's outgoing TLS.
+RUN mkdir /app/ca-certificates
+ENV SSL_CERT_DIR=/etc/ssl/certs:/app/ca-certificates
 # Not root. Plain HTTP on 8080: TLS belongs to the proxy in front.
 USER $APP_UID
 ENV ASPNETCORE_HTTP_PORTS=8080

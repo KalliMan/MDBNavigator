@@ -40,14 +40,19 @@ namespace MDBNavigator.API.Controllers
 
         // The UI sends the server type by name ("PostgreSQL", "MS SQL Server"); an unknown name becomes
         // ServerType.None, which the connect validator rejects.
-        private static ConnectionSettings MapToSettings(ConnectionSettingsQuery q) => new()
+        private static ConnectionSettings MapToSettings(ConnectionSettingsQuery q)
         {
-            ServerType = ServerTypes.TryParse(q.ServerType, out var serverType) ? serverType : ServerType.None,
-            ServerName = q.ServerName,
-            Port = q.Port,
-            UserName = q.UserName,
-            DatabaseName = string.IsNullOrWhiteSpace(q.DatabaseName) ? null : q.DatabaseName.Trim(),
-            Password = q.Password
-        };
+            var serverType = ServerTypes.TryParse(q.ServerType, out var parsed) ? parsed : ServerType.None;
+            return new()
+            {
+                ServerType = serverType,
+                ServerName = q.ServerName,
+                Port = q.Port,
+                UserName = q.UserName,
+                DatabaseName = string.IsNullOrWhiteSpace(q.DatabaseName) ? null : q.DatabaseName.Trim(),
+                Password = q.Password,
+                Encryption = EncryptionRequest.ToEncryption(serverType, q.Encryption, q.TrustServerCertificate, q.HostNameInCertificate)
+            };
+        }
     }
 }

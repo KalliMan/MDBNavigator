@@ -1,5 +1,6 @@
 import { ServerType } from '../../types/serverTypeOptions';
 import type { ImportColumnTypeOption } from '../csvImport/csvImport';
+import type { EncryptionMode } from './encryption';
 
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
@@ -20,6 +21,10 @@ export interface SqlDialect {
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
   slowRollback?: true;
+  // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
+  // the mode a new connection starts with (the same as the server's default: ConnectionEncryption.DefaultFor), the choices
+  // and what each one does.
+  encryption: { label: string; defaultMode: EncryptionMode; options: { value: EncryptionMode; text: string; hint: string }[] };
 }
 
 const POSTGRESQL: SqlDialect = {
@@ -28,6 +33,16 @@ const POSTGRESQL: SqlDialect = {
   // LanguageIdEnum.PG of monaco-sql-languages. A literal, so this module (and its tests, which run without a DOM)
   // doesn't load the editor.
   editorLanguage: 'pgsql',
+  // pgAdmin's "SSL mode", without disable, allow and verify-ca (docs/plans/2.9-tls-certificates.md, decisions 2 and 3).
+  encryption: {
+    label: 'SSL mode',
+    defaultMode: 'prefer',
+    options: [
+      { value: 'prefer', text: 'prefer', hint: 'Encrypted if the server offers it. The certificate is not checked.' },
+      { value: 'require', text: 'require', hint: 'Always encrypted. The certificate is not checked.' },
+      { value: 'verify-full', text: 'verify-full', hint: 'Always encrypted. The certificate and its host name are checked.' },
+    ],
+  },
 };
 
 // All its own values, nothing taken over from PostgreSQL: a value a later step adds to SqlDialect must be given here too,
@@ -46,6 +61,16 @@ const MSSQLSERVER: SqlDialect = {
     { value: 'Timestamp', text: 'datetime2' }, { value: 'TimestampTz', text: 'datetimeoffset' }, { value: 'Uuid', text: 'uniqueidentifier' },
   ],
   slowRollback: true,
+  // SSMS's "Encryption" (Optional left out). Whether the certificate is checked is the box "Trust server certificate" for
+  // Mandatory; Strict always checks.
+  encryption: {
+    label: 'Encryption',
+    defaultMode: 'mandatory',
+    options: [
+      { value: 'mandatory', text: 'Mandatory', hint: 'Always encrypted.' },
+      { value: 'strict', text: 'Strict', hint: 'For SQL Server 2022 and Azure SQL. The certificate is always checked.' },
+    ],
+  },
 };
 
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before

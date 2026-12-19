@@ -67,6 +67,7 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - **Query history.** Every run is remembered in the browser, never on the server: the last 200 per user, with where and when it ran and how it ended. The History button in the top bar searches them, shows one in full, copies it or opens it in a new tab.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
+- **Encrypted connections you can check.** Choose how a connection to the database server is encrypted and whether its certificate is checked, in the words of the tool you know: pgAdmin's SSL mode (`prefer`, `require`, `verify-full`) for PostgreSQL, and SQL Server Management Studio's Encryption (Mandatory, Strict) with "Trust server certificate" and "Host name in certificate" for MS SQL Server.
 - Saved queries: save the editor's text under a name (Save in the query bar) and open it again in a new tab from "Saved queries" in the top bar, in any browser where you sign in. They are kept with the account, up to 200 per user.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
@@ -237,7 +238,7 @@ The first start loads the sample data, about a minute more; `docker compose ps` 
 - **Only SQL Server,** for the app run from an IDE: `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`.
 - **Stopping and starting over:** commands without the profile leave SQL Server alone, so use `docker compose --profile mssql down` (and `-v` to delete the sample data with everything else).
 - If it doesn't turn healthy, `docker compose logs sample-db-mssql-load` says why (after about five minutes of trying). `Login failed for user 'sa'` there means that `MDBNAV_MSSQL_SA_PASSWORD` differs from the one the sample's volume was created with. If it reports only a timeout, `docker compose logs sample-db-mssql` has the reason, for example an `MDBNAV_MSSQL_SA_PASSWORD` too weak for SQL Server's password policy.
-- The connection is encrypted, without checking the certificate (the container's own), like every SQL Server connection in MDBNavigator. Compose's app has sign-up closed, so its [connection guard](docs/security.md#connection-guardrails) lets SQL Server in.
+- The connection is encrypted, but the certificate (the container's own, made by SQL Server) is not checked: that is the default of every connection in MDBNavigator. Unticking "Trust server certificate" would refuse this server. Compose's app has sign-up closed, so its [connection guard](docs/security.md#connection-guardrails) lets SQL Server in.
 
 This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (the SQL Server login `sample`'s password is not set from `.env`: change it with `ALTER LOGIN`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
 
@@ -306,6 +307,7 @@ Environment variables read by the host:
 | `ASPNETCORE_ENVIRONMENT` | `Development` adds exception messages and stack traces to error responses. Any other value returns a generic message for unexpected errors. |
 | `ASPNETCORE_URLS` | Addresses to listen on, for example `http://0.0.0.0:8080`. The launch profiles set these for local runs. |
 | `ASPNETCORE_HTTPS_PORT` | When set, HTTP requests are redirected to HTTPS on this port, except in Development, where the UI's dev proxy uses the HTTP port. Leave it unset behind a TLS-terminating proxy. |
+| `SSL_CERT_DIR` | Folders, separated by `:`, with the certificate authorities .NET trusts for all of the app's outgoing TLS. In the image it is `/etc/ssl/certs:/app/ca-certificates`: the system's public authorities, and a folder for your own. To check the certificate of a database server whose authority is private (a company's own, Amazon RDS, Supabase), put the authority's `.crt` or `.pem` file in that folder (`docker run … -v ./my-ca:/app/ca-certificates:ro …`) and restart: it is read at startup. On Windows the Windows certificate store is used. See [security](docs/security.md#encryption-to-the-database-server). |
 
 ## Security
 
@@ -313,6 +315,7 @@ The server opens database connections for its users, so an instance with open si
 
 - **Sign-in** with accounts; each user's connections and results are separate ([design](docs/specs/authentication.md)).
 - **Connection guardrails:** with open sign-up, the server's own network (localhost, private ranges, cloud metadata) can't be reached. MS SQL Server is then refused, because it can redirect a connection past that check; an allow list lets trusted SQL Servers in.
+- **Encryption to the database server** is chosen per connection, in the words of pgAdmin and SQL Server Management Studio. PostgreSQL's `verify-full`, and SQL Server's Strict or "Trust server certificate" unticked, check the server's certificate and its host name; the default encrypts without checking, as before. [Details](docs/security.md#encryption-to-the-database-server).
 - **Rate limits** on connecting and running queries, per user, and an optional CAPTCHA on sign-up and after repeated failed connects.
 - **Run limits** for public instances: time and rows per run, and a size limit per row, so one query can't hold a worker or fill the server's memory. The [public demo setup](docs/security.md#public-demo) uses them with a read-only database user.
 - **Demo guests** come in by invitation and an emailed link, for 10-minute sessions in throwaway accounts, with limits per visitor, per address and in total.
@@ -328,6 +331,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
 - Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL and SQL Server providers, unit tests of the domain entities, API smoke tests against PostgreSQL and SQL Server in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
+- TLS: `tools/tls-check` connects the image to PostgreSQL and SQL Server servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
 - How this project is built with AI (Claude Code, one model planning and another building, and the checks every step passes): [docs/how-it-was-built.md](docs/how-it-was-built.md). The rules the AI works by are in [CLAUDE.md](CLAUDE.md), and the plans in [docs/plans](docs/plans).
@@ -350,6 +354,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql` | The app as one image, and a local try-out with sample data (PostgreSQL, and MS SQL Server in the profile `mssql`). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
+| `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |
 | `Directory.Build.props`, `Directory.Packages.props`, `global.json` | Shared build settings, NuGet package versions, the .NET SDK version. |
 
 ## Contributing

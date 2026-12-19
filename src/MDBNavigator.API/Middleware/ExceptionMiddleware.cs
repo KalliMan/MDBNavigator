@@ -110,6 +110,9 @@ namespace MDBNavigator.API.Middleware
                 or NotConnectedException
                 or ConnectionFailedException
                 or ConnectionNotAllowedException
+                // A certificate the connection's server type refused: at connect, or later on an open connection (one that
+                // expired meanwhile).
+                or ServerCertificateException
                 // NotSupportedException: a server type without a provider, or a feature the connection's server type doesn't
                 // have (FeatureNotAvailableException).
                 or NotSupportedException

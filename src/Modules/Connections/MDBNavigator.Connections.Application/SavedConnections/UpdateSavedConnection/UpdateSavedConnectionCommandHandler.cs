@@ -33,7 +33,8 @@ namespace MDBNavigator.Connections.Application.SavedConnections.UpdateSavedConne
                 throw SavedConnectionMapping.NameTaken(request.Input.Name);
             }
 
-            // Update forgets the remembered password itself when the server or login changes (SavedConnection.Update).
+            // Update forgets the remembered password itself when the server or login changes, or the encryption choice gets
+            // weaker (SavedConnection.Update).
             var now = DateTime.UtcNow;
             entity.Update(SavedConnectionMapping.ToDetails(request.Input), now);
 

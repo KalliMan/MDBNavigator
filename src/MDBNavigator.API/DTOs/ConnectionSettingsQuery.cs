@@ -18,10 +18,18 @@ namespace MDBNavigator.API.DTOs
         // With an empty Password: use this saved connection's remembered password (same server and user only).
         public Guid? SavedConnectionId { get; set; }
 
+        // How the connection is encrypted (2.9), by the names of the server type's own tools: "prefer", "require",
+        // "verify-full" (PostgreSQL) or "mandatory", "strict" (MS SQL Server). All three optional: missing means the
+        // server type's default (EncryptionRequest). TrustServerCertificate counts only for "mandatory"; HostNameInCertificate
+        // only when the certificate is checked.
+        public string? Encryption { get; set; }
+        public bool? TrustServerCertificate { get; set; }
+        public string? HostNameInCertificate { get; set; }
+
         // Keeps the password out of ToString() (logs, exception messages, debugger output).
         protected virtual bool PrintMembers(StringBuilder builder)
         {
-            builder.Append($"ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, UserName = {UserName}, DatabaseName = {DatabaseName}, Password = ***, SavedConnectionId = {SavedConnectionId}");
+            builder.Append($"ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, UserName = {UserName}, DatabaseName = {DatabaseName}, Password = ***, SavedConnectionId = {SavedConnectionId}, Encryption = {Encryption}, TrustServerCertificate = {TrustServerCertificate}, HostNameInCertificate = {HostNameInCertificate}");
             return true;
         }
     }

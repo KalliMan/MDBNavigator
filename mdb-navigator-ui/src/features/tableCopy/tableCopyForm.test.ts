@@ -130,7 +130,7 @@ function connection(id: string, serverType: ServerType, features: DatabaseFeatur
     expired: false, autoReconnecting: false, demo: false, error: null,
     connectedResult: features && {
       connectionId: id, connectionName: id, serverType, serverName: 'localhost', port: 5432, userName: 'user',
-      databaseName: 'db', features,
+      databaseName: 'db', encryption: 'prefer', trustServerCertificate: true, hostNameInCertificate: null, features,
     },
   };
 }

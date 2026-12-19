@@ -1,6 +1,9 @@
 import { ConnectedResult } from '../../models/connect/connectedResult';
 import { ConnectionBase } from '../../models/connect/connectionBase';
 import { ConnectionSettings } from '../../models/connect/connectionSettings';
+import {
+  ConnectionEncryption, EncryptionMode, HOST_NAME_IN_CERTIFICATE_PROBLEM, isHostName, isWeakerThan,
+} from '../../models/connect/encryption';
 import { SavedConnection, SavedConnectionInput } from '../../models/connect/savedConnection';
 import { SAVED_CONNECTION_NAME_MAX_LENGTH, SAVED_CONNECTIONS_MAX } from '../../models/connect/savedConnectionLimits';
 import { sqlDialect } from '../../models/connect/sqlDialect';
@@ -19,6 +22,11 @@ export interface ConnectForm {
   color: string | null;
   // "Remember password": applies only when the connection is saved.
   rememberPassword: boolean;
+  // How the connection is encrypted (models/connect/encryption.ts). trustServerCertificate only counts for "mandatory"
+  // and hostNameInCertificate (empty: the host above) only where the certificate is checked by name: see encryptionOf.
+  encryption: EncryptionMode;
+  trustServerCertificate: boolean;
+  hostNameInCertificate: string;
 }
 
 // "New connection": dev defaults from .env.development.local, as today, and empty name, database and color.
@@ -35,6 +43,10 @@ export function newConnectForm(): ConnectForm {
     password: import.meta.env.DEV ? import.meta.env.VITE_DEV_DB_PASSWORD ?? '' : '',
     color: null,
     rememberPassword: false,
+    // As before 2.9: the server type's default, not checking.
+    encryption: sqlDialect(serverType).encryption.defaultMode,
+    trustServerCertificate: true,
+    hostNameInCertificate: '',
   };
 }
 
@@ -50,6 +62,9 @@ export function formFromSaved(saved: SavedConnection): ConnectForm {
     password: '',
     color: saved.color,
     rememberPassword: saved.hasPassword,
+    encryption: saved.encryption,
+    trustServerCertificate: saved.trustServerCertificate,
+    hostNameInCertificate: saved.hostNameInCertificate ?? '',
   };
 }
 
@@ -65,6 +80,9 @@ export function formFromConnected(connected: ConnectedResult): ConnectForm {
     password: '',
     color: null,
     rememberPassword: false,
+    encryption: connected.encryption,
+    trustServerCertificate: connected.trustServerCertificate,
+    hostNameInCertificate: connected.hostNameInCertificate ?? '',
   };
 }
 
@@ -90,28 +108,53 @@ function effectiveName(form: ConnectForm): string {
 // Mirrors RememberedPassword.SameTarget on the server: a remembered password is used, and kept, only for the server
 // and user it was typed for. Host names ignore case; user names don't (PostgreSQL's are case-sensitive; SQL Server's
 // usually aren't, but asking for the password again is the safe side).
-export function sameTarget(form: ConnectForm, target: ConnectionBase): boolean {
+// How it is encrypted is not part of the target (a weaker choice is compared apart: see rememberedPasswordId).
+export function sameTarget(form: ConnectForm, target: Omit<ConnectionBase, keyof ConnectionEncryption>): boolean {
   return form.serverType === target.serverType
     && form.serverName.trim().toLowerCase() === target.serverName.trim().toLowerCase()
     && form.port === (target.port ?? sqlDialect(target.serverType).defaultPort)
     && form.userName.trim() === target.userName.trim();
 }
 
+// Whether the form asks for a certificate name: where the certificate is checked and the server type lets a name be given
+// (not verify-full, which always uses the host). The dialog shows the field only then.
+export function takesCertificateName(form: ConnectForm): boolean {
+  return form.encryption === 'strict' || (form.encryption === 'mandatory' && !form.trustServerCertificate);
+}
+
+// The encryption a connect or save sends, and what is compared with a saved one: the form's three fields cleaned as the
+// server's ConnectionEncryption.Create does, so the same choice is always the same value. A box ticked under "mandatory"
+// stays ticked in the form when the user switches to Strict and back; it must not leak into what is sent.
+export function encryptionOf(form: ConnectForm): ConnectionEncryption {
+  const trustServerCertificate = form.encryption === 'mandatory' ? form.trustServerCertificate
+    : form.encryption === 'prefer' || form.encryption === 'require';
+  return {
+    encryption: form.encryption,
+    trustServerCertificate,
+    hostNameInCertificate: takesCertificateName(form) ? emptyToNull(form.hostNameInCertificate) : null,
+  };
+}
+
 // The dialog's server type changes. The port follows the new type's default port when the field is empty (0) or still
 // holds the old type's default port; a port the user typed stays. Including `port` makes the dialog's
-// default name follow it too.
+// default name follow it too. The encryption goes back to the new type's default: the old type's modes mean nothing there.
 export function serverTypeChanges(form: ConnectForm, serverType: ServerType): Partial<ConnectForm> {
   const followsDefault = form.port === 0 || form.port === sqlDialect(form.serverType).defaultPort;
-  return followsDefault ? { serverType, port: sqlDialect(serverType).defaultPort } : { serverType };
+  const encryption = { encryption: sqlDialect(serverType).encryption.defaultMode, trustServerCertificate: true, hostNameInCertificate: '' };
+  return followsDefault ? { serverType, port: sqlDialect(serverType).defaultPort, ...encryption } : { serverType, ...encryption };
 }
 
 // The saved connection whose remembered password a connect with an empty password field would use, or null when the
 // password must be typed. Reconnect: the id the open connection came with. Connect: the selected entry, if it has one.
+// Not with a weaker encryption than the one it was remembered with (as the server's MayUsePassword): otherwise someone
+// with the session could switch the check off and have the password sent to a server in between.
 export function rememberedPasswordId(form: ConnectForm, selected: SavedConnection | null, reconnecting: ConnectedResult | null): string | null {
+  const encryption = encryptionOf(form);
   if (reconnecting) {
-    return reconnecting.savedConnectionId && sameTarget(form, reconnecting) ? reconnecting.savedConnectionId : null;
+    return reconnecting.savedConnectionId && sameTarget(form, reconnecting) && !isWeakerThan(encryption, reconnecting)
+      ? reconnecting.savedConnectionId : null;
   }
-  return selected?.hasPassword && sameTarget(form, selected) ? selected.id : null;
+  return selected?.hasPassword && sameTarget(form, selected) && !isWeakerThan(encryption, selected) ? selected.id : null;
 }
 
 // What connect/reconnect send: databaseName trimmed, empty -> null; serverName and userName as typed (the server
@@ -125,6 +168,7 @@ export function toConnectionSettings(form: ConnectForm, rememberedId: string | n
     userName: form.userName,
     password: form.password,
     databaseName: emptyToNull(form.databaseName),
+    ...encryptionOf(form),
     // A typed password always wins.
     savedConnectionId: form.password ? null : rememberedId,
   };
@@ -142,6 +186,7 @@ export function toSavedInput(form: ConnectForm, remember: boolean): SavedConnect
     databaseName: emptyToNull(form.databaseName),
     userName: form.userName.trim(),
     color: form.color,
+    ...encryptionOf(form),
     rememberPassword: remember,
     password: remember && form.password ? form.password : null,
   };
@@ -153,7 +198,7 @@ export function toDisplay(form: ConnectForm): ConnectionDisplay {
 
 // What is wrong with the form, by field, so the dialog can show each message next to its field. Empty: fine.
 // `save` is a problem with saving that no field owns (a full list). The name is checked only when saving.
-export type FormErrors = Partial<Record<'name' | 'serverName' | 'port' | 'userName' | 'password' | 'save', string>>;
+export type FormErrors = Partial<Record<'name' | 'serverName' | 'port' | 'userName' | 'password' | 'hostNameInCertificate' | 'save', string>>;
 
 // selectedId: the entry being changed (it may keep its own name), null for a new one.
 // passwordOptional: a remembered password will be used when the field is left empty (see rememberedPasswordId).
@@ -173,6 +218,11 @@ export function formErrors(form: ConnectForm, saved: SavedConnection[], selected
   }
   if (!form.password && !passwordOptional) {
     errors.password = 'Password is required.';
+  }
+  // Only a name that is sent is checked: a leftover in a hidden field is not.
+  const certificateName = encryptionOf(form).hostNameInCertificate;
+  if (certificateName !== null && !isHostName(certificateName)) {
+    errors.hostNameInCertificate = HOST_NAME_IN_CERTIFICATE_PROBLEM;
   }
 
   if (saving) {

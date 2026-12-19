@@ -59,8 +59,10 @@ namespace MDBNavigator.Providers.SqlServer
         internal void DisposeAfter(Task work) => _lastWork = work;
 
         // One address of the guard's list; settings.ServerName is never handed to SqlClient (see IDatabaseProvider).
-        // TLS as for PostgreSQL (Npgsql's default Prefer): encrypted, certificate not checked, so local and Docker servers
-        // with their self-signed certificates connect (spec decision 4). No MARS: one command at a time, as Npgsql.
+        // TLS as the settings say (2.9): by default encrypted with the certificate not checked, so local and Docker servers
+        // with their self-signed certificates connect (spec decision 4). When the certificate is checked, it is compared with
+        // HostNameInCertificate: the address above is only where to connect, and a certificate is for a name.
+        // No MARS: one command at a time, as Npgsql.
         // NeverBlock: SqlClient's default blocks a pool for seconds after a failed open and answers with the cached error,
         // so a connect right after starting the server would still fail; Npgsql has no such period.
         // ConnectRetryCount 0: SqlClient's default retries some failed logins after 10 seconds (a database the login can't
@@ -69,13 +71,14 @@ namespace MDBNavigator.Providers.SqlServer
         internal static string ConnectionString(ConnectionSettings settings, IPAddress address, string? databaseName)
         {
             var host = address.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{address}]" : address.ToString();
+            var encryption = settings.EffectiveEncryption;
             var builder = new SqlConnectionStringBuilder
             {
                 DataSource = $"tcp:{host},{PortOf(settings)}",
                 UserID = settings.UserName,
                 Password = settings.Password,
-                Encrypt = SqlConnectionEncryptOption.Mandatory,
-                TrustServerCertificate = true,
+                Encrypt = encryption.Mode == EncryptionMode.Strict ? SqlConnectionEncryptOption.Strict : SqlConnectionEncryptOption.Mandatory,
+                TrustServerCertificate = encryption.TrustServerCertificate,
                 ApplicationName = ApplicationName,
                 // SqlClient would send this machine's name (the VPS host name or the container id) in every login, where the
                 // server shows it as HOST_NAME(); the app's own name tells a DBA what they need and gives the host away to nobody.
@@ -87,6 +90,10 @@ namespace MDBNavigator.Providers.SqlServer
             };
             // Without it, the login's default database (usually master).
             if (!string.IsNullOrEmpty(databaseName)) builder.InitialCatalog = databaseName;
+            if (encryption.ChecksCertificate)
+            {
+                builder.HostNameInCertificate = encryption.HostNameInCertificate ?? ConnectionEncryption.CertificateNameOf(settings.ServerName);
+            }
             return builder.ConnectionString;
         }
 
@@ -168,6 +175,13 @@ namespace MDBNavigator.Providers.SqlServer
                     {
                         await connection.OpenAsync(token);
                         return new SqlServerClient(connection);
+                    }
+                    catch (SqlException ex) when (SqlServerCertificateError.From(ex.InnerException, settings) is { } certificate)
+                    {
+                        // Not the next address (the exception is no SqlException, so it isn't a network failure), and never an
+                        // unchecked connection instead.
+                        await connection.DisposeAsync();
+                        throw certificate;
                     }
                     catch
                     {

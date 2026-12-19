@@ -11,7 +11,8 @@ namespace MDBNavigator.Providers.Abstractions
         IReadOnlySet<DatabaseFeature> Features { get; }
 
         // Connects to one of the addresses (tried in order), never to settings.ServerName: the addresses are the ones
-        // IConnectionGuard checked, and resolving the name again could give a different one.
+        // IConnectionGuard checked, and resolving the name again could give a different one. The name is used only to compare
+        // it with the server's certificate (settings.EffectiveEncryption), never to connect.
         Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default);
     }
 }

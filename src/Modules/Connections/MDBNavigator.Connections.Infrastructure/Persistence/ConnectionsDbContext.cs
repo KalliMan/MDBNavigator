@@ -1,4 +1,5 @@
 using MDBNavigator.Connections.Domain;
+using MDBNavigator.Providers.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace MDBNavigator.Connections.Infrastructure.Persistence
@@ -35,6 +36,11 @@ namespace MDBNavigator.Connections.Infrastructure.Persistence
                 connection.Property(c => c.DatabaseName).HasMaxLength(SavedConnectionLimits.DatabaseNameMaxLength);
                 connection.Property(c => c.UserName).HasMaxLength(SavedConnectionLimits.UserNameMaxLength);
                 connection.Property(c => c.Color).HasMaxLength(7);
+                // 2.9: by name too ("Prefer"). No HasDefaultValue: a default on a bool makes EF Core confuse false with "not set",
+                // so the migration's defaults for the existing rows are written by hand. Encryption puts the three together.
+                connection.Property(c => c.EncryptionMode).HasConversion<string>().HasMaxLength(16);
+                connection.Property(c => c.HostNameInCertificate).HasMaxLength(ConnectionEncryption.HostNameMaxLength);
+                connection.Ignore(c => c.Encryption);
                 // Unique names per owner, ignoring case. No foreign key to users: the local user (Auth:Mode None) has no row
                 // there; ConnectionsUserData removes an account's rows.
                 connection.HasIndex(c => new { c.OwnerId, c.NormalizedName }).IsUnique();

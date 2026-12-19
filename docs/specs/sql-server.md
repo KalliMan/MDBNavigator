@@ -38,7 +38,7 @@ Status: written 2026-12-14, for the owner's review before any step starts.
 - **Named instances (`host\instance`) and the SQL Server Browser service.** A connection is a host and a port (default 1433). The connection guard already accepts only a plain host name or IP address.
 - **sqlcmd mode:** `:r`, `:setvar`, `$(variables)`. The same goes for psql's backslash commands on the PostgreSQL side.
 - **Copying a table between PostgreSQL and SQL Server.** That is its own roadmap item, "Copy a table across database types". 2.8 copies SQL Server to SQL Server.
-- **Checking the server's TLS certificate.** See decision 4. Checking it for both server types is a separate roadmap item.
+- **Checking the server's TLS certificate** was not part of 2.8: see decision 4. Done in 2.9 ([plan](../plans/2.9-tls-certificates.md)).
 - **SQL Server Agent jobs, SSIS, replication and Always On views:** anything SSMS shows beyond databases and their objects.
 
 ## Decisions
@@ -50,7 +50,7 @@ Decisions 1–8 and 8a are the owner's (2026-12-14; 8a was added after the 2.8b 
 1. **Full parity with PostgreSQL**, delivered as many small steps, each with its own plan, built one after another.
 2. **Built by agents, committed on a branch.** Each step goes through planning, plan review, building, code review and checks, done by agents (see [How the steps are built](#how-the-steps-are-built)). Agents commit each finished step on the branch `2.8-sql-server`; nothing is pushed. The owner reviews the branch and merges it. This is an exception to "the owner commits", for this branch only, and is recorded in CLAUDE.md.
 3. **Scripts split at `GO` lines**, as in SSMS and sqlcmd. A batch is what the app calls a "statement" everywhere else: one `StatementStarted`, one `StatementFinished`, one line in the Messages tab.
-4. **TLS works as it does for PostgreSQL today: encrypted, certificate not checked** (`Encrypt=True; TrustServerCertificate=True`). Npgsql's default (`SslMode=Prefer`) doesn't check the certificate either, so both server types behave alike. Local and Docker SQL Servers, which have self-signed certificates, connect without extra steps. Checking certificates for both types is a later roadmap item.
+4. **TLS works as it does for PostgreSQL today: encrypted, certificate not checked** (`Encrypt=True; TrustServerCertificate=True`). Npgsql's default (`SslMode=Prefer`) doesn't check the certificate either, so both server types behave alike. Local and Docker SQL Servers, which have self-signed certificates, connect without extra steps. Checking certificates for both types is a later roadmap item. (2.9 added the choice; the default is still this.)
 5. **The sample database is Sakila** (the SQL Server port of the database Pagila was made from), plus a `demo.measurements` table of a million rows, as on the PostgreSQL side. The same data on both sides makes the later cross-type copy easy to show.
 6. **SQL Server's Docker image is allowed for tests, CI and Compose.** It is free (Developer and Express editions) but not open source, so it is a second exception to the licence rule, like axe-core: never part of the app's image. The NuGet packages stay permissive: `Microsoft.Data.SqlClient` (MIT), `Testcontainers.MsSql` (MIT).
 7. **The public demo runs SQL Server Express in a container on the current server** (decided 2026-12-15, at step 2.8n; CX23, 4 GB), limited to 2 GB, and one setting in `.env` switches it off. How: "The public demo (2.8n)" below. The options were:
@@ -542,7 +542,6 @@ The owner then gets a written summary: what is done, what is open, and the quest
 Not in 2.8, and possible afterwards:
 - `GO n`;
 - a T-SQL parser for autocomplete;
-- checking TLS certificates (both types);
 - Windows and Entra ID sign-in;
 - named instances;
 - "Copy a table across database types", which is already on the roadmap;

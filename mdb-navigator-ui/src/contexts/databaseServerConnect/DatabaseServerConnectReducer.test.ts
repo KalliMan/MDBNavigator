@@ -19,6 +19,9 @@ function connected(overrides: Partial<ConnectedResult> = {}): ConnectedResult {
     serverName: 'db.example.test',
     port: 5432,
     userName: 'reader',
+    encryption: 'prefer',
+    trustServerCertificate: true,
+    hostNameInCertificate: null,
     features: [...DATABASE_FEATURES],
     ...overrides,
   }

@@ -52,6 +52,11 @@ namespace MDBNavigator.Providers.PostgreSQL
                 ApplicationName = ApplicationName,
             };
 
+            // Require, not VerifyFull, also when checking: PostgresDataSources does the check (Npgsql's own would throw when its
+            // callback is replaced). Prefer encrypts when the server offers it; both accept any certificate unless checked.
+            var encryption = settings.EffectiveEncryption;
+            builder.SslMode = encryption.Mode == EncryptionMode.Prefer ? SslMode.Prefer : SslMode.Require;
+
             if (settings.Port > 0) builder.Port = settings.Port;
             if (!string.IsNullOrEmpty(databaseName)) builder.Database = databaseName;
 
@@ -62,11 +67,18 @@ namespace MDBNavigator.Providers.PostgreSQL
             for (var i = 0; i < addresses.Count; i++)
             {
                 builder.Host = addresses[i].ToString();
-                var connection = new NpgsqlConnection(builder.ConnectionString);
+                var connection = PostgresDataSources.For(builder.ConnectionString, settings.ServerName, encryption.ChecksCertificate).CreateConnection();
                 try
                 {
                     await connection.OpenAsync(ct);
                     return new PostgresClient(connection);
+                }
+                catch (NpgsqlException ex) when (ex.InnerException is ServerCertificateException certificate)
+                {
+                    // Not another address: the same server answers there, and a refused certificate is never given up for an
+                    // unchecked connection.
+                    await connection.DisposeAsync();
+                    throw certificate;
                 }
                 catch (NpgsqlException ex) when (i < addresses.Count - 1 && ex.InnerException is SocketException)
                 {

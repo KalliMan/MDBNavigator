@@ -7,7 +7,8 @@ namespace MDBNavigator.Connections.Application.SavedConnections
     // The settings to connect with, and the saved connection whose remembered password they use (null: the request's
     // own password). A typed password always wins; the id is then not even looked up.
     // Throws ObjectNotFoundException (404) for an id the user doesn't own, and ValidationException (400, RequiredMessage)
-    // when there is nothing usable: no key, no password, another key, a changed value, or another server or user.
+    // when there is nothing usable: no key, no password, another key, a changed value, another server or user, or a weaker
+    // encryption choice than the one the password was saved with.
     public class RememberedPasswordResolver
     {
         private readonly ISavedConnectionStore _store;
@@ -32,7 +33,7 @@ namespace MDBNavigator.Connections.Application.SavedConnections
 
             var password = _passwords.Enabled
                            && saved.ProtectedPassword is { } protectedPassword
-                           && saved.IsSameTarget(settings.ServerType, settings.ServerName, settings.Port, settings.UserName)
+                           && saved.MayUsePassword(settings.ServerType, settings.ServerName, settings.Port, settings.UserName, settings.EffectiveEncryption)
                 ? _passwords.Unprotect(protectedPassword, saved.Id, saved.OwnerId)
                 : null;
             if (password is null)

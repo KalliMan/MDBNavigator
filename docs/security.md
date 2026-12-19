@@ -6,6 +6,7 @@ How MDBNavigator protects an instance that strangers can use: which databases th
 - [Rate limits and CAPTCHA](#rate-limits-and-captcha)
 - [Security headers](#security-headers)
 - [Connection credentials](#connection-credentials)
+- [Encryption to the database server](#encryption-to-the-database-server)
 - [Remembered passwords](#remembered-passwords)
 - [Public demo](#public-demo)
 
@@ -76,7 +77,26 @@ The UI's `index.html` is also sent with `Cache-Control: no-cache`, for `/` and e
 
 Connection settings are held in server memory only, per browser tab and connection. The password is encrypted with a key that exists only in the running process. A restart drops every connection, and users reconnect.
 
-**On the way to the database server**, both server types encrypt without checking the server's certificate. PostgreSQL connections use Npgsql's default (`SSL Mode=Prefer`): TLS when the server offers it, plain otherwise. SQL Server connections are always encrypted (`Encrypt=True`; SQL Server makes its own certificate when none is set up) and accept any certificate (`TrustServerCertificate=True`), so local and Docker servers with self-signed certificates connect without extra steps. This keeps the password and the data from someone listening on the way, but not from someone pretending to be the server. Checking certificates, for both types, is planned (the "Later" list of [specs/sql-server.md](specs/sql-server.md)).
+## Encryption to the database server
+
+Each connection says how it is encrypted and whether the server's certificate is checked, with the options people know from their own tools: pgAdmin's SSL mode for PostgreSQL, and SQL Server Management Studio's Encryption and Trust server certificate for MS SQL Server.
+
+| Server type | Option | Encrypted | Certificate checked |
+|---|---|---|---|
+| PostgreSQL, "SSL mode" | `prefer` (default) | if the server offers it | no |
+| | `require` | always | no |
+| | `verify-full` | always | yes: trusted authority and host name |
+| MS SQL Server, "Encryption" | `mandatory` (default) | always | unless "Trust server certificate" is ticked (ticked by default) |
+| | `strict` (SQL Server 2022, Azure SQL) | always, TLS first | always; the tick box is disabled |
+
+- **The defaults are as before 2.9** and protect from someone listening on the way, but not from someone pretending to be the database server: nothing is compared with the certificate. They are what lets local and Docker servers with self-signed certificates connect without extra steps. Existing saved connections, the public demo and a client that sends none of the fields use them.
+- **For a database over the internet choose `verify-full`** (PostgreSQL), **or untick "Trust server certificate"** (SQL Server, or choose `strict`).
+- There are no unencrypted options (pgAdmin's `disable` and `allow`, SSMS's Optional). `prefer` still works with a PostgreSQL server that has no TLS. There is no `verify-ca`: it checks the authority but not the name, and with public authorities anyone can get a valid certificate for some name, so it looks safe without being safe.
+- **The connection still goes only to the address the connection guard checked.** The host name the user typed is used for one thing: it is compared with the certificate (PostgreSQL's TLS server name, which is also sent to the server in every mode so hosts that pick the database by name work, and SQL Server's `HostNameInCertificate`), and for a name that differs from the host the user can give the certificate's name apart ("Certificate name"). A host typed as an IP address is checked against the certificate's IP entries; most certificates have none, so it fails with the name message, which is right.
+- **A refused certificate is never given up for an unchecked connection**, and no other address of the host is tried after it. The message says what was wrong (not for this name, expired, authority not trusted) and how to connect without the check.
+- **Private authorities** (a company's own, Amazon RDS, Supabase): the administrator puts the authority's certificate (`.crt` or `.pem`) into a folder on the server. In the image it is `/app/ca-certificates`, read through `SSL_CERT_DIR` next to the system's public authorities, so those stay trusted. Mount a folder there (`-v ./my-ca:/app/ca-certificates:ro`) and restart the app: the folder is read at startup. It is not per connection, because SqlClient has no such option, and it applies to all of the app's outgoing TLS (email, sign-in providers, the assistant). On Windows the Windows certificate store is used instead.
+- **Don't count on revocation.** For PostgreSQL it is not checked (no CRL or OCSP lookup), so a certificate that was withdrawn but hasn't expired is still accepted. For SQL Server it is up to SqlClient, which does look it up on Windows and has no setting for it.
+- **A weaker choice forgets the remembered password** (see [Remembered passwords](#remembered-passwords)).
 
 ## Explain Analyze
 
@@ -107,6 +127,7 @@ Off unless `SavedConnections:PasswordKey` is set. Then the connect dialog offers
 
 - The password never comes back to the browser. To connect with it, the UI sends the saved connection's id with an empty password, and the server decrypts it for that connect only.
 - It is used and kept only for the server, port, server type and user name it was typed for. Changing any of them in the saved connection forgets it, so a saved entry can't be pointed at another server to collect the password.
+- A weaker [encryption choice](#encryption-to-the-database-server) forgets it too: no certificate check where it was checked, less encryption (`prefer` after `require`), or another certificate name. Otherwise a stolen session could switch the check off and have the app send the password to someone in between. Connecting with a remembered password and such a choice is refused as if there were none ("Password is required."); a stronger choice keeps and uses it.
 - Each value is bound to its saved connection and its owner, and the key is not in the database. A copy of the database file alone doesn't reveal the passwords; keep backups of the key apart from backups of the database.
 - Changing or removing the key makes every remembered password unusable (users are asked for it again, and saving replaces it). There is no re-encryption.
 - A wrong key (not base64, or not 32 bytes) stops startup.

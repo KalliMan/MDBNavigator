@@ -15,7 +15,7 @@ namespace MDBNavigator.Connections.Infrastructure.Persistence.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("MDBNavigator.Connections.Domain.SavedConnection", b =>
                 {
@@ -37,6 +37,17 @@ namespace MDBNavigator.Connections.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("TEXT")
                         .HasColumnName("database_name");
+
+                    b.Property<string>("EncryptionMode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("encryption_mode");
+
+                    b.Property<string>("HostNameInCertificate")
+                        .HasMaxLength(253)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("host_name_in_certificate");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -75,6 +86,10 @@ namespace MDBNavigator.Connections.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("TEXT")
                         .HasColumnName("server_type");
+
+                    b.Property<bool>("TrustServerCertificate")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("trust_server_certificate");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("TEXT")

@@ -41,6 +41,12 @@ namespace MDBNavigator.Connections.Application
         // For settings that are not cached yet (the connect test).
         public async Task<IDatabaseClient> OpenAsync(ConnectionSettings settings, string? databaseName = null, CancellationToken ct = default)
         {
+            // Reconnect has no validator, and every connection passes here.
+            if (settings.EffectiveEncryption.ProblemFor(settings.ServerType) is { } problem)
+            {
+                throw new ArgumentException(problem);
+            }
+
             var provider = ProviderFor(settings.ServerType);
 
             var addresses = await _connectionGuard.GetAllowedAddressesAsync(settings.ServerName, settings.ServerType, ct);

@@ -6,7 +6,7 @@ namespace MDBNavigator.Connections.Domain
     // A connection a user keeps for later: everything needed to connect, and optionally the password (encrypted, 1.2c).
     // OwnerId is the user id from the session key: the account's GUID, or "local" with Auth:Mode None.
     // It changes only through its methods, which keep the values trimmed and valid and forget a remembered password when
-    // the server or login changes. The validators give the user a readable 400 first; a check failing here is a bug.
+    // the server, login or encryption changes. The validators give the user a readable 400 first; a check failing here is a bug.
     public class SavedConnection
     {
         private static readonly Regex HexColorPattern = new("^#[0-9a-fA-F]{6}$", RegexOptions.CultureInvariant);
@@ -33,6 +33,12 @@ namespace MDBNavigator.Connections.Domain
         // remembered. Never leaves the server: the DTO only says whether there is one.
         public byte[]? ProtectedPassword { get; private set; }
 
+        // How the connection is encrypted (2.9), kept as three columns; Encryption puts them together.
+        public EncryptionMode EncryptionMode { get; private set; }
+        public bool TrustServerCertificate { get; private set; }
+        public string? HostNameInCertificate { get; private set; }
+        public ConnectionEncryption Encryption => ConnectionEncryption.Create(EncryptionMode, TrustServerCertificate, HostNameInCertificate);
+
         public DateTime CreatedAtUtc { get; private set; }
         public DateTime UpdatedAtUtc { get; private set; }
 
@@ -49,14 +55,18 @@ namespace MDBNavigator.Connections.Domain
 
         // A remembered password belongs to the server and login it was typed for: changing the server type, the host,
         // the port or the user name forgets it. Otherwise a stolen session could point a saved entry at its own server
-        // and have the app send it the password.
+        // and have the app send it the password. So does a weaker encryption choice (no check, or less encryption, or
+        // another certificate name): otherwise it could switch the check off and have the app send the password to
+        // someone in between.
         public void Update(SavedConnectionDetails details, DateTime nowUtc)
         {
             var normalized = Normalize(details);
             var sameTarget = IsSameTarget(normalized.ServerType, normalized.ServerName, normalized.Port, normalized.UserName);
+            // Before Set, which replaces it.
+            var weaker = normalized.Encryption!.IsWeakerThan(Encryption);
 
             Set(normalized, nowUtc);
-            if (!sameTarget)
+            if (!sameTarget || weaker)
             {
                 ProtectedPassword = null;
             }
@@ -89,6 +99,11 @@ namespace MDBNavigator.Connections.Domain
                && Port == port
                && string.Equals(UserName, userName.Trim(), StringComparison.Ordinal);
 
+        // Whether a connection to these settings may use the remembered password: the same target (IsSameTarget) and an
+        // encryption that is not weaker than the one the password was saved with.
+        public bool MayUsePassword(ServerType serverType, string serverName, int port, string userName, ConnectionEncryption encryption)
+            => IsSameTarget(serverType, serverName, port, userName) && !encryption.IsWeakerThan(Encryption);
+
         public static string NormalizeName(string name) => name.Trim().ToUpperInvariant();
 
         public static bool IsHexColor(string value) => HexColorPattern.IsMatch(value);
@@ -115,7 +130,13 @@ namespace MDBNavigator.Connections.Domain
                 throw new ArgumentException("The color must look like #16a34a.", nameof(details));
             }
 
-            return new SavedConnectionDetails(name, details.ServerType, serverName, details.Port, databaseName, userName, color);
+            var encryption = details.Encryption ?? ConnectionEncryption.DefaultFor(details.ServerType);
+            if (encryption.ProblemFor(details.ServerType) is { } problem)
+            {
+                throw new ArgumentException(problem, nameof(details));
+            }
+
+            return new SavedConnectionDetails(name, details.ServerType, serverName, details.Port, databaseName, userName, color, encryption);
         }
 
         private void Set(SavedConnectionDetails normalized, DateTime nowUtc)
@@ -128,6 +149,9 @@ namespace MDBNavigator.Connections.Domain
             DatabaseName = normalized.DatabaseName;
             UserName = normalized.UserName;
             Color = normalized.Color;
+            EncryptionMode = normalized.Encryption!.Mode;
+            TrustServerCertificate = normalized.Encryption.TrustServerCertificate;
+            HostNameInCertificate = normalized.Encryption.HostNameInCertificate;
             UpdatedAtUtc = nowUtc;
         }
 

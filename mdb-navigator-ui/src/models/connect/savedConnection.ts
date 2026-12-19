@@ -1,7 +1,8 @@
 import { ServerType } from "../../types/serverTypeOptions";
+import { ConnectionEncryption } from "./encryption";
 
 // As the API returns it (GET/POST/PUT api/savedConnections). Never a password, only whether one is remembered.
-export interface SavedConnection {
+export interface SavedConnection extends ConnectionEncryption {
   id: string;
   name: string;
   serverType: ServerType;

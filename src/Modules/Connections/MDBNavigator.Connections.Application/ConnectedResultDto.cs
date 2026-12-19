@@ -17,5 +17,10 @@ namespace MDBNavigator.Connections.Application
         // What the connection's server type can do beyond connecting and browsing, by DatabaseFeature name. The UI offers only
         // these. PostgreSQL has them all.
         public required IReadOnlyList<string> Features { get; set; }
+        // How the connection is encrypted (2.9), as stored: the mode by its API name ("prefer", "mandatory"); the box is
+        // false for verify-full and strict, which always check, and true for prefer and require, which never do.
+        public required string Encryption { get; set; }
+        public bool TrustServerCertificate { get; set; }
+        public string? HostNameInCertificate { get; set; }
     }
 }

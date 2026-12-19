@@ -16,10 +16,15 @@ namespace MDBNavigator.Providers.Abstractions
 
         public required string Password { get; set; }
 
+        // Null: the server type's default (ConnectionEncryption.DefaultFor). Providers and DTOs read EffectiveEncryption.
+        public ConnectionEncryption? Encryption { get; set; }
+
+        public ConnectionEncryption EffectiveEncryption => Encryption ?? ConnectionEncryption.DefaultFor(ServerType);
+
         // Keeps the password out of ToString() (logs, exception messages, debugger output).
         protected virtual bool PrintMembers(StringBuilder builder)
         {
-            builder.Append($"ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, UserName = {UserName}, DatabaseName = {DatabaseName}, Password = ***");
+            builder.Append($"ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, UserName = {UserName}, DatabaseName = {DatabaseName}, Password = ***, Encryption = {Encryption}");
             return true;
         }
     }

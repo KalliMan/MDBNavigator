@@ -17,6 +17,14 @@ namespace MDBNavigator.Connections.Application.Connect
             RuleFor(x => x.ConnectionSettings.Password).NotEmpty().When(x => x.SavedConnectionId is null)
                 .WithMessage(RememberedPassword.RequiredMessage);
             RuleFor(x => x.ConnectionSettings.Port).GreaterThan(0).WithMessage("Port must be a positive integer.");
+            // None (an unknown name) fits no server type. A missing server type has its own message above.
+            RuleFor(x => x.ConnectionSettings.EffectiveEncryption).Custom((encryption, context) =>
+            {
+                if (encryption.ProblemFor(context.InstanceToValidate.ConnectionSettings.ServerType) is { } problem)
+                {
+                    context.AddFailure(problem);
+                }
+            });
             RuleFor(x => x.ConnectionSettings.DatabaseName).MaximumLength(SavedConnectionLimits.DatabaseNameMaxLength)
                 .WithMessage($"DatabaseName must be at most {SavedConnectionLimits.DatabaseNameMaxLength} characters.");
         }

@@ -28,9 +28,11 @@ namespace MDBNavigator.Connections.Application
         }
 
         // The provider's message says why (e.g. "password authentication failed for user ..."). Network errors
-        // are wrapped ("Failed to connect to host:port") with the actual cause ("connection refused") inside.
+        // are wrapped ("Failed to connect to host:port") with the actual cause ("connection refused") inside. A refused
+        // certificate says it all itself (its inner exception only marks it for the log).
         public static string DescribeConnectionError(Exception ex)
-            => ex.InnerException is { Message.Length: > 0 } inner && !ex.Message.Contains(inner.Message)
+            => ex is ServerCertificateException ? ex.Message
+                : ex.InnerException is { Message.Length: > 0 } inner && !ex.Message.Contains(inner.Message)
                 ? $"{ex.Message} ({inner.Message})"
                 : ex.Message;
 
@@ -60,6 +62,7 @@ namespace MDBNavigator.Connections.Application
             }
             _cache.Set(sessionId, connectionId, settings);
 
+            var encryption = settings.EffectiveEncryption;
             return new ConnectedResultDto
             {
                 ConnectionId = connectionId,
@@ -69,7 +72,10 @@ namespace MDBNavigator.Connections.Application
                 ServerType = ServerTypes.NameOf(settings.ServerType),
                 UserName = settings.UserName,
                 DatabaseName = settings.DatabaseName,
-                Features = DatabaseFeatures.NamesOf(_connector.ProviderFor(settings.ServerType).Features)
+                Features = DatabaseFeatures.NamesOf(_connector.ProviderFor(settings.ServerType).Features),
+                Encryption = EncryptionModes.NameOf(encryption.Mode),
+                TrustServerCertificate = encryption.TrustServerCertificate,
+                HostNameInCertificate = encryption.HostNameInCertificate
             };
         }
 

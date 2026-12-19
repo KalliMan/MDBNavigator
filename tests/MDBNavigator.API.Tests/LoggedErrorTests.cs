@@ -27,6 +27,15 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public void A_refused_certificate_is_its_kind_without_the_host()
+        {
+            var error = ServerCertificateException.For("db.secret.example", true, [], "Advice.");
+
+            Assert.Contains("db.secret.example", error.Message);
+            Assert.Equal("ServerCertificateException < AuthenticationException", LoggedError.Summary(error));
+        }
+
+        [Fact]
         public void A_network_error_is_its_kind_and_code()
         {
             // So a refused port, an unknown host and a timeout can be told apart; the messages (host names) stay out.

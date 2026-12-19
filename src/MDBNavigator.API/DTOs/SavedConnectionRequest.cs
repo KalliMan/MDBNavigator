@@ -18,10 +18,15 @@ namespace MDBNavigator.API.DTOs
         public required bool RememberPassword { get; init; }
         public string? Password { get; init; }
 
+        // As in ConnectionSettingsQuery: all optional, missing means the server type's default.
+        public string? Encryption { get; init; }
+        public bool? TrustServerCertificate { get; init; }
+        public string? HostNameInCertificate { get; init; }
+
         // Keeps the password out of ToString() (logs, exception messages, debugger output).
         protected virtual bool PrintMembers(StringBuilder builder)
         {
-            builder.Append($"Name = {Name}, ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, DatabaseName = {DatabaseName}, UserName = {UserName}, Color = {Color}, RememberPassword = {RememberPassword}, Password = ***");
+            builder.Append($"Name = {Name}, ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, DatabaseName = {DatabaseName}, UserName = {UserName}, Color = {Color}, RememberPassword = {RememberPassword}, Password = ***, Encryption = {Encryption}, TrustServerCertificate = {TrustServerCertificate}, HostNameInCertificate = {HostNameInCertificate}");
             return true;
         }
     }
