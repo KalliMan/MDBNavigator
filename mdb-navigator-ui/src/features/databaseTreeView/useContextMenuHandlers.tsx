@@ -6,7 +6,7 @@ import { getDatabaseParentNode, getNodeHierarchy, getServerNodeFromDatabaseNode,
 import { NodeType } from "./NodeType";
 import { treeMenuItems } from "./menuItems";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
-import { hasSchemas } from "../../models/connect/sqlDialect";
+import { hasSchemas, newObjectSchema } from "../../models/connect/sqlDialect";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
@@ -332,7 +332,7 @@ export default function useContextMenuHandlers({
       await queryCommandCreateStoredProcedureScript(
         nodes.serverNode.id,
         nodes.databaseNode.nodeName,
-        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
+        newObjectSchema(dialectOf(databaseServerConnections, nodes.serverNode.id), nodes.databaseNode.nodeName)
       );
     }
   }
@@ -344,7 +344,7 @@ export default function useContextMenuHandlers({
       await queryCommandCreateFunctionScript(
         nodes.serverNode.id,
         nodes.databaseNode.nodeName,
-        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
+        newObjectSchema(dialectOf(databaseServerConnections, nodes.serverNode.id), nodes.databaseNode.nodeName)
       );
     }
   }
@@ -369,7 +369,7 @@ export default function useContextMenuHandlers({
       await queryCommandCreateViewScript(
         nodes.serverNode.id,
         nodes.databaseNode.nodeName,
-        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
+        newObjectSchema(dialectOf(databaseServerConnections, nodes.serverNode.id), nodes.databaseNode.nodeName)
       );
     }
   }
@@ -415,7 +415,7 @@ export default function useContextMenuHandlers({
       await queryCommandCreateNewTableScript(
         nodes.serverNode.id,
         nodes.databaseNode.nodeName,
-        dialectOf(databaseServerConnections, nodes.serverNode.id).defaultSchema
+        newObjectSchema(dialectOf(databaseServerConnections, nodes.serverNode.id), nodes.databaseNode.nodeName)
       );
     }
   }

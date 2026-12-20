@@ -9,7 +9,7 @@ namespace MDBNavigator.Providers.MySql
         public ServerType ServerType => ServerType.MySQL;
 
         // Each feature is added by the step that builds it (spec, "Steps").
-        public IReadOnlySet<DatabaseFeature> Features => FrozenSet.ToFrozenSet([DatabaseFeature.RunQueries]);
+        public IReadOnlySet<DatabaseFeature> Features => FrozenSet.ToFrozenSet([DatabaseFeature.RunQueries, DatabaseFeature.Scripts]);
 
         public async Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)
             => await MySqlClient.OpenAsync(settings, addresses, databaseName, ct);

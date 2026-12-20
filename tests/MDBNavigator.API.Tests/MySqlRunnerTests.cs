@@ -268,11 +268,11 @@ namespace MDBNavigator.API.Tests
             Assert.Empty(notices);
         }
 
-        // The driver's own words stay when the statement is bigger than the server takes: "Error submitting 5MB packet; ensure
-        // 'max_allowed_packet' is greater than 5MB." It wraps an IOException like a lost connection, but isn't one. The driver says it only for a
-        // statement over 4 MB; a smaller one the server just cuts off, and that is a lost connection.
+        // A statement bigger than the server takes isn't sent (MySqlQueryRunner.TooLarge). Sent, it ended in the driver's "Error
+        // submitting 5MB packet", the server's error 1153, a lost connection, or, behind WSL's relay for Docker Desktop's ports, a
+        // write that waited for ever: this fact hung about every second run of the suite that way. Over TLS, as the app connects.
         [Fact]
-        public async Task A_statement_over_max_allowed_packet_keeps_the_drivers_words()
+        public async Task A_statement_over_max_allowed_packet_is_refused_before_it_is_sent()
         {
             await using var database = await _fixture.CreateRunDatabaseAsync();
             var before = await _fixture.ScalarAsync("select @@global.max_allowed_packet");
@@ -282,20 +282,68 @@ namespace MDBNavigator.API.Tests
                 // In a database of its own: that is another pool, so the connection is new and reads the server's limit as it is now.
                 await using var client = await ConnectAsync(MySqlServerFixture.RootUser, MySqlServerFixture.RootPassword, "mysql");
 
-                var error = await Assert.ThrowsAnyAsync<DbException>(async () =>
-                {
-                    await foreach (var _ in client.Queries.StreamQuery($"select '{new string('x', 5 * 1024 * 1024)}'", 100))
-                    {
-                    }
-                });
+                // WaitAsync: a run that hangs fails the fact instead of the whole suite.
+                var error = await Assert.ThrowsAnyAsync<DbException>(
+                    () => ReadAllAsync(client.Queries, $"select 1; select '{new string('x', 5 * 1024 * 1024)}'").WaitAsync(TimeSpan.FromSeconds(30)));
 
-                Assert.IsNotType<MySqlConnectionLostException>(error);
-                Assert.Contains("max_allowed_packet", new MySqlErrorDescriber().Describe(error));
+                var refused = Assert.IsType<MySqlStatementException>(error);
+                Assert.Equal(MySqlQueryRunner.PacketTooLarge, refused.Number);
+                Assert.Equal(1, refused.Statement.Line);
+                Assert.Equal("Error 2020 (HY000): Got packet bigger than 'max_allowed_packet' bytes: the statement has 5,242,890 bytes, "
+                    + "the server takes 1,048,576. It wasn't sent.", new MySqlErrorDescriber().Describe(error));
+                // Nothing of it reached the server, so the connection is as good as before.
+                Assert.Equal("42", Convert.ToString(Assert.Single(await RowsAsync(client.Queries, "select 41 + 1"))[0]));
             }
             finally
             {
                 await _fixture.ScalarAsync($"set global max_allowed_packet = {before}");
             }
+        }
+
+        // The way that made the run above wait for ever, made on purpose: after the server has closed its end, something in between
+        // keeps the app's end open and stops reading. Without the check the driver's write never ends.
+        [Fact]
+        public async Task A_statement_over_max_allowed_packet_doesnt_wait_on_a_way_that_stops_reading()
+        {
+            var before = await _fixture.ScalarAsync("select @@global.max_allowed_packet");
+            try
+            {
+                await _fixture.ScalarAsync("set global max_allowed_packet = 1048576");
+                using var proxy = new MySqlStallingProxy(_fixture.Host, _fixture.Port, limit: 512 * 1024);
+                var source = ProxySource(proxy.Port);
+                await using var connection = await source.OpenConnectionAsync();
+                var runner = new MySqlQueryRunner(connection, source, MySqlServerInfo.Parse(connection.ServerVersion));
+
+                var error = await Assert.ThrowsAnyAsync<DbException>(
+                    () => DrainAsync(runner, $"select '{new string('x', 5 * 1024 * 1024)}'", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+
+                Assert.Equal(MySqlQueryRunner.PacketTooLarge, Assert.IsType<MySqlStatementException>(error).Number);
+                Assert.False(proxy.Stalled.IsCompleted);
+            }
+            finally
+            {
+                await _fixture.ScalarAsync($"set global max_allowed_packet = {before}");
+            }
+        }
+
+        private static async Task ReadAllAsync(IQueryRunner runner, string script)
+        {
+            await foreach (var _ in runner.StreamQuery(script, 100))
+            {
+            }
+        }
+
+        private static async Task<List<object?[]>> RowsAsync(IQueryRunner runner, string script)
+        {
+            var rows = new List<object?[]>();
+            await foreach (var item in runner.StreamQuery(script, 100))
+            {
+                if (item is QueryBatch batch)
+                {
+                    rows.AddRange(batch.Rows);
+                }
+            }
+            return rows;
         }
 
         // After a statement without rows the driver asks for the warnings, while its reader closes; after a result set the app does.
@@ -305,7 +353,7 @@ namespace MDBNavigator.API.Tests
         public async Task Stop_works_while_the_warnings_are_asked_for(string script)
         {
             using var proxy = new MySqlWarningsProxy(_fixture.Host, _fixture.Port, cut: false);
-            var source = ProxySource(proxy);
+            var source = ProxySource(proxy.Port);
             await using var connection = await source.OpenConnectionAsync();
             var runner = new MySqlQueryRunner(connection, source, MySqlServerInfo.Parse(connection.ServerVersion));
             using var stop = new CancellationTokenSource();
@@ -325,7 +373,7 @@ namespace MDBNavigator.API.Tests
         public async Task A_connection_lost_while_the_warnings_are_asked_for_fails_the_next_statement(string script)
         {
             using var proxy = new MySqlWarningsProxy(_fixture.Host, _fixture.Port, cut: true);
-            var source = ProxySource(proxy);
+            var source = ProxySource(proxy.Port);
             await using var connection = await source.OpenConnectionAsync();
             var runner = new MySqlQueryRunner(connection, source, MySqlServerInfo.Parse(connection.ServerVersion));
             var finished = new List<int>();
@@ -336,8 +384,8 @@ namespace MDBNavigator.API.Tests
         }
 
         // Without TLS, so that the proxy can read it. The password then needs the server's public key.
-        private static MySqlDataSource ProxySource(MySqlWarningsProxy proxy) => new MySqlDataSourceBuilder(
-            $"Server=127.0.0.1;Port={proxy.Port};User ID={MySqlServerFixture.RootUser};Password={MySqlServerFixture.RootPassword};"
+        private static MySqlDataSource ProxySource(int port) => new MySqlDataSourceBuilder(
+            $"Server=127.0.0.1;Port={port};User ID={MySqlServerFixture.RootUser};Password={MySqlServerFixture.RootPassword};"
             + $"Database={MySqlServerFixture.Database};SslMode=None;AllowPublicKeyRetrieval=true").Build();
 
         private static async Task DrainAsync(MySqlQueryRunner runner, string script, CancellationToken ct, List<int>? finished = null)

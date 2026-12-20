@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import agent from "../../services/apiAgent";
 import { CommandQueryActionTypes } from "./CommandQueryActionType";
 import { newQueryText } from "./newQueryText";
+import useDatabaseServerConnectContext from "../databaseServerConnect/useDatabaseServerConnect";
+import { scriptTitle } from "./scriptTitle";
 
 export const CommandQueryContext = createContext<CommandQueryContextType | null>(null);
 
@@ -14,6 +16,9 @@ export default function useCommandQueryContext(){
   if (!context) {
     throw new Error('useCommandQueryContext must be used within a CommandQueryContext');
   }
+
+  const { databaseServerConnections } = useDatabaseServerConnectContext();
+  const title = (connectionId: string, schema: string, name: string) => scriptTitle(databaseServerConnections, connectionId, schema, name);
 
   // Every tree action ends here: a new query becomes a new tab (see MainBar).
   function openQueryTab(connectionId: string, databaseName: string, name: string, cmdQuery: string, executeImmediately = false) {
@@ -26,7 +31,7 @@ export default function useCommandQueryContext(){
   // Tables
   async function queryCommandGetTopNTableRecords(connectionId: string, databaseName: string, schema: string, table: string, recordsNumber: number) {
     const script = await api.getTopNTableRecordsScript(connectionId, databaseName, schema, table, recordsNumber);
-    openQueryTab(connectionId, databaseName, `${schema}.${table}`, script, true);
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), script, true);
   }
 
   // No request involved: opens an editable query template. No name: the tab is numbered ("Query 3").
@@ -35,49 +40,49 @@ export default function useCommandQueryContext(){
   }
 
   async function queryCommandCreateNewTableScript(connectionId: string, databaseName: string, schema: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.TableName`, await api.getCreateNewTableScript(connectionId, databaseName, schema));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, 'TableName'), await api.getCreateNewTableScript(connectionId, databaseName, schema));
   }
 
   async function queryCommandCreateTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.${table}`, await api.getCreateTableScript(connectionId, databaseName, schema, table));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getCreateTableScript(connectionId, databaseName, schema, table));
   }
 
   async function queryCommandInsertTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.${table}`, await api.getInsertTableScript(connectionId, databaseName, schema, table));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getInsertTableScript(connectionId, databaseName, schema, table));
   }
 
   async function queryCommandDropTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.${table}`, await api.getDropTableScript(connectionId, databaseName, schema, table));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getDropTableScript(connectionId, databaseName, schema, table));
   }
 
   // Procedures and functions
   async function queryCommandProcedureDefinition(connectionId: string, databaseName: string, schema: string, name: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.${name}`, await api.getProcedureDefinition(connectionId, databaseName, schema, name));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getProcedureDefinition(connectionId, databaseName, schema, name));
   }
 
   async function queryCommandCreateStoredProcedureScript(connectionId: string, databaseName: string, schema: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.ProcedureName`, await api.getCreateStoredProcedureScript(connectionId, databaseName, schema));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, 'ProcedureName'), await api.getCreateStoredProcedureScript(connectionId, databaseName, schema));
   }
 
   async function queryCommandCreateFunctionScript(connectionId: string, databaseName: string, schema: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.FunctionName`, await api.getCreateFunctionScript(connectionId, databaseName, schema));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, 'FunctionName'), await api.getCreateFunctionScript(connectionId, databaseName, schema));
   }
 
   async function queryCommandDropProcedureScript(connectionId: string, databaseName: string, schema: string, name: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.${name}`, await api.getDropProcedureScript(connectionId, databaseName, schema, name));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getDropProcedureScript(connectionId, databaseName, schema, name));
   }
 
   // Views
   async function queryCommandViewDefinition(connectionId: string, databaseName: string, schema: string, name: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.${name}`, await api.getViewDefinition(connectionId, databaseName, schema, name));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getViewDefinition(connectionId, databaseName, schema, name));
   }
 
   async function queryCommandCreateViewScript(connectionId: string, databaseName: string, schema: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.ViewName`, await api.getCreateViewScript(connectionId, databaseName, schema));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, 'ViewName'), await api.getCreateViewScript(connectionId, databaseName, schema));
   }
 
   async function queryCommandDropViewScript(connectionId: string, databaseName: string, schema: string, name: string) {
-    openQueryTab(connectionId, databaseName, `${schema}.${name}`, await api.getDropViewScript(connectionId, databaseName, schema, name));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getDropViewScript(connectionId, databaseName, schema, name));
   }
 
   // The tree reports the database of every node clicked; the empty workspace's "New query" opens there.

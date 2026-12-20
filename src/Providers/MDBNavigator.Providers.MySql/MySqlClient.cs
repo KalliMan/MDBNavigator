@@ -24,7 +24,7 @@ namespace MDBNavigator.Providers.MySql
             _connection = connection;
             var server = MySqlServerInfo.Parse(connection.ServerVersion);
             Schema = new MySqlSchemaReader(connection, server);
-            Scripts = new MySqlScriptGenerator();
+            Scripts = new MySqlScriptGenerator(connection, server);
             _runner = new MySqlQueryRunner(connection, dataSource, server);
             Queries = _runner;
             Activity = new MySqlActivityReader();

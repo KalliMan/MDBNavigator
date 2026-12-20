@@ -5,7 +5,8 @@ namespace MDBNavigator.Providers.MySql
 {
     // An error the server reported for a statement of a script, with the statement, which the describer needs for the error's
     // place and for the hint about DELIMITER. The runner makes it from the driver's exception, which can't carry the statement.
-    // Only for what the server itself said: the driver's own errors (a command timeout, a lost connection) stay as they are.
+    // Only for what the server itself said: the driver's own errors (a command timeout, a lost connection) stay as they are. One
+    // exception: a statement over the server's max_allowed_packet, which the runner refuses before sending it (MySqlQueryRunner.TooLarge).
     // No inner exception: everything it has is here, and the log would name the same error twice.
     internal sealed class MySqlStatementException : DbException
     {

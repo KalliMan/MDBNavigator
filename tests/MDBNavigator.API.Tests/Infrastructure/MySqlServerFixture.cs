@@ -199,12 +199,17 @@ namespace MDBNavigator.API.Tests.Infrastructure
         }
 
         // One number as root, over a connection of its own: for what a test must check outside the app.
-        public async Task<long> ScalarAsync(string sql)
+        public async Task<long> ScalarAsync(string sql) => Convert.ToInt64(await ValueAsync(sql));
+
+        // The same for one text, for example a sql_mode.
+        public async Task<string> TextAsync(string sql) => Convert.ToString(await ValueAsync(sql)) ?? "";
+
+        private async Task<object?> ValueAsync(string sql)
         {
             await using var connection = new MySqlConnection($"Server={Host};Port={Port};User ID={RootUser};Password={RootPassword};Pooling=false");
             await connection.OpenAsync();
             await using var command = new MySqlCommand(sql, connection);
-            return Convert.ToInt64(await command.ExecuteScalarAsync());
+            return await command.ExecuteScalarAsync();
         }
 
         // How many InnoDB transactions the session with this number has open: a test that says "rolled back" also checks that the

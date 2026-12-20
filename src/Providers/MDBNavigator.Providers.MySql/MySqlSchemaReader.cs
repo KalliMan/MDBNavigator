@@ -44,10 +44,12 @@ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE IN ({types})
 ORDER BY TABLE_NAME;";
 
         // A user sees the routines they have a right on (and none with only SELECT).
-        // The second schema condition is for MariaDB, which compares ROUTINE_SCHEMA ignoring case once the query has an ORDER BY:
-        // on a server that tells names apart by case (Linux), the routines of casetest and CaseTest would be mixed. It is
-        // skipped where lower_case_table_names is 1 or 2 (Windows, macOS): there the stored name and DATABASE() may differ in case,
-        // and an exact comparison would empty the list.
+        // The second schema condition is for MariaDB, which compares ROUTINE_SCHEMA ignoring case and accents once the query has an
+        // ORDER BY: on a server that tells names apart by case (Linux), the routines of casetest and CaseTest, and with
+        // lower_case_table_names 1 also those of cafe and café, would be mixed. With lower_case_table_names 0 the bytes are
+        // compared. With 1 or 2 (Windows, macOS) the stored name and DATABASE() may differ in case, and an exact comparison would
+        // empty the list: there the bytes of the lower-case names are compared, which still tells an accent. Bytes and not a COLLATE:
+        // MySQL refuses a COLLATE here on such a server, also in the half it doesn't need.
         public Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default)
             => RoutinesAsync("PROCEDURE", ProcedureType.Procedure, ct);
 
@@ -59,7 +61,9 @@ ORDER BY TABLE_NAME;";
 SELECT ROUTINE_SCHEMA AS DatabaseSchema, ROUTINE_NAME AS Name, @ProcedureType AS ProcedureType
 FROM information_schema.ROUTINES
 WHERE ROUTINE_SCHEMA = DATABASE()
-  AND (@@lower_case_table_names <> 0 OR ROUTINE_SCHEMA = DATABASE() COLLATE utf8mb3_bin)
+  AND CASE WHEN @@lower_case_table_names = 0
+           THEN CAST(ROUTINE_SCHEMA AS BINARY) = CAST(DATABASE() AS BINARY)
+           ELSE CAST(LOWER(ROUTINE_SCHEMA) AS BINARY) = CAST(LOWER(DATABASE()) AS BINARY) END
   AND ROUTINE_TYPE = @RoutineType
 ORDER BY ROUTINE_NAME;", new { ProcedureType = (int)procedureType, RoutineType = routineType }, ct));
 

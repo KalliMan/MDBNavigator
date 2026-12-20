@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { serverTypeChanges, type ConnectForm } from '../../features/connect/savedConnectionForm'
 import { ServerType } from '../../types/serverTypeOptions'
-import { hasSchemas, sqlDialect } from './sqlDialect'
+import { hasSchemas, newObjectSchema, sqlDialect } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
   return {
@@ -31,6 +31,12 @@ describe('the MySQL and MariaDB dialect', () => {
     expect(hasSchemas(sqlDialect(ServerType.MySQL))).toBe(false)
     expect(hasSchemas(sqlDialect(ServerType.PostgreSQL))).toBe(true)
     expect(hasSchemas(sqlDialect(ServerType.MSSQLServer))).toBe(true)
+  })
+
+  it("puts a new object into the database, where the others have a default schema", () => {
+    expect(newObjectSchema(sqlDialect(ServerType.MySQL), 'sakila')).toBe('sakila')
+    expect(newObjectSchema(sqlDialect(ServerType.PostgreSQL), 'pagila')).toBe('public')
+    expect(newObjectSchema(sqlDialect(ServerType.MSSQLServer), 'sakila')).toBe('dbo')
   })
 
   it("leaves PostgreSQL's and SQL Server's dialects without the field", () => {

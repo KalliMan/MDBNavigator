@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor) and 2.10d (sample databases) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases) and 2.10e (scripts from the tree) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)) and step 2.10e ([plan](../plans/2.10e-scripts.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -161,6 +161,7 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 
 - **The message** is `Error 1146 (42S02): Table 'sakila.x' doesn't exist`, as the `mysql` client writes it.
 - **The place:** only a syntax error (1064) names one: "near '…' at line 3". The text is everything from the word at fault to the end of the statement (cut at 80 bytes), so the describer looks for it there. The line isn't used, because MariaDB doesn't count line breaks inside quotes. No certain place, no mark; never one for `PREPARE`, `EXECUTE` and `CALL`, whose errors can be about other text.
+- **A statement over `max_allowed_packet`** isn't sent: the runner refuses it with error 2020 (HY000), the number the `mysql` client gives when it refuses a packet itself. Sent, the server stops reading it, and a way that keeps the connection open (WSL's relay for Docker Desktop's ports) leaves the driver's write waiting, which no driver timeout covers.
 - **Classification for the demo:** the lists are in `MySqlErrorDescriber`, with a test per number. 1370 (a function or procedure) isn't counted, because a mistyped name gives it too.
 - **Messages:** MySQL sends warnings only when asked. After a statement without rows the driver knows whether there are any, and asks; after a result set the app asks itself. They appear in the Messages tab with the server's level (Note, Warning, Error). Asking changes `ROW_COUNT()`, so the app doesn't ask when the next statement may read it.
 - **The editor** uses the `mysql` language of `monaco-sql-languages`, which the UI already has for PostgreSQL. Its error marks stay off, as PostgreSQL's are. Its colours are corrected in four places (escaped quotes, `5--1`, executable comments, `DELIMITER`).
@@ -181,12 +182,18 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 | Select top 100 | ``SELECT * FROM `film` LIMIT 100;`` |
 | Create script of a table, view, procedure or function | The server's own `SHOW CREATE …`, with `DELIMITER` lines around a procedure or function |
 | New table | ``CREATE TABLE `MyTable` (`Id` int NOT NULL AUTO_INCREMENT, PRIMARY KEY (`Id`));`` |
-| Insert | All columns except generated ones; `DEFAULT` for the auto-increment column |
+| Insert | All columns except generated ones, with `DEFAULT` for each |
 | New procedure, function, view | Short templates, with `DELIMITER` |
 
-- The script keeps the `DEFINER`, with a comment that another user may not be allowed to run it.
-- MySQL has no `CREATE OR REPLACE PROCEDURE`, though MariaDB does. For MySQL the script starts with a commented-out `DROP PROCEDURE IF EXISTS`.
-- A user without the right to see a body gets NULL from the server. The script is then a comment that says so.
+- Names have no database in front, and a request for another schema than the open database is refused. The server itself writes a database where a view or a foreign key uses another one.
+- The script keeps the `DEFINER`. When that is another user, a comment says that only an administrator may run it.
+- Views are `CREATE OR REPLACE`, and so are procedures and functions on MariaDB. MySQL has none for those: the script starts with a commented-out `DROP PROCEDURE IF EXISTS` or `DROP FUNCTION IF EXISTS`.
+- The delimiter is `$$`, or the first of `$1$`, `$2$`, … that isn't in the text.
+- A routine's text is written for the `sql_mode` it was made with, a table's or view's always for backslash escapes. A routine's script always sets its mode and puts the old one back, as `mysqldump` does: it may run on a server with another mode, where the routine would behave differently. A mode word that server doesn't know (MariaDB's `NO_AUTO_CREATE_USER` on MySQL 8.4) gives error 1231 at the `SET` line. A table's or view's script sets a mode only when the session's differs, or the text has a quote after a backslash. Such a text also stands between `DELIMITER` lines, so it stays whole on a server with another mode.
+- `SHOW CREATE TABLE` and `SHOW CREATE VIEW` leave out parts when the session's mode has `ANSI`, `ORACLE` (MariaDB) or one of `NO_FIELD_OPTIONS`, `NO_TABLE_OPTIONS` and `NO_KEY_OPTIONS`: a view's `ALGORITHM`, `DEFINER` and `SQL SECURITY`, a table's `ENGINE`, `AUTO_INCREMENT`, character set, `ROW_FORMAT` and `COMMENT`, on MariaDB a column's `AUTO_INCREMENT`. The app reads them with an empty mode and puts the session's back, also after an error. Routines are written as made and stay complete.
+- A text whose strings end elsewhere by the session's mode than by its own is returned as a comment that says so, and so is one the app's own splitter would cut elsewhere than the server. Otherwise a value in a view or routine could run as SQL.
+- A user without the right to see a definition gets a comment that names the missing privilege. For a routine the server returns NULL, for a table or view error 1142. On MySQL even all privileges on a database don't show another user's routines. With few rights a missing table or view gives the same comment, not a 404, because the server answers 1142 for both.
+- A table's script names its triggers in a comment, in SQL Server's words (``-- The table has more than this script makes: triggers `a`, `b`.``), but doesn't make them. The server lists triggers only to a user with the `TRIGGER` privilege; for others the line is missing. Privileges are not in the scripts.
 
 ### Autocomplete and the assistant (2.10f)
 

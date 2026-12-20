@@ -13,12 +13,12 @@ namespace MDBNavigator.Providers.MySql.Tests
         private static readonly MySqlServerInfo Server = new(false, new Version(8, 4, 13));
 
         [Fact]
-        public void The_provider_is_for_MySQL_and_declares_running_queries_only()
+        public void The_provider_is_for_MySQL_and_declares_what_is_built()
         {
             var provider = new MySqlProvider();
 
             Assert.Equal(ServerType.MySQL, provider.ServerType);
-            Assert.Equal([DatabaseFeature.RunQueries], provider.Features.ToArray());
+            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts], provider.Features.Order());
         }
 
         private static async Task AssertRefuses(DatabaseFeature feature, Func<Task> call)
@@ -45,25 +45,6 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             await AssertRefuses(DatabaseFeature.Diagram, () => reader.GetDiagram());
             await AssertRefuses(DatabaseFeature.Autocomplete, () => reader.GetCompletionSchema());
-        }
-
-        [Fact]
-        public async Task The_script_generator_refuses_everything()
-        {
-            var scripts = new MySqlScriptGenerator();
-
-            AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetTopNTableRecordsScript("s", "t", 10));
-            AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetCreateNewTableScript("s"));
-            await AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetCreateTableScript("s", "t"));
-            AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetDropTableScript("s", "t"));
-            await AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetInsertTableScript("s", "t"));
-            AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetCreateStoredProcedureScript("s"));
-            AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetCreateFunctionScript("s"));
-            await AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetProcedureDefinition("s", "p"));
-            await AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetDropProcedureScript("s", "p"));
-            await AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetViewDefinition("s", "v"));
-            AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetCreateViewScript("s"));
-            AssertRefuses(DatabaseFeature.Scripts, () => scripts.GetDropViewScript("s", "v"));
         }
 
         [Fact]

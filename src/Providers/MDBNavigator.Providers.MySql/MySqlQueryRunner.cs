@@ -74,7 +74,7 @@ namespace MDBNavigator.Providers.MySql
             try
             {
                 // Before the script is split: its sql_mode decides how to read it.
-                var sqlMode = await StartAsync(ct);
+                var (sqlMode, maxAllowedPacket) = await StartAsync(ct);
                 var statements = MySqlScriptSplitter.Split(script, MySqlScriptRules.From(sqlMode, _server.IsMariaDb));
                 // Result sets are numbered per run, from 0 and without gaps: a result without columns gets none.
                 var nextResultSetIndex = 0;
@@ -93,6 +93,12 @@ namespace MDBNavigator.Providers.MySql
                     if (_connection.State != ConnectionState.Open)
                     {
                         throw new MySqlConnectionLostException(null);
+                    }
+
+                    // Never sent (TooLarge). Nothing ran, so there are no warnings to ask for.
+                    if (TooLarge(statement, maxAllowedPacket) is { } tooLarge)
+                    {
+                        throw tooLarge;
                     }
 
                     var statementClock = Stopwatch.StartNew();
@@ -506,20 +512,46 @@ namespace MDBNavigator.Providers.MySql
         // Null when it can't be told. Then nothing is ended with KILL, and nothing is stopped at the row limit.
         private RunSession? _session;
 
+        // What the script is read and checked with. Both are the session's own: max_allowed_packet can't be changed in a session,
+        // on either server, so a statement of the script can't change it.
+        private sealed record SessionValues(string SqlMode, long MaxAllowedPacket);
+
         // Before anything of the script runs: later the connection is busy.
-        private async Task<string> StartAsync(CancellationToken ct)
+        private async Task<SessionValues> StartAsync(CancellationToken ct)
         {
             try
             {
                 _session = await ReadSessionAsync(ct);
                 // Last, so that no warning about information_schema is left for the script's SHOW WARNINGS.
-                return (await ReadRowAsync("SELECT @@sql_mode", reader => reader.GetString(0), ct))!;
+                return (await ReadRowAsync("SELECT @@sql_mode, @@max_allowed_packet",
+                    reader => new SessionValues(reader.GetString(0), Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture)), ct))!;
             }
             catch (ChangesKeptException)
             {
                 // The server didn't answer, but nothing of the script was sent, so there is nothing that could stay.
                 throw new OperationCanceledException("The run was stopped.", ct);
             }
+        }
+
+        // CR_NET_PACKET_TOO_LARGE: the mysql client's own number when it refuses a packet before sending it.
+        internal const int PacketTooLarge = 2020;
+
+        // A statement the server won't take. The driver sends it as one packet (one byte for the command, then the text in UTF-8),
+        // and the server closes the connection when it has read the packet's length. What the app sees then depends on the way
+        // in between: the driver's "Error submitting 5MB packet", the server's error 1153, a lost connection, or a write that
+        // never ends. WSL's relay for Docker Desktop's published ports keeps our end open and stops reading, so the driver's
+        // write waits once the buffers are full, and no timeout of the driver covers a write: only Stop or the run's time limit
+        // end it, by giving the connection up after 10 seconds, and that connection is never closed. Checked here instead, it is
+        // never sent, the connection stays usable, and the error is the same on every way. At the very edge (MySQL's query
+        // attributes add two bytes) the server still decides.
+        private static MySqlStatementException? TooLarge(MySqlStatement statement, long maxAllowedPacket)
+        {
+            var bytes = 1L + Encoding.UTF8.GetByteCount(statement.Text);
+            return bytes <= maxAllowedPacket
+                ? null
+                : new MySqlStatementException(PacketTooLarge, "HY000", string.Create(CultureInfo.InvariantCulture,
+                    $"Got packet bigger than 'max_allowed_packet' bytes: the statement has {bytes:N0} bytes, the server takes {maxAllowedPacket:N0}. It wasn't sent."),
+                    statement);
         }
 
         // One row, or null. As a RunningStatement, so Stop works here as everywhere.

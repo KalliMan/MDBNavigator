@@ -9,7 +9,7 @@ import type { EncryptionMode } from './encryption';
 export interface SqlDialect {
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;
-  // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object.
+  // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object. Ask newObjectSchema, not this.
   defaultSchema: string;
   // The query editor's Monaco language.
   editorLanguage: string;
@@ -79,7 +79,7 @@ const MSSQLSERVER: SqlDialect = {
 const MYSQL: SqlDialect = {
   defaultPort: 3306,
   hasSchemas: false,
-  // Only the tree's scripts use it, which come in 2.10e.
+  // newObjectSchema gives the database instead.
   defaultSchema: '',
   // LanguageIdEnum.MYSQL of monaco-sql-languages, with our colours (mysqlLanguage.ts).
   editorLanguage: 'mysql',
@@ -98,6 +98,12 @@ const MYSQL: SqlDialect = {
 // Whether a database has schemas inside it (PostgreSQL and SQL Server do). Hides the undefined of the optional field.
 export function hasSchemas(dialect: SqlDialect): boolean {
   return dialect.hasSchemas !== false;
+}
+
+// The schema a request for a new object's script names. Where the schema is the database, that is the database: the API
+// wants a schema, and refuses any other there.
+export function newObjectSchema(dialect: SqlDialect, databaseName: string): string {
+  return hasSchemas(dialect) ? dialect.defaultSchema : databaseName;
 }
 
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before
