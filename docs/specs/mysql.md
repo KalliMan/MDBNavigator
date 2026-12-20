@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree) and 2.10b (run scripts) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts) and 2.10c (errors, messages, editor) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -90,7 +90,7 @@ Decisions 1–4 are the owner's (2026-12-19). Decisions 5 onwards are the planne
 
 11. **Scripts split at `;`, and `DELIMITER` works as in Workbench.** The server takes one statement at a time, and a procedure's body has semicolons in it.
     - A line `DELIMITER $$` changes the separator for what follows. The line itself is never sent.
-    - A procedure typed without it is cut at its first `;`, as in Workbench. When a statement that begins with `CREATE PROCEDURE`, `FUNCTION`, `TRIGGER` or `EVENT` fails with a syntax error, the message adds a hint about `DELIMITER`.
+    - A procedure typed without it is cut at its first `;`, as in Workbench. When a statement that begins with `CREATE PROCEDURE`, `FUNCTION`, `TRIGGER`, `EVENT` or MariaDB's `PACKAGE` (also with `OR REPLACE` and a `DEFINER`) was cut at its `;`, the message adds a hint about `DELIMITER`.
     - Scripts made by the tree contain the `DELIMITER` lines they need.
 
 12. **No bulk copy.** The driver's `MySqlBulkCopy` needs `AllowLoadLocalInfile` (decision 9), and MySQL has that switched off on the server by default too. Copy and import use `INSERT` with many rows per statement, kept under the server's `max_allowed_packet`. It's slower, but safe, and works everywhere.
@@ -160,12 +160,10 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 ### Errors, messages, editor (2.10c)
 
 - **The message** is `Error 1146 (42S02): Table 'sakila.x' doesn't exist`, as the `mysql` client writes it.
-- **The place:** only a syntax error (1064) names one: "near '…' at line 3". The describer looks for that text from that line on, and falls back to the line's first word. Other errors have no place, because MySQL gives none.
-- **Classification for the demo:** a starting list, which the plan completes with a test per number.
-  - **PermissionDenied:** 1044, 1142, 1143, 1227, 1290, 1370, 1792, 1836.
-  - **LimitReached:** 1205 (lock wait), 1226 (account limit), 1969 and 3024 (time limit), and the driver's own timeout.
-- **Messages:** MySQL sends warnings only when asked, after a statement. The driver asks when there are any, and they appear in the Messages tab with the server's level (Note, Warning, Error).
-- **The editor** uses the `mysql` language of `monaco-sql-languages`, which the UI already has for PostgreSQL. Its error marks stay off, as PostgreSQL's are.
+- **The place:** only a syntax error (1064) names one: "near '…' at line 3". The text is everything from the word at fault to the end of the statement (cut at 80 bytes), so the describer looks for it there. The line isn't used, because MariaDB doesn't count line breaks inside quotes. No certain place, no mark; never one for `PREPARE`, `EXECUTE` and `CALL`, whose errors can be about other text.
+- **Classification for the demo:** the lists are in `MySqlErrorDescriber`, with a test per number. 1370 (a function or procedure) isn't counted, because a mistyped name gives it too.
+- **Messages:** MySQL sends warnings only when asked. After a statement without rows the driver knows whether there are any, and asks; after a result set the app asks itself. They appear in the Messages tab with the server's level (Note, Warning, Error). Asking changes `ROW_COUNT()`, so the app doesn't ask when the next statement may read it.
+- **The editor** uses the `mysql` language of `monaco-sql-languages`, which the UI already has for PostgreSQL. Its error marks stay off, as PostgreSQL's are. Its colours are corrected in four places (escaped quotes, `5--1`, executable comments, `DELIMITER`).
 
 ### Sample database (2.10d)
 

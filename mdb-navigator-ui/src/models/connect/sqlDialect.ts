@@ -81,8 +81,8 @@ const MYSQL: SqlDialect = {
   hasSchemas: false,
   // Only the tree's scripts use it, which come in 2.10e.
   defaultSchema: '',
-  // Until 2.10c brings the mysql language.
-  editorLanguage: 'pgsql',
+  // LanguageIdEnum.MYSQL of monaco-sql-languages, with our colours (mysqlLanguage.ts).
+  editorLanguage: 'mysql',
   // MySQL's own names (--ssl-mode). VERIFY_CA is left out, as PostgreSQL's verify-ca is.
   encryption: {
     label: 'SSL mode',

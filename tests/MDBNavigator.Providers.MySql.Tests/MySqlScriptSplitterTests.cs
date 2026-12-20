@@ -304,5 +304,29 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(new MySqlScriptRules(true, true, false), MySqlScriptRules.From("REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ONLY_FULL_GROUP_BY", false));
             Assert.Equal(new MySqlScriptRules(true, false, false), MySqlScriptRules.From("NOT_ANSI_QUOTES_AT_ALL", false));
         }
+
+        [Fact]
+        public void A_statement_ended_by_a_semicolon_says_so()
+        {
+            Assert.Equal([true, false], Split("select 1;select 2").Select(statement => statement.EndedBySemicolon));
+            Assert.Equal([false, false], Split("delimiter $$\nselect 1;$$\nselect 2").Select(statement => statement.EndedBySemicolon));
+            Assert.False(Split("select 1")[0].EndedBySemicolon);
+        }
+
+        [Fact]
+        public void The_last_unknown_call_is_where_its_bracket_is()
+        {
+            var statement = Split("/* c */ insert into t (a) values (f())")[0];
+
+            Assert.True(statement.HasUnknownCall);
+            Assert.Equal(statement.Text.IndexOf("f(", StringComparison.Ordinal) + 1, statement.LastUnknownCall);
+        }
+
+        [Fact]
+        public void Without_an_unknown_call_there_is_no_place_for_it_and_it_does_not_carry_over()
+        {
+            Assert.Equal(-1, Split("select count(*)")[0].LastUnknownCall);
+            Assert.Equal(-1, Split("select f(); select 1")[1].LastUnknownCall);
+        }
     }
 }

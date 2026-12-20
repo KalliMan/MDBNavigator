@@ -1,4 +1,5 @@
 using MDBNavigator.API.Tests.Infrastructure;
+using MDBNavigator.Providers.MySql;
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
@@ -230,7 +231,10 @@ namespace MDBNavigator.API.Tests
             var run = await tab.RunAsync("create procedure p_cut() begin select 1; end");
 
             Assert.Equal("Failed", Status(run));
-            Assert.StartsWith("Statement 1 of 2 (line 1): You have an error in your SQL syntax", Error(run));
+            Assert.StartsWith("Statement 1 of 2 (line 1): Error 1064 (42000): You have an error in your SQL syntax", Error(run));
+            Assert.EndsWith(MySqlErrorDescriber.DelimiterHint, Error(run));
+            // Where the first semicolon is: the server's input ended there.
+            Assert.Equal("create procedure p_cut() begin select 1".Length, run.Finished.GetProperty("errorOffset").GetInt32());
             Assert.Single(run.Statements);
         }
 
@@ -257,7 +261,7 @@ namespace MDBNavigator.API.Tests
             var run = await tab.RunAsync("select 1;\n\nselect * from nope;\nselect 4");
 
             Assert.Equal("Failed", Status(run));
-            Assert.Equal("Statement 2 of 3 (line 3): Table 'run_tests.nope' doesn't exist", Error(run));
+            Assert.Equal("Statement 2 of 3 (line 3): Error 1146 (42S02): Table 'run_tests.nope' doesn't exist", Error(run));
             Assert.Equal(JsonValueKind.Null, run.Finished.GetProperty("errorOffset").ValueKind);
             Assert.Equal(2, run.Statements.Count);
         }

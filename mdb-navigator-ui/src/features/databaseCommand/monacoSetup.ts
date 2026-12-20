@@ -8,6 +8,7 @@ import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import PgSQLWorker from 'monaco-sql-languages/esm/languages/pgsql/pgsql.worker?worker';
 import 'monaco-sql-languages/esm/languages/pgsql/pgsql.contribution';
+import 'monaco-sql-languages/esm/languages/mysql/mysql.contribution';
 // Monaco's basic SQL language, for SQL Server tabs (sqlDialect.ts): its keywords are T-SQL's. The editor core above has
 // no basic languages, so this one is imported by itself; its tokenizer loads when a tab first uses it. Highlighting and
 // comment toggling only: no worker and no checks. Its completion is ours (tsqlCompletionProvider.ts). The .js ending is needed
@@ -79,6 +80,14 @@ setupLanguageFeatures(LanguageIdEnum.PG, {
   diagnostics: false,
   references: true,
   definitions: true,
+});
+
+// MySQL's colours only. Its worker (2.3 MB) and the completion come with 2.10f; no error marks, as for PostgreSQL.
+setupLanguageFeatures(LanguageIdEnum.MYSQL, { completionItems: false, diagnostics: false, references: false, definitions: false });
+
+// The last registration wins, so this replaces the library's own colours for this language.
+monaco.languages.registerTokensProviderFactory('mysql', {
+  create: async () => (await import('./mysqlLanguage')).mysqlLanguage,
 });
 
 registerTsqlCompletion();

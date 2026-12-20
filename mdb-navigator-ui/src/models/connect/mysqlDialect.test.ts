@@ -14,7 +14,7 @@ function form(changes: Partial<ConnectForm>): ConnectForm {
 describe('the MySQL and MariaDB dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.MySQL)).toEqual({
-      defaultPort: 3306, hasSchemas: false, defaultSchema: '', editorLanguage: 'pgsql', encryption: expect.any(Object) as unknown,
+      defaultPort: 3306, hasSchemas: false, defaultSchema: '', editorLanguage: 'mysql', encryption: expect.any(Object) as unknown,
     })
   })
 

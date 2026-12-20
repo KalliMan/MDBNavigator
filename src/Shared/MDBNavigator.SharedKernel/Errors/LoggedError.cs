@@ -19,6 +19,10 @@ namespace MDBNavigator.SharedKernel.Errors
         // SqlClient puts the number of its first error here; a DbException has no property for it.
         private const string SqlServerNumber = "HelpLink.EvtID";
 
+        // And MySqlConnector here. Before the SQLSTATE: that is 42000 or HY000 for hundreds of errors, and missing when there was no
+        // answer from a server at all (1042, no connection).
+        private const string MySqlNumber = "Server Error Code";
+
         // "InvalidScriptException < SqlException 2627"; an AggregateException with several inner ones names them all:
         // "AggregateException < (SocketException ConnectionRefused, TimeoutException)".
         public static string Summary(Exception exception)
@@ -29,7 +33,7 @@ namespace MDBNavigator.SharedKernel.Errors
                 // Before Win32Exception, which it derives from.
                 SocketException socket => $"{type.Name} {socket.SocketErrorCode}",
                 Win32Exception win32 => $"{type.Name} {win32.NativeErrorCode}",
-                DbException database => $"{type.Name} {database.SqlState ?? database.Data[SqlServerNumber]}".TrimEnd(),
+                DbException database => $"{type.Name} {Number(database)}".TrimEnd(),
                 { InnerException: null } when type.Assembly.GetName().Name?.StartsWith("MDBNavigator.", StringComparison.Ordinal) == true
                     => $"{type.Name}: {exception.Message}",
                 _ => type.Name
@@ -38,6 +42,9 @@ namespace MDBNavigator.SharedKernel.Errors
                 : exception.InnerException is { } inner ? $"{text} < {Summary(inner)}"
                 : text;
         }
+
+        private static object? Number(DbException exception)
+            => exception.Data[MySqlNumber] is int number and not 0 ? number : exception.SqlState ?? exception.Data[SqlServerNumber];
 
         // With where it happened, for an error nobody expected.
         public static string Details(Exception exception)

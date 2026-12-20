@@ -86,3 +86,12 @@ function cutPreview(line: string): string {
   }
   return `${line.slice(0, cut).trimEnd()}…`;
 }
+
+// The colour of a notice's level. PostgreSQL writes WARNING, MySQL Warning and Error.
+export function severityClass(severity: string): string {
+  switch (severity.toUpperCase()) {
+    case 'WARNING': return 'text-warning';
+    case 'ERROR': return 'text-danger';
+    default: return 'text-fg-muted';
+  }
+}

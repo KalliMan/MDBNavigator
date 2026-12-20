@@ -3,7 +3,7 @@ using MDBNavigator.Providers.Abstractions.Queries;
 using MySqlConnector;
 using System.Data;
 using System.Diagnostics;
-using System.Net.Sockets;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -22,7 +22,8 @@ namespace MDBNavigator.Providers.MySql
     // - Every run ends with a reset of its session, and its connection never goes back to the pool (EndSessionAsync).
     // - A row is always read whole: the driver has it in memory before the app can look at it, so maxRowBytes only limits what
     //   is sent.
-    // Warnings (onNotice) and an error's place come with 2.10c. StreamPlan with 2.10h.
+    // - Warnings (onNotice) have to be asked for after each statement (Warnings).
+    // StreamPlan comes with 2.10h.
     internal sealed class MySqlQueryRunner : IQueryRunner
     {
         // Values of this size or less are always read whole: numbers, dates, short text. Only big values are cut.
@@ -69,7 +70,7 @@ namespace MDBNavigator.Providers.MySql
         {
             ct.ThrowIfCancellationRequested();
 
-            // onNotice isn't called yet: MySQL's warnings (SHOW WARNINGS) come with 2.10c.
+            var warnings = onNotice is null ? null : new Warnings(this, onNotice, ct);
             try
             {
                 // Before the script is split: its sql_mode decides how to read it.
@@ -88,6 +89,12 @@ namespace MDBNavigator.Providers.MySql
                     var statement = statements[index];
                     yield return new StatementStarted { StatementIndex = index, StatementCount = statements.Count, Line = statement.Line, Offset = statement.Offset };
 
+                    // Lost while the last statement's warnings were asked for: that one was over, so it is this one that can't run.
+                    if (_connection.State != ConnectionState.Open)
+                    {
+                        throw new MySqlConnectionLostException(null);
+                    }
+
                     var statementClock = Stopwatch.StartNew();
                     long statementRows = 0;
                     var resultSetCount = 0;
@@ -99,7 +106,8 @@ namespace MDBNavigator.Providers.MySql
                         command.CommandTimeout = commandTimeoutSeconds.Value;
                     }
                     await using var running = new RunningStatement(this, command, ct);
-                    var reader = await OrLostAsync(running.ExecuteAsync());
+                    _current = new Current(index, statement, running, warnings);
+                    var reader = await OrFailedAsync(running.ExecuteAsync());
                     do
                     {
                         // A statement without columns (INSERT, SET) has no result set. Its count comes below.
@@ -123,7 +131,7 @@ namespace MDBNavigator.Providers.MySql
                         long resultRows = 0;
                         var limitReached = false;
 
-                        while (await OrLostAsync(running.ReadAsync()))
+                        while (await OrFailedAsync(running.ReadAsync()))
                         {
                             // The driver has the whole row in memory already, so a synchronous read doesn't wait for the network.
                             var (row, rowBytes) = ReadRow(reader, types, columns, maxRowBytes);
@@ -137,7 +145,7 @@ namespace MDBNavigator.Providers.MySql
                             {
                                 // One more row is read only to learn whether the result is longer; it is not sent.
                                 // A result of exactly the limit is complete, not truncated.
-                                limitReached = await OrLostAsync(running.ReadAsync());
+                                limitReached = await OrFailedAsync(running.ReadAsync());
                                 break;
                             }
 
@@ -185,17 +193,17 @@ namespace MDBNavigator.Providers.MySql
                             if (stats != null) stats.Truncated = true;
                             if (stop)
                             {
-                                await OrLostAsync(running.StopAtLimitAsync());
+                                await OrFailedAsync(running.StopAtLimitAsync());
                                 stoppedAtLimit = true;
                                 break;
                             }
                             // The user's Stop still ends this: ReadAsync notices the token.
-                            while (await OrLostAsync(running.ReadAsync()))
+                            while (await OrFailedAsync(running.ReadAsync()))
                             {
                             }
                         }
                     }
-                    while (await OrLostAsync(running.NextResultAsync()));
+                    while (await OrFailedAsync(running.NextResultAsync()));
 
                     // The count is known once the reader is past the statement. A statement that was stopped has none.
                     var recordsAffected = stoppedAtLimit ? -1 : MySqlStatementRules.RecordsAffected(statement, running.RecordsAffected);
@@ -205,9 +213,14 @@ namespace MDBNavigator.Providers.MySql
                         stats.RecordsAffected = (int)Math.Min((long)Math.Max(stats.RecordsAffected, 0) + recordsAffected, int.MaxValue);
                     }
 
-                    // Closed here, not at the end of the loop body, so the clock includes the reader's close. Disposing twice is fine.
-                    await running.DisposeAsync();
+                    // Before the warnings are asked for: that isn't the statement's time. Its reader is at the end, so closing it takes none.
                     statementClock.Stop();
+                    if (warnings is not null)
+                    {
+                        await warnings.AfterAsync(_current, resultSetCount > 0, stoppedAtLimit, index + 1 < statements.Count ? statements[index + 1] : null);
+                    }
+                    // Closed here, not at the end of the loop body. Disposing twice is fine.
+                    await running.DisposeAsync();
                     sessionKept &= MySqlStatementRules.KeepsSession(statement);
                     yield return new StatementFinished
                     {
@@ -239,33 +252,205 @@ namespace MDBNavigator.Providers.MySql
         // around the calls on a RunningStatement, not inside it: that class only knows Stop. A stop comes first: WaitAsync has
         // turned whatever the driver threw into OperationCanceledException when the run's token was cancelled. A call that
         // is done already costs no state machine.
-        private static ValueTask<T> OrLostAsync<T>(Task<T> call)
-            => call.IsCompletedSuccessfully ? new ValueTask<T>(call.Result) : AwaitOrLostAsync(call);
+        private ValueTask<T> OrFailedAsync<T>(Task<T> call)
+            => call.IsCompletedSuccessfully ? new ValueTask<T>(call.Result) : AwaitOrFailedAsync(call);
 
-        private static ValueTask OrLostAsync(Task call)
-            => call.IsCompletedSuccessfully ? ValueTask.CompletedTask : new ValueTask(AwaitOrLostAsync(call));
+        private ValueTask OrFailedAsync(Task call)
+            => call.IsCompletedSuccessfully ? ValueTask.CompletedTask : new ValueTask(AwaitOrFailedAsync(call));
 
-        private static async ValueTask<T> AwaitOrLostAsync<T>(Task<T> call)
+        private async ValueTask<T> AwaitOrFailedAsync<T>(Task<T> call)
         {
             try
             {
                 return await call;
             }
-            catch (Exception ex) when (ex is IOException or SocketException)
+            catch (Exception ex) when (MySqlConnectionLostException.IsLost(ex))
             {
                 throw new MySqlConnectionLostException(ex);
             }
+            catch (MySqlException ex) when (MySqlStatementException.ServerErrorOf(ex) is not null)
+            {
+                throw await FailedAsync(MySqlStatementException.ServerErrorOf(ex)!);
+            }
         }
 
-        private static async Task AwaitOrLostAsync(Task call)
+        private async Task AwaitOrFailedAsync(Task call)
         {
             try
             {
                 await call;
             }
-            catch (Exception ex) when (ex is IOException or SocketException)
+            catch (Exception ex) when (MySqlConnectionLostException.IsLost(ex))
             {
                 throw new MySqlConnectionLostException(ex);
+            }
+            catch (MySqlException ex) when (MySqlStatementException.ServerErrorOf(ex) is not null)
+            {
+                throw await FailedAsync(MySqlStatementException.ServerErrorOf(ex)!);
+            }
+        }
+
+        private sealed record Current(int Index, MySqlStatement Statement, RunningStatement Running, Warnings? Warnings);
+
+        // The script's statement that is running.
+        private Current? _current;
+
+        private async Task<MySqlStatementException> FailedAsync(MySqlException error)
+        {
+            var current = _current!;
+            if (current.Warnings is not null)
+            {
+                await current.Warnings.AfterFailureAsync(current, error);
+            }
+            return new MySqlStatementException(error.Number, error.SqlState!, error.Message, current.Statement);
+        }
+
+        private sealed record Warning(string Level, int Number, string Message);
+
+        // The warnings of the script's statements, which MySQL sends only when asked (SHOW WARNINGS), for the Messages tab.
+        private sealed class Warnings
+        {
+            // The smaller default of max_error_count (MariaDB's; MySQL has 1,024): with fewer, the server has listed them all. When a
+            // script sets it lower itself, the real number isn't asked for.
+            private const int MayBeCut = 64;
+
+            private readonly MySqlQueryRunner _runner;
+            private readonly Action<QueryNotice> _onNotice;
+            private readonly CancellationToken _ct;
+            // What the server still lists from the statements before; null when that isn't known.
+            private IReadOnlyList<Warning>? _before = [];
+
+            public Warnings(MySqlQueryRunner runner, Action<QueryNotice> onNotice, CancellationToken ct)
+            {
+                _runner = runner;
+                _onNotice = onNotice;
+                _ct = ct;
+            }
+
+            // The driver knows whether a statement without a result set had warnings, and asks by itself if someone listens: no
+            // extra round trip for a script of many INSERTs. It doesn't look at the number that comes after rows, so then we ask.
+            public async Task AfterAsync(Current current, bool hadResultSet, bool stoppedAtLimit, MySqlStatement? next)
+            {
+                if (MySqlStatementRules.AsksForWarnings(current.Statement))
+                {
+                    return;
+                }
+                // After a stop at the row limit MySQL has dropped the warnings, and MariaDB has those of rows nobody saw.
+                if (stoppedAtLimit || !MySqlStatementRules.MayAskForWarnings(current.Statement, hadResultSet, next))
+                {
+                    _before = null;
+                    return;
+                }
+                // A text that holds several statements (under another DELIMITER) is asked of the server: the driver keeps only the
+                // warning count of the last of them, and would show the warnings of the first at the next statement.
+                var fromServer = hadResultSet || current.Statement.HasSemicolon;
+                var (listed, total) = await AskAsync(current.Running, fromDriver: !fromServer);
+                var old = fromServer && _runner._server.IsMariaDb && MySqlStatementRules.MayKeepOldWarnings(current.Statement)
+                    && (_before is null || listed.SequenceEqual(_before));
+                if (fromServer || listed.Count > 0)
+                {
+                    _before = listed;
+                }
+                else if (MySqlStatementRules.ClearsWarnings(current.Statement))
+                {
+                    // The driver says none also when MariaDB still lists older ones, which is why they stay the last known. But an
+                    // INSERT, UPDATE, DELETE, REPLACE or LOAD clears the list, so for these none means none.
+                    _before = [];
+                }
+                if (!old)
+                {
+                    Report(current.Index, listed, total);
+                }
+            }
+
+            // What the server says besides the error itself: MariaDB names the line in a procedure, or why a foreign key is wrong.
+            public async Task AfterFailureAsync(Current current, MySqlException error)
+            {
+                await current.Running.DisposeAsync();
+                var (listed, _) = await AskAsync(current.Running, fromDriver: false);
+                // By number: MySQL can cut the two messages in the middle of a character, and then their ends differ.
+                var others = listed.Where(warning => warning.Number != error.Number || warning.Level != "Error").ToList();
+                Report(current.Index, others, others.Count);
+            }
+
+            private void Report(int index, IReadOnlyList<Warning> listed, long total)
+            {
+                // The note comes first: QueryExecution sends only the first 1,000 notices of a run, and MySQL keeps 1,024 warnings, so
+                // a note behind them would never reach the user.
+                if (total > listed.Count)
+                {
+                    _onNotice(new QueryNotice(index, "Note", string.Create(CultureInfo.InvariantCulture,
+                        $"The server counted {total:N0} warnings and kept the first {listed.Count:N0} (max_error_count)."), null, null));
+                }
+                foreach (var warning in listed)
+                {
+                    _onNotice(new QueryNotice(index, warning.Level, string.Create(CultureInfo.InvariantCulture, $"{warning.Number}: {warning.Message}"), null, null));
+                }
+            }
+
+            private async Task<(IReadOnlyList<Warning> Listed, long Total)> AskAsync(RunningStatement running, bool fromDriver)
+            {
+                try
+                {
+                    var listed = fromDriver ? await FromDriverAsync(running) : await FromServerAsync(running);
+                    if (listed.Count < MayBeCut)
+                    {
+                        return (listed, listed.Count);
+                    }
+                    try
+                    {
+                        var total = await _runner.ReadRowAsync("SHOW COUNT(*) WARNINGS", reader => reader.GetValue(0).ToString(), _ct);
+                        return (listed, long.Parse(total!, CultureInfo.InvariantCulture));
+                    }
+                    catch (Exception ex) when (ex is not ChangesKeptException && !_ct.IsCancellationRequested)
+                    {
+                        // Only the count failed: the warnings already read are still the user's.
+                        return (listed, listed.Count);
+                    }
+                }
+                catch (ChangesKeptException)
+                {
+                    // Stopped, and the server didn't answer. The script's statement was over, so there is nothing that could stay.
+                    throw new OperationCanceledException("The run was stopped.", _ct);
+                }
+                catch (Exception) when (!_ct.IsCancellationRequested)
+                {
+                    // The statement itself is over. If the connection is lost, the next one says so.
+                    return ([], 0);
+                }
+            }
+
+            private async Task<IReadOnlyList<Warning>> FromDriverAsync(RunningStatement running)
+            {
+                IReadOnlyList<Warning> listed = [];
+                void Listen(object sender, MySqlInfoMessageEventArgs e)
+                    => listed = e.Errors.Select(error => new Warning(error.Level, (int)error.ErrorCode, error.Message)).ToList();
+
+                _runner._connection.InfoMessage += Listen;
+                try
+                {
+                    await running.CloseAsync();
+                }
+                finally
+                {
+                    _runner._connection.InfoMessage -= Listen;
+                }
+                return listed;
+            }
+
+            private async Task<IReadOnlyList<Warning>> FromServerAsync(RunningStatement running)
+            {
+                await running.DisposeAsync();
+                var listed = new List<Warning>();
+                await using var ask = new RunningStatement(_runner, new MySqlCommand("SHOW WARNINGS", _runner._connection), _ct);
+                var reader = await ask.ExecuteAsync();
+                while (await ask.ReadAsync())
+                {
+                    listed.Add(new Warning(reader.GetString(0), reader.GetInt32(1), reader.GetString(2)));
+                }
+                // To the end: a statement disposed before that is stopped.
+                await ask.NextResultAsync();
+                return listed;
             }
         }
 
@@ -512,6 +697,10 @@ namespace MDBNavigator.Providers.MySql
                 _ended = !more;
                 return more;
             }
+
+            // Closes the reader while Stop still works. When someone listens to InfoMessage, the driver asks the server for the
+            // warnings here, and it does that synchronously: hence the thread of its own.
+            public Task CloseAsync() => WaitAsync(Task.Run(() => CloseAsync(_reader!)));
 
             // The row limit: the same KILL QUERY as Stop, but the run goes on, so its session isn't ended and nothing is given up:
             // a server that doesn't obey is read to the end.

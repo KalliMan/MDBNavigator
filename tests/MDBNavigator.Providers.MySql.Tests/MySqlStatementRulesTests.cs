@@ -140,5 +140,90 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(3, MySqlStatementRules.RecordsAffected(Last("set @a = 1"), 3));
             Assert.Equal(-1, MySqlStatementRules.RecordsAffected(Last("update t set a = 1"), -1));
         }
+
+        // "$$ x": x under DELIMITER $$, where a statement may hold several.
+        private static MySqlStatement Parse(string sql)
+            => sql.StartsWith("$$ ", StringComparison.Ordinal) ? Last("DELIMITER $$\n" + sql[3..] + "\n$$") : Last(sql);
+
+        // Plan 2.10c, decision 5: asking for the warnings sets ROW_COUNT() to -1, so it isn't done when the next statement may read it.
+        [Theory]
+        [InlineData("insert into t values (1)", false, null)]
+        [InlineData("insert into t values (1)", false, "select 1")]
+        [InlineData("insert into t values (1)", false, "insert into t values (1)")]
+        [InlineData("insert into t values (1)", false, "insert into t (a) values (1)")]
+        [InlineData("insert into t values (1)", false, "insert ignore into `d b`.`t` (a) values (1)")]
+        [InlineData("insert into t values (1)", false, "replace into t(a) select 1")]
+        [InlineData("insert into t values (1)", false, "insert into t set a = 1")]
+        [InlineData("insert into t values (1)", false, "update t set a = abs(1)")]
+        [InlineData("insert into t values (1)", false, "create table t (id int(11), index ix (id))")]
+        [InlineData("insert into t values (1)", false, "drop table if exists t")]
+        [InlineData("insert into t values (1)", false, "alter table t add index ix (a)")]
+        [InlineData("insert into t values (1)", false, "$$ create procedure p() begin select row_count(); call q(); end")]
+        [InlineData("select 1", true, "select row_count()")]
+        public void The_warnings_are_asked_for(string sql, bool hadResultSet, string? next)
+        {
+            Assert.True(MySqlStatementRules.MayAskForWarnings(Parse(sql), hadResultSet, next is null ? null : Parse(next)));
+        }
+
+        [Theory]
+        [InlineData("insert into t values (1)", false, "select row_count()")]
+        [InlineData("insert into t values (1)", false, "call p()")]
+        [InlineData("insert into t values (1)", false, "execute s")]
+        [InlineData("insert into t values (1)", false, "select f()")]
+        [InlineData("insert into t values (1)", false, "set @a = f()")]
+        [InlineData("insert into t values (1)", false, "do f()")]
+        [InlineData("insert into t values (1)", false, "values (f())")]
+        [InlineData("insert into t values (1)", false, "update log set n = rc()")]
+        [InlineData("insert into t values (1)", false, "delete from t where a = f()")]
+        [InlineData("insert into t values (1)", false, "insert into log(n) values (rc())")]
+        [InlineData("insert into t values (1)", false, "insert into log values (rc())")]
+        [InlineData("insert into t values (1)", false, "insert into log set n = rc()")]
+        [InlineData("insert into t values (1)", false, "insert into user(a) values (rc())")]
+        [InlineData("insert into t values (1)", false, "insert into log (n) select rc()")]
+        [InlineData("insert into t values (1)", false, "create table x as select rc()")]
+        [InlineData("insert into t values (1)", false, "set statement max_statement_time=1 for call p()")]
+        [InlineData("insert into t values (1)", false, "$$ begin not atomic call p(); end")]
+        [InlineData("call p()", true, "select row_count()")]
+        [InlineData("set statement max_statement_time=1 for call p()", true, "select row_count()")]
+        [InlineData("$$ select 1; insert into t values (1)", true, "select row_count()")]
+        public void The_warnings_are_not_asked_for_when_the_next_statement_may_read_the_count(string sql, bool hadResultSet, string next)
+        {
+            Assert.False(MySqlStatementRules.MayAskForWarnings(Parse(sql), hadResultSet, Parse(next)));
+        }
+
+        [Theory]
+        [InlineData("show warnings", true)]
+        [InlineData("show errors", true)]
+        [InlineData("show count(*) warnings", true)]
+        [InlineData("get diagnostics @n = number", true)]
+        [InlineData("show tables", false)]
+        public void The_scripts_own_question_about_warnings_is_not_asked_again(string sql, bool expected)
+            => Assert.Equal(expected, MySqlStatementRules.AsksForWarnings(Last(sql)));
+
+        [Theory]
+        [InlineData("select 1", true)]
+        [InlineData("select 1 from dual", true)]
+        [InlineData("select extract(year from '2020-01-01')", true)]
+        [InlineData("call p()", true)]
+        [InlineData("select a from t", false)]
+        [InlineData("insert ignore into t values (999) returning a", false)]
+        [InlineData("replace into t values (999) returning a", false)]
+        public void MariaDB_keeps_old_warnings_through_a_statement_that_reads_no_table(string sql, bool expected)
+            => Assert.Equal(expected, MySqlStatementRules.MayKeepOldWarnings(Last(sql)));
+        // The server clears its list when these start, so "none" from the driver after one of them means none. Not for a text
+        // with several statements, whose last may be one that keeps the list.
+        [Theory]
+        [InlineData("insert into t values (1)", true)]
+        [InlineData("replace into t values (1)", true)]
+        [InlineData("update t set a = 1", true)]
+        [InlineData("delete from t", true)]
+        [InlineData("load data infile 'f' into table t", true)]
+        [InlineData("select 1", false)]
+        [InlineData("set @a = 1", false)]
+        [InlineData("call p()", false)]
+        [InlineData("$$ insert into t values (1); set @a = 1", false)]
+        public void Some_statements_clear_the_servers_list_of_warnings(string sql, bool expected)
+            => Assert.Equal(expected, MySqlStatementRules.ClearsWarnings(Parse(sql)));
+
     }
 }

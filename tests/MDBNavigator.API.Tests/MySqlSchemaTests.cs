@@ -210,7 +210,7 @@ namespace MDBNavigator.API.Tests
 
             var error = await GetAsync(id => $"tables/{id}?database=smoke", body, HttpStatusCode.BadRequest);
 
-            Assert.Equal("Access denied for user 'schema_nothing'@'%' to database 'smoke'", error.GetProperty("message").GetString());
+            Assert.Equal("Error 1044 (42000): Access denied for user 'schema_nothing'@'%' to database 'smoke'", error.GetProperty("message").GetString());
         }
     }
 

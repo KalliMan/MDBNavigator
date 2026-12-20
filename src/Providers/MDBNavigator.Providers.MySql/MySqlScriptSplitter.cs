@@ -5,8 +5,7 @@ namespace MDBNavigator.Providers.MySql
     // One statement of a script.
     // Text: as written, from its first comment or character to its end, trimmed at the end. script.Substring(Offset, Text.Length) == Text.
     // Line: 1-based line, in the script, of its first character that is neither white space nor comment.
-    // Offset: 0-based index in the script of Text's first character. 2.10c needs Offset and Line: an error's "at line 3" counts from
-    //   the start of Text.
+    // Offset: 0-based index in the script of Text's first character.
     // Start: where in Text that first character is (an executable comment isn't a comment here).
     // LeadingWords: its first four bare words, upper-cased.
     // The rest is for the row limit (MySqlStatementRules):
@@ -15,8 +14,13 @@ namespace MDBNavigator.Providers.MySql
     // HasSemicolon: the same for ;, so under another DELIMITER it may be several statements.
     // HasExecutableComment: /*! or, on MariaDB, /*M!.
     // HasUnknownCall: a name before a bracket that MySqlBuiltIns doesn't know, so it may be a function that writes.
+    // For the hint about DELIMITER (MySqlErrorDescriber):
+    // EndedBySemicolon: a ; ended it, not the script's end nor another DELIMITER.
+    // And for the warnings (MySqlStatementRules.MayAskForWarnings):
+    // LastUnknownCall: where in Text the last bracket of HasUnknownCall is; -1 without one.
     internal sealed record MySqlStatement(string Text, int Line, int Offset, int Start, IReadOnlyList<string> LeadingWords,
-        IReadOnlySet<string> Names, bool HasAssignment, bool HasSemicolon, bool HasExecutableComment, bool HasUnknownCall);
+        IReadOnlySet<string> Names, bool HasAssignment, bool HasSemicolon, bool HasExecutableComment, bool HasUnknownCall,
+        bool EndedBySemicolon = false, int LastUnknownCall = -1);
 
     // The two settings of the server's sql_mode that change how a script is read.
     internal sealed record MySqlScriptRules(bool BackslashEscapes, bool AnsiQuotes, bool IsMariaDb)
@@ -75,6 +79,7 @@ namespace MDBNavigator.Providers.MySql
             private bool _hasSemicolon;
             private bool _hasExecutableComment;
             private bool _hasUnknownCall;
+            private int _lastUnknownCall = -1;
 
             // The name just before the current position, for the bracket that may follow it. Null when it can't be a function's.
             private string? _callee;
@@ -98,7 +103,7 @@ namespace MDBNavigator.Providers.MySql
                     Next();
                 }
                 // The script's end ends the last statement.
-                EndStatement(_script.Length);
+                EndStatement(_script.Length, bySemicolon: false);
                 return _statements;
             }
 
@@ -110,7 +115,7 @@ namespace MDBNavigator.Providers.MySql
                 // Rule 1: the delimiter. Not inside an executable comment, which the server reads as SQL, so a ; there is text.
                 if (!_inExecutableComment && At(_delimiter))
                 {
-                    EndStatement(_i);
+                    EndStatement(_i, bySemicolon: _delimiter == ";");
                     _i += _delimiter.Length;
                     return;
                 }
@@ -205,6 +210,7 @@ namespace MDBNavigator.Providers.MySql
                 if (c == '(' && _callee is not null && !MayBeBuiltIn())
                 {
                     _hasUnknownCall = true;
+                    _lastUnknownCall = _i - _textStart;
                 }
                 _callee = null;
                 _afterDot = c == '.';
@@ -361,14 +367,14 @@ namespace MDBNavigator.Providers.MySql
                 _textStart = -1;
             }
 
-            private void EndStatement(int end)
+            private void EndStatement(int end, bool bySemicolon)
             {
                 // Only blanks and comments: dropped.
                 if (_firstLine != 0)
                 {
                     _statements.Add(new MySqlStatement(
                         TrimBlanks(_script[_textStart..end]), _firstLine, _textStart, _firstAt - _textStart, _leadingWords.ToArray(), _names,
-                        _hasAssignment, _hasSemicolon, _hasExecutableComment, _hasUnknownCall));
+                        _hasAssignment, _hasSemicolon, _hasExecutableComment, _hasUnknownCall, bySemicolon, _lastUnknownCall));
                 }
                 _textStart = -1;
                 _firstLine = 0;
@@ -380,6 +386,7 @@ namespace MDBNavigator.Providers.MySql
                 _hasSemicolon = false;
                 _hasExecutableComment = false;
                 _hasUnknownCall = false;
+                _lastUnknownCall = -1;
                 _callee = null;
                 _afterDot = false;
             }

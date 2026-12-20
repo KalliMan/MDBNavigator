@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { NoticeMessage, RunMessage } from '../../models/databaseCommand/result/runMessage';
-import { elapsedText, orderMessages, showStatementNumber, statementPreview, statementResultText } from './runMessages';
+import { elapsedText, orderMessages, severityClass, showStatementNumber, statementPreview, statementResultText } from './runMessages';
 
 interface Props {
   messages: RunMessage[];
@@ -61,7 +61,7 @@ export default function MessagesView({ messages, messagesDropped, statementCount
             {block.notices.map((notice, index) => (
               <div key={index} className="mt-0.5 pl-4">
                 <div className="flex items-baseline gap-2">
-                  <span className={`flex-none text-[11px] font-semibold ${notice.severity === 'WARNING' ? 'text-warning' : 'text-fg-muted'}`}>
+                  <span className={`flex-none text-[11px] font-semibold ${severityClass(notice.severity)}`}>
                     {notice.severity}
                   </span>
                   <span className="min-w-0 whitespace-pre-wrap break-words">{notice.message}</span>
