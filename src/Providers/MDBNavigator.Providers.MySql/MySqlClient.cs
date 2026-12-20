@@ -17,13 +17,16 @@ namespace MDBNavigator.Providers.MySql
             + "Use an account that signs in with caching_sha2_password or mysql_native_password.";
 
         private readonly MySqlConnection _connection;
+        private readonly MySqlQueryRunner _runner;
 
-        private MySqlClient(MySqlConnection connection)
+        private MySqlClient(MySqlConnection connection, MySqlDataSource dataSource)
         {
             _connection = connection;
-            Schema = new MySqlSchemaReader(connection, MySqlServerInfo.Parse(connection.ServerVersion));
+            var server = MySqlServerInfo.Parse(connection.ServerVersion);
+            Schema = new MySqlSchemaReader(connection, server);
             Scripts = new MySqlScriptGenerator();
-            Queries = new MySqlQueryRunner();
+            _runner = new MySqlQueryRunner(connection, dataSource, server);
+            Queries = _runner;
             Activity = new MySqlActivityReader();
             TableData = new MySqlTableEditor();
             TableCopy = new MySqlTableCopier();
@@ -84,13 +87,15 @@ namespace MDBNavigator.Providers.MySql
 
         internal static async Task<MySqlClient> OpenAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName, CancellationToken ct)
         {
-            var connection = MySqlDataSources
-                .For(ConnectionString(settings, addresses, databaseName), settings.ServerName, settings.EffectiveEncryption.ChecksCertificate)
-                .CreateConnection();
+            // The data source goes on to the runner: a run opens its own second connections from it (Stop, and the row limit's
+            // look-up), so they get the same certificate check and the guard's checked addresses.
+            var dataSource = MySqlDataSources
+                .For(ConnectionString(settings, addresses, databaseName), settings.ServerName, settings.EffectiveEncryption.ChecksCertificate);
+            var connection = dataSource.CreateConnection();
             try
             {
                 await connection.OpenAsync(ct);
-                return new MySqlClient(connection);
+                return new MySqlClient(connection, dataSource);
             }
             catch (Exception ex)
             {
@@ -118,6 +123,30 @@ namespace MDBNavigator.Providers.MySql
         internal static bool NeedsTls(MySqlErrorCode code, string message)
             => code == MySqlErrorCode.UnableToConnectToHost && message.StartsWith("Authentication method '", StringComparison.Ordinal);
 
-        public ValueTask DisposeAsync() => _connection.DisposeAsync();
+        // A statement that the server didn't stop (MySqlQueryRunner.StillBusy) still runs on the connection. Closing it now would
+        // put it into the pool while the server is working on it, and the next user of the pool would get it. So it is closed in the
+        // background, when the server is done.
+        public ValueTask DisposeAsync()
+        {
+            if (_runner.StillBusy is not { } busy)
+            {
+                return _connection.DisposeAsync();
+            }
+            _ = DisposeWhenDoneAsync(busy);
+            return ValueTask.CompletedTask;
+        }
+
+        private async Task DisposeWhenDoneAsync(Task busy)
+        {
+            try
+            {
+                await busy;
+                await _connection.DisposeAsync();
+            }
+            catch (Exception)
+            {
+                // Nobody is waiting, and there is nothing left to do for a connection that is lost.
+            }
+        }
     }
 }

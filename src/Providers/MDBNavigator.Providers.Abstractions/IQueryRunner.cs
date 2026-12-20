@@ -14,6 +14,8 @@ namespace MDBNavigator.Providers.Abstractions
         // Result sets are numbered per run (QueryBatch.ResultSetIndex), from 0, without gaps.
         // onNotice: called for what the server says while a statement runs, on the thread that reads the connection, so it
         // must not block, await or throw. Not called after the enumeration has ended.
+        // Throws ChangesKeptException when a stopped statement may still be running in the server (MySQL): the caller must show its
+        // message whatever else ended the run.
         IAsyncEnumerable<QueryStreamItem> StreamQuery(
             string script,
             int batchSize,

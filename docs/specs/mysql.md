@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree) is built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree) and 2.10b (run scripts) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them); the rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -76,7 +76,7 @@ Decisions 1–4 are the owner's (2026-12-19). Decisions 5 onwards are the planne
    | `TreatTinyAsBoolean` | `false` | `tinyint(1)` holds any number from -128 to 127. |
    | `GuidFormat` | `None` | A `char(36)` is text. |
    | `UseAffectedRows` | `false` | An update that finds its row counts 1, even if the values were the same. Edit Data relies on it. |
-   | `ConnectionReset` | `true` | A pooled connection starts clean. |
+   | `ConnectionReset` | `true` | A pooled connection starts clean, except for a role set with `SET ROLE` and a `USE` the driver wasn't told about. So a connection that ran a script is closed, not pooled. |
    | `ServerSPN` | `MySQL/none.invalid` | On Windows, a false server can ask for a Windows sign-in, and the driver would use the account the app runs as. A target name that can't exist normally makes that fail first. It doesn't rule it out (`docs/security.md`). |
    | `ApplicationName` | `MDBNavigator` | |
 
@@ -128,13 +128,16 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 
 ### Running scripts (2.10b)
 
-- **The splitter** knows `'…'` and `"…"` strings with doubled quotes and backslash escapes, backtick names, and the comments `-- ` (a blank must follow), `#` and `/* */`. Executable comments (`/*! … */`, `/*M! … */`) are sent, not dropped.
+- **The splitter** knows `'…'` and `"…"` strings with doubled quotes and backslash escapes, backtick names, and the comments `-- ` (a blank must follow), `#` and `/* */`. Executable comments (`/*! … */`, on MariaDB also `/*M! … */`) are sent, not dropped, and never split inside.
   - The server's `sql_mode` changes two rules: `NO_BACKSLASH_ESCAPES` and `ANSI_QUOTES`. It is read once, before the split, so a `SET sql_mode` inside the script doesn't affect how that script is split.
 - **Each statement commits on its own** unless the script opens a transaction. One still open at the end is rolled back. Statements like `CREATE TABLE` commit it earlier; the docs say so.
 - **Result sets:** a `CALL` can return several, and each gets its tab.
-- **Stop** sends `KILL QUERY` over a second connection to the same address; the driver does this.
-  - The server refuses it while a procedure of another owner runs (`SQL SECURITY DEFINER`, the default). If the statement hasn't ended 10 seconds after Stop, the app closes the connection. The server may then go on with it for a while, and the run's message says so.
-- **At the row limit** a plain query is stopped the same way. One that could change something is read to its end instead, because stopping would undo it: a `CALL`, or a `SELECT` that calls one of the database's own functions. The 2.10b plan sets out how these are recognised.
+- **Stop** sends `KILL QUERY` over a second connection to the same address; the driver does this, with our certificate check.
+  - The server refuses it while a procedure or a function of another owner runs (`SQL SECURITY DEFINER`, the default), and it refuses `KILL` there too. A procedure can also go on after it, when it handles errors itself or sleeps in a loop.
+  - **If the statement hasn't ended after 1.5 seconds, the app ends the run's own session with `KILL`** (the owner's decision, 2026-12-20), and tries again while the server refuses that too: a query that calls another user's function usually ends within a few seconds, because a try lands between two calls. This also applies to the time limit and the run's total row limit, which stop a run in the same way, but never to the row limit of a result set, where the script goes on. It needs no right beyond the user's own, and the user sees the same as after `KILL QUERY`. An open transaction is rolled back; what was committed stays, and in tables without transactions also the rows already written.
+  - The `KILL` is sent only over a connection that sees the run's session (its number, client address and port, and the server's name, port and id). A host can have several servers, and on another one the same number may be somebody else's session. The view lookup at the row limit asks the same first.
+  - If the statement hasn't ended 10 seconds after Stop, as with what spends nearly all its time inside another user's function or procedure, or an account that may open only one connection, the app gives the connection up: the run ends, and the run's message says that the server may go on with the statement. The driver can't close a connection in the middle of a statement, so the app closes it when the server is done.
+- **At the row limit** a plain query is stopped with `KILL QUERY` only. One that could change something is read to its end instead, because stopping would undo it: a `CALL`, or a `SELECT` that calls one of the database's own functions or reads a view, which can call one. So is everything the app isn't sure about: a function counts as the server's own only when it is on the app's list of built-in ones. InnoDB undoes such changes without a word. The [2.10b plan](../plans/2.10b-run-scripts.md) sets out how these are recognised; when that isn't possible, the rest is read.
 - **The time limit** is measured over the whole run by the app's own token. The driver's command timeout starts again at every read, so it isn't enough alone.
 
 **Cell values.** They live in `MySqlCellValue`, with unit tests, next to the other two.
@@ -143,16 +146,16 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 |---|---|---|
 | `tinyint` to `int`, signed or not; `year` | number | Number |
 | `bigint`, `decimal` | string | Number |
-| `float`, `double` | number | Number |
+| `float`, `double` | number. The server sends a `float` with at most six digits. | Number |
 | `bit(n)` | string, the value in decimal | Number |
 | `date` | `2026-01-22`, also `0000-00-00` | DateTime |
 | `datetime`, `timestamp` | `2026-01-22 15:19:01.785`, also the zero date. A `timestamp` is in the session's time zone, as everywhere in MySQL. | DateTime |
 | `time` | `-838:59:59` to `838:59:59` | DateTime |
 | `char`, `varchar`, `text` types, `enum`, `set` | string | Text |
-| `json` | string. MariaDB stores `json` as `longtext`, so it can arrive as Text **(check)**. | Json |
-| `uuid`, `inet4`, `inet6` (MariaDB) | string | Other |
+| `json` | string. MariaDB stores `json` as `longtext` and sends it as that, so there it is Text. | Json |
+| `uuid`, `inet4`, `inet6` (MariaDB) | string. They arrive as `char`. | Text |
 | `binary`, `varbinary`, `blob` types, the spatial types | `0x0A1B…`, as MySQL writes it | Binary |
-| `vector` | MySQL: its numbers as a JSON array; MariaDB: its bytes **(check)** | Other |
+| `vector` | MySQL (9.0 and later): its numbers as a JSON array; MariaDB: its bytes, `0x…` | MySQL: Other; MariaDB: Binary |
 
 ### Errors, messages, editor (2.10c)
 
@@ -319,7 +322,8 @@ A step stops and waits for the owner when a question touches this spec, a check 
 | Risk | What we do |
 |---|---|
 | The two servers drift further apart. | Every API test runs on both; differences go through `MySqlServerInfo`. |
-| A statement goes on in the server after Stop. | The app gives up after 10 seconds and says so (2.10b). |
+| A statement goes on in the server after Stop. | After 1.5 seconds the app ends the run's session; when the server refuses that as well, the app gives up after 10 seconds and says so (2.10b). The servers refuse both commands while the session is inside another user's function, so this is a limit of theirs: seen by hand with `select slowf(id) from big`, 1,000 rows, `slowf` root's with `DO SLEEP(0.1)`, run as another user, Stop after 1.5 s: MariaDB gave up after 10 s in 4 of 4 runs; MySQL in 2 of 4, the other two were cancelled after 5.5 s and 8.4 s. `select sum(slowf(id)), sum(sleep(0.1)) from big` ended after 0.6 s. So a query that calls another user's function usually ends within a few seconds; one that spends nearly all its time inside such a function, like another user's procedure, may have to be given up. |
+| Behind one address with several servers (a load balancer), the driver's `KILL QUERY` can reach another server and end a query of the same user whose session has the same number there. Seen with two MariaDB servers behind a proxy. | Open: the driver checks nothing. The app's own `KILL` is checked and isn't sent there. The cure would be to send `KILL QUERY` ourselves as well, after the same check. |
 | Copy and import are slower than with bulk copy. | Accepted for safety (decision 12). The 2.10k plan measures a million rows. |
 | A lost connection leaves a temporary table behind. | Its name says where it comes from, and the message names it (decision 13). |
 | A script that changes `sql_mode` is split by the old rules. | Documented. |
@@ -330,4 +334,5 @@ A step stops and waits for the owner when a question touches this spec, a check 
 - Recognising a procedure's body without `DELIMITER`.
 - Events and triggers in the tree.
 - MariaDB's sequences, and its Oracle mode.
+- MariaDB accounts with `ed25519` or `parsec`. They stay unsupported for now (the owner, 2026-12-20); the MIT package `MySqlConnector.Authentication.Ed25519` would add them.
 - A way to let an administrator set the statement that stops a query, for Amazon RDS (`mysql.rds_kill_query`).

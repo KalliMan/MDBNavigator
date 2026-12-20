@@ -13,12 +13,12 @@ namespace MDBNavigator.Providers.MySql.Tests
         private static readonly MySqlServerInfo Server = new(false, new Version(8, 4, 13));
 
         [Fact]
-        public void The_provider_is_for_MySQL_and_declares_no_feature_yet()
+        public void The_provider_is_for_MySQL_and_declares_running_queries_only()
         {
             var provider = new MySqlProvider();
 
             Assert.Equal(ServerType.MySQL, provider.ServerType);
-            Assert.Empty(provider.Features);
+            Assert.Equal([DatabaseFeature.RunQueries], provider.Features.ToArray());
         }
 
         private static async Task AssertRefuses(DatabaseFeature feature, Func<Task> call)
@@ -67,11 +67,13 @@ namespace MDBNavigator.Providers.MySql.Tests
         }
 
         [Fact]
-        public void The_query_runner_refuses_running_and_plans()
+        public async Task The_query_runner_refuses_plans()
         {
-            var runner = new MySqlQueryRunner();
+            // Nothing is sent: a connection that was never opened, and a data source that is never asked for one.
+            await using var connection = new MySqlConnection();
+            await using var dataSource = new MySqlDataSource("Server=127.0.0.1");
+            var runner = new MySqlQueryRunner(connection, dataSource, Server);
 
-            AssertRefuses(DatabaseFeature.RunQueries, () => runner.StreamQuery("select 1", 100));
             AssertRefuses(DatabaseFeature.Plan, () => runner.StreamPlan("select 1", false));
         }
 

@@ -22,7 +22,7 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
-        public async Task Connect_returns_the_connection_without_features()
+        public async Task Connect_returns_the_connection_with_its_features()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -35,7 +35,7 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("MySQL", connection.GetProperty("serverType").GetString());
             Assert.Equal("smoke", connection.GetProperty("databaseName").GetString());
             Assert.Equal(_fixture.Port, connection.GetProperty("port").GetInt32());
-            Assert.Empty(connection.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], connection.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Fact]

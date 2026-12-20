@@ -4,7 +4,8 @@ using System.Net.Http.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // MySQL and MariaDB declare no feature in 2.10a, so every endpoint of one refuses; each later step of 2.10 adds its own.
+    // MySQL and MariaDB declare the features of the steps built so far (2.10b: RunQueries), so the endpoints of the others refuse; each later
+    // step of 2.10 adds its own.
     // Mirrors SqlServerProviderFeatureTests.
     public abstract class MySqlProviderFeatureTests
     {
@@ -15,7 +16,7 @@ namespace MDBNavigator.API.Tests
         protected MySqlProviderFeatureTests(MySqlServerFixture fixture) => _fixture = fixture;
 
         [Fact]
-        public async Task A_connect_lists_no_features()
+        public async Task A_connect_lists_running_queries_only()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -23,7 +24,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Empty(connected.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], connected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Fact]
@@ -37,7 +38,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Empty(reconnected.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], reconnected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Theory]
@@ -81,7 +82,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Empty(mysql.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], mysql.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")
