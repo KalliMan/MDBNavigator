@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts) and 2.10c (errors, messages, editor) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor) and 2.10d (sample databases) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -167,9 +167,11 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 
 ### Sample database (2.10d)
 
-- `sample-db-mysql`: MySQL 8.4 with Sakila and `demo.measurements` (a million rows, the same as the others'). Sakila comes from [jOOQ/sakila](https://github.com/jOOQ/sakila), the commit 2.8 uses, folder `mysql-sakila-db`, checked by SHA-256.
-- `sample-db-mariadb`: the same files on MariaDB 11.8 **(check** that they load there unchanged**)**.
-- Both images run the scripts in `/docker-entrypoint-initdb.d` at the first start, so no loader service is needed.
+- `sample-db-mysql`: MySQL 8.4 with Sakila in the database `sakila`, and a million rows in `demo.measurements`, the same as the others'. `sample-db-mariadb`: the same on MariaDB 11.8. Both are built from `docker/sample-db-mysql`.
+- Sakila comes from [jOOQ/sakila](https://github.com/jOOQ/sakila), folder `mysql-sakila-db`, commit `1ca8d3f`, checked by SHA-256. Both servers load it unchanged. The commit 2.8 uses loads on neither: its data file gives the two columns of a foreign key different types.
+- Both images run the script in `/docker-entrypoint-initdb.d` at the first start, so no loader service is needed. It loads everything as the user `sample`, who therefore owns the views and routines, may read their text and can stop them.
+- MySQL runs without its binary log. With it, only an administrator could create functions and triggers.
+- The big table gets its name last, and the health check looks for that name. So a server is healthy only when all the data is there. After an interrupted first start it stays unhealthy, or restarts in a loop, until its volume is removed; the README says how.
 - Two Compose profiles, `mysql` and `mariadb`, with ports 3306 and 3307 on `127.0.0.1`. A plain `docker compose up` starts neither.
 
 ### Scripts from the tree (2.10e)
@@ -285,7 +287,7 @@ Nothing changes in the app's own database. The server type and the encryption mo
 - **Architecture tests:** the new projects, and MySqlConnector among the packages forbidden in pure projects.
 - **TLS check** (`tools/tls-check`): MySQL and MariaDB with a certificate, with the right and the wrong name.
 - **UI unit tests** for the dialect, backtick quoting and the two plan parsers.
-- **CI** runs all of it. Testcontainers.MySql and Testcontainers.MariaDb are MIT, and take the version of the other Testcontainers packages.
+- **CI** runs all of it. Its image job also builds and starts both samples and checks their data. Testcontainers.MySql and Testcontainers.MariaDb are MIT, and take the version of the other Testcontainers packages.
 
 ## Steps
 

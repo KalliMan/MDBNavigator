@@ -146,6 +146,8 @@ Inside the Connections and Workbench modules:
   docker run --name mdbnavigator-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=secret -d mysql:8.4
   ```
 
+  Or one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mysql up -d sample-db-mysql`, then connect to `127.0.0.1`, port 3306, as `sample` with the password `sample`. For MariaDB: `docker compose --profile mariadb up -d sample-db-mariadb`, port 3307.
+
 ### 1. Start the API
 
 Run the `https` launch profile, either from Visual Studio or with:
@@ -249,7 +251,40 @@ The first start loads the sample data, about a minute more; `docker compose ps` 
 - If it doesn't turn healthy, `docker compose logs sample-db-mssql-load` says why (after about five minutes of trying). `Login failed for user 'sa'` there means that `MDBNAV_MSSQL_SA_PASSWORD` differs from the one the sample's volume was created with. If it reports only a timeout, `docker compose logs sample-db-mssql` has the reason, for example an `MDBNAV_MSSQL_SA_PASSWORD` too weak for SQL Server's password policy.
 - The connection is encrypted, but the certificate (the container's own, made by SQL Server) is not checked: that is the default of every connection in MDBNavigator. Unticking "Trust server certificate" would refuse this server. Compose's app has sign-up closed, so its [connection guard](docs/security.md#connection-guardrails) lets SQL Server in.
 
-This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (the SQL Server login `sample`'s password is not set from `.env`: change it with `ALTER LOGIN`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
+**MySQL and MariaDB as well.** The profile `mysql` adds a MySQL 8.4, the profile `mariadb` a MariaDB 11.8, each with sample data. They need about 400 MB and 200 MB of memory. Their images are under the GPL; they are only the database servers you connect to, never part of MDBNavigator.
+
+```sh
+docker compose --profile mysql --profile mariadb up --build
+```
+
+The first start loads the sample data, about a minute for each; don't interrupt it. `docker compose ps` shows `healthy` once a server is ready. Then connect:
+
+| Field | MySQL | MariaDB |
+|---|---|---|
+| Server type | `MySQL / MariaDB` | `MySQL / MariaDB` |
+| From the app in Compose: host, port | `sample-db-mysql`, `3306` | `sample-db-mariadb`, `3306` |
+| From outside Docker: host, port | `127.0.0.1`, `3306` (or `MDBNAV_MYSQL_PORT`) | `127.0.0.1`, `3307` (or `MDBNAV_MARIADB_PORT`) |
+| User | `sample` | `sample` |
+| Password | `sample` | `sample` |
+| Database | `sakila`, or empty | `sakila`, or empty |
+
+- **Sakila** is MySQL's usual sample, the one Pagila was made from ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded when the image is built: 16 tables, 7 views, 6 procedures and functions.
+- **`demo.measurements`** has the same million rows as on PostgreSQL. `demo` is a database of its own here, because MySQL has no schemas inside a database.
+- **`sample`** may do anything in these two databases, and nothing else on the server. `root` may do everything (for example see every session), and can sign in from this machine as well. Its password is `MDBNAV_MYSQL_ROOT_PASSWORD` or `MDBNAV_MARIADB_ROOT_PASSWORD` in `.env` (default `Sample-root-password-1`). The server takes it at the first start and keeps it, so set it before that, without quotes or backslashes (they can make the first start fail).
+- **MySQL runs without its binary log here,** so `sample` may create functions and triggers. On a server with a binary log, which is MySQL's default, only an administrator may.
+- **Only the database server,** for the app run from an IDE: `docker compose --profile mysql up -d sample-db-mysql`, or `--profile mariadb` and `sample-db-mariadb`.
+- **Stopping:** as with SQL Server, commands without the profile leave these servers alone, so use `docker compose --profile mysql down`, or `--profile mariadb`. With `-v` it deletes the sample data, and everything else too: the app's accounts and saved connections, and the PostgreSQL sample.
+- **If it doesn't turn `healthy`,** look at the end of `docker compose logs sample-db-mysql`. With `Loading Sakila...` or `Generating demo.measurements...` in the last lines it is still loading; a slow PC needs several minutes. Otherwise the first start was probably interrupted. The data is loaded only once, so the server then turns `unhealthy` after ten minutes, or restarts again and again.
+- **Starting over with one sample:** this deletes only its data and loads it again (for MariaDB, write `mariadb` in place of `mysql`). It also helps after you dropped or renamed `demo.measurements`, which the health check looks for.
+
+  ```sh
+  docker compose rm -fs sample-db-mysql
+  docker volume rm mdbnavigator_sample-db-mysql-data
+  docker compose --profile mysql up -d sample-db-mysql
+  ```
+- The SSL modes `PREFERRED` and `REQUIRED` work. `VERIFY_IDENTITY` refuses these servers, because they made their certificates themselves.
+
+This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (`sample`'s password on SQL Server, MySQL and MariaDB is not set from `.env`: change it with `ALTER LOGIN` or `ALTER USER`, for MySQL and MariaDB also in the service's `healthcheck` in `docker-compose.yml`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
 
 ### Public demo setup
 
@@ -361,7 +396,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql` | The app as one image, and a local try-out with sample data (PostgreSQL, and MS SQL Server in the profile `mssql`). |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql` | The app as one image, and a local try-out with sample data (PostgreSQL, and in profiles of their own MS SQL Server, MySQL and MariaDB). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |
