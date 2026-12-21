@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases) and 2.10e (scripts from the tree) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree) and 2.10f (autocomplete and the assistant) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)) and step 2.10e ([plan](../plans/2.10e-scripts.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)) and step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -197,9 +197,9 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 
 ### Autocomplete and the assistant (2.10f)
 
-- The `mysql` parser of `monaco-sql-languages` gives the cursor's context, so PostgreSQL's completion service is reused with backtick quoting and MySQL's reserved words.
-- `searchPath` holds only the connected database. `caseSensitive` follows the server's `lower_case_table_names`.
-- The assistant's prompt names the actual server: "MySQL 8.4" or "MariaDB 11.8". For that, `IDatabaseClient` gains `ProductName`.
+- The `mysql` parser of `monaco-sql-languages` gives the cursor's context. A MySQL twin of PostgreSQL's completion service makes the list from it, with the same list-making code, backtick quoting and both servers' reserved words. The parser reads the text with `DELIMITER` lines and an unclosed backtick blanked; where it says nothing (`CALL`, an `INSERT`'s columns) the text is read instead.
+- `searchPath` holds only the connected database, and no other database's names are loaded. `caseSensitive` is true when the server's `lower_case_table_names` is 0; it decides how tables, views, aliases and databases compare. Columns and routines never differ by case.
+- The assistant's prompt names the actual server: "MySQL 8.4" or "MariaDB 11.8". For that, `IDatabaseClient` gains `ProductName`; PostgreSQL's and SQL Server's give "PostgreSQL" and "Microsoft SQL Server", which their prompts don't read.
 
 ### ER diagram (2.10g)
 
@@ -281,7 +281,7 @@ All are additive.
 | `ServerType`, the API's server type names | New `MySQL` | 2.10a |
 | `ConnectionEncryption.ProblemFor` | Allows `prefer`, `require` and `verify-full` for MySQL too. Today it treats every type but PostgreSQL as SQL Server. | 2.10a |
 | `sqlDialect.ts` | New `hasSchemas`, optional: only MySQL has it (`false`) | 2.10a |
-| `IDatabaseClient` | New `ProductName`, for the assistant | 2.10f |
+| `IDatabaseClient` | New `ProductName`, for the assistant (all three providers) | 2.10f |
 | Plan column's `dataTypeName` | New `mysql-json`, `mariadb-json` | 2.10h |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 64 for MySQL | 2.10k |
 

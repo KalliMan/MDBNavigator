@@ -17,15 +17,16 @@ namespace MDBNavigator.Providers.MySql
             + "Use an account that signs in with caching_sha2_password or mysql_native_password.";
 
         private readonly MySqlConnection _connection;
+        private readonly MySqlServerInfo _server;
         private readonly MySqlQueryRunner _runner;
 
         private MySqlClient(MySqlConnection connection, MySqlDataSource dataSource)
         {
             _connection = connection;
-            var server = MySqlServerInfo.Parse(connection.ServerVersion);
-            Schema = new MySqlSchemaReader(connection, server);
-            Scripts = new MySqlScriptGenerator(connection, server);
-            _runner = new MySqlQueryRunner(connection, dataSource, server);
+            _server = MySqlServerInfo.Parse(connection.ServerVersion);
+            Schema = new MySqlSchemaReader(connection, _server);
+            Scripts = new MySqlScriptGenerator(connection, _server);
+            _runner = new MySqlQueryRunner(connection, dataSource, _server);
             Queries = _runner;
             Activity = new MySqlActivityReader();
             TableData = new MySqlTableEditor();
@@ -35,6 +36,7 @@ namespace MDBNavigator.Providers.MySql
 
         public string DataSource => _connection.DataSource;
         public ServerType ServerType => ServerType.MySQL;
+        public string ProductName => _server.ProductName;
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }

@@ -10,6 +10,17 @@ namespace MDBNavigator.Providers.MySql
         // MariaDB 10 and older put this in front of their real version, so that old MySQL replicas accept them.
         private const string ReplicationPrefix = "5.5.5-";
 
+        // "MySQL 8.4", "MariaDB 11.8": which of the two, and the version as far as it changes the SQL. Only the parsed numbers, never
+        // the server's own text, which a server can fill with anything. Without a number in the text, the name alone.
+        internal string ProductName
+        {
+            get
+            {
+                var name = IsMariaDb ? "MariaDB" : "MySQL";
+                return Version.Major == 0 ? name : $"{name} {Version.Major}.{Version.Minor}";
+            }
+        }
+
         internal static MySqlServerInfo Parse(string text)
         {
             var isMariaDb = text.Contains("MariaDB", StringComparison.OrdinalIgnoreCase);

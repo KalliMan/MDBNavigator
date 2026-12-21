@@ -5,7 +5,7 @@ import type { EncryptionMode } from './encryption';
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
 // How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
-// for pgsql, completion/tsqlWords.ts for sql).
+// for pgsql, completion/tsqlWords.ts for sql, completion/mysqlWords.ts for mysql).
 export interface SqlDialect {
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;

@@ -18,7 +18,9 @@ namespace MDBNavigator.Providers.MySql.Tests
             var provider = new MySqlProvider();
 
             Assert.Equal(ServerType.MySQL, provider.ServerType);
-            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts], provider.Features.Order());
+            Assert.Equal(
+                [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant],
+                provider.Features.Order());
         }
 
         private static async Task AssertRefuses(DatabaseFeature feature, Func<Task> call)
@@ -38,13 +40,12 @@ namespace MDBNavigator.Providers.MySql.Tests
         }
 
         [Fact]
-        public async Task The_schema_reader_refuses_the_diagram_and_the_completion_schema()
+        public async Task The_schema_reader_refuses_the_diagram()
         {
             await using var connection = new MySqlConnection();
             var reader = new MySqlSchemaReader(connection, Server);
 
             await AssertRefuses(DatabaseFeature.Diagram, () => reader.GetDiagram());
-            await AssertRefuses(DatabaseFeature.Autocomplete, () => reader.GetCompletionSchema());
         }
 
         [Fact]

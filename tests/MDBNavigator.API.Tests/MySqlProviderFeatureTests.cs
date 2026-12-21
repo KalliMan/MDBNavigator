@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // MySQL and MariaDB declare the features of the steps built so far (2.10b: RunQueries, 2.10e: Scripts), so the endpoints of the others refuse; each later
+    // MySQL and MariaDB declare the features of the steps built so far (2.10b: RunQueries, 2.10e: Scripts, 2.10f: Autocomplete and Assistant), so the endpoints of the others refuse; each later
     // step of 2.10 adds its own.
     // Mirrors SqlServerProviderFeatureTests.
     public abstract class MySqlProviderFeatureTests
@@ -24,7 +24,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts"], connected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant"], connected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Fact]
@@ -38,11 +38,10 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries", "Scripts"], reconnected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant"], reconnected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Theory]
-        [InlineData("databaseSchema/completion/{0}?database=smoke")]
         [InlineData("databaseSchema/diagram/{0}?database=smoke")]
         [InlineData("serverActivity/sessions/{0}")]
         public async Task What_isnt_built_yet_is_refused(string route)
@@ -81,7 +80,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts"], mysql.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant"], mysql.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

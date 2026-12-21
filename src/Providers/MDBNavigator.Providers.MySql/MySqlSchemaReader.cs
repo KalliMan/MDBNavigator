@@ -128,7 +128,107 @@ ORDER BY FIELD(ConstraintType, 'PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY', 'CHECK'),
         public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
             => throw new FeatureNotAvailableException(ServerType.MySQL, DatabaseFeature.Diagram);
 
-        public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.MySQL, DatabaseFeature.Autocomplete);
+        // PostgreSQL's and SQL Server's caps.
+        private const int MaxCompletionColumns = 50_000;
+        private const int MaxCompletionFunctions = 5_000;
+
+        // The open database's names, as the tree lists them: tables (with MariaDB's history tables), views (with information_schema's),
+        // their columns, procedures and functions. The database is the only schema, so SearchPath and Schemas hold its name alone, and
+        // no other database's objects are read: after another database's name completion offers nothing, and the Copy Table and Import
+        // CSV dialogs can't pick a database the user didn't. Without an open database every list is empty.
+        // Every object's Schema is DATABASE(), not TABLE_SCHEMA, so that it equals SearchPath exactly whatever lower_case_table_names is.
+        // Tables and columns are read apart and joined here: MariaDB joins the two views by opening every table once per table
+        // (15 s near the caps, 0.4 s apart). The relations' cap is the columns', as a relation without columns is one row elsewhere.
+        // Columns and routines compare without case in MySQL, tables and databases only where lower_case_table_names isn't 0, so
+        // CaseSensitive says that.
+        public async Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
+        {
+            using var multi = await _connection.QueryMultipleAsync(MySqlCommands.Command(CompletionQuery,
+                new { Columns = MaxCompletionColumns + 1, Functions = MaxCompletionFunctions + 1 }, ct));
+            var database = await multi.ReadSingleAsync<CompletionDatabase>();
+            var relations = (await multi.ReadAsync<CompletionRelationRow>()).ToList();
+            var columns = (await multi.ReadAsync<CompletionColumnRow>()).ToList();
+            var functions = (await multi.ReadAsync<CompletionFunctionRow>()).ToList();
+
+            if (database.Name is not { } name)
+            {
+                return new CompletionSchema { SearchPath = [], Schemas = [], Relations = [], Functions = [], CaseSensitive = true, Truncated = false };
+            }
+
+            var columnsOf = columns.Take(MaxCompletionColumns)
+                .GroupBy(column => column.TableName, StringComparer.Ordinal)
+                .ToDictionary(table => table.Key, table => table.Select(column => new CompletionColumn { Name = column.Name, DataType = column.DataType }).ToList(), StringComparer.Ordinal);
+            return new CompletionSchema
+            {
+                SearchPath = [name],
+                Schemas = [name],
+                Relations = relations.Take(MaxCompletionColumns)
+                    .Select(relation => new CompletionRelation
+                    {
+                        Schema = name,
+                        Name = relation.Name,
+                        Kind = relation.Kind,
+                        Columns = columnsOf.GetValueOrDefault(relation.Name) ?? []
+                    })
+                    .ToList(),
+                Functions = functions.Take(MaxCompletionFunctions)
+                    .Select(function => new CompletionFunction { Schema = name, Name = function.Name, Kind = function.Kind })
+                    .ToList(),
+                CaseSensitive = database.LowerCaseNames == 0,
+                Truncated = relations.Count > MaxCompletionColumns || columns.Count > MaxCompletionColumns || functions.Count > MaxCompletionFunctions
+            };
+        }
+
+        // The routines' condition is RoutinesAsync's, for MariaDB's comparison of ROUTINE_SCHEMA (see there). COLUMN_TYPE is the
+        // full type, as the tree shows it.
+        private const string CompletionQuery = @"
+SELECT DATABASE() AS Name, @@lower_case_table_names AS LowerCaseNames;
+
+SELECT TABLE_NAME AS Name, CASE WHEN TABLE_TYPE IN ('VIEW', 'SYSTEM VIEW') THEN 'view' ELSE 'table' END AS Kind
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE IN ('BASE TABLE', 'SYSTEM VERSIONED', 'VIEW', 'SYSTEM VIEW')
+ORDER BY TABLE_NAME
+LIMIT @Columns;
+
+SELECT TABLE_NAME AS TableName, COLUMN_NAME AS Name, COLUMN_TYPE AS DataType
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE()
+ORDER BY TABLE_NAME, ORDINAL_POSITION
+LIMIT @Columns;
+
+SELECT ROUTINE_NAME AS Name, CASE ROUTINE_TYPE WHEN 'PROCEDURE' THEN 'procedure' ELSE 'function' END AS Kind
+FROM information_schema.ROUTINES
+WHERE ROUTINE_SCHEMA = DATABASE()
+  AND CASE WHEN @@lower_case_table_names = 0
+           THEN CAST(ROUTINE_SCHEMA AS BINARY) = CAST(DATABASE() AS BINARY)
+           ELSE CAST(LOWER(ROUTINE_SCHEMA) AS BINARY) = CAST(LOWER(DATABASE()) AS BINARY) END
+  AND ROUTINE_TYPE IN ('PROCEDURE', 'FUNCTION')
+ORDER BY ROUTINE_NAME
+LIMIT @Functions;";
+
+        private sealed class CompletionDatabase
+        {
+            public string? Name { get; init; }
+            public long LowerCaseNames { get; init; }
+        }
+
+        private sealed class CompletionRelationRow
+        {
+            public string Name { get; init; } = "";
+            public string Kind { get; init; } = "";
+        }
+
+        private sealed class CompletionColumnRow
+        {
+            public string TableName { get; init; } = "";
+            public string Name { get; init; } = "";
+            public string DataType { get; init; } = "";
+        }
+
+        private sealed class CompletionFunctionRow
+        {
+            public string Name { get; init; } = "";
+            public string Kind { get; init; } = "";
+        }
     }
 }

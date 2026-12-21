@@ -1,4 +1,4 @@
-import { language } from 'monaco-sql-languages/esm/languages/mysql/mysql';
+import { conf, language } from 'monaco-sql-languages/esm/languages/mysql/mysql';
 import type { languages } from 'monaco-editor';
 
 // The library's MySQL colours with four corrections, because its rules lose their way in ordinary scripts:
@@ -38,4 +38,13 @@ export const mysqlLanguage: languages.IMonarchLanguage = {
     stringSingle: quotedText("'"),
     stringDouble: quotedText('"'),
   },
+};
+
+// The library's configuration, with the backtick closed and put around a selection as quotes are (monacoSetup.ts).
+const libraryConfiguration = conf as languages.LanguageConfiguration;
+
+export const mysqlConfiguration: languages.LanguageConfiguration = {
+  ...libraryConfiguration,
+  autoClosingPairs: [...(libraryConfiguration.autoClosingPairs ?? []), { open: '`', close: '`', notIn: ['string', 'comment'] }],
+  surroundingPairs: [...(libraryConfiguration.surroundingPairs ?? []), { open: '`', close: '`' }],
 };

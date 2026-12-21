@@ -35,10 +35,13 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             CompletionSchema schema;
             // The prompt names the database type, so the model writes its dialect.
             ServerType serverType;
+            // MySQL's prompt also names the product and its version.
+            string productName;
             await using (var database = await _connector.OpenAsync(request.SessionId, request.ConnectionId, request.DatabaseName, cancellationToken))
             {
                 schema = await database.Schema.GetCompletionSchema(cancellationToken);
                 serverType = database.ServerType;
+                productName = database.ProductName;
             }
 
             // Tables the user's own text names come first, in case the schema is cut.
@@ -53,7 +56,8 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             try
             {
                 completion = await _client.Complete(
-                    AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error), cancellationToken);
+                    AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error, productName),
+                    cancellationToken);
             }
             catch (Exception ex) when (ex is AssistantUnavailableException or OperationCanceledException)
             {

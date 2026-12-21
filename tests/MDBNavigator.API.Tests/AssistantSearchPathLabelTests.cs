@@ -10,6 +10,7 @@ namespace MDBNavigator.API.Tests
         [Theory]
         [InlineData(ServerType.PostgreSQL, "search_path: sales, dbo")]
         [InlineData(ServerType.MSSQLServer, "default schemas: sales, dbo")]
+        [InlineData(ServerType.MySQL, "database: sales, dbo")]
         public void The_first_line_is_in_the_databases_words(ServerType serverType, string expected)
         {
             var schema = new CompletionSchema { SearchPath = ["sales", "dbo"], Schemas = [], Relations = [], Functions = [], Truncated = false };

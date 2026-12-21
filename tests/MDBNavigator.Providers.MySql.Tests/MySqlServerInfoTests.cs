@@ -33,5 +33,19 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.True(info.IsMariaDb);
             Assert.Equal(Version.Parse(expected), info.Version);
         }
+
+        // The name the assistant's prompt uses: which server, and its major and minor version only.
+        [Theory]
+        [InlineData("8.4.13", "MySQL 8.4")]
+        [InlineData("9.7.4", "MySQL 9.7")]
+        [InlineData("8.0.mysql_aurora.3.05.2", "MySQL 8.0")]
+        [InlineData("11.8.10-MariaDB-ubu2404", "MariaDB 11.8")]
+        [InlineData("5.5.5-10.11.6-MariaDB-log", "MariaDB 10.11")]
+        // No number in the text: the name alone, never the text itself.
+        [InlineData("", "MySQL")]
+        [InlineData("x", "MySQL")]
+        [InlineData("MariaDB", "MariaDB")]
+        public void The_product_name_is_the_server_and_its_major_and_minor_version(string text, string expected)
+            => Assert.Equal(expected, MySqlServerInfo.Parse(text).ProductName);
     }
 }
