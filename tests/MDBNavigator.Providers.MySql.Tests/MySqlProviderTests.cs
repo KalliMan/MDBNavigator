@@ -2,7 +2,6 @@ using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
 using MDBNavigator.Providers.Abstractions.TableData;
 using MDBNavigator.Providers.Abstractions.TableImport;
-using MySqlConnector;
 using System.Net;
 
 namespace MDBNavigator.Providers.MySql.Tests
@@ -10,8 +9,6 @@ namespace MDBNavigator.Providers.MySql.Tests
     // What the provider says it can do, and that every part not built yet refuses with the feature's name.
     public class MySqlProviderTests
     {
-        private static readonly MySqlServerInfo Server = new(false, new Version(8, 4, 13));
-
         [Fact]
         public void The_provider_is_for_MySQL_and_declares_what_is_built()
         {
@@ -19,7 +16,8 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.Equal(ServerType.MySQL, provider.ServerType);
             Assert.Equal(
-                [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram],
+                [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
+                    DatabaseFeature.Plan],
                 provider.Features.Order());
         }
 
@@ -29,25 +27,6 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.Equal(feature, exception.Feature);
             Assert.Equal("Not available for MySQL.", exception.Message);
-        }
-
-        private static void AssertRefuses(DatabaseFeature feature, Action call)
-        {
-            var exception = Assert.Throws<FeatureNotAvailableException>(call);
-
-            Assert.Equal(feature, exception.Feature);
-            Assert.Equal("Not available for MySQL.", exception.Message);
-        }
-
-        [Fact]
-        public async Task The_query_runner_refuses_plans()
-        {
-            // Nothing is sent: a connection that was never opened, and a data source that is never asked for one.
-            await using var connection = new MySqlConnection();
-            await using var dataSource = new MySqlDataSource("Server=127.0.0.1");
-            var runner = new MySqlQueryRunner(connection, dataSource, Server);
-
-            AssertRefuses(DatabaseFeature.Plan, () => runner.StreamPlan("select 1", false));
         }
 
         [Fact]

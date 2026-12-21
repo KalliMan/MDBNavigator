@@ -21,6 +21,13 @@ namespace MDBNavigator.Providers.MySql
             }
         }
 
+        // Whether EXPLAIN writes the JSON the plan viewer reads: MySQL from 8.3 on (explain_json_format_version 2), MariaDB its own
+        // in every supported version. A version that couldn't be read (0) is let through, and the server answers for itself.
+        internal bool HasPlanFormat => IsMariaDb || Version.Major == 0 || Version >= new Version(8, 3);
+
+        // The plan column's type, which tells the UI how to read it (IQueryRunner.StreamPlan).
+        internal string PlanFormat => IsMariaDb ? "mariadb-json" : "mysql-json";
+
         internal static MySqlServerInfo Parse(string text)
         {
             var isMariaDb = text.Contains("MariaDB", StringComparison.OrdinalIgnoreCase);

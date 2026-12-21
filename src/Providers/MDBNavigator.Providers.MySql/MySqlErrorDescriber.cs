@@ -13,8 +13,17 @@ namespace MDBNavigator.Providers.MySql
         internal const string DelimiterHint = "\nHINT: The statement was cut at its first semicolon. Put a line DELIMITER $$ before it, "
             + "$$ after its end, and a line DELIMITER ; after that.";
 
+        // A plan's statement in a read-only transaction that the server refused (MySqlExplain).
+        internal const string ReadOnlyPlanHint = "\nHINT: Explain and Explain Analyze read a query's plan in a read-only transaction, so that nothing in it "
+            + "can change data, and something in this statement would: a function it calls (also through a view), a sequence's NEXTVAL, "
+            + "FOR UPDATE on MariaDB, or an UPDATE or DELETE after WITH. Leave that part out to see the plan; Explain shows the plan of a "
+            + "statement that changes data.";
+
         // ER_PARSE_ERROR.
         internal const int SyntaxError = 1064;
+
+        // ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION.
+        internal const int ReadOnlyTransaction = 1792;
 
         // Not 1370 (execute command denied ... for routine), 3530 (a role is not granted) and MariaDB's 1959 (invalid role): the
         // server says the same for a name that doesn't exist, so a mistyped function would count.
@@ -56,7 +65,8 @@ namespace MDBNavigator.Providers.MySql
         public string Describe(Exception exception) => exception switch
         {
             MySqlStatementException error => Describe(error.Number, error.SqlState, error.Message)
-                + (NeedsDelimiter(error.Number, error.Message, error.Statement) ? DelimiterHint : ""),
+                + (NeedsDelimiter(error.Number, error.Message, error.Statement) ? DelimiterHint : "")
+                + (error is { Number: ReadOnlyTransaction, InReadOnlyPlan: true } ? ReadOnlyPlanHint : ""),
             MySqlException error when MySqlConnectionLostException.IsLost(error) => MySqlConnectionLostException.Text,
             MySqlException { SqlState: { } sqlState } error => Describe(error.Number, sqlState, error.Message),
             _ => exception.Message

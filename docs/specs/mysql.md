@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree), 2.10f (autocomplete and the assistant) and 2.10g (ER diagram) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree), 2.10f (autocomplete and the assistant), 2.10g (ER diagram) and 2.10h (plan viewer) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)), step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)) and step 2.10g ([plan](../plans/2.10g-er-diagram.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)), step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)), step 2.10g ([plan](../plans/2.10g-er-diagram.md)) and step 2.10h ([plan](../plans/2.10h-plan-viewer.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -52,7 +52,7 @@ Decisions 1–4 are the owner's (2026-12-19). Decisions 5 onwards are the planne
    | MySQL | 8.4 and later | 8.4, the oldest supported |
    | MariaDB | 11.4 and later | 11.8 |
 
-   MySQL 8.0 has had no fixes since April 2026, but many servers still run it. It is expected to work except for Explain Analyze, which says which version it needs.
+   MySQL 8.0 has had no fixes since April 2026, but many servers still run it. It is expected to work except for the plan viewer (Explain and Explain Analyze), which needs MySQL 8.3 or later and says so.
 
 6. **Driver: [MySqlConnector](https://mysqlconnector.net) 3.0.0 (MIT), with Dapper for catalog reads.** On .NET 10 it brings only two Microsoft packages the app already has. Not Oracle's MySql.Data, which is GPL with an exception.
 
@@ -104,7 +104,7 @@ Decisions 1–4 are the owner's (2026-12-19). Decisions 5 onwards are the planne
 
 14. **Writing needs a transactional table.** MyISAM, Aria and MEMORY tables can't roll back. Edit Data shows them read-only with the reason, and copy and import refuse them as an existing target.
 
-15. **Reads that must not change anything run in `START TRANSACTION READ ONLY`:** Explain Analyze and Edit Data's filter. Both could call a function that writes. A read-only transaction refuses that, on non-transactional tables too (documented for MySQL; MariaDB **(check)**).
+15. **Reads that must not change anything run in `START TRANSACTION READ ONLY`:** the plan viewer and Edit Data's filter. All could call a function that writes, plain Explain too (both servers evaluate some subqueries and functions while they plan). A read-only transaction refuses that, on tables without transactions too, and a sequence's `NEXTVAL` (measured on both, [2.10h plan](../plans/2.10h-plan-viewer.md)); not what isn't a table's data, such as a file a function writes or its `SET GLOBAL`. Explain of a change can't be read in one; it gets an ordinary transaction that is rolled back, where the sequence values it takes stay used (2.10h).
 
 16. **Writes use strict mode.** Without it, MySQL cuts a text that is too long and stores it with only a warning. The provider adds `STRICT_ALL_TABLES` to the session before Edit Data, copy and import, and treats any warning from an `INSERT` as a failure in copy and import. Scripts the user runs keep the server's own mode.
 
@@ -218,11 +218,13 @@ The two servers give different JSON, and neither is PostgreSQL's. The plan colum
 |---|---|---|
 | Explain | `EXPLAIN FORMAT=JSON` | `EXPLAIN FORMAT=JSON` |
 | Explain Analyze | `EXPLAIN ANALYZE FORMAT=JSON` | `ANALYZE FORMAT=JSON` |
-| Before it | `SET explain_json_format_version = 2` | – |
+| Before it, in one round trip | `SET SESSION explain_json_format_version = 2; START TRANSACTION READ ONLY` | `START TRANSACTION READ ONLY` |
 
-- MySQL 8.4 uses version 1 of its JSON by default and 9.5 and later version 2. Setting version 2 for the session gives one format to read, and Analyze needs it.
-- **Explain Analyze takes only queries** (`SELECT`, `WITH`, `TABLE`, `VALUES`). MySQL can't analyze most changes, and MariaDB really runs them. It runs in a read-only transaction (decision 15).
-- Explain also takes `INSERT`, `UPDATE`, `DELETE` and `REPLACE`, where the server does.
+- MySQL 8.4 uses version 1 of its JSON by default and 9.5 and later version 2. Setting version 2 for the session gives one format to read, and Analyze needs it. MySQL before 8.3 doesn't have it: the plan viewer refuses there and names the version.
+- **Explain Analyze takes only queries** (`SELECT`, `WITH`, `TABLE`, `VALUES`), and not with `INTO OUTFILE` or `INTO DUMPFILE`. MySQL can't analyze most changes, and MariaDB really runs them. It runs in a read-only transaction (decision 15).
+- Explain also takes `INSERT`, `UPDATE`, `DELETE` and `REPLACE`. Both servers can run a function while they only plan, so a query is explained in a read-only transaction too. A change, or a query with `UPDATE` or `DELETE` in it (`FOR UPDATE`), can't be explained in one: it gets an ordinary transaction, rolled back by the run's reset; what a function writes to a table without transactions then stays, and the sequence values it takes stay used. Neither transaction stops what isn't a table's data: a file a function writes, or its `SET GLOBAL`.
+- MySQL has no plan in this JSON for a single-table `UPDATE` or `DELETE` (`<not executable by iterator executor>`); the run says to use `EXPLAIN FORMAT=TRADITIONAL`.
+- One statement only, without executable comments; the [2.10h plan](../plans/2.10h-plan-viewer.md) has the rules.
 
 ### Server activity (2.10i)
 
@@ -288,6 +290,7 @@ All are additive.
 | `sqlDialect.ts` | New `hasSchemas`, optional: only MySQL has it (`false`) | 2.10a |
 | `IDatabaseClient` | New `ProductName`, for the assistant (all three providers) | 2.10f |
 | Plan column's `dataTypeName` | New `mysql-json`, `mariadb-json` | 2.10h |
+| `sqlDialect.ts` | New `analyzeReadOnly`, optional: only MySQL has it (`true`) | 2.10h |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 64 for MySQL | 2.10k |
 
 Nothing changes in the app's own database. The server type and the encryption mode are stored as they are today; the 2.10a plan confirms that no migration is needed.

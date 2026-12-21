@@ -14,7 +14,8 @@ function form(changes: Partial<ConnectForm>): ConnectForm {
 describe('the MySQL and MariaDB dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.MySQL)).toEqual({
-      defaultPort: 3306, hasSchemas: false, defaultSchema: '', editorLanguage: 'mysql', encryption: expect.any(Object) as unknown,
+      defaultPort: 3306, hasSchemas: false, analyzeReadOnly: true, defaultSchema: '', editorLanguage: 'mysql',
+      encryption: expect.any(Object) as unknown,
     })
   })
 
@@ -39,9 +40,11 @@ describe('the MySQL and MariaDB dialect', () => {
     expect(newObjectSchema(sqlDialect(ServerType.MSSQLServer), 'sakila')).toBe('dbo')
   })
 
-  it("leaves PostgreSQL's and SQL Server's dialects without the field", () => {
+  it("leaves PostgreSQL's and SQL Server's dialects without the fields", () => {
     expect('hasSchemas' in sqlDialect(ServerType.PostgreSQL)).toBe(false)
     expect('hasSchemas' in sqlDialect(ServerType.MSSQLServer)).toBe(false)
+    expect('analyzeReadOnly' in sqlDialect(ServerType.PostgreSQL)).toBe(false)
+    expect('analyzeReadOnly' in sqlDialect(ServerType.MSSQLServer)).toBe(false)
   })
 })
 

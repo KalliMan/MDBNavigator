@@ -157,6 +157,21 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(DatabaseErrorKind.Other, MySqlErrorDescriber.Classify(number));
         }
 
+        // 1792 in the read-only transaction of a plan (MySqlExplain) says why; elsewhere (a script's own START TRANSACTION READ
+        // ONLY) it says nothing more.
+        [Fact]
+        public void A_refusal_in_a_plan_s_read_only_transaction_gets_the_hint()
+        {
+            var statement = Statement("select * from v_writes");
+            const string message = "Cannot execute statement in a READ ONLY transaction";
+
+            Assert.Equal("Error 1792 (25006): " + message + MySqlErrorDescriber.ReadOnlyPlanHint,
+                Describer.Describe(new MySqlStatementException(1792, "25006", message, statement) { InReadOnlyPlan = true }));
+            Assert.Equal("Error 1792 (25006): " + message,
+                Describer.Describe(new MySqlStatementException(1792, "25006", message, statement)));
+            Assert.DoesNotContain("HINT", Describer.Describe(new MySqlStatementException(1146, "42S02", "Table 'a.b' doesn't exist", statement) { InReadOnlyPlan = true }), StringComparison.Ordinal);
+        }
+
         [Fact]
         public void The_two_lists_share_no_number()
         {

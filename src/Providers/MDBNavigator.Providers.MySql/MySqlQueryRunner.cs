@@ -23,7 +23,8 @@ namespace MDBNavigator.Providers.MySql
     // - A row is always read whole: the driver has it in memory before the app can look at it, so maxRowBytes only limits what
     //   is sent.
     // - Warnings (onNotice) have to be asked for after each statement (Warnings).
-    // StreamPlan comes with 2.10h.
+    // - StreamPlan sends one EXPLAIN (MySqlExplain) inside a transaction, through the same RunningStatement, so Stop, the time
+    //   limit and giving up work as for a script, and the run ends with the same reset, which also ends that transaction.
     internal sealed class MySqlQueryRunner : IQueryRunner
     {
         // Values of this size or less are always read whole: numbers, dates, short text. Only big values are cut.
@@ -43,6 +44,10 @@ namespace MDBNavigator.Providers.MySql
 
         internal const string GaveUp = "The server didn't stop the statement within 10 seconds, so its connection was given up. "
             + "The server may go on with the statement, and what it changes may stay.";
+
+        // The same for a plan read in a read-only transaction (MySqlExplain), where no table can change.
+        internal const string GaveUpReadOnly = "The server didn't stop the statement within 10 seconds, so its connection was given up. "
+            + "The server may go on with it for a while. It runs in a read-only transaction, so it changes no table.";
 
         private readonly MySqlConnection _connection;
         private readonly MySqlDataSource _dataSource;
@@ -96,7 +101,7 @@ namespace MDBNavigator.Providers.MySql
                     }
 
                     // Never sent (TooLarge). Nothing ran, so there are no warnings to ask for.
-                    if (TooLarge(statement, maxAllowedPacket) is { } tooLarge)
+                    if (TooLarge(statement.Text, statement, maxAllowedPacket) is { } tooLarge)
                     {
                         throw tooLarge;
                     }
@@ -250,9 +255,113 @@ namespace MDBNavigator.Providers.MySql
             }
         }
 
-        public IAsyncEnumerable<QueryStreamItem> StreamPlan(string script, bool analyze, int? commandTimeoutSeconds = null, int? maxRowBytes = null,
-            CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.MySQL, DatabaseFeature.Plan);
+        // The plan of one statement (MySqlExplain). The script is checked once the session's sql_mode is known (StartAsync), which
+        // decides how it is read: a script that can't be explained costs that one round trip. The transaction the plan is read in
+        // is ended by the reset at the end of the run (EndSessionAsync), whatever happened.
+        public async IAsyncEnumerable<QueryStreamItem> StreamPlan(string script, bool analyze, int? commandTimeoutSeconds = null, int? maxRowBytes = null,
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var (sqlMode, maxAllowedPacket) = await StartAsync(ct);
+                var request = MySqlExplain.Check(MySqlScriptSplitter.Split(script, MySqlScriptRules.From(sqlMode, _server.IsMariaDb)), analyze, _server);
+                yield return new StatementStarted
+                {
+                    StatementIndex = 0,
+                    StatementCount = 1,
+                    Line = request.Statement.Line,
+                    Offset = request.Statement.Offset
+                };
+                // Never sent (TooLarge), and checked before the setup is: nothing has run.
+                if (TooLarge(request.Text, request.Statement, maxAllowedPacket) is { } tooLarge)
+                {
+                    throw tooLarge;
+                }
+
+                var plan = await ReadPlanAsync(request, commandTimeoutSeconds, maxRowBytes, ct);
+                yield return new QueryBatch
+                {
+                    StatementIndex = 0,
+                    ResultSetIndex = 0,
+                    IsFirstBatch = true,
+                    IsLastBatch = true,
+                    BatchIndex = 0,
+                    // The type name tells the UI which plan format this is.
+                    Columns = [new ColumnInfo("QUERY PLAN", DbTypeCategory.Json, _server.PlanFormat)],
+                    Rows = [[plan]]
+                };
+            }
+            finally
+            {
+                // As in StreamQuery: a statement that was given up still runs, and FinishLaterAsync resets the session when it is done.
+                if (StillBusy is null)
+                {
+                    await EndSessionAsync();
+                }
+            }
+        }
+
+        private async Task<string> ReadPlanAsync(MySqlExplain.Request request, int? commandTimeoutSeconds, int? maxRowBytes, CancellationToken ct)
+        {
+            try
+            {
+                await ExecuteOwnAsync(request.Setup, commandTimeoutSeconds, ct);
+            }
+            catch (ChangesKeptException)
+            {
+                // The server didn't answer, but nothing of the user's was sent, so there is nothing that could stay.
+                throw new OperationCanceledException("The run was stopped.", ct);
+            }
+
+            var command = new MySqlCommand(request.Text, _connection);
+            if (commandTimeoutSeconds.HasValue)
+            {
+                command.CommandTimeout = commandTimeoutSeconds.Value;
+            }
+            await using var running = new RunningStatement(this, command, ct, request.ReadOnly ? GaveUpReadOnly : GaveUp);
+            _current = new Current(0, request.Statement, running, null, request.ReadOnly);
+            var reader = await OrFailedAsync(running.ExecuteAsync());
+            var plan = await OrFailedAsync(running.ReadAsync()) && !reader.IsDBNull(0) ? reader.GetString(0) : null;
+            // To the end: a statement disposed before that is stopped.
+            while (await OrFailedAsync(running.NextResultAsync()))
+            {
+            }
+            await running.DisposeAsync();
+
+            if (plan is null)
+            {
+                throw new InvalidOperationException("EXPLAIN returned no plan.");
+            }
+            // Refused rather than cut: a cut JSON can't be read. The driver has it in memory already (see ReadRow).
+            var size = Encoding.UTF8.GetByteCount(plan);
+            if (maxRowBytes.HasValue && size > maxRowBytes.Value)
+            {
+                throw new InvalidScriptException(
+                    $"The plan is {CutCellText.Size(size)}, more than this server's limit of {CutCellText.Size(maxRowBytes.Value)} per row (QueryExecution:MaxRowBytes).");
+            }
+            if (!_server.IsMariaDb && MySqlExplain.HasNoPlan(plan))
+            {
+                throw new InvalidScriptException(MySqlExplain.NoIteratorPlanMessage);
+            }
+            return plan;
+        }
+
+        // Statements of the app's own (the plan's setup), read to their end, through a RunningStatement so Stop works. Their errors
+        // aren't the script's, so they stay the driver's.
+        private async Task ExecuteOwnAsync(string sql, int? commandTimeoutSeconds, CancellationToken ct)
+        {
+            var command = new MySqlCommand(sql, _connection);
+            if (commandTimeoutSeconds.HasValue)
+            {
+                command.CommandTimeout = commandTimeoutSeconds.Value;
+            }
+            await using var statement = new RunningStatement(this, command, ct);
+            await statement.ExecuteAsync();
+            while (await statement.NextResultAsync())
+            {
+            }
+        }
 
         // A broken connection is an expected failure of the run, not a fault of the app (MySqlConnectionLostException). Placed
         // around the calls on a RunningStatement, not inside it: that class only knows Stop. A stop comes first: WaitAsync has
@@ -296,7 +405,8 @@ namespace MDBNavigator.Providers.MySql
             }
         }
 
-        private sealed record Current(int Index, MySqlStatement Statement, RunningStatement Running, Warnings? Warnings);
+        // ReadOnlyPlan: the statement is a plan's, in a read-only transaction (MySqlExplain), which the error's hint names.
+        private sealed record Current(int Index, MySqlStatement Statement, RunningStatement Running, Warnings? Warnings, bool ReadOnlyPlan = false);
 
         // The script's statement that is running.
         private Current? _current;
@@ -308,7 +418,7 @@ namespace MDBNavigator.Providers.MySql
             {
                 await current.Warnings.AfterFailureAsync(current, error);
             }
-            return new MySqlStatementException(error.Number, error.SqlState!, error.Message, current.Statement);
+            return new MySqlStatementException(error.Number, error.SqlState!, error.Message, current.Statement) { InReadOnlyPlan = current.ReadOnlyPlan };
         }
 
         private sealed record Warning(string Level, int Number, string Message);
@@ -544,9 +654,10 @@ namespace MDBNavigator.Providers.MySql
         // end it, by giving the connection up after 10 seconds, and that connection is never closed. Checked here instead, it is
         // never sent, the connection stays usable, and the error is the same on every way. At the very edge (MySQL's query
         // attributes add two bytes) the server still decides.
-        private static MySqlStatementException? TooLarge(MySqlStatement statement, long maxAllowedPacket)
+        // text: what is sent, which for a plan is more than the statement's own text.
+        private static MySqlStatementException? TooLarge(string text, MySqlStatement statement, long maxAllowedPacket)
         {
-            var bytes = 1L + Encoding.UTF8.GetByteCount(statement.Text);
+            var bytes = 1L + Encoding.UTF8.GetByteCount(text);
             return bytes <= maxAllowedPacket
                 ? null
                 : new MySqlStatementException(PacketTooLarge, "HY000", string.Create(CultureInfo.InvariantCulture,
@@ -698,6 +809,7 @@ namespace MDBNavigator.Providers.MySql
             private readonly MySqlQueryRunner _runner;
             private readonly MySqlCommand _command;
             private readonly CancellationToken _ct;
+            private readonly string _gaveUp;
             private readonly CancellationTokenRegistration _registration;
             private readonly CancellationTokenSource _over = new();
             private readonly TaskCompletionSource _giveUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -710,11 +822,14 @@ namespace MDBNavigator.Providers.MySql
             private bool _ended;
             private bool _disposed;
 
-            public RunningStatement(MySqlQueryRunner runner, MySqlCommand command, CancellationToken ct)
+            // gaveUp: what the run says when the connection is given up (OrGiveUpAsync). A parameter, not the runner's, because
+            // the text belongs to the one statement that runs read-only (StreamPlan's GaveUpReadOnly).
+            public RunningStatement(MySqlQueryRunner runner, MySqlCommand command, CancellationToken ct, string gaveUp = GaveUp)
             {
                 _runner = runner;
                 _command = command;
                 _ct = ct;
+                _gaveUp = gaveUp;
                 _registration = ct.Register(Stop);
             }
 
@@ -783,7 +898,7 @@ namespace MDBNavigator.Providers.MySql
                 if (!call.IsCompleted && await Task.WhenAny(call, _giveUp.Task) != call)
                 {
                     _runner.StillBusy = FinishLaterAsync(call);
-                    throw new ChangesKeptException(GaveUp, null);
+                    throw new ChangesKeptException(_gaveUp, null);
                 }
                 return await call;
             }

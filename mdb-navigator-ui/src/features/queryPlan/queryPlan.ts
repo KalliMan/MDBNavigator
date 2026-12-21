@@ -53,7 +53,7 @@ export interface PlanNode {
 export interface PlanTrigger { name: string; relation: string | null; ms: number; calls: number }
 
 export interface ParsedPlan {
-  server: 'PostgreSQL' | 'SQL Server';
+  server: 'PostgreSQL' | 'SQL Server' | 'MySQL' | 'MariaDB';
   // What the server sent, and the name of the raw view and of its Copy button.
   format: 'JSON' | 'XML';
   analyzed: boolean;
@@ -348,4 +348,11 @@ const IGNORED_TEXT = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|\$
 // tsql: the words count anywhere, because a quote inside one of T-SQL's [names] would hide what follows it.
 export function mayChangeData(sql: string, tsql = false): boolean {
   return /\b(insert|update|delete|merge)\b/i.test(tsql ? sql : sql.replace(IGNORED_TEXT, ' '));
+}
+
+// Whether the UI asks before Explain Analyze runs the SQL: Analyze runs it (rolled back), so the user is asked first when it
+// may change data. Not where the server runs it read-only and refuses any change itself (SqlDialect.analyzeReadOnly: MySQL
+// and MariaDB, which take only a query).
+export function asksBeforeAnalyze(sql: string, tsql: boolean, analyzeReadOnly: boolean): boolean {
+  return !analyzeReadOnly && mayChangeData(sql, tsql);
 }

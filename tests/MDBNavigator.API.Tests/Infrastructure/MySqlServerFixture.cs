@@ -177,20 +177,31 @@ namespace MDBNavigator.API.Tests.Infrastructure
         }
 
         // ApiSession.PostExecuteAsync and RunAsync run in PostgreSQL's database; these are their MySQL twins, in "smoke" unless
-        // the test names another database.
-        public static Task<HttpResponseMessage> PostExecuteAsync(ApiSession session, string connectionId, string sql, string executionId, string database = Database)
-            => session.Client.PostAsJsonAsync("/api/databaseCommand", new
-            {
-                connectionId,
-                databaseName = database,
-                cmdQuery = sql,
-                executionId
-            });
+        // the test names another database. plan: "Estimate" or "Analyze", left out of the body when null (as in ApiSession).
+        public static Task<HttpResponseMessage> PostExecuteAsync(ApiSession session, string connectionId, string sql, string executionId, string database = Database,
+            string? plan = null)
+            => plan is null
+                ? session.Client.PostAsJsonAsync("/api/databaseCommand", new
+                {
+                    connectionId,
+                    databaseName = database,
+                    cmdQuery = sql,
+                    executionId
+                })
+                : session.Client.PostAsJsonAsync("/api/databaseCommand", new
+                {
+                    connectionId,
+                    databaseName = database,
+                    cmdQuery = sql,
+                    executionId,
+                    plan
+                });
 
-        public static async Task<QueryRun> RunAsync(ApiSession session, string connectionId, string sql, HubListener hub, string database = Database)
+        public static async Task<QueryRun> RunAsync(ApiSession session, string connectionId, string sql, HubListener hub, string database = Database,
+            string? plan = null)
         {
             var executionId = Guid.NewGuid().ToString();
-            var response = await PostExecuteAsync(session, connectionId, sql, executionId, database);
+            var response = await PostExecuteAsync(session, connectionId, sql, executionId, database, plan);
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 
             var finished = await hub.WaitForFinishedAsync(executionId, RunTimeout);

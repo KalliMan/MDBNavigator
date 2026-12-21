@@ -34,6 +34,28 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(Version.Parse(expected), info.Version);
         }
 
+        // MySQL's EXPLAIN has the JSON the plan viewer reads from 8.3 (explain_json_format_version 2); MariaDB's always. A version
+        // that couldn't be read is let through: the server answers for itself.
+        [Theory]
+        [InlineData("8.4.13", true)]
+        [InlineData("8.3.0", true)]
+        [InlineData("9.7.4", true)]
+        [InlineData("8.2.0", false)]
+        [InlineData("8.0.39-0ubuntu0.22.04.1", false)]
+        [InlineData("5.7.44", false)]
+        [InlineData("", true)]
+        [InlineData("11.8.10-MariaDB-ubu2404", true)]
+        [InlineData("5.5.5-10.6.20-MariaDB", true)]
+        public void The_plan_format_is_there_from_MySQL_8_3_and_on_MariaDB(string text, bool expected)
+            => Assert.Equal(expected, MySqlServerInfo.Parse(text).HasPlanFormat);
+
+        [Fact]
+        public void The_plan_column_names_the_server_s_format()
+        {
+            Assert.Equal("mysql-json", MySqlServerInfo.Parse("8.4.13").PlanFormat);
+            Assert.Equal("mariadb-json", MySqlServerInfo.Parse("11.8.10-MariaDB").PlanFormat);
+        }
+
         // The name the assistant's prompt uses: which server, and its major and minor version only.
         [Theory]
         [InlineData("8.4.13", "MySQL 8.4")]

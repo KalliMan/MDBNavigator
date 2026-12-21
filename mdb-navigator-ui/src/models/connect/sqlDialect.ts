@@ -23,6 +23,10 @@ export interface SqlDialect {
   slowRollback?: true;
   // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
   hasSchemas?: false;
+  // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
+  // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
+  // when the statement may change data (AnalyzeConfirm).
+  analyzeReadOnly?: true;
   // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
   // the mode a new connection starts with (the same as the server's default: ConnectionEncryption.DefaultFor), the choices
   // and what each one does.
@@ -79,6 +83,7 @@ const MSSQLSERVER: SqlDialect = {
 const MYSQL: SqlDialect = {
   defaultPort: 3306,
   hasSchemas: false,
+  analyzeReadOnly: true,
   // newObjectSchema gives the database instead.
   defaultSchema: '',
   // LanguageIdEnum.MYSQL of monaco-sql-languages, with our colours (mysqlLanguage.ts).

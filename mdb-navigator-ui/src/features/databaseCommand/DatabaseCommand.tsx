@@ -17,7 +17,7 @@ import { QueryTarget } from "../../models/databaseCommand/query/queryTarget";
 import useTheme from "../../contexts/theme/useTheme";
 import { MONO_FONT } from "../../utils/fonts";
 import { PlanMode } from "../../models/databaseCommand/query/planMode";
-import { mayChangeData } from "../queryPlan/queryPlan";
+import { asksBeforeAnalyze } from "../queryPlan/queryPlan";
 import AnalyzeConfirm from "./AnalyzeConfirm";
 import QueryTargetPicker from "./QueryTargetPicker";
 import SaveQueryDialog from "../savedQueries/SaveQueryDialog";
@@ -94,6 +94,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   const serverType = serverTypeOf(databaseServerConnections, target.connectionId);
   const dialect = sqlDialect(serverType);
   const tsql = dialect.editorLanguage === 'sql';
+  const analyzeReadOnly = dialect.analyzeReadOnly === true;
   // Which actions the tab offers: what its connection's server type can do (features in the connect result) hides or
   // disables them; a disconnected tab hides nothing (see queryBarActions).
   const { canExecute, executeDisabledReason, connectionDisabledReason, showPlan, showAsk, canComplete } = queryBarActions({
@@ -102,9 +103,9 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   });
   // The editor's Ctrl+Enter command is bound once on mount, so it reads the current values through a ref
   // (otherwise it would keep calling the execute function and state of the first render).
-  const latest = useRef({ canExecute, showPlan, tsql, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
+  const latest = useRef({ canExecute, showPlan, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
   useEffect(() => {
-    latest.current = { canExecute, showPlan, tsql, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
+    latest.current = { canExecute, showPlan, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
   });
   const [sqlQuery, setSqlQuery] = useState<string>(databaseCommandQuery.cmdQuery);
   // The editor, for the selection: Explain works on the selected statement.
@@ -309,8 +310,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   function explain(plan: PlanMode) {
     if (!latest.current.canExecute || !latest.current.showPlan) return;
     const picked = explainText();
-    // Analyze runs the statement (rolled back): the user is asked first when it may change data.
-    if (plan === 'Analyze' && mayChangeData(picked.text, latest.current.tsql)) {
+    if (plan === 'Analyze' && asksBeforeAnalyze(picked.text, latest.current.tsql, latest.current.analyzeReadOnly)) {
       setPendingAnalyze(picked);
       return;
     }
@@ -390,7 +390,9 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
                 Explain
               </button>
             </span>
-            <span className="flex" title={executeDisabledReason ?? 'Explain Analyze: runs the statement to show real times; its changes are rolled back (Shift+F7)'}>
+            <span className="flex" title={executeDisabledReason ?? (analyzeReadOnly
+              ? 'Explain Analyze: runs the query to show real times, in a read-only transaction (Shift+F7)'
+              : 'Explain Analyze: runs the statement to show real times; its changes are rolled back (Shift+F7)')}>
               <button
                 type="button"
                 onClick={() => explain('Analyze')}

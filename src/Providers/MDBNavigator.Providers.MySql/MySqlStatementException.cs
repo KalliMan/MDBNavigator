@@ -23,6 +23,9 @@ namespace MDBNavigator.Providers.MySql
         public override string SqlState { get; }
         public MySqlStatement Statement { get; }
 
+        // The statement was a plan's, in the read-only transaction of MySqlExplain: a refusal there (1792) gets a hint.
+        public bool InReadOnlyPlan { get; init; }
+
         // The server's own error in an exception of the driver, or null when the driver made it up. The driver puts a message of
         // its own over a syntax error when the statement has a DELIMITER line in it.
         internal static MySqlException? ServerErrorOf(MySqlException exception) => exception switch
