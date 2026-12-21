@@ -19,7 +19,7 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.Equal(ServerType.MySQL, provider.ServerType);
             Assert.Equal(
-                [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant],
+                [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram],
                 provider.Features.Order());
         }
 
@@ -37,15 +37,6 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.Equal(feature, exception.Feature);
             Assert.Equal("Not available for MySQL.", exception.Message);
-        }
-
-        [Fact]
-        public async Task The_schema_reader_refuses_the_diagram()
-        {
-            await using var connection = new MySqlConnection();
-            var reader = new MySqlSchemaReader(connection, Server);
-
-            await AssertRefuses(DatabaseFeature.Diagram, () => reader.GetDiagram());
         }
 
         [Fact]

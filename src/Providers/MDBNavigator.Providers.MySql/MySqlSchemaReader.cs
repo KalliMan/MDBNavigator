@@ -125,8 +125,64 @@ FROM (
 ) AS c
 ORDER BY FIELD(ConstraintType, 'PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY', 'CHECK'), ConstraintName;";
 
-        public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.MySQL, DatabaseFeature.Diagram);
+        // The open database's tables (MariaDB's with history too; no views, no sequences) with their columns, and the foreign keys
+        // between them. One round trip; MySqlDiagram keeps the caps and drops the keys that can't be drawn. Without an open
+        // database the diagram is empty.
+        public async Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
+        {
+            using var multi = await _connection.QueryMultipleAsync(MySqlCommands.Command(DiagramQuery,
+                new { Tables = MySqlDiagram.MaxTables + 1, Rows = MySqlDiagram.MaxColumnRows + 1 }, ct));
+            var database = await multi.ReadSingleAsync<MySqlDiagramDatabaseRow>();
+            var tables = (await multi.ReadAsync<string>()).ToList();
+            var columns = (await multi.ReadAsync<MySqlDiagramColumnRow>()).ToList();
+            var keys = await multi.ReadAsync<MySqlDiagramKeyRow>();
+
+            return database.Name is { } name
+                ? MySqlDiagram.Build(name, database.LowerCaseNames, tables, columns, keys)
+                : new DatabaseDiagram { Tables = [], ForeignKeys = [], Truncated = false };
+        }
+
+        // The first MaxTables + 1 tables by name, for the three reads below. Each joins it by the name and by its bytes: MariaDB
+        // compares information_schema's names without case and accents, so by the name alone film would get Film's columns
+        // too, and cafe café's. For the same reason the order has the bytes after the name: MariaDB would put film and Film in
+        // any order. A derived table of at most 201 rows, not all of TABLES: MariaDB took 15 s near the caps to join the whole of
+        // TABLES with COLUMNS (2.10f); this read takes about as long as COLUMNS alone.
+        private const string DiagramTables = @"(
+    SELECT TABLE_NAME
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE IN ('BASE TABLE', 'SYSTEM VERSIONED')
+    ORDER BY TABLE_NAME, CAST(TABLE_NAME AS BINARY)
+    LIMIT @Tables) AS t";
+
+        // The tables are read on their own as well: a user may see a table and none of its columns (MySQL: TRIGGER on the table
+        // alone), and such a table has no column rows but must still be drawn and counted, or with 201 tables the diagram would
+        // say that nothing was left out. Not a LEFT JOIN of COLUMNS: MariaDB then reads the columns of every database on the
+        // server (0.7 to 0.9 s instead of 0.15 s, measured). COLUMN_TYPE is the full type, as the tree shows it.
+        // CONSTRAINT_NAME 'PRIMARY' is the primary key: no other key may have that name, in any case. (COLUMN_KEY 'PRI' isn't:
+        // the servers say it of a unique NOT NULL column of a table without a primary key.) A key's columns come in the key's
+        // order. Whether a key points into this database is decided in MySqlDiagram, not here: MariaDB calls
+        // REFERENCED_TABLE_SCHEMA equal to DATABASE() for cafe and café.
+        private const string DiagramQuery = $@"
+SELECT DATABASE() AS Name, @@lower_case_table_names AS LowerCaseNames;
+
+SELECT t.TABLE_NAME
+FROM {DiagramTables}
+ORDER BY t.TABLE_NAME, CAST(t.TABLE_NAME AS BINARY);
+
+SELECT t.TABLE_NAME AS TableName, c.COLUMN_NAME AS Name, c.COLUMN_TYPE AS DataType, c.IS_NULLABLE = 'YES' AS IsNullable
+FROM {DiagramTables}
+JOIN information_schema.COLUMNS AS c
+  ON c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = t.TABLE_NAME AND CAST(c.TABLE_NAME AS BINARY) = CAST(t.TABLE_NAME AS BINARY)
+ORDER BY t.TABLE_NAME, CAST(t.TABLE_NAME AS BINARY), c.ORDINAL_POSITION
+LIMIT @Rows;
+
+SELECT t.TABLE_NAME AS TableName, k.CONSTRAINT_NAME AS Name, k.COLUMN_NAME AS ColumnName,
+       k.REFERENCED_TABLE_SCHEMA AS ToSchema, k.REFERENCED_TABLE_NAME AS ToTable, k.REFERENCED_COLUMN_NAME AS ToColumn
+FROM {DiagramTables}
+JOIN information_schema.KEY_COLUMN_USAGE AS k
+  ON k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = t.TABLE_NAME AND CAST(k.TABLE_NAME AS BINARY) = CAST(t.TABLE_NAME AS BINARY)
+WHERE k.REFERENCED_TABLE_NAME IS NOT NULL OR k.CONSTRAINT_NAME = 'PRIMARY'
+ORDER BY t.TABLE_NAME, CAST(t.TABLE_NAME AS BINARY), k.CONSTRAINT_NAME, k.ORDINAL_POSITION;";
 
         // PostgreSQL's and SQL Server's caps.
         private const int MaxCompletionColumns = 50_000;

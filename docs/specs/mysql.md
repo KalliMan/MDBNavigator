@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree) and 2.10f (autocomplete and the assistant) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree), 2.10f (autocomplete and the assistant) and 2.10g (ER diagram) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)) and step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)), step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)) and step 2.10g ([plan](../plans/2.10g-er-diagram.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -203,7 +203,12 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
 
 ### ER diagram (2.10g)
 
-- Tables and foreign keys from `information_schema`, with the same caps. Keys to a table in another database are left out.
+- Tables and foreign keys from `information_schema`, in one round trip, with the same caps (200 tables, 20,000 columns, whole tables only). The tables are those the tree lists: `BASE TABLE`, and MariaDB's `SYSTEM VERSIONED`; no views, no sequences. Every table's schema is the open database, `DATABASE()`.
+- Types are `COLUMN_TYPE`, as the tree shows them. The primary key is the key named `PRIMARY` in `KEY_COLUMN_USAGE`, not `COLUMN_KEY`, which says `PRI` of a unique `NOT NULL` column of a table without one.
+- MariaDB's `information_schema` compares names without case and accents, also with `lower_case_table_names` 0: the reads join by the name and its bytes, and whether a key points into the open database is decided in the app, exactly with `lower_case_table_names` 0 and without case otherwise.
+- Keys to a table in another database are left out, and so are keys to a table that isn't drawn or doesn't exist (made with `foreign_key_checks` off) and keys with a column the user may not see. MySQL lists the visible part of a key over several columns to a user who may see only some of them, MariaDB nothing, and MariaDB lists no key at all of a table on which the user has rights on some columns only; the diagram draws what the server lists, as the app can't tell such a part from a whole key.
+- A table the user may see but none of its columns (a right such as `TRIGGER` on the table alone) is drawn without columns and counts towards the caps: the table names are read on their own, as a `LEFT JOIN` of `COLUMNS` makes MariaDB read every database's columns.
+- MyISAM, Aria and MEMORY tables have no keys: the servers accept the clause and keep nothing.
 
 ### Plan viewer (2.10h)
 

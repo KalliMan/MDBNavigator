@@ -5,8 +5,8 @@ import { NodeType } from '../databaseTreeView/NodeType'
 import { treeMenuItems } from '../databaseTreeView/menuItems'
 import { queryBarActions } from './queryBarActions'
 
-// A connection with RunQueries and nothing else, as MySQL and MariaDB had in 2.10b (2.10a had none). Since 2.10f they also declare
-// Scripts, Autocomplete and Assistant (MySqlProvider.cs); this checks what the UI does without them.
+// A connection with RunQueries and nothing else, as MySQL and MariaDB had in 2.10b (2.10a had none). Since 2.10g they also declare
+// Scripts, Autocomplete, Assistant and Diagram (MySqlProvider.cs); this checks what the UI does without them.
 const features = new Set<DatabaseFeature>(['RunQueries'])
 
 describe('a connection with only RunQueries (what MySQL and MariaDB had in 2.10b)', () => {
