@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree), 2.10f (autocomplete and the assistant), 2.10g (ER diagram) and 2.10h (plan viewer) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree), 2.10f (autocomplete and the assistant), 2.10g (ER diagram), 2.10h (plan viewer) and 2.10i (server activity) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)), step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)), step 2.10g ([plan](../plans/2.10g-er-diagram.md)) and step 2.10h ([plan](../plans/2.10h-plan-viewer.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)), step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)), step 2.10g ([plan](../plans/2.10g-er-diagram.md)), step 2.10h ([plan](../plans/2.10h-plan-viewer.md)) and step 2.10i ([plan](../plans/2.10i-server-activity.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -230,15 +230,20 @@ The two servers give different JSON, and neither is PostgreSQL's. The plan colum
 
 | | MySQL | MariaDB |
 |---|---|---|
-| Sessions | `performance_schema.processlist` | `information_schema.PROCESSLIST` |
+| Sessions | `performance_schema.processlist`; `information_schema.PROCESSLIST` when `performance_schema` is off | `information_schema.PROCESSLIST` |
 | Transactions | `information_schema.INNODB_TRX` | the same |
-| Locks | `performance_schema.data_locks` and `data_lock_waits` | `information_schema.INNODB_LOCKS` and `INNODB_LOCK_WAITS` |
+| Who waits for whom | `performance_schema.data_lock_waits` | `information_schema.INNODB_LOCK_WAITS` |
+| Locks | `performance_schema.data_locks` and `metadata_locks` | `information_schema.INNODB_LOCKS` |
+| Program name | `performance_schema.session_connect_attrs` | none while `performance_schema` is off, the default |
 | Table sizes | `information_schema.TABLES` | the same |
 
-- **Both Cancel and End session work:** `KILL QUERY n` and `KILL n`. Session numbers aren't reused straight away, so no `sessionKey` is needed.
-- MariaDB lists a lock only while someone waits for it. The Locks tab says so.
-- Row counts are estimates. MySQL also keeps sizes for up to a day, so the session sets `information_schema_stats_expiry = 0` first.
-- Without the `PROCESS` privilege a user sees only their own sessions; `missingPermission` says so.
+- **Both Cancel and End session work:** `KILL QUERY n` and `KILL n`, both with the `sessionKey` from the list. Session numbers grow while the server runs, but start again after a restart, and one address can lead to several servers. The key is made from the number, user and client address and the server's name, port and id, and the app checks it on the same connection right before the `KILL`.
+- Without the `PROCESS` privilege a user sees only their own sessions, and no transactions; `missingPermission` is `PROCESS`, and the list still shows the user's own. MySQL checks the privilege only when it has a session to look up, so the app reads `INNODB_TRX` on its own first. MySQL's locks, and who waits for whom, also need `SELECT` on `performance_schema`.
+- MariaDB lists a lock only while someone waits for it (`onlyWaitedFor`). The Locks tab says so.
+- MySQL also lists metadata locks: what an `ALTER` waits for behind an open transaction, and every query behind it. Only InnoDB's row lock waits name the session in the way.
+- Row counts are estimates. MySQL keeps sizes for up to a day, so the session sets `information_schema_stats_expiry = 0` first. MariaDB opens every table to measure it, and would wait for one that another session is making: it sets `lock_wait_timeout = 0`, and counts such tables in `lockedTables`.
+- Ending a session rolls its transaction back, which takes as long as the changes did; it is listed as `rolling back` meanwhile (on MySQL only while `performance_schema` is on).
+- The [2.10i plan](../plans/2.10i-server-activity.md) has what was measured.
 
 ### Edit data (2.10j)
 
@@ -291,6 +296,9 @@ All are additive.
 | `IDatabaseClient` | New `ProductName`, for the assistant (all three providers) | 2.10f |
 | Plan column's `dataTypeName` | New `mysql-json`, `mariadb-json` | 2.10h |
 | `sqlDialect.ts` | New `analyzeReadOnly`, optional: only MySQL has it (`true`) | 2.10h |
+| `IActivityReader.CancelQuery`, `POST serverActivity/cancel` | Takes the session's `sessionKey`, as `TerminateSession` does; PostgreSQL ignores it (but one over 50 characters is now a `400` there too), SQL Server still refuses | 2.10i |
+| `IActivityReader.GetLocks`, `GET serverActivity/locks` | Returns `ServerLocks`; the answer gains `onlyWaitedFor` (true on MariaDB only) | 2.10i |
+| `sqlDialect.ts` | MySQL gets `slowRollback`, and a new optional `lockedTablesInLocks` (`false`, only MySQL has it) | 2.10i |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 64 for MySQL | 2.10k |
 
 Nothing changes in the app's own database. The server type and the encryption mode are stored as they are today; the 2.10a plan confirms that no migration is needed.
@@ -339,6 +347,7 @@ A step stops and waits for the owner when a question touches this spec, a check 
 | The two servers drift further apart. | Every API test runs on both; differences go through `MySqlServerInfo`. |
 | A statement goes on in the server after Stop. | After 1.5 seconds the app ends the run's session; when the server refuses that as well, the app gives up after 10 seconds and says so (2.10b). The servers refuse both commands while the session is inside another user's function, so this is a limit of theirs: seen by hand with `select slowf(id) from big`, 1,000 rows, `slowf` root's with `DO SLEEP(0.1)`, run as another user, Stop after 1.5 s: MariaDB gave up after 10 s in 4 of 4 runs; MySQL in 2 of 4, the other two were cancelled after 5.5 s and 8.4 s. `select sum(slowf(id)), sum(sleep(0.1)) from big` ended after 0.6 s. So a query that calls another user's function usually ends within a few seconds; one that spends nearly all its time inside such a function, like another user's procedure, may have to be given up. |
 | Behind one address with several servers (a load balancer), the driver's `KILL QUERY` can reach another server and end a query of the same user whose session has the same number there. Seen with two MariaDB servers behind a proxy. | Open: the driver checks nothing. The app's own `KILL` is checked and isn't sent there. The cure would be to send `KILL QUERY` ourselves as well, after the same check. |
+| A `KILL` from the activity view reaches another session with the same number: after a restart, or on another server behind the same address. | The session key, checked on the same connection right before the `KILL` (2.10i). |
 | Copy and import are slower than with bulk copy. | Accepted for safety (decision 12). The 2.10k plan measures a million rows. |
 | A lost connection leaves a temporary table behind. | Its name says where it comes from, and the message names it (decision 13). |
 | A script that changes `sql_mode` is split by the old rules. | Documented. |

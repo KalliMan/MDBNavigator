@@ -7,11 +7,12 @@ namespace MDBNavigator.Providers.Abstractions.Activity
         public string? UserName { get; init; }
         public string? Database { get; init; }
         // relation, transactionid, tuple, advisory, ...; SQL Server: OBJECT, KEY, PAGE, ..., with how many when there are
-        // several of the same kind: "KEY (4999)".
+        // several of the same kind: "KEY (4999)"; MySQL: RECORD, TABLE, "METADATA TABLE", ..., counted the same way.
         public required string LockType { get; init; }
         public required string Mode { get; init; }
         public required bool Granted { get; init; }
-        // schema.table for a lock on a relation of the connected database; null otherwise.
+        // schema.table for a lock on a relation of the connected database; null otherwise. MySQL and MariaDB: the table's
+        // name in any database, which Database names.
         public string? Relation { get; init; }
         // Cut to 500 characters.
         public string? Query { get; init; }

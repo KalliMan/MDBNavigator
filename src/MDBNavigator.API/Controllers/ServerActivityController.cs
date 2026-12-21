@@ -38,7 +38,7 @@ namespace MDBNavigator.API.Controllers
         [EnableRateLimiting(RateLimitPolicies.Query)]
         public async Task<IActionResult> Cancel(string connectionId, [FromBody] ActivityActionRequest value,
             [FromServices] ICommandHandler<CancelQueryCommand, ActivityActionResultDto> handler, CancellationToken cancellationToken)
-            => Ok(await handler.Handle(new CancelQueryCommand(SessionId, connectionId, value.Pid), cancellationToken));
+            => Ok(await handler.Handle(new CancelQueryCommand(SessionId, connectionId, value.Pid, value.SessionKey), cancellationToken));
 
         [HttpPost("terminate/{connectionId}")]
         [EnableRateLimiting(RateLimitPolicies.Query)]

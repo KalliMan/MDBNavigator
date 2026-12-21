@@ -19,7 +19,8 @@ export interface SqlDialect {
   // The types a CSV import can give a new column, where they don't have PostgreSQL's names (IMPORT_COLUMN_TYPES).
   importColumnTypes?: ImportColumnTypeOption[];
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
-  // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
+  // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
+  // says so before and after.
   slowRollback?: true;
   // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
   hasSchemas?: false;
@@ -27,6 +28,9 @@ export interface SqlDialect {
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
   analyzeReadOnly?: true;
+  // A table left out of the table sizes isn't in the Locks tab either (MySQL and MariaDB: one that another session is making
+  // with CREATE TABLE ... SELECT, which MariaDB counts), so the sizes don't point there. Missing: the Locks tab shows its lock.
+  lockedTablesInLocks?: false;
   // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
   // the mode a new connection starts with (the same as the server's default: ConnectionEncryption.DefaultFor), the choices
   // and what each one does.
@@ -84,6 +88,8 @@ const MYSQL: SqlDialect = {
   defaultPort: 3306,
   hasSchemas: false,
   analyzeReadOnly: true,
+  slowRollback: true,
+  lockedTablesInLocks: false,
   // newObjectSchema gives the database instead.
   defaultSchema: '',
   // LanguageIdEnum.MYSQL of monaco-sql-languages, with our colours (mysqlLanguage.ts).

@@ -20,7 +20,8 @@ namespace MDBNavigator.Workbench.Application.Activity.GetLocks
             {
                 ConnectionId = request.ConnectionId,
                 DataSource = database.DataSource,
-                Locks = locks
+                Locks = locks.Locks,
+                OnlyWaitedFor = locks.OnlyWaitedFor
             };
         }
     }

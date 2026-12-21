@@ -5,7 +5,8 @@ using System.Net.Http.Json;
 namespace MDBNavigator.API.Tests
 {
     // MySQL and MariaDB declare the features of the steps built so far (2.10b: RunQueries, 2.10e: Scripts, 2.10f: Autocomplete and
-    // Assistant, 2.10g: Diagram, 2.10h: Plan), so the endpoints of the others refuse; each later step of 2.10 adds its own.
+    // Assistant, 2.10g: Diagram, 2.10h: Plan, 2.10i: ServerActivity and CancelQuery), so the endpoints of the others refuse; each
+    // later step of 2.10 adds its own.
     // Mirrors SqlServerProviderFeatureTests.
     public abstract class MySqlProviderFeatureTests
     {
@@ -24,7 +25,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], connected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery"], connected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Fact]
@@ -38,30 +39,18 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], reconnected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-        }
-
-        [Theory]
-        [InlineData("serverActivity/sessions/{0}")]
-        public async Task What_isnt_built_yet_is_refused(string route)
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-
-            var response = await session.Client.GetAsync("/api/" + string.Format(route, connectionId)).ShouldBeAsync(HttpStatusCode.BadRequest);
-
-            Assert.Equal(NotAvailable, await response.ErrorMessageAsync());
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery"], reconnected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Fact]
-        public async Task Cancelling_a_query_is_refused()
+        public async Task What_isnt_built_yet_is_refused()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
 
-            var response = await session.Client.PostAsJsonAsync($"/api/serverActivity/cancel/{connectionId}", new { pid = 1 })
+            var response = await session.Client.PostAsJsonAsync($"/api/tableData/rows/{connectionId}",
+                new { database = MySqlServerFixture.Database, schema = MySqlServerFixture.Database, table = "smoke_items", filter = (string?)null })
                 .ShouldBeAsync(HttpStatusCode.BadRequest);
 
             Assert.Equal(NotAvailable, await response.ErrorMessageAsync());
@@ -79,7 +68,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], mysql.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery"], mysql.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

@@ -17,7 +17,7 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(ServerType.MySQL, provider.ServerType);
             Assert.Equal(
                 [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
-                    DatabaseFeature.Plan],
+                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery],
                 provider.Features.Order());
         }
 
@@ -27,18 +27,6 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.Equal(feature, exception.Feature);
             Assert.Equal("Not available for MySQL.", exception.Message);
-        }
-
-        [Fact]
-        public async Task The_activity_reader_refuses_everything()
-        {
-            var activity = new MySqlActivityReader();
-
-            await AssertRefuses(DatabaseFeature.ServerActivity, () => activity.GetSessions());
-            await AssertRefuses(DatabaseFeature.ServerActivity, () => activity.GetLocks());
-            await AssertRefuses(DatabaseFeature.ServerActivity, () => activity.GetTableSizes());
-            await AssertRefuses(DatabaseFeature.CancelQuery, () => activity.CancelQuery(1));
-            await AssertRefuses(DatabaseFeature.ServerActivity, () => activity.TerminateSession(1, null));
         }
 
         [Fact]

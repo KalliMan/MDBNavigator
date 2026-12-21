@@ -113,10 +113,10 @@ where a.pid = @pid and a.backend_type = 'client backend' and a.pid <> pg_catalog
             return new ServerSessions { Sessions = sessions };
         }
 
-        public async Task<IReadOnlyList<ServerLock>> GetLocks(CancellationToken ct = default)
+        public async Task<ServerLocks> GetLocks(CancellationToken ct = default)
         {
             var rows = await _connection.QueryAsync<LockRow>(PostgresCommands.Command(LocksSql, ct: ct));
-            return rows.Select(r => new ServerLock
+            var locks = rows.Select(r => new ServerLock
             {
                 Pid = r.Pid,
                 UserName = r.UserName,
@@ -127,6 +127,7 @@ where a.pid = @pid and a.backend_type = 'client backend' and a.pid <> pg_catalog
                 Relation = r.Relation,
                 Query = r.Query
             }).ToList();
+            return new ServerLocks { Locks = locks };
         }
 
         public async Task<TableSizes> GetTableSizes(CancellationToken ct = default)
@@ -153,7 +154,8 @@ where a.pid = @pid and a.backend_type = 'client backend' and a.pid <> pg_catalog
             };
         }
 
-        public Task<bool> CancelQuery(int pid, CancellationToken ct = default) => Signal(CancelSql, pid, ct);
+        // The pid alone: PostgreSQL's sessions have no SessionKey.
+        public Task<bool> CancelQuery(int pid, string? sessionKey, CancellationToken ct = default) => Signal(CancelSql, pid, ct);
 
         // The pid alone, as the server's own function takes it: PostgreSQL's sessions have no SessionKey.
         public Task<bool> TerminateSession(int pid, string? sessionKey, CancellationToken ct = default) => Signal(TerminateSql, pid, ct);

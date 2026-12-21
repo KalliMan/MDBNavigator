@@ -28,7 +28,7 @@ namespace MDBNavigator.Providers.MySql
             Scripts = new MySqlScriptGenerator(connection, _server);
             _runner = new MySqlQueryRunner(connection, dataSource, _server);
             Queries = _runner;
-            Activity = new MySqlActivityReader();
+            Activity = new MySqlActivityReader(connection, _server);
             TableData = new MySqlTableEditor();
             TableCopy = new MySqlTableCopier();
             TableImport = new MySqlTableImporter();
