@@ -18,9 +18,12 @@ namespace MDBNavigator.Providers.MySql
     // EndedBySemicolon: a ; ended it, not the script's end nor another DELIMITER.
     // And for the warnings (MySqlStatementRules.MayAskForWarnings):
     // LastUnknownCall: where in Text the last bracket of HasUnknownCall is; -1 without one.
+    // And for Edit Data's filter (MySqlFilter):
+    // BracketsMatch: every ( outside strings and comments has its ), none closes before it opened, and every quote and comment is
+    // closed.
     internal sealed record MySqlStatement(string Text, int Line, int Offset, int Start, IReadOnlyList<string> LeadingWords,
         IReadOnlySet<string> Names, bool HasAssignment, bool HasSemicolon, bool HasExecutableComment, bool HasUnknownCall,
-        bool EndedBySemicolon = false, int LastUnknownCall = -1);
+        bool EndedBySemicolon = false, int LastUnknownCall = -1, bool BracketsMatch = true);
 
     // The two settings of the server's sql_mode that change how a script is read.
     internal sealed record MySqlScriptRules(bool BackslashEscapes, bool AnsiQuotes, bool IsMariaDb)
@@ -80,6 +83,9 @@ namespace MDBNavigator.Providers.MySql
             private bool _hasExecutableComment;
             private bool _hasUnknownCall;
             private int _lastUnknownCall = -1;
+            // Open brackets, and whether one closed that wasn't open or a quote or comment stays open (BracketsMatch).
+            private int _depth;
+            private bool _unmatched;
 
             // The name just before the current position, for the bracket that may follow it. Null when it can't be a function's.
             private string? _callee;
@@ -170,6 +176,7 @@ namespace MDBNavigator.Providers.MySql
                 if (At("/*"))
                 {
                     var close = _script.IndexOf("*/", _i + 2, StringComparison.Ordinal);
+                    _unmatched |= close < 0;
                     Advance((close < 0 ? _script.Length : close + 2) - _i);
                     return;
                 }
@@ -206,6 +213,14 @@ namespace MDBNavigator.Providers.MySql
                 {
                     // Only under another delimiter or in an executable comment: otherwise rule 1 took it.
                     _hasSemicolon = true;
+                }
+                if (c == '(')
+                {
+                    _depth++;
+                }
+                else if (c == ')' && --_depth < 0)
+                {
+                    _unmatched = true;
                 }
                 if (c == '(' && _callee is not null && !MayBeBuiltIn())
                 {
@@ -285,6 +300,8 @@ namespace MDBNavigator.Providers.MySql
                     }
                     Advance(1);
                 }
+                // The end came first.
+                _unmatched = true;
                 _callee = null;
                 _afterDot = false;
             }
@@ -374,7 +391,8 @@ namespace MDBNavigator.Providers.MySql
                 {
                     _statements.Add(new MySqlStatement(
                         TrimBlanks(_script[_textStart..end]), _firstLine, _textStart, _firstAt - _textStart, _leadingWords.ToArray(), _names,
-                        _hasAssignment, _hasSemicolon, _hasExecutableComment, _hasUnknownCall, bySemicolon, _lastUnknownCall));
+                        _hasAssignment, _hasSemicolon, _hasExecutableComment, _hasUnknownCall, bySemicolon, _lastUnknownCall,
+                        BracketsMatch: !_unmatched && _depth == 0 && !_inExecutableComment));
                 }
                 _textStart = -1;
                 _firstLine = 0;
@@ -387,6 +405,8 @@ namespace MDBNavigator.Providers.MySql
                 _hasExecutableComment = false;
                 _hasUnknownCall = false;
                 _lastUnknownCall = -1;
+                _depth = 0;
+                _unmatched = false;
                 _callee = null;
                 _afterDot = false;
             }

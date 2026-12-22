@@ -29,7 +29,7 @@ namespace MDBNavigator.Providers.MySql
             _runner = new MySqlQueryRunner(connection, dataSource, _server);
             Queries = _runner;
             Activity = new MySqlActivityReader(connection, _server);
-            TableData = new MySqlTableEditor();
+            TableData = new MySqlTableEditor(connection, _server);
             TableCopy = new MySqlTableCopier();
             TableImport = new MySqlTableImporter();
         }

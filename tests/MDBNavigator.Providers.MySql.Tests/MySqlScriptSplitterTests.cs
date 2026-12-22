@@ -328,5 +328,26 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(-1, Split("select count(*)")[0].LastUnknownCall);
             Assert.Equal(-1, Split("select f(); select 1")[1].LastUnknownCall);
         }
+
+        // For Edit Data's filter (MySqlFilter): a filter whose brackets match can't leave the brackets it stands in.
+        [Theory]
+        [InlineData("a = 1", true)]
+        [InlineData("(a = f(1)) and ('(' = \")\" or `)` = 1)", true)]
+        [InlineData("a = 1 -- )", true)]
+        [InlineData("a = 1 /* ( */", true)]
+        [InlineData("a = 1)", false)]
+        [InlineData(") or (", false)]
+        [InlineData("(a = 1", false)]
+        [InlineData("a = 'x", false)]
+        [InlineData("a = \"x", false)]
+        [InlineData("`a = 1", false)]
+        [InlineData("a = 1 /* x", false)]
+        [InlineData("a = 1 /*! x", false)]
+        public void Brackets_match_when_each_closes_after_it_opened_and_nothing_stays_open(string script, bool match)
+            => Assert.Equal(match, Split(script).Single().BracketsMatch);
+
+        [Fact]
+        public void Brackets_are_counted_for_each_statement()
+            => Assert.Equal([false, true], Split("select (1; select 1").Select(statement => statement.BracketsMatch));
     }
 }

@@ -1,6 +1,5 @@
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
-using MDBNavigator.Providers.Abstractions.TableData;
 using MDBNavigator.Providers.Abstractions.TableImport;
 using System.Net;
 
@@ -17,7 +16,7 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(ServerType.MySQL, provider.ServerType);
             Assert.Equal(
                 [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
-                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery],
+                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData],
                 provider.Features.Order());
         }
 
@@ -27,16 +26,6 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.Equal(feature, exception.Feature);
             Assert.Equal("Not available for MySQL.", exception.Message);
-        }
-
-        [Fact]
-        public async Task The_table_editor_refuses_everything()
-        {
-            var editor = new MySqlTableEditor();
-
-            await AssertRefuses(DatabaseFeature.EditData, () => editor.GetRows("s", "t", null, 10, 10));
-            await AssertRefuses(DatabaseFeature.EditData, () => editor.BuildScript("s", "t", []));
-            await AssertRefuses(DatabaseFeature.EditData, () => editor.Apply("s", "t", []));
         }
 
         [Fact]
