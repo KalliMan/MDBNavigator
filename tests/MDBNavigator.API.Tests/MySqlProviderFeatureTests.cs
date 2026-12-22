@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace MDBNavigator.API.Tests
 {
     // MySQL and MariaDB declare the features of the steps built so far (2.10b: RunQueries, 2.10e: Scripts, 2.10f: Autocomplete and
-    // Assistant, 2.10g: Diagram, 2.10h: Plan, 2.10i: ServerActivity and CancelQuery, 2.10j: EditData), so the endpoints of the others refuse; each
+    // Assistant, 2.10g: Diagram, 2.10h: Plan, 2.10i: ServerActivity and CancelQuery, 2.10j: EditData, 2.10k: CopyTable), so the endpoints of the others refuse; each
     // later step of 2.10 adds its own.
     // Mirrors SqlServerProviderFeatureTests.
     public abstract class MySqlProviderFeatureTests
@@ -27,7 +27,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData"], connected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable"], connected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         [Fact]
@@ -41,7 +41,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData"], reconnected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable"], reconnected.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         // A CSV import (2.10l) has a body that is valid, so the refusal comes from the provider's part, not from a validator.
@@ -90,7 +90,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData"], mysql.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable"], mysql.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

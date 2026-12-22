@@ -92,6 +92,7 @@ const MYSQL: SqlDialect = {
   lockedTablesInLocks: false,
   // newObjectSchema gives the database instead.
   defaultSchema: '',
+  tableNameMaxLength: 64,
   // LanguageIdEnum.MYSQL of monaco-sql-languages, with our colours (mysqlLanguage.ts).
   editorLanguage: 'mysql',
   // MySQL's own names (--ssl-mode). VERIFY_CA is left out, as PostgreSQL's verify-ca is.

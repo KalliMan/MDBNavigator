@@ -16,7 +16,7 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(ServerType.MySQL, provider.ServerType);
             Assert.Equal(
                 [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
-                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData],
+                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData, DatabaseFeature.CopyTable],
                 provider.Features.Order());
         }
 
@@ -26,14 +26,6 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.Equal(feature, exception.Feature);
             Assert.Equal("Not available for MySQL.", exception.Message);
-        }
-
-        [Fact]
-        public async Task The_table_copier_refuses()
-        {
-            var copier = new MySqlTableCopier();
-
-            await AssertRefuses(DatabaseFeature.CopyTable, () => copier.CopyFrom(null!, null!, _ => Task.CompletedTask, _ => Task.CompletedTask));
         }
 
         [Fact]

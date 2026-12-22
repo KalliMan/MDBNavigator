@@ -4,8 +4,8 @@ using System.Text;
 
 namespace MDBNavigator.API.Tests.Infrastructure
 {
-    // Stands between the app and a MySQL or MariaDB server until the app sends COMMIT: that still reaches the server, its answer never
-    // reaches the app. Either the connection closes (a server or a network that went away) or it stays open and silent, and with
+    // Stands between the app and a MySQL or MariaDB server until the app sends COMMIT, or another statement: that still reaches the
+    // server, its answer never reaches the app. Either the connection closes (a server or a network that went away) or it stays open and silent, and with
     // it every other connection through here (the driver's KILL QUERY). It reads the statements, so only for connections without TLS.
     internal sealed class MySqlCommitProxy : IDisposable
     {
@@ -14,13 +14,15 @@ namespace MDBNavigator.API.Tests.Infrastructure
         private readonly string _host;
         private readonly int _port;
         private readonly bool _close;
+        private readonly string _statement;
         private volatile bool _committed;
 
-        public MySqlCommitProxy(string host, int port, bool close)
+        public MySqlCommitProxy(string host, int port, bool close, string statement = "COMMIT")
         {
             _host = host;
             _port = port;
             _close = close;
+            _statement = statement;
             _listener.Start();
             _ = AcceptAsync();
         }
@@ -84,7 +86,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
                     continue;
                 }
                 // Before the server can answer it.
-                _committed = Encoding.ASCII.GetString(buffer, 0, count).Contains("COMMIT", StringComparison.Ordinal);
+                _committed = Encoding.ASCII.GetString(buffer, 0, count).Contains(_statement, StringComparison.Ordinal);
                 await server.GetStream().WriteAsync(buffer.AsMemory(0, count));
             }
         }
@@ -100,7 +102,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
                 }
                 else if (_close)
                 {
-                    // The answer to the COMMIT: the server has done it.
+                    // The answer to the statement: the server has done it.
                     app.Close();
                     return;
                 }

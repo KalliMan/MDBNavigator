@@ -25,6 +25,15 @@ namespace MDBNavigator.Providers.MySql
         // in every supported version. A version that couldn't be read (0) is let through, and the server answers for itself.
         internal bool HasPlanFormat => IsMariaDb || Version.Major == 0 || Version >= new Version(8, 3);
 
+        // The type vector: MySQL 9.0 and MariaDB 11.7. As HasPlanFormat, a version that couldn't be read is let through.
+        internal bool HasVectors => Version.Major == 0 || Version >= (IsMariaDb ? new Version(11, 7) : new Version(9, 0));
+
+        // The first statement of every session of a table copy. A global setting must not cut a SELECT short (rows and columns would
+        // be missing from a copy that says it is complete), leave the names in SHOW CREATE TABLE without quotes, or end a statement
+        // that runs long: a copy has no time limit.
+        internal string AllRowsSql => "SET SESSION sql_select_limit = 18446744073709551615, sql_quote_show_create = 1, "
+            + (IsMariaDb ? "max_statement_time = 0" : "max_execution_time = 0");
+
         // The plan column's type, which tells the UI how to read it (IQueryRunner.StreamPlan).
         internal string PlanFormat => IsMariaDb ? "mariadb-json" : "mysql-json";
 

@@ -15,7 +15,7 @@ describe('the MySQL and MariaDB dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.MySQL)).toEqual({
       defaultPort: 3306, hasSchemas: false, analyzeReadOnly: true, slowRollback: true, lockedTablesInLocks: false, defaultSchema: '',
-      editorLanguage: 'mysql',
+      editorLanguage: 'mysql', tableNameMaxLength: 64,
       encryption: expect.any(Object) as unknown,
     })
   })

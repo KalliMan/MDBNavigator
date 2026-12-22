@@ -25,7 +25,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy.StartTableCopy
             RuleFor(x => x.Mode).IsInEnum().WithMessage("Mode must be Create or Append.");
 
             // Only within one connection. Whether two connections reach the same table is for the provider to find out when the
-            // copy runs: SQL Server's does, PostgreSQL's doesn't, and adding to the same table then doubles its rows (documented).
+            // copy runs: SQL Server's and MySQL's do, PostgreSQL's doesn't, and adding to the same table then doubles its rows (documented).
             RuleFor(x => x).Must(x => !(string.Equals(x.SourceConnectionId, x.TargetConnectionId, StringComparison.Ordinal)
                     && string.Equals(x.SourceDatabase, x.TargetDatabase, StringComparison.Ordinal)
                     && string.Equals(x.SourceSchema, x.TargetSchema, StringComparison.Ordinal)

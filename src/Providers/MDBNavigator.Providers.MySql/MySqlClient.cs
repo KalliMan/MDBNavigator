@@ -18,11 +18,16 @@ namespace MDBNavigator.Providers.MySql
 
         private readonly MySqlConnection _connection;
         private readonly MySqlServerInfo _server;
+        private readonly MySqlDataSource _dataSource;
         private readonly MySqlQueryRunner _runner;
+        // See DisposeAfter.
+        private Task? _lastWork;
 
-        private MySqlClient(MySqlConnection connection, MySqlDataSource dataSource)
+        // Internal for the tests whose proxy has to read the statements, over a connection without TLS.
+        internal MySqlClient(MySqlConnection connection, MySqlDataSource dataSource)
         {
             _connection = connection;
+            _dataSource = dataSource;
             _server = MySqlServerInfo.Parse(connection.ServerVersion);
             Schema = new MySqlSchemaReader(connection, _server);
             Scripts = new MySqlScriptGenerator(connection, _server);
@@ -30,8 +35,23 @@ namespace MDBNavigator.Providers.MySql
             Queries = _runner;
             Activity = new MySqlActivityReader(connection, _server);
             TableData = new MySqlTableEditor(connection, _server);
-            TableCopy = new MySqlTableCopier();
+            TableCopy = new MySqlTableCopier(this);
             TableImport = new MySqlTableImporter();
+        }
+
+        // For MySqlTableCopier, which works with two clients.
+        internal MySqlConnection Connection => _connection;
+        internal MySqlServerInfo Server => _server;
+        // For a second connection with the same address, account and certificate check.
+        internal MySqlDataSource Connections => _dataSource;
+        internal bool IsBusy => _lastWork is { IsCompleted: false };
+
+        // The connection is still busy with work that nobody waits for any more (a stopped table copy that hasn't ended yet).
+        // It may end with an error, which its user has been told about.
+        internal void DisposeAfter(Task work)
+        {
+            var done = work.ContinueWith(_ => { }, TaskScheduler.Default);
+            _lastWork = _lastWork is null ? done : Task.WhenAll(_lastWork, done);
         }
 
         public string DataSource => _connection.DataSource;
@@ -130,7 +150,7 @@ namespace MDBNavigator.Providers.MySql
         // background, when the server is done.
         public ValueTask DisposeAsync()
         {
-            if (_runner.StillBusy is not { } busy)
+            if ((_runner.StillBusy ?? (IsBusy ? _lastWork : null)) is not { } busy)
             {
                 return _connection.DisposeAsync();
             }
