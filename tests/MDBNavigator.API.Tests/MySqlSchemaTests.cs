@@ -33,6 +33,39 @@ namespace MDBNavigator.API.Tests
                 .Select(constraint => (constraint.GetProperty("constraintName").GetString()!, constraint.GetProperty("constraintType").GetString()!))
                 .ToArray();
 
+        // A DBA sets sql_select_limit for people's own queries. What the app reads itself must be whole.
+        [Fact]
+        public async Task A_servers_row_limit_shortens_nothing_that_the_app_reads()
+        {
+            var server = new MySqlCopyServer(_fixture.Host, _fixture.Port, _fixture.IsMariaDb);
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+            // Another session besides the app's, for the list of them.
+            await using var other = server.Root(MySqlServerFixture.Database);
+            await other.OpenAsync();
+            await using var limit = await server.WithGlobalAsync("sql_select_limit", "1");
+            var connectionId = await _fixture.ConnectAsync(session);
+            Task<HttpResponseMessage> SendAsync(string path) => session.Client.GetAsync("/api/" + path).ShouldBeAsync(HttpStatusCode.OK);
+            async Task<JsonElement> ReadAsync(string path) => await (await SendAsync(path)).JsonAsync();
+
+            var tables = (await ReadAsync($"databaseSchema/tables/{connectionId}?database=smoke")).GetProperty("tables").Strings("name");
+            Assert.Contains("smoke_items", tables);
+            Assert.Contains("schema_types", tables);
+            var definition = await ReadAsync($"databaseSchema/tableDefinition/{connectionId}?database=smoke&schema=smoke&table=schema_types");
+            Assert.Equal(12, definition.GetProperty("columns").GetArrayLength());
+            var script = await SendAsync($"databaseCommand/insertTableScript/{connectionId}?database=smoke&schema=smoke&table=smoke_items");
+            Assert.Equal("INSERT INTO `smoke_items` (`id`, `name`, `note`)\nVALUES (DEFAULT, DEFAULT, DEFAULT);", await script.Content.ReadAsStringAsync());
+            var diagram = await ReadAsync($"databaseSchema/diagram/{connectionId}?database=smoke");
+            Assert.True(diagram.GetProperty("tables").GetArrayLength() > 1 && diagram.GetProperty("foreignKeys").GetArrayLength() > 1, diagram.ToString());
+            var completion = await ReadAsync($"databaseSchema/completion/{connectionId}?database=smoke");
+            var relation = completion.GetProperty("relations").EnumerateArray().Single(r => r.GetProperty("name").GetString() == "smoke_items");
+            Assert.Equal(["id", "name", "note"], relation.GetProperty("columns").Strings("name"));
+            var sizes = await ReadAsync($"serverActivity/tableSizes/{connectionId}?database=smoke");
+            Assert.True(sizes.GetProperty("tables").GetArrayLength() > 1, sizes.ToString());
+            var sessions = await ReadAsync($"serverActivity/sessions/{connectionId}");
+            Assert.True(sessions.GetProperty("sessions").GetArrayLength() > 1, sessions.ToString());
+        }
+
         [Fact]
         public async Task Databases_lists_them_by_name_with_the_servers_own_last()
         {

@@ -11,6 +11,11 @@ namespace MDBNavigator.Providers.MySql
         // Sent to the server with every connection, so a DBA can tell this app's sessions from others.
         private const string ApplicationName = "MDBNavigator";
 
+        // A server's sql_select_limit (global, or set by init_connect) would cut what the app reads itself: the lists of the tree,
+        // a table's definition and the columns of its key, which Edit Data finds a row by. So a client's session has no limit, except
+        // while the user's own SQL runs (MySqlQueryRunner).
+        internal const string NoSelectLimitSql = "SET SESSION sql_select_limit = 18446744073709551615";
+
         internal const string SignInNeedsTls = "This account's sign-in method needs an encrypted connection, and the server doesn't offer one. "
             + "Switch TLS on on the database server.";
         internal const string SignInNotSupported = "This account's sign-in method isn't supported. "
@@ -24,14 +29,15 @@ namespace MDBNavigator.Providers.MySql
         private Task? _lastWork;
 
         // Internal for the tests whose proxy has to read the statements, over a connection without TLS.
-        internal MySqlClient(MySqlConnection connection, MySqlDataSource dataSource)
+        // selectLimit: what the session's sql_select_limit was when the connection opened, for the runner to put back.
+        internal MySqlClient(MySqlConnection connection, MySqlDataSource dataSource, ulong? selectLimit = null)
         {
             _connection = connection;
             _dataSource = dataSource;
             _server = MySqlServerInfo.Parse(connection.ServerVersion);
             Schema = new MySqlSchemaReader(connection, _server);
             Scripts = new MySqlScriptGenerator(connection, _server);
-            _runner = new MySqlQueryRunner(connection, dataSource, _server);
+            _runner = new MySqlQueryRunner(connection, dataSource, _server, selectLimit);
             Queries = _runner;
             Activity = new MySqlActivityReader(connection, _server);
             TableData = new MySqlTableEditor(connection, _server);
@@ -117,7 +123,7 @@ namespace MDBNavigator.Providers.MySql
             try
             {
                 await connection.OpenAsync(ct);
-                return new MySqlClient(connection, dataSource);
+                return new MySqlClient(connection, dataSource, await LiftSelectLimitAsync(connection, ct));
             }
             catch (Exception ex)
             {
@@ -129,6 +135,21 @@ namespace MDBNavigator.Providers.MySql
                 }
                 throw;
             }
+        }
+
+        // Both statements in one round trip. LIMIT 1, because a limit of 0 gives no row. The value is read and put back as it is,
+        // never as DEFAULT: init_connect may have set it, and DEFAULT is the global one.
+        private static async Task<ulong> LiftSelectLimitAsync(MySqlConnection connection, CancellationToken ct)
+        {
+            await using var command = new MySqlCommand("SELECT @@SESSION.sql_select_limit LIMIT 1; " + NoSelectLimitSql, connection);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            await reader.ReadAsync(ct);
+            var limit = reader.GetUInt64(0);
+            // To the SET's answer, which is where its error would be.
+            while (await reader.NextResultAsync(ct))
+            {
+            }
+            return limit;
         }
 
         // The driver's own advice is about its settings, which the user can't change.

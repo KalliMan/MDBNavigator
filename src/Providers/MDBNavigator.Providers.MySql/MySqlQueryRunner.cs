@@ -52,9 +52,12 @@ namespace MDBNavigator.Providers.MySql
         private readonly MySqlConnection _connection;
         private readonly MySqlDataSource _dataSource;
         private readonly MySqlServerInfo _server;
+        // The session's own sql_select_limit, which MySqlClient took away for the app's reads. Null: it didn't.
+        private readonly ulong? _selectLimit;
 
-        public MySqlQueryRunner(MySqlConnection connection, MySqlDataSource dataSource, MySqlServerInfo server)
+        public MySqlQueryRunner(MySqlConnection connection, MySqlDataSource dataSource, MySqlServerInfo server, ulong? selectLimit = null)
         {
+            _selectLimit = selectLimit;
             _connection = connection;
             _dataSource = dataSource;
             _server = server;
@@ -616,8 +619,10 @@ namespace MDBNavigator.Providers.MySql
         private const string ServerText = "CONCAT_WS(' ', @@hostname, @@port, @@server_id)";
 
         // Ten looks in one round trip, up to the first that sees the session: far from the server, one a trip would take too long.
+        // LIMIT 1, here and in ChangesNothingAsync: a second connection has the server's sql_select_limit, and 0 gives no row.
         private static readonly string IsOnRunsServer = "SELECT " + string.Join(" OR ", Enumerable.Repeat(
-            $"EXISTS (SELECT 1 FROM information_schema.PROCESSLIST WHERE ID = @id AND HOST = @host AND {ServerText} = @server)", 10));
+            $"EXISTS (SELECT 1 FROM information_schema.PROCESSLIST WHERE ID = @id AND HOST = @host AND {ServerText} = @server)", 10))
+            + " LIMIT 1";
 
         // Null when it can't be told. Then nothing is ended with KILL, and nothing is stopped at the row limit.
         private RunSession? _session;
@@ -632,8 +637,12 @@ namespace MDBNavigator.Providers.MySql
             try
             {
                 _session = await ReadSessionAsync(ct);
+                // The script, and a plan, run with the session's own row limit. Put back here, after the app's last read of rows and
+                // before the next SELECT, which leaves ROW_COUNT(), FOUND_ROWS() and the like as they were. In one round trip with
+                // that SELECT, whose LIMIT 1 gets its row also under a limit of 0.
+                var restore = _selectLimit is { } limit ? string.Create(CultureInfo.InvariantCulture, $"SET SESSION sql_select_limit = {limit}; ") : "";
                 // Last, so that no warning about information_schema is left for the script's SHOW WARNINGS.
-                return (await ReadRowAsync("SELECT @@sql_mode, @@max_allowed_packet",
+                return (await ReadRowAsync(restore + "SELECT @@sql_mode, @@max_allowed_packet LIMIT 1",
                     reader => new SessionValues(reader.GetString(0), Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture)), ct))!;
             }
             catch (ChangesKeptException)
@@ -744,7 +753,7 @@ namespace MDBNavigator.Providers.MySql
                     text += " OR EXISTS (SELECT 1 FROM information_schema.APPLICABLE_ROLES WHERE ROLE_NAME NOT IN "
                         + "(SELECT ROLE_NAME FROM information_schema.ENABLED_ROLES WHERE ROLE_NAME IS NOT NULL))";
                 }
-                command.CommandText = text;
+                command.CommandText = text + " LIMIT 1";
                 return Convert.ToInt64(await command.ExecuteScalarAsync(timeout.Token)) == 0;
             }
             catch (Exception)
@@ -783,6 +792,21 @@ namespace MDBNavigator.Providers.MySql
             catch (Exception)
             {
                 // The connection is lost or broken: ClearPoolAsync below still makes sure that it isn't reused.
+            }
+            try
+            {
+                // The reset brought the server's row limit back, or the run's is still there, and the app reads on this connection
+                // until the next run.
+                if (_connection.State == ConnectionState.Open)
+                {
+                    await using var command = new MySqlCommand(MySqlClient.NoSelectLimitSql, _connection) { CommandTimeout = (int)ShortWait.TotalSeconds };
+                    await command.ExecuteNonQueryAsync();
+                }
+            }
+            catch (Exception)
+            {
+                // Closed rather than left with a limit that would cut the app's reads without a word.
+                await _connection.CloseAsync();
             }
             try
             {

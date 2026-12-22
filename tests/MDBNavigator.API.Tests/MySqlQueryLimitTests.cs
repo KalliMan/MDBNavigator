@@ -120,6 +120,25 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(1, Number(Rows(run).Last()[0]));
         }
 
+        // Under a limit of 0 the look-ups over a second connection would get no row without a LIMIT of their own: then nothing
+        // would be stopped at the row limit, or a view that writes would be.
+        [Fact]
+        public async Task A_servers_row_limit_of_0_does_not_change_what_is_stopped_at_the_row_limit()
+        {
+            await using var database = await _fixture.CreateRunDatabaseAsync();
+            await using var limit = await new MySqlCopyServer(_fixture.Host, _fixture.Port, _fixture.IsMariaDb).WithGlobalAsync("sql_select_limit", "0");
+
+            // The statements' own LIMIT goes before the server's.
+            var stopped = await RunAsync("select a.id from big a, big b, big c limit 1000000000");
+            var readOn = await RunAsync("select id from noting limit 5000");
+
+            Assert.Equal("Completed", Status(stopped));
+            Assert.False(LastBatch(stopped, 0).GetProperty("skippingRest").GetBoolean());
+            Assert.Equal("Completed", Status(readOn));
+            Assert.True(LastBatch(readOn, 0).GetProperty("skippingRest").GetBoolean());
+            Assert.Equal(1000, await _fixture.ScalarAsync($"select count(*) from {MySqlServerFixture.RunDatabase}.written limit 1"));
+        }
+
         // Reading the 10^9 rows of this join to their end would take far longer than the run's 3 seconds, so only a stop at the
         // limit, with the server really ending the statement, lets the run complete. The 1,000 rows of the facts above are read
         // by the server before the stop arrives, so they don't prove it.

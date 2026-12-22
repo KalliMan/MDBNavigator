@@ -126,6 +126,7 @@ Where nothing is said, MySQL behaves as PostgreSQL does in `docs/api.md`.
   - A unique index and a unique constraint are the same thing on both servers, and are shown as a constraint.
   - MariaDB shows a `json` column as `longtext` with a check constraint of the column's name.
   - MariaDB's `TABLE_CONSTRAINTS` is empty for a user with only `SELECT`, so its constraints are read from `KEY_COLUMN_USAGE` and `CHECK_CONSTRAINTS`.
+- **A server's `sql_select_limit`** (global, or set by `init_connect`) must cut nothing that the app reads: a limit of 1 once left only the first column of a key, and Edit Data deleted another row. So each connection reads its session's value as it opens and sets no limit (one more round trip), and sets none again after a run's reset. A script and a plan get the value back, in the round trip that reads `sql_mode`, and behave as in any client. The run's second connections ask with `LIMIT 1`. The driver's reset of a connection from the pool loses what `init_connect` set.
 
 ### Running scripts (2.10b)
 

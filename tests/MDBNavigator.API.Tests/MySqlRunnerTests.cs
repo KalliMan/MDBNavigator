@@ -399,6 +399,80 @@ namespace MDBNavigator.API.Tests
             }
         }
 
+        // ---- The server's row limit ----
+
+        private MySqlCopyServer Server => new(_fixture.Host, _fixture.Port, _fixture.IsMariaDb);
+
+        // What a run sees stays the session's own, what the app reads has no limit. A run ends with a reset of the session, so twice.
+        [Theory]
+        [InlineData("sql_select_limit", "1")]
+        [InlineData("init_connect", "SET sql_select_limit = 1")]
+        public async Task A_run_keeps_the_servers_row_limit_and_the_app_reads_without_it(string variable, string value)
+        {
+            await using var database = await _fixture.CreateRunDatabaseAsync();
+            // Not an administrator, for whom init_connect doesn't run, and new, so that no pooled connection is older than the setting.
+            var user = $"limit_{Guid.NewGuid():N}"[..16];
+            await _fixture.RunScriptAsync($"CREATE USER '{user}'@'%' IDENTIFIED BY 'Limit-user-1'; GRANT SELECT ON {MySqlServerFixture.RunDatabase}.* TO '{user}'@'%';");
+            try
+            {
+                await using var global = await Server.WithGlobalAsync(variable, value);
+                // With the global one the client gets a used connection from the pool: the value read then is not the app's own
+                // "no limit". (With init_connect the driver's reset of such a connection loses the value, so this one is new.)
+                if (variable == "sql_select_limit")
+                {
+                    await (await ConnectAsync(user, "Limit-user-1")).DisposeAsync();
+                }
+                await using var client = await ConnectAsync(user, "Limit-user-1");
+                for (var run = 0; run < 2; run++)
+                {
+                    Assert.Single(await RowsAsync(client.Queries, "select id from big"));
+                    var tables = (await client.Schema.GetTables()).Select(table => table.Name).ToList();
+                    Assert.Contains("big", tables);
+                    Assert.Contains("written", tables);
+                }
+                // MySQL shows the limit as a step of the plan.
+                if (!_fixture.IsMariaDb)
+                {
+                    var plan = new List<object?>();
+                    await foreach (var item in client.Queries.StreamPlan("select id from big", analyze: false))
+                    {
+                        if (item is QueryBatch batch)
+                        {
+                            plan.Add(batch.Rows[0][0]);
+                        }
+                    }
+                    Assert.Contains("Limit: 1 row", Assert.IsType<string>(Assert.Single(plan)));
+                }
+            }
+            finally
+            {
+                await _fixture.RunScriptAsync($"DROP USER '{user}'@'%';");
+            }
+        }
+
+        // What the app sends before a script must not show in the script's first statement. With its own LIMIT, the statement has
+        // a row also under a limit of 0.
+        [Theory]
+        [InlineData(null)]
+        [InlineData("5")]
+        [InlineData("0")]
+        public async Task A_runs_first_statement_sees_the_session_as_the_server_set_it(string? limit)
+        {
+            await using var database = await _fixture.CreateRunDatabaseAsync();
+            await using var global = limit is null ? null : await Server.WithGlobalAsync("sql_select_limit", limit);
+            await using var client = await ConnectAsync(MySqlServerFixture.RootUser, MySqlServerFixture.RootPassword);
+
+            var row = Assert.Single(await RowsAsync(client.Queries, "select row_count(), found_rows(), last_insert_id(), @@warning_count, @@sql_select_limit limit 1"));
+
+            // MySQL warns of this very statement's FOUND_ROWS(), which is deprecated.
+            Assert.Equal(["-1", "1", "0", _fixture.IsMariaDb ? "0" : "1", limit ?? "18446744073709551615"], row.Select(value => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)));
+            if (limit == "0")
+            {
+                Assert.Empty(await RowsAsync(client.Queries, "select id from big"));
+                Assert.Contains("big", (await client.Schema.GetTables()).Select(table => table.Name));
+            }
+        }
+
         private async Task<IDatabaseClient> ConnectAsync(string user, string password, string database = MySqlServerFixture.RunDatabase)
         {
             var settings = new ConnectionSettings

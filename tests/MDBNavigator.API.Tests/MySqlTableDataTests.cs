@@ -139,7 +139,8 @@ namespace MDBNavigator.API.Tests
         {
             await using var connection = Root(Database);
             await connection.OpenAsync();
-            await ExecAsync(connection, "SET time_zone = '+00:00'");
+            // All rows, also while a test limits the server's SELECTs.
+            await ExecAsync(connection, "SET time_zone = '+00:00', sql_select_limit = 18446744073709551615");
             await using var command = new MySqlCommand($"SELECT * FROM `{table}` ORDER BY 1", connection);
             await using var reader = await command.ExecuteReaderAsync();
             var types = (await reader.GetColumnSchemaAsync()).Select(column => ((MySqlDbColumn)column).ProviderType).ToList();
@@ -201,6 +202,33 @@ namespace MDBNavigator.API.Tests
         private static object Update(string[] key, params object[] cells) => new { kind = "Update", key, cells };
         private static object Insert(params object[] cells) => new { kind = "Insert", key = (string[]?)null, cells };
         private static object Delete(params string[] key) => new { kind = "Delete", key, cells = Array.Empty<object>() };
+
+        // ---- The server's row limit ----
+
+        // The limit once cut the list of the key's columns to its first, and the delete of the loaded row took another one.
+        [Fact]
+        public async Task A_servers_row_limit_does_not_make_Apply_change_another_row()
+        {
+            var server = new MySqlCopyServer(_fixture.Host, _fixture.Port, _fixture.IsMariaDb);
+            // For the whole test: each request of the app opens a connection of its own.
+            await using var limit = await server.WithGlobalAsync("sql_select_limit", "1");
+            await using var env = await NewEnvAsync();
+            var table = await NewTableAsync("CREATE TABLE @T (a int, b int, PRIMARY KEY (a, b)); INSERT INTO @T VALUES (1, 1), (1, 2), (2, 2);");
+            var loaded = await env.LoadAsync(table, "b = 1");
+            // The key as the app reads it, which is what the UI sends back.
+            var key = loaded.GetProperty("columns").EnumerateArray().Select((column, i) => (Position: column.GetProperty("keyPosition"), Value: ValuesOf(loaded)[0][i]!))
+                .Where(column => column.Position.ValueKind != JsonValueKind.Null)
+                .OrderBy(column => column.Position.GetInt32())
+                .Select(column => column.Value)
+                .ToArray();
+            await ExecAsync($"DELETE FROM `{table}` WHERE b = 1");
+
+            Assert.Equal(RowChanged, await env.FailAsync(table, 0, [Delete(key)]));
+            Assert.Equal(["1", "1"], key);
+            Assert.Contains("WHERE `a` = 1 AND `b` = 1;", await env.ScriptAsync(table, [Delete(key)]));
+            // Nor does the limit cut what the user's filter finds.
+            Assert.Equal(2, ValuesOf(await env.LoadAsync(table, "b = 2")).Length);
+        }
 
         // ---- Rows ----
 
