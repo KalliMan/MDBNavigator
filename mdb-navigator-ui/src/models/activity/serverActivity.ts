@@ -2,16 +2,18 @@
 
 export interface ServerSession {
   pid: number;
-  // SQL Server gives a closed session's pid to a new one: this tells them apart, and goes back with a request to end the
-  // session, so never another one is ended. PostgreSQL has none.
+  // SQL Server gives a closed session's pid to a new one, MySQL and MariaDB start again after a restart (and behind one address
+  // there can be several servers): this tells them apart, and goes back with a request to cancel or end the session, so never
+  // another one is stopped. PostgreSQL has none.
   sessionKey?: string | null;
   database: string | null;
   userName: string | null;
   applicationName: string | null;
   clientAddress: string | null;
-  // active, idle, idle in transaction, ... as PostgreSQL names it; SQL Server also has "rolling back".
+  // active, idle, idle in transaction, ... as PostgreSQL names it; SQL Server, MySQL and MariaDB also have "rolling back".
   state: string | null;
-  // "Lock: transactionid" style (SQL Server: the wait type, LCK_M_X); null when the session is not waiting.
+  // "Lock: transactionid" style (SQL Server: the wait type, LCK_M_X; MySQL and MariaDB: "InnoDB lock wait" or the server's
+  // own words, "Waiting for table metadata lock"); null when the session is not waiting.
   waitEvent: string | null;
   // Seconds since the current query started (while active), or since the last one did.
   querySeconds: number | null;
@@ -27,7 +29,8 @@ export interface ServerLock {
   pid: number;
   userName: string | null;
   database: string | null;
-  // relation, transactionid, tuple, advisory, ...; SQL Server: OBJECT, KEY, ..., "KEY (4999)" for that many.
+  // relation, transactionid, tuple, advisory, ...; SQL Server: OBJECT, KEY, ..., "KEY (4999)" for that many; MySQL: RECORD,
+  // TABLE, "METADATA TABLE", ...
   lockType: string;
   mode: string;
   granted: boolean;
@@ -51,7 +54,8 @@ export interface SessionsResult {
   connectionId: string;
   dataSource: string;
   sessions: ServerSession[];
-  // The permission the database user needs to see other sessions; null when it sees them. Only SQL Server hides them.
+  // The permission the database user needs to see other users' sessions; null when it sees them. PostgreSQL shows them all
+  // (with "<insufficient privilege>" for their queries); MySQL and MariaDB still list the user's own.
   missingPermission: string | null;
 }
 
@@ -59,6 +63,8 @@ export interface LocksResult {
   connectionId: string;
   dataSource: string;
   locks: ServerLock[];
+  // The server lists a lock only while some session waits for it (MariaDB): an empty list doesn't mean nothing is locked.
+  onlyWaitedFor: boolean;
 }
 
 export interface TableSizesResult {
@@ -70,7 +76,7 @@ export interface TableSizesResult {
   lockedTables: number;
 }
 
-// done is false (still a success) when the session had already ended.
+// done is false (still a success) when the session had already ended, or its key no longer matches.
 export interface ActivityActionResult {
   done: boolean;
 }

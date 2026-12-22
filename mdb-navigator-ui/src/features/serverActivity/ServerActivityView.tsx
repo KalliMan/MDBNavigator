@@ -6,6 +6,7 @@ import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseS
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { databaseList, findConnection } from '../databaseCommand/queryTargets';
 import { dialectOf, featuresOf, offersFeature } from '../connect/connectionFeatures';
+import { hasSchemas } from '../../models/connect/sqlDialect';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Checkbox from '../../ui/common/Checkbox';
@@ -30,7 +31,7 @@ const TABS: { tab: ActivityTab; label: string }[] = [
 const REFRESH_MS = 5000;
 // Every request keeps the connection's cached password alive on the server: a view nobody uses stops asking.
 const IDLE_LIMIT_MS = 15 * 60 * 1000;
-// The server's limit on the table list (PostgresActivityReader, SqlServerActivityReader).
+// The server's limit on the table list (PostgresActivityReader, SqlServerActivityReader, MySqlActivityReader).
 const TABLE_LIMIT = 200;
 
 interface Loaded<T> {
@@ -139,6 +140,8 @@ export default function ServerActivityView({ connectionId }: Props) {
         limit={TABLE_LIMIT}
         tables={result && result.databaseName === database ? result.tables : null}
         lockedTables={result && result.databaseName === database ? result.lockedTables : 0}
+        showSchema={hasSchemas(dialectOf(databaseServerConnections, connectionId))}
+        lockedTablesInLocks={dialectOf(databaseServerConnections, connectionId).lockedTablesInLocks !== false}
       />
     );
   }
@@ -155,7 +158,7 @@ export default function ServerActivityView({ connectionId }: Props) {
       ? <SessionsPanel connectionId={connectionId} sessions={data.sessions} missingPermission={data.missingPermission}
           onChanged={refreshCurrent} slowRollback={dialectOf(databaseServerConnections, connectionId).slowRollback === true}
           canCancelQuery={offersFeature(featuresOf(databaseServerConnections, connectionId), 'CancelQuery')} />
-      : <LocksPanel locks={data.locks} />;
+      : <LocksPanel locks={data.locks} onlyWaitedFor={data.onlyWaitedFor} />;
   }
 
   return (

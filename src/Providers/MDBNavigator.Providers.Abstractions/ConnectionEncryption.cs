@@ -53,14 +53,13 @@ namespace MDBNavigator.Providers.Abstractions
                 // The server type has its own message.
                 return null;
             }
-            var fits = serverType == ServerType.PostgreSQL
-                ? Mode is EncryptionMode.Prefer or EncryptionMode.Require or EncryptionMode.VerifyFull
-                : Mode is EncryptionMode.Mandatory or EncryptionMode.Strict;
+            var isSqlServer = serverType == ServerType.MSSQLServer;
+            var fits = isSqlServer
+                ? Mode is EncryptionMode.Mandatory or EncryptionMode.Strict
+                : Mode is EncryptionMode.Prefer or EncryptionMode.Require or EncryptionMode.VerifyFull;
             if (!fits)
             {
-                return serverType == ServerType.PostgreSQL
-                    ? "Encryption must be prefer, require or verify-full."
-                    : "Encryption must be mandatory or strict.";
+                return isSqlServer ? "Encryption must be mandatory or strict." : "Encryption must be prefer, require or verify-full.";
             }
             if (HostNameInCertificate is { } name && (name.Length > HostNameMaxLength || !name.All(IsHostNameCharacter)))
             {

@@ -16,7 +16,8 @@ export interface CsvImportRequest {
   sampleIsWholeFile: boolean;
 }
 export interface CsvImportScript { script: string; rowsInScript: number; moreRows: boolean }
-// outcomeUnknown: the connection broke while the rows were being saved, so they may be there.
+// outcomeUnknown: "nothing was written" can't be said: the connection broke while the rows were being saved, or a trigger's rows
+// or an unfinished table stayed (MySQL and MariaDB). error says which.
 export interface CsvImportResult { imported: boolean; rowsImported: number; error: string | null; line: number | null; outcomeUnknown: boolean }
 
 // Where the dialog starts: a table (append) or a database's Tables node (create; schema and table null).

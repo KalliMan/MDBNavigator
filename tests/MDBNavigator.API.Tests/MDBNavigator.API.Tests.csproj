@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Smoke tests of the whole API over HTTP and SignalR. Needs Docker: PostgreSQL and SQL Server run in throwaway containers. -->
+  <!-- Smoke tests of the whole API over HTTP and SignalR. Needs Docker: PostgreSQL, SQL Server, MySQL and MariaDB run in throwaway containers. -->
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -13,6 +13,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.MsSql" />
+    <PackageReference Include="Testcontainers.MySql" />
+    <PackageReference Include="Testcontainers.MariaDb" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>

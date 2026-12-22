@@ -27,6 +27,7 @@ namespace MDBNavigator.Providers.PostgreSQL
 
         public string DataSource => _connection.DataSource;
         public ServerType ServerType => ServerType.PostgreSQL;
+        public string ProductName => "PostgreSQL";
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }

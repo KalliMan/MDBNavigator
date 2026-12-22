@@ -88,13 +88,38 @@ export function compareValues(a: CellValue, b: CellValue, category: DbTypeCatego
     }
     case 'Text':
       return collator.compare(cellToText(a), cellToText(b));
-    default: {
-      // Dates and times are written year-first in fixed-width fields (JsonCellValue.cs, SqlServerCellValue.cs), so they sort correctly by their text code units.
-      const x = cellToText(a);
-      const y = cellToText(b);
-      return x < y ? -1 : x > y ? 1 : 0;
-    }
+    case 'DateTime':
+      return compareDateTimes(cellToText(a), cellToText(b));
+    default:
+      return compareText(cellToText(a), cellToText(b));
   }
+}
+
+// Dates and times are written year-first in fixed-width fields (JsonCellValue.cs, SqlServerCellValue.cs,
+// MySqlCellValue.cs), so they sort correctly by their text code units.
+function compareText(x: string, y: string): number {
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// MySQL's time goes from -838:59:59 to 838:59:59, so its text isn't of one width. Fractions are written without the
+// zeros at the end, which text order gets right.
+const TIME = /^(-?)(\d{2,}):(\d{2}:\d{2}(?:\.\d+)?)$/;
+
+function compareDateTimes(x: string, y: string): number {
+  const a = TIME.exec(x);
+  const b = TIME.exec(y);
+  if (!a || !b) {
+    return compareText(x, y);
+  }
+  const negativeA = a[1] === '-';
+  const negativeB = b[1] === '-';
+  if (negativeA !== negativeB) {
+    return negativeA ? -1 : 1;
+  }
+  // Same sign: more hours is later, and for a negative time that is earlier, so the last two comparisons turn round.
+  const byHours = Number(a[2]) - Number(b[2]);
+  const byRest = byHours !== 0 ? byHours : compareText(a[3], b[3]);
+  return negativeA ? -byRest : byRest;
 }
 
 // The rows to display, as indexes into rows, or null for "all rows in their original order".

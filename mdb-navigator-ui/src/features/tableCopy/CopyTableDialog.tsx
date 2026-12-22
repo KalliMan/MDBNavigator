@@ -3,6 +3,7 @@ import useDatabaseServerConnectContext from '../../contexts/databaseServerConnec
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import type { TableCopyMode, TableCopyFinished, TableRef } from '../../models/tableCopy/tableCopy';
+import { hasSchemas } from '../../models/connect/sqlDialect';
 import { TABLE_NAME_MAX_LENGTH } from '../../models/tableCopy/tableCopyLimits';
 import { connectionAddress } from '../../utils/connectionColor';
 import { getErrorMessage } from '../../utils/errorMessage';
@@ -16,6 +17,7 @@ import ModalWindow from '../../ui/modalWindow/ModalWindow';
 import { dialectOf } from '../connect/connectionFeatures';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
 import { databaseForServer, databaseList, queryTargetFor } from '../databaseCommand/queryTargets';
+import { objectText } from '../databaseTreeView/objectText';
 import {
   cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, targetTableName, type CopyForm,
 } from './tableCopyForm';
@@ -85,8 +87,13 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
   const { databaseSchemas, fetchDatabases, fetchTables, resetTables } = useDatabaseSchemaContext();
   const rootRef = useRef<HTMLDivElement>(null);
   // Every target is of the source's server type (copyTargetConnections).
-  const nameMaxLength = dialectOf(databaseServerConnections, source.connectionId).tableNameMaxLength ?? TABLE_NAME_MAX_LENGTH;
+  const dialect = dialectOf(databaseServerConnections, source.connectionId);
+  const nameMaxLength = dialect.tableNameMaxLength ?? TABLE_NAME_MAX_LENGTH;
+  // MySQL and MariaDB: the schema is the database, which has its own field. The form holds it, but doesn't show it.
+  const showSchema = hasSchemas(dialect);
 
+  // Changed only from the latest form (f => …): the default schema arrives by itself, and a key typed at that moment
+  // must not put the old, empty one back.
   const [form, setForm] = useState<CopyForm>({
     connectionId: source.connectionId,
     databaseName: source.databaseName,
@@ -150,11 +157,11 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
     }
     const list = databaseList(databaseSchemas?.find(s => s.connectionId === connectionId));
     const choice = databaseForServer(source.databaseName, entry.connection.name, list, entry.result.databaseName);
-    setForm({ ...form, connectionId, databaseName: choice.databaseName, schema: '' });
+    setForm(f => ({ ...f, connectionId, databaseName: choice.databaseName, schema: '' }));
   }
 
   function handleDatabaseChange(name: string) {
-    setForm({ ...form, databaseName: name, schema: '' });
+    setForm(f => ({ ...f, databaseName: name, schema: '' }));
   }
 
   function start() {
@@ -207,8 +214,8 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
     rootRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [phase.kind]);
 
-  const sourceText = `${source.schema}.${source.table}`;
-  const targetText = target ? `${target.schema}.${target.table}` : '';
+  const sourceText = objectText(source.schema, source.table, showSchema);
+  const targetText = target ? objectText(target.schema, target.table, showSchema) : '';
 
   if (phase.kind === 'form' || phase.kind === 'starting') {
     const serverValues = connected.map(({ connection, result }) => ({
@@ -264,18 +271,20 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
               </div>
             )}
 
-            <FormField label="Schema" htmlFor={`${ids}-schema`} layout="side">
-              <Select
-                id={`${ids}-schema`}
-                value={loaded ? form.schema : ''}
-                values={schemaValues}
-                disabled={!loaded}
-                onChange={schema => setForm({ ...form, schema })}
-              />
-            </FormField>
+            {showSchema && (
+              <FormField label="Schema" htmlFor={`${ids}-schema`} layout="side">
+                <Select
+                  id={`${ids}-schema`}
+                  value={loaded ? form.schema : ''}
+                  values={schemaValues}
+                  disabled={!loaded}
+                  onChange={schema => setForm(f => ({ ...f, schema }))}
+                />
+              </FormField>
+            )}
             {schemaState.state === 'failed' && (
               <div className="col-span-2">
-                <Notice tone="error">Couldn&apos;t load the schemas: {schemaState.message}</Notice>
+                <Notice tone="error">Couldn&apos;t load the {showSchema ? 'schemas' : 'tables'}: {schemaState.message}</Notice>
               </div>
             )}
 
@@ -294,7 +303,7 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
                     name={modeName}
                     value={mode}
                     checked={form.mode === mode}
-                    onChange={() => setForm({ ...form, mode })}
+                    onChange={() => setForm(f => ({ ...f, mode }))}
                     aria-describedby={`${modeName}-${mode}-hint`}
                     className="mt-1 size-4 flex-none cursor-pointer accent-accent disabled:cursor-not-allowed"
                   />
@@ -312,28 +321,28 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
                 type="text"
                 layout="side"
                 value={form.newTable}
-                onChange={newTable => setForm({ ...form, newTable })}
+                onChange={newTable => setForm(f => ({ ...f, newTable }))}
                 maxLength={nameMaxLength}
                 autoComplete="off"
               />
             ) : (
               <FormField label="Table" htmlFor={`${ids}-table`} layout="side">
                 {loaded && tables.length === 0 ? (
-                  <p className="flex h-7 items-center text-sm text-fg-muted">No tables in this schema.</p>
+                  <p className="flex h-7 items-center text-sm text-fg-muted">No tables in this {showSchema ? 'schema' : 'database'}.</p>
                 ) : (
                   <Select
                     id={`${ids}-table`}
                     value={loaded ? existingTable : ''}
                     values={tableValues}
                     disabled={!loaded}
-                    onChange={t => setForm({ ...form, existingTable: t })}
+                    onChange={t => setForm(f => ({ ...f, existingTable: t }))}
                   />
                 )}
               </FormField>
             )}
           </fieldset>
         </div>
-        {reason !== null && schemaState.state !== 'loading' && !starting && (
+        {reason !== null && schemaState.state !== 'loading' && !starting && (showSchema || form.schema !== '') && (
           <p className="px-4 pb-2 text-xs text-fg-muted">{reason}</p>
         )}
         <div data-actions className="flex justify-end gap-2 border-t border-line px-4 py-3">

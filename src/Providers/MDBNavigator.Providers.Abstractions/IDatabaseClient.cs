@@ -6,6 +6,10 @@ namespace MDBNavigator.Providers.Abstractions
         string DataSource { get; }
         // The server type this client talks to, for what outside the provider depends on it (the assistant's prompt).
         ServerType ServerType { get; }
+        // The server's product as its users name it, for the same: "MySQL 8.4", "MariaDB 11.8". MySQL's provider serves both and
+        // adds the version, because what their SQL accepts differs by both. PostgreSQL's and SQL Server's give the names their
+        // assistant prompts have always used, "PostgreSQL" and "Microsoft SQL Server"; those prompts don't read it.
+        string ProductName { get; }
         ISchemaReader Schema { get; }
         IScriptGenerator Scripts { get; }
         IQueryRunner Queries { get; }

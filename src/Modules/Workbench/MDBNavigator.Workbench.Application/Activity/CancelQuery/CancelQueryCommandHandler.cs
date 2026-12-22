@@ -15,7 +15,7 @@ namespace MDBNavigator.Workbench.Application.Activity.CancelQuery
         public async Task<ActivityActionResultDto> Handle(CancelQueryCommand request, CancellationToken cancellationToken)
         {
             await using var database = await _connector.OpenAsync(request.SessionId, request.ConnectionId, null, cancellationToken);
-            return new ActivityActionResultDto { Done = await database.Activity.CancelQuery(request.Pid, cancellationToken) };
+            return new ActivityActionResultDto { Done = await database.Activity.CancelQuery(request.Pid, request.SessionKey, cancellationToken) };
         }
     }
 }

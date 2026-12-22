@@ -1,6 +1,7 @@
 import type {
   CsvDelimiter, CsvImportColumn, CsvImportRequest, CsvPreview, CsvPreviewColumn, ImportColumnType, TableImportMode,
 } from '../../models/csvImport/csvImport';
+import type { SqlDialect } from '../../models/connect/sqlDialect';
 import { NAME_MAX_LENGTH } from '../../models/csvImport/csvImportLimits';
 
 // What the Import CSV dialog's form holds. Pure helpers, so the rules have unit tests. The schema and table lists reuse
@@ -106,6 +107,16 @@ export function toImportRequest(form: ImportForm, sampleIsWholeFile: boolean): C
     columns: importColumns(form),
     sampleIsWholeFile,
   };
+}
+
+// What a stopped import left. Stop works only until the whole file is sent, and the server saves nothing before that. But a table
+// that can't undo changes keeps what a trigger wrote to it.
+export function stoppedText(mode: TableImportMode, dialect: SqlDialect): string {
+  if (!dialect.tablesWithoutTransactions) {
+    return 'Stopped. Nothing was written.';
+  }
+  return mode === 'Create' ? "Stopped. The new table wasn't made."
+    : 'Stopped. No rows were added. If the table has triggers, what they wrote to tables without transactions (MyISAM) stays.';
 }
 
 // Why Import and Open as script are disabled, or null. existingTables: the tables of the picked schema, null while

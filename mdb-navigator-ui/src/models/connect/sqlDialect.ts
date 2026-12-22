@@ -5,11 +5,11 @@ import type { EncryptionMode } from './encryption';
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
 // How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
-// for pgsql, completion/tsqlWords.ts for sql).
+// for pgsql, completion/tsqlWords.ts for sql, completion/mysqlWords.ts for mysql).
 export interface SqlDialect {
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;
-  // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object.
+  // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object. Ask newObjectSchema, not this.
   defaultSchema: string;
   // The query editor's Monaco language.
   editorLanguage: string;
@@ -19,8 +19,21 @@ export interface SqlDialect {
   // The types a CSV import can give a new column, where they don't have PostgreSQL's names (IMPORT_COLUMN_TYPES).
   importColumnTypes?: ImportColumnTypeOption[];
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
-  // (PostgreSQL's takes no time, and has no value here). The activity view then says so before and after.
+  // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
+  // says so before and after.
   slowRollback?: true;
+  // MySQL and MariaDB: a table can have a storage engine that can't undo changes, so what a trigger wrote to one stays after a
+  // rollback. Missing: a rollback undoes everything.
+  tablesWithoutTransactions?: true;
+  // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
+  hasSchemas?: false;
+  // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
+  // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
+  // when the statement may change data (AnalyzeConfirm).
+  analyzeReadOnly?: true;
+  // A table left out of the table sizes isn't in the Locks tab either (MySQL and MariaDB: one that another session is making
+  // with CREATE TABLE ... SELECT, which MariaDB counts), so the sizes don't point there. Missing: the Locks tab shows its lock.
+  lockedTablesInLocks?: false;
   // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
   // the mode a new connection starts with (the same as the server's default: ConnectionEncryption.DefaultFor), the choices
   // and what each one does.
@@ -73,10 +86,55 @@ const MSSQLSERVER: SqlDialect = {
   },
 };
 
+// MySQL and MariaDB.
+const MYSQL: SqlDialect = {
+  defaultPort: 3306,
+  hasSchemas: false,
+  analyzeReadOnly: true,
+  slowRollback: true,
+  tablesWithoutTransactions: true,
+  lockedTablesInLocks: false,
+  // newObjectSchema gives the database instead.
+  defaultSchema: '',
+  tableNameMaxLength: 64,
+  // MySqlImportColumn.cs makes them. Neither server has a type that keeps an offset: a moment is stored in UTC.
+  importColumnTypes: [
+    { value: 'Text', text: 'longtext' }, { value: 'Integer', text: 'int' }, { value: 'BigInt', text: 'bigint' },
+    { value: 'Numeric', text: 'decimal' }, { value: 'Boolean', text: 'boolean' }, { value: 'Date', text: 'date' },
+    { value: 'Timestamp', text: 'datetime' }, { value: 'TimestampTz', text: 'datetime (UTC)' }, { value: 'Uuid', text: 'char(36)' },
+    { value: 'Jsonb', text: 'json' },
+  ],
+  // LanguageIdEnum.MYSQL of monaco-sql-languages, with our colours (mysqlLanguage.ts).
+  editorLanguage: 'mysql',
+  // MySQL's own names (--ssl-mode). VERIFY_CA is left out, as PostgreSQL's verify-ca is.
+  encryption: {
+    label: 'SSL mode',
+    defaultMode: 'prefer',
+    options: [
+      { value: 'prefer', text: 'PREFERRED', hint: 'Encrypted if the server offers it. The certificate is not checked.' },
+      { value: 'require', text: 'REQUIRED', hint: 'Always encrypted. The certificate is not checked.' },
+      { value: 'verify-full', text: 'VERIFY_IDENTITY', hint: 'Always encrypted. The certificate and its host name are checked.' },
+    ],
+  },
+};
+
+// Whether a database has schemas inside it (PostgreSQL and SQL Server do). Hides the undefined of the optional field.
+export function hasSchemas(dialect: SqlDialect): boolean {
+  return dialect.hasSchemas !== false;
+}
+
+// The schema a request for a new object's script names. Where the schema is the database, that is the database: the API
+// wants a schema, and refuses any other there.
+export function newObjectSchema(dialect: SqlDialect, databaseName: string): string {
+  return hasSchemas(dialect) ? dialect.defaultSchema : databaseName;
+}
+
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before
 // it knew more than one server type.
 export function sqlDialect(serverType: ServerType | null | undefined): SqlDialect {
   switch (serverType) {
+    case ServerType.MySQL:
+      return MYSQL;
     case ServerType.MSSQLServer:
       return MSSQLSERVER;
     case ServerType.PostgreSQL:

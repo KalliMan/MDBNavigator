@@ -3,7 +3,7 @@
 [![CI](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml/badge.svg)](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live%20demo-try%20it-2ea44f)](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)
 
-An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL or MS SQL Server database server, browse its databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
+An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL or MariaDB database server, browse its databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
 
 **Query results stream into the grid while the query is still running**: the first rows show at once, even for a million-row result, and the run can be cancelled at any time.
 
@@ -52,22 +52,22 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 ## Features
 
 - **Streamed results.** Rows arrive over SignalR in batches while the query runs, into a virtualized grid that stays fast with large and wide results. Cancel at any time; a row limit per result set (100,000 by default) protects the browser.
-- **Query plans.** Explain (F7) shows the plan PostgreSQL would use for the selected statement as a tree, with each step's share of the cost. Explain Analyze (Shift+F7) runs the statement inside a transaction that is rolled back, and shows real times, rows and buffers. Expensive steps, and row estimates that were off by 10× or more, are marked. On MS SQL Server both take a whole batch, with a plan for each of its statements, and also show the server's warnings and the indexes it misses.
+- **Query plans.** Explain (F7) shows the plan PostgreSQL would use for the selected statement as a tree, with each step's share of the cost. Explain Analyze (Shift+F7) runs the statement inside a transaction that is rolled back, and shows real times, rows and buffers. Expensive steps, and row estimates that were off by 10× or more, are marked. On MS SQL Server both take a whole batch, with a plan for each of its statements, and also show the server's warnings and the indexes it misses. On MySQL (8.3 and later) and MariaDB, Explain Analyze takes only queries and runs them read-only.
 - **ER diagram.** The database's menu in the tree has Show diagram: its tables as boxes with their columns, and the foreign keys as lines from column to column (a bar at the referenced table, a crow's foot at the referencing one, dashed when the columns can be null). Laid out automatically; zoom with the wheel, pan, drag tables, click one to highlight its relations, double-click to see its rows. Up to 200 tables; positions are not saved.
-- **Server activity.** A tab per server with its sessions and what each is running, who blocks whom, the locks, and the largest tables of a database. Cancel a running query or end a session, when the database user is allowed to. The sessions refresh every 5 seconds while the tab is on screen. On MS SQL Server there is no cancelling, only ending the session. Not available in the public demo. See [server activity](docs/security.md#server-activity).
-- **Edit table data.** Edit Data in a table's menu opens its rows (up to 1,000, filtered by a `WHERE` condition if you like) for editing: change cells, set NULL, add and delete rows. Review changes shows the statements; Apply runs them in one transaction, and stops if someone else changed a row in the meantime. Tables with a primary key only. On MS SQL Server a value that its column would change (round, cut, store as another character) is refused, with the reason. Not available in the public demo. See [editing table data](docs/security.md#editing-table-data).
-- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, to another database on the same or another connected server of the same type: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server, with progress and Stop; nothing is written unless the whole copy succeeds. On MS SQL Server a copy that would change a value is refused, and one that succeeds names what the new table doesn't have. See [copying tables](docs/security.md#copying-tables). Not available in the public demo.
-- **Import CSV.** Import CSV… in a table's menu adds a file's rows to it; in a database's Tables menu, it makes a new table. The dialog detects the delimiter, suggests column names and types from the first 1 MB, and maps the file's columns to the table's by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import sends the whole file (up to 100 MB), written in one transaction, with progress and Stop. In SQL Server a value that its column wouldn't hold exactly (one that would be rounded, for example) ends the import, with its line and column. In the public demo you get the preview and the script, not the import. See [importing CSV files](docs/security.md#importing-csv-files).
+- **Server activity.** A tab per server with its sessions and what each is running, who blocks whom, the locks, and the largest tables of a database. Cancel a running query or end a session, when the database user is allowed to. The sessions refresh every 5 seconds while the tab is on screen. On MS SQL Server there is no cancelling, only ending the session. On MySQL and MariaDB a database user without the `PROCESS` privilege sees only their own sessions, and MariaDB lists a lock only while a session waits for it. Not available in the public demo. See [server activity](docs/security.md#server-activity).
+- **Edit table data.** Edit Data in a table's menu opens its rows (up to 1,000, filtered by a `WHERE` condition if you like) for editing: change cells, set NULL, add and delete rows. Review changes shows the statements; Apply runs them in one transaction, and stops if someone else changed a row in the meantime. Tables with a primary key only. On MS SQL Server, MySQL and MariaDB a value that its column would change (round, cut, store as another character) is refused, with the reason. On MySQL and MariaDB timestamps are shown in UTC here, and tables that can't roll back, such as MyISAM's, are read-only. Not available in the public demo. See [editing table data](docs/security.md#editing-table-data).
+- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, to another database on the same or another connected server of the same type: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server, with progress and Stop; nothing is written unless the whole copy succeeds. On MS SQL Server, MySQL and MariaDB a copy that would change a value is refused, and one that succeeds names what the new table doesn't have. MySQL and MariaDB count as one type, so a table can go from one to the other. See [copying tables](docs/security.md#copying-tables). Not available in the public demo.
+- **Import CSV.** Import CSV… in a table's menu adds a file's rows to it; in a database's Tables menu, it makes a new table. The dialog detects the delimiter, suggests column names and types from the first 1 MB, and maps the file's columns to the table's by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import sends the whole file (up to 100 MB), written in one transaction, with progress and Stop. In SQL Server, MySQL and MariaDB a value that its column wouldn't hold exactly (one that would be rounded, for example) ends the import, with its line and column. In the public demo you get the preview and the script, not the import. See [importing CSV files](docs/security.md#importing-csv-files).
 - **AI assistant.** Ask AI in the query bar writes SQL from a description or explains a query (the selection, or the whole editor), and the Error tab's Suggest a fix proposes a corrected statement for a failed run. What it writes goes into the editor, where you can undo it; it never runs by itself. It uses the free AI services you configure (`Assistant:Providers`, e.g. Cloudflare Workers AI, with Groq as a fallback), sends only your text and the database's table and column names, never rows, and is off until a provider is set. Daily allowances apply; the public demo's guests may use it. See [AI assistant](docs/security.md#ai-assistant).
-- Scripts run statement by statement, as in psql; on MS SQL Server batch by batch, split at `GO` lines, as in SSMS. Each result set gets its own tab; a failing statement stops the script and gets an Error tab with its number and line.
+- Scripts run statement by statement, as in psql; on MS SQL Server batch by batch, split at `GO` lines, as in SSMS; on MySQL and MariaDB also split at `DELIMITER`. Each result set gets its own tab; a failing statement stops the script and gets an Error tab with its number and line.
 - **Messages tab.** After the result tabs: for each statement, how many rows it returned or changed and how long it took, and what the server said while it ran (PostgreSQL's `RAISE NOTICE` and warnings; SQL Server's `PRINT`, `RAISERROR` and informational messages), shown as it happens. It opens by itself only when a run has no result and no error, such as an `UPDATE`.
 - Several connections at once, each with a schema tree (databases, schemas, tables with columns and indexes, views, functions, procedures).
-- Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures, in the server's own SQL. On MS SQL Server a table's script names what it leaves out (see [generated scripts](docs/api.md#generated-scripts)).
-- SQL editor (Monaco) with PostgreSQL or T-SQL highlighting, by the tab's server, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions; on MS SQL Server also procedures after `EXEC`, and the script's own variables, temporary tables and CTEs. Names are quoted where the server needs it, `"like this"` or `[like this]`.
+- Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures, in the server's own SQL. On MS SQL Server and on MySQL and MariaDB a table's script names what it leaves out (SQL Server: triggers, permissions and more; MySQL and MariaDB: triggers; see [generated scripts](docs/api.md#generated-scripts)).
+- SQL editor (Monaco) with PostgreSQL, T-SQL or MySQL highlighting, by the tab's server, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions; on MS SQL Server also procedures after `EXEC`, and the script's own variables, temporary tables and CTEs; on MySQL and MariaDB also procedures after `CALL` and the columns in an `INSERT`'s list, in scripts with `DELIMITER` too. Names are quoted where the server needs it, `"like this"`, `[like this]` or `` `like this` ``.
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - **Query history.** Every run is remembered in the browser, never on the server: the last 200 per user, with where and when it ran and how it ended. The History button in the top bar searches them, shows one in full, copies it or opens it in a new tab.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
-- **Encrypted connections you can check.** Choose how a connection to the database server is encrypted and whether its certificate is checked, in the words of the tool you know: pgAdmin's SSL mode (`prefer`, `require`, `verify-full`) for PostgreSQL, and SQL Server Management Studio's Encryption (Mandatory, Strict) with "Trust server certificate" and "Host name in certificate" for MS SQL Server.
+- **Encrypted connections you can check.** Choose how a connection to the database server is encrypted and whether its certificate is checked, in the words of the tool you know: pgAdmin's SSL mode (`prefer`, `require`, `verify-full`) for PostgreSQL, MySQL's own SSL modes (`PREFERRED`, `REQUIRED`, `VERIFY_IDENTITY`) for MySQL and MariaDB, and SQL Server Management Studio's Encryption (Mandatory, Strict) with "Trust server certificate" and "Host name in certificate" for MS SQL Server.
 - Saved queries: save the editor's text under a name (Save in the query bar) and open it again in a new tab from "Saved queries" in the top bar, in any browser where you sign in. They are kept with the account, up to 200 per user.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
@@ -76,6 +76,10 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - **Keyboard and screen reader basics**: the connection tree, its menus, the workspace tabs and the dialogs work with the keyboard; landmarks, a skip link and ARIA names for screen readers. An axe-core scan of the main screens runs in CI.
 
 **Supported servers:** PostgreSQL, and MS SQL Server 2019 or later, for connecting, browsing the tree (databases, tables, views, procedures, functions, and a table's columns, indexes and constraints), scripts from the tree, autocomplete, the AI assistant, the ER diagram, the plan viewer, server activity, editing table data, copying tables, importing CSV files, and running scripts, with their errors, the error's place and the server's messages (see [how a script runs](docs/api.md#how-a-script-runs)). SQL Server has everything that PostgreSQL has here, except cancelling another session's query, which T-SQL can't do. SQL Server logins only (user name and password), by host and port. Azure SQL Database and Azure SQL Managed Instance should work but are not tested. Azure SQL Database's gateway needs to know the server name, and a login made by IP address (which is how this app connects, to the addresses the guard checked) is refused with error 40532 unless the user name is written as `user@servername`.
+
+**MySQL 8.4 or later and MariaDB 11.4 or later** are supported for the same work: connecting, browsing the tree, scripts from its menus, autocomplete, the AI assistant, the ER diagram, the plan viewer, server activity, editing table data, copying tables, importing CSV files, and running scripts, with the server's errors marked in the script and its warnings in the Messages tab. The tests run on MySQL 8.4 and MariaDB 11.8; other versions may work but are not tested. Sign-in is with a user name and password, by host and port; MariaDB accounts that use `ed25519`, `parsec` or `gssapi` don't work. MySQL has no schemas inside a database, so the tree shows `film`, not `sakila.film`.
+
+**Why MySQL and MariaDB share one entry.** MariaDB began in 2009 as a fork of MySQL. The two still speak the same network protocol and mostly the same SQL, so one provider serves both, and the connect dialog has one entry, MySQL / MariaDB. They are not identical: MariaDB has sequences and tables that keep their history, MySQL has indexes on expressions, and some error numbers and the query plans differ. The app recognises which one it is connected to, and the tests run against both. The public demo will show one of them, MariaDB, because it needs less memory; until then, try either with the [sample databases](#with-compose).
 
 With open sign-up, the [connection guard](docs/security.md#connection-guardrails)'s default mode, `Public`, refuses MS SQL Server: SQL Server can send a connection on to another server (Azure SQL Database's `Redirect` connection policy, Always On read-only routing), past the guard's address check. To offer a SQL Server you trust on such an instance, use `AllowList` and list it. A listed server's redirects are followed, wherever they lead, so list only servers you trust; for Azure SQL Database, its `Proxy` connection policy keeps connections on the listed address. Without accounts, or with closed sign-up, the guard is `Off` by default, and SQL Server connects like PostgreSQL.
 
@@ -89,6 +93,7 @@ MDBNavigator.API ──► Accounts                  sign-in, providers, email, 
                  ├─► Workbench ──► Connections.Contracts
                  │                             schema tree, scripts, running queries, saved queries
                  ├─► Providers.PostgreSQL ──► Providers.Abstractions
+                 ├─► Providers.MySql      ──► Providers.Abstractions
                  └─► Providers.SqlServer  ──► Providers.Abstractions
 ```
 
@@ -106,7 +111,7 @@ Inside the Connections and Workbench modules:
 - **Dependencies point inward:** Infrastructure → Application → Domain. Application names no ASP.NET Core, EF Core or SignalR, and Domain uses no packages at all. A layer can only use what its project references, so a wrong dependency doesn't compile.
 - **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections.
 - **Accounts is one project**, the one module without layers: it is almost entirely ASP.NET Core Identity wiring (sign-in, external providers, email, the Data Protection keys), so its Domain and Application projects would be nearly empty. Nothing references it: the other modules know a user only as the id in the session key.
-- **A database provider** references only `Providers.Abstractions`. PostgreSQL and MS SQL Server are two projects side by side, each registered with one line in `Program.cs`; neither knows the other. A provider declares which features its connections have, and the UI offers only those.
+- **A database provider** references only `Providers.Abstractions`. PostgreSQL, MS SQL Server and MySQL (with MariaDB) are three projects side by side, each registered with one line in `Program.cs`; none knows the others. A provider declares which features its connections have, and the UI offers only those.
 - **A use case** is a command or a query with one handler (`ICommandHandler`, `IQueryHandler`). A controller action gets its handler injected; logging and validation are decorators around every handler. There is no mediator library.
 
 `tests/MDBNavigator.Architecture.Tests` checks every project's references and packages against these rules.
@@ -136,6 +141,14 @@ Inside the Connections and Workbench modules:
   ```
 
   Or the one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mssql up -d sample-db-mssql sample-db-mssql-load`, then connect to `127.0.0.1`, port 1433, as `sample` with the password `sample`. In development sign-up is open, and then the [connection guard](docs/security.md#connection-guardrails) refuses SQL Server. On your own machine, switch it off: `dotnet user-secrets set "ConnectionGuard:Mode" "Off" --project src/MDBNavigator.API`, and restart the API.
+
+- Optionally, a MySQL (8.4 or later) or MariaDB (11.4 or later) server. With Docker (the images are GPL-licensed, used here only as the database server you connect to):
+
+  ```sh
+  docker run --name mdbnavigator-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=secret -d mysql:8.4
+  ```
+
+  Or one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mysql up -d sample-db-mysql`, then connect to `127.0.0.1`, port 3306, as `sample` with the password `sample`. For MariaDB: `docker compose --profile mariadb up -d sample-db-mariadb`, port 3307.
 
 ### 1. Start the API
 
@@ -240,7 +253,40 @@ The first start loads the sample data, about a minute more; `docker compose ps` 
 - If it doesn't turn healthy, `docker compose logs sample-db-mssql-load` says why (after about five minutes of trying). `Login failed for user 'sa'` there means that `MDBNAV_MSSQL_SA_PASSWORD` differs from the one the sample's volume was created with. If it reports only a timeout, `docker compose logs sample-db-mssql` has the reason, for example an `MDBNAV_MSSQL_SA_PASSWORD` too weak for SQL Server's password policy.
 - The connection is encrypted, but the certificate (the container's own, made by SQL Server) is not checked: that is the default of every connection in MDBNavigator. Unticking "Trust server certificate" would refuse this server. Compose's app has sign-up closed, so its [connection guard](docs/security.md#connection-guardrails) lets SQL Server in.
 
-This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (the SQL Server login `sample`'s password is not set from `.env`: change it with `ALTER LOGIN`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
+**MySQL and MariaDB as well.** The profile `mysql` adds a MySQL 8.4, the profile `mariadb` a MariaDB 11.8, each with sample data. They need about 400 MB and 200 MB of memory. Their images are under the GPL; they are only the database servers you connect to, never part of MDBNavigator.
+
+```sh
+docker compose --profile mysql --profile mariadb up --build
+```
+
+The first start loads the sample data, about a minute for each; don't interrupt it. `docker compose ps` shows `healthy` once a server is ready. Then connect:
+
+| Field | MySQL | MariaDB |
+|---|---|---|
+| Server type | `MySQL / MariaDB` | `MySQL / MariaDB` |
+| From the app in Compose: host, port | `sample-db-mysql`, `3306` | `sample-db-mariadb`, `3306` |
+| From outside Docker: host, port | `127.0.0.1`, `3306` (or `MDBNAV_MYSQL_PORT`) | `127.0.0.1`, `3307` (or `MDBNAV_MARIADB_PORT`) |
+| User | `sample` | `sample` |
+| Password | `sample` | `sample` |
+| Database | `sakila`, or empty | `sakila`, or empty |
+
+- **Sakila** is MySQL's usual sample, the one Pagila was made from ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded when the image is built: 16 tables, 7 views, 6 procedures and functions.
+- **`demo.measurements`** has the same million rows as on PostgreSQL. `demo` is a database of its own here, because MySQL has no schemas inside a database.
+- **`sample`** may do anything in these two databases, and nothing else on the server. `root` may do everything (for example see every session), and can sign in from this machine as well. Its password is `MDBNAV_MYSQL_ROOT_PASSWORD` or `MDBNAV_MARIADB_ROOT_PASSWORD` in `.env` (default `Sample-root-password-1`). The server takes it at the first start and keeps it, so set it before that, without quotes or backslashes (they can make the first start fail).
+- **MySQL runs without its binary log here,** so `sample` may create functions and triggers. On a server with a binary log, which is MySQL's default, only an administrator may.
+- **Only the database server,** for the app run from an IDE: `docker compose --profile mysql up -d sample-db-mysql`, or `--profile mariadb` and `sample-db-mariadb`.
+- **Stopping:** as with SQL Server, commands without the profile leave these servers alone, so use `docker compose --profile mysql down`, or `--profile mariadb`. With `-v` it deletes the sample data, and everything else too: the app's accounts and saved connections, and the PostgreSQL sample.
+- **If it doesn't turn `healthy`,** look at the end of `docker compose logs sample-db-mysql`. With `Loading Sakila...` or `Generating demo.measurements...` in the last lines it is still loading; a slow PC needs several minutes. Otherwise the first start was probably interrupted. The data is loaded only once, so the server then turns `unhealthy` after ten minutes, or restarts again and again.
+- **Starting over with one sample:** this deletes only its data and loads it again (for MariaDB, write `mariadb` in place of `mysql`). It also helps after you dropped or renamed `demo.measurements`, which the health check looks for.
+
+  ```sh
+  docker compose rm -fs sample-db-mysql
+  docker volume rm mdbnavigator_sample-db-mysql-data
+  docker compose --profile mysql up -d sample-db-mysql
+  ```
+- The SSL modes `PREFERRED` and `REQUIRED` work. `VERIFY_IDENTITY` refuses these servers, because they made their certificates themselves.
+
+This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (`sample`'s password on SQL Server, MySQL and MariaDB is not set from `.env`: change it with `ALTER LOGIN` or `ALTER USER`, for MySQL and MariaDB also in the service's `healthcheck` in `docker-compose.yml`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
 
 ### Public demo setup
 
@@ -267,12 +313,12 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | Setting | Default | Meaning |
 |---|---|---|
 | `QueryExecution:BatchSize` | `500` | Rows per SignalR batch message. |
-| `QueryExecution:CommandTimeoutSeconds` | `0` | Database command timeout, per statement. `0` means no timeout; long queries are stopped with the cancel endpoint. |
+| `QueryExecution:CommandTimeoutSeconds` | `0` | Database command timeout, per statement. `0` means no timeout; long queries are stopped with the cancel endpoint. On MySQL and MariaDB the driver starts this timeout again at every read, so it doesn't limit a statement that keeps sending rows, and it also counts the time the browser takes to accept a batch; use `MaxRunSeconds` there. |
 | `QueryExecution:MaxConcurrentQueries` | `8` | Background workers running streamed queries in parallel. Further runs wait in a queue. |
 | `QueryExecution:MaxRowsPerResultSet` | `100000` | Rows streamed per result set. A longer result stops there and is marked `truncated`; the rest of the script still runs. `0` means unlimited. See [how a script runs](docs/api.md#how-a-script-runs). |
 | `QueryExecution:MaxRunSeconds` | `0` | Longest a run may take; a longer run stops with an error. Unlike `CommandTimeoutSeconds`, SQL can't switch it off. `0` means no limit. |
 | `QueryExecution:MaxRowsPerRun` | `0` | Rows streamed per run, over all its result sets. A run that goes past it stops with an error, and the rest of the script is not run. `0` means unlimited. |
-| `QueryExecution:MaxRowBytes` | `0` | Bytes of values read per row. A value that would take a row past it is cut: text and JSON keep their first 1,000 characters, anything else shows only its size. Values of 1 KB or less are never cut. `0` means unlimited. See [how a script runs](docs/api.md#how-a-script-runs). |
+| `QueryExecution:MaxRowBytes` | `0` | Bytes of values read per row. A value that would take a row past it is cut: text and JSON keep their first 1,000 characters, anything else shows only its size. Values of 1 KB or less are never cut. `0` means unlimited. For MySQL and MariaDB this doesn't limit the memory a row takes. See [how a script runs](docs/api.md#how-a-script-runs). |
 | `ConnectionCache:SlidingExpirationMinutes` | `480` | A connection's settings are dropped after this long without use, and the user has to reconnect. |
 | `Auth:Mode` | `Accounts` | `Accounts`: sign-in required. `None`: no sign-in; only requests from the local machine are served, and saved connections belong to one local user. Connections saved in one mode don't show up in the other. |
 | `Auth:SignUp` | `Open` | `Closed`: nobody can create an account; the first admin comes from `Auth:Admin`. |
@@ -315,7 +361,7 @@ The server opens database connections for its users, so an instance with open si
 
 - **Sign-in** with accounts; each user's connections and results are separate ([design](docs/specs/authentication.md)).
 - **Connection guardrails:** with open sign-up, the server's own network (localhost, private ranges, cloud metadata) can't be reached. MS SQL Server is then refused, because it can redirect a connection past that check; an allow list lets trusted SQL Servers in.
-- **Encryption to the database server** is chosen per connection, in the words of pgAdmin and SQL Server Management Studio. PostgreSQL's `verify-full`, and SQL Server's Strict or "Trust server certificate" unticked, check the server's certificate and its host name; the default encrypts without checking, as before. [Details](docs/security.md#encryption-to-the-database-server).
+- **Encryption to the database server** is chosen per connection, in the words of pgAdmin, MySQL and SQL Server Management Studio. PostgreSQL's `verify-full`, MySQL's `VERIFY_IDENTITY`, and SQL Server's Strict or "Trust server certificate" unticked, check the server's certificate and its host name; the default encrypts without checking, as before. [Details](docs/security.md#encryption-to-the-database-server).
 - **Rate limits** on connecting and running queries, per user, and an optional CAPTCHA on sign-up and after repeated failed connects.
 - **Run limits** for public instances: time and rows per run, and a size limit per row, so one query can't hold a worker or fill the server's memory. The [public demo setup](docs/security.md#public-demo) uses them with a read-only database user.
 - **Demo guests** come in by invitation and an emailed link, for 10-minute sessions in throwaway accounts, with limits per visitor, per address and in total.
@@ -329,9 +375,9 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 ## Development
 
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
-- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL and SQL Server providers, unit tests of the domain entities, API smoke tests against PostgreSQL and SQL Server in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
+- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server and MySQL providers, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL and MariaDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
-- TLS: `tools/tls-check` connects the image to PostgreSQL and SQL Server servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
+- TLS: `tools/tls-check` connects the image to PostgreSQL, SQL Server, MySQL and MariaDB servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
 - How this project is built with AI (Claude Code, one model planning and another building, and the checks every step passes): [docs/how-it-was-built.md](docs/how-it-was-built.md). The rules the AI works by are in [CLAUDE.md](CLAUDE.md), and the plans in [docs/plans](docs/plans).
@@ -343,6 +389,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Shared/MDBNavigator.SharedKernel` | Handler interfaces with their logging and validation decorators, the common errors, the session key. |
 | `src/Providers/MDBNavigator.Providers.Abstractions` | What a database provider must offer, and the types that cross between the app and a provider. No dependencies. |
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
+| `src/Providers/MDBNavigator.Providers.MySql` | MySQL and MariaDB provider (MySqlConnector + Dapper): connecting, the tree, script generation, running scripts, errors and warnings, autocomplete's names, the ER diagram, plans, server activity, editing table data, copying tables and importing CSV files. |
 | `src/Providers/MDBNavigator.Providers.SqlServer` | MS SQL Server provider (Microsoft.Data.SqlClient + Dapper): connecting, the tree, autocomplete's names, the ER diagram, script generation, running scripts, their plans, their errors and messages, server activity, editing table data, copying tables and importing CSV files. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
 | `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Domain`, `Application`, `Infrastructure`). |
@@ -351,7 +398,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql` | The app as one image, and a local try-out with sample data (PostgreSQL, and MS SQL Server in the profile `mssql`). |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql` | The app as one image, and a local try-out with sample data (PostgreSQL, and in profiles of their own MS SQL Server, MySQL and MariaDB). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |

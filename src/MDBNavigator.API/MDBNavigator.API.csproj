@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Modules\Connections\MDBNavigator.Connections.Infrastructure\MDBNavigator.Connections.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Workbench\MDBNavigator.Workbench.Infrastructure\MDBNavigator.Workbench.Infrastructure.csproj" />
     <ProjectReference Include="..\Providers\MDBNavigator.Providers.PostgreSQL\MDBNavigator.Providers.PostgreSQL.csproj" />
+    <ProjectReference Include="..\Providers\MDBNavigator.Providers.MySql\MDBNavigator.Providers.MySql.csproj" />
     <ProjectReference Include="..\Providers\MDBNavigator.Providers.SqlServer\MDBNavigator.Providers.SqlServer.csproj" />
   </ItemGroup>
 

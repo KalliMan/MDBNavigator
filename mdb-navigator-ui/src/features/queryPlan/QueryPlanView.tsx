@@ -6,12 +6,13 @@ import { copyText } from '../../utils/clipboard';
 import ResultCsvView from '../databaseCommand/ResultCsvView';
 import PlanDetails from './PlanDetails';
 import PlanTree from './PlanTree';
-import { formatPlanValue, parsePlan, planKeyAction, visiblePlanRows } from './queryPlan';
+import { parsePlanCell } from './parsePlanCell';
+import { formatPlanValue, planKeyAction, visiblePlanRows } from './queryPlan';
 import type { ParsedPlan } from './queryPlan';
-import { parseShowplan } from './showplan';
 
 interface Props {
-  // The plan run's only result set: one row, one cell with EXPLAIN's JSON or SQL Server's showplan XML.
+  // The plan run's only result set: one row, one cell with EXPLAIN's JSON (PostgreSQL's, MySQL's or MariaDB's) or SQL
+  // Server's showplan XML.
   resultSet: ResultSet;
   tabs: ReactNode;
   // This result's tab is the one on screen (the Error tab of a failed run can be in front instead).
@@ -23,6 +24,18 @@ type PlanViewMode = 'tree' | 'raw';
 
 const MODES: PlanViewMode[] = ['tree', 'raw'];
 
+// How Explain Analyze kept the statement from changing data: a word for the summary, a sentence for its title.
+function ranHow(server: ParsedPlan['server']): [string, string] {
+  switch (server) {
+    case 'PostgreSQL':
+      return ['rolled back', 'EXPLAIN ANALYZE ran the statement inside a transaction and rolled it back.'];
+    case 'SQL Server':
+      return ['rolled back', 'Explain Analyze ran the batch inside a transaction and rolled it back.'];
+    default:
+      return ['read only', 'Explain Analyze ran the query inside a read-only transaction, in which the server changes no table.'];
+  }
+}
+
 function summaryOf(plan: ParsedPlan): ReactNode {
   if (!plan.analyzed) {
     return `Estimated cost ${formatPlanValue(plan.totalCost)} · not run`;
@@ -31,16 +44,11 @@ function summaryOf(plan: ParsedPlan): ReactNode {
     plan.planningMs !== null ? `Planning ${formatPlanValue(plan.planningMs)} ms` : null,
     plan.executionMs !== null ? `Execution ${formatPlanValue(plan.executionMs)} ms` : null,
   ].filter(Boolean).join(' · ');
+  const [word, sentence] = ranHow(plan.server);
   return (
     <>
       {times && `${times} · `}
-      <span
-        title={plan.server === 'PostgreSQL'
-          ? 'EXPLAIN ANALYZE ran the statement inside a transaction and rolled it back.'
-          : 'Explain Analyze ran the batch inside a transaction and rolled it back.'}
-      >
-        rolled back
-      </span>
+      <span title={sentence}>{word}</span>
     </>
   );
 }
@@ -49,9 +57,8 @@ function summaryOf(plan: ParsedPlan): ReactNode {
 // the summary, a Tree | JSON switch and Copy JSON (XML for SQL Server), then the steps as a tree with the selected step's details beside it.
 export default function QueryPlanView({ resultSet, tabs, isActive }: Props) {
   const cell = resultSet.rows[0]?.[0] ?? null;
-  // The column's type names the plan's format, so a plan stays readable after its server is disconnected.
-  const isXml = resultSet.fields[0]?.dataTypeName === 'xml';
-  const parsed = useMemo(() => (isXml ? parseShowplan(cell) : parsePlan(cell)), [isXml, cell]);
+  const format = resultSet.fields[0]?.dataTypeName;
+  const parsed = useMemo(() => parsePlanCell(format, cell), [format, cell]);
   const [mode, setMode] = useState<PlanViewMode>('tree');
   // The root at first; ids are paths, so a new plan with the same shape keeps its selection.
   const [selectedId, setSelectedId] = useState('0');

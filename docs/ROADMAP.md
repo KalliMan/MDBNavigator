@@ -146,8 +146,15 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **2.7** Import CSV into a table | M | Import CSV… in a table's menu (adds rows) or a database's Tables menu (a new table): delimiter detected, column names and types suggested from the first 1 MB, columns mapped by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import streams the whole file (up to 100 MB) into `COPY` in one transaction. Demo guests get the preview and the script, not the import. 2.7a backend, 2.7b UI. Plan: [plans/2.7-import-csv.md](plans/2.7-import-csv.md). |
 | **2.8** MS SQL Server | L | A second provider behind `IDatabaseProvider`, with everything PostgreSQL has: tree, scripts, runs split at `GO` lines, errors and messages, autocomplete, ER diagram, plan viewer (showplan XML), server activity (no Cancel: T-SQL can't cancel another session's query), edit data, copy (SQL Server to SQL Server) and import CSV. Built in fourteen small steps, 2.8a–2.8n, each with its own plan, by agents, committed on the branch `2.8-sql-server`. The last step adds it to the public demo: SQL Server Express with Sakila as a second read-only connection for guests, which one setting switches off. Spec: [specs/sql-server.md](specs/sql-server.md). |
 | **2.9** Encryption and certificate checks | M | The choices of the users' own tools in the connect dialog: pgAdmin's SSL mode for PostgreSQL (`prefer`, `require`, `verify-full`), and SSMS's Encryption (Mandatory, Strict) and Trust server certificate for MS SQL Server. Until now every certificate was accepted; that stays the default. Private authorities go into a folder on the server. 2.9a backend, 2.9b UI. Plan: [plans/2.9-tls-certificates.md](plans/2.9-tls-certificates.md). |
-| Copy a table across database types | M–L | SQL Server to PostgreSQL and back. Maps column types and shows the target table for review before anything is written. Needs the MS SQL provider. |
-| Two-pane transfer view | M | A separate view with a connection tree on each side, to copy several tables from one side to the other. Not available in the read-only live demo. |
+| **2.10** MySQL and MariaDB | L | A third provider behind `IDatabaseProvider`, built in small steps as 2.8 was, each with its own plan. One provider for both servers, tested against both, with everything PostgreSQL has. Steps 2.10a–2.10m, built by agents and committed on the branch `2.10-mysql`. Spec: [specs/mysql.md](specs/mysql.md). 2.10a to 2.10l are built. |
+| **2.11** Copy a table across database types | L | Between PostgreSQL, MS SQL Server and MySQL/MariaDB. Each provider translates its column types to and from one shared set, so a later database needs one translation, not one per pair. Shows the target table, and what has no exact match, for review before anything is written. Tables and rows only. |
+| **2.12** Convert a procedure, function or view | M | Convert to… in its menu: the AI assistant rewrites the script for another database type and opens it in a new tab on the target, with a list of things to check. Nothing runs by itself. The definition goes to the AI service, which the user is told first. |
+| **2.13** SQLite | L | Files from a folder the administrator sets up, chosen from a list; off by default, read-only unless allowed. A query must not reach other files (`ATTACH`, `VACUUM INTO`, extensions), and Stop and the run limits must work inside the app's own process. Later upload and download of a private copy, and joining the copy of 2.11. No server activity. |
+| **2.14** Two-pane transfer view | M | A separate view with a connection tree on each side, to copy several tables from one side to the other. Not available in the read-only live demo. |
+| **2.15** MongoDB | L | The first database without SQL. Documents have no fixed columns, so it needs a provider contract of its own: browse collections, run queries, read documents. |
+| **2.16** Copy between SQL and MongoDB | L | A collection into a table (columns suggested from a sample of its documents, nested parts kept as JSON, what doesn't fit shown for review before anything is written) and a table into a collection. Builds on the shared column types of 2.11. |
+
+Order after 2.10: 2.11 first, then 2.15 and 2.16, which build on it. SQLite (2.13) can come before or after them; 2.12 and 2.14 have no fixed place.
 
 ## Phase 3: Team edition
 
@@ -155,8 +162,18 @@ Depending on demand.
 
 | Feature | Size | Notes |
 |---|---|---|
+| Extension points for a separate edition | M | Places where modules from another repository can add handlers around a use case, endpoints, pages and menu items, put together when the image is built, never loaded into a running app. This project stays complete and open source, and knows nothing of the other. Built together with the first feature that needs it, the audit log. To be discussed. |
 | Roles and permissions per connection | L | Including read-only users and read-only connections (moved here from 1.2). |
 | Shared connections stored on the server | L | Connections currently live only in memory. Storing passwords permanently needs proper encryption and key management. |
 | Audit log | M | Who ran which query, and when. |
 | Single sign-on (OpenID Connect) | M | |
 | Query approval for production, masking sensitive columns | L | |
+
+## Later ideas
+
+Noted, not planned: no step number, no date, and not discussed in detail yet.
+
+| Idea | Size | Notes |
+|---|---|---|
+| DuckDB | L | An analytics database in one file, which also reads CSV and Parquet files. Close to SQLite (2.13): files from a set folder, inside the app's own process, with no way to other files. |
+| Oracle | L | Only if users ask for it. Its .NET driver comes under Oracle's own licence, not a permissive one, so it needs an exception to the licence rule. The free edition is too big for the demo server. |

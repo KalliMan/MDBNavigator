@@ -1,10 +1,11 @@
 #!/bin/bash
 # Checks the encryption options (plan 2.9) with real certificates and the real app image: the side the unit and API tests
 # can't reach, because they would need a certificate authority in the machine's trust store. A made-up authority signs a
-# PostgreSQL and a SQL Server certificate; one app container has that authority in /app/ca-certificates, the other has not.
+# PostgreSQL, a SQL Server, a MySQL and a MariaDB certificate; one app container has that authority in /app/ca-certificates, the other has not.
 #   bash tools/tls-check/check.sh <app image>        e.g.  bash tools/tls-check/check.sh mdbnavigator:local
 # Prints one line per check ("ok" or "FAIL") and exits 1 if any failed. Needs Docker, openssl and curl; works in Git Bash.
-# Everything it makes is named tls-check-<pid> and removed at the end. SQL Server needs about 2 GB of memory.
+# Everything it makes is named tls-check-<pid> and removed at the end. It needs about 2 GB of memory: SQL Server's, and
+# PostgreSQL and SQL Server are removed before MySQL and MariaDB start.
 set -eu
 
 # Git Bash would turn the container paths below (/certs, /app/...) into Windows paths.
@@ -18,6 +19,8 @@ failed=0
 
 cleanup() {
     docker rm -f "$run-pg" "$run-mssql" "$run-app-ca" "$run-app-plain" >/dev/null 2>&1 || true
+    # -v: the MySQL and MariaDB images make unnamed volumes.
+    docker rm -fv "$run-mysql" "$run-mysql-plain" "$run-mariadb" >/dev/null 2>&1 || true
     docker network rm "$run" >/dev/null 2>&1 || true
     cd "$start_dir"
     rm -rf "$work"
@@ -35,7 +38,7 @@ say "Making the certificates"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3 -subj "/CN=tls-check authority" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj "/CN=db.example.test" 2>/dev/null
-printf 'subjectAltName=DNS:db.example.test\nextendedKeyUsage=serverAuth\n' > srv.ext
+printf 'subjectAltName=DNS:db.example.test,DNS:mysql.example.test,DNS:mariadb.example.test\nextendedKeyUsage=serverAuth\n' > srv.ext
 openssl x509 -req -in srv.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out srv.crt -days 3 -extfile srv.ext 2>/dev/null
 # What goes into the servers: not the authority's key.
 mkdir server
@@ -73,7 +76,9 @@ docker start "$run-mssql" >/dev/null
 say "Starting the two apps"
 for app in ca plain; do
     # Sign-up closed: the connection guard then allows private hosts such as these containers.
+    # The rate limits are off: one app now makes 13 connects, more than the 10 a minute allowed by default.
     docker create --name "$run-app-$app" --network "$run" -p 127.0.0.1::8080 \
+        -e RateLimiting__ConnectsPerMinute=0 -e RateLimiting__FailedConnectsBeforeWait=0 \
         -e Auth__SignUp=Closed -e Auth__Admin__Email="$admin_email" -e Auth__Admin__Password="$admin_password" "$image" >/dev/null
 done
 docker cp ca.crt "$run-app-ca:/app/ca-certificates/ca.crt"
@@ -148,5 +153,61 @@ check "with CA: SQL Server mssql.example.test, check on (wrong name)" ca 400 'is
 check "with CA: SQL Server other-mssql.example.test, default" ca 200 "" "$(sql_server other-mssql.example.test '')"
 check "without CA: PostgreSQL db.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(postgres db.example.test verify-full)"
 check "without CA: PostgreSQL db.example.test, prefer" plain 200 "" "$(postgres db.example.test prefer)"
+
+# --- 4. MySQL and MariaDB ---
+# The first servers are removed first: this machine's memory is the limit, not the order of the checks.
+say "Removing PostgreSQL and SQL Server, starting MySQL and MariaDB"
+docker rm -fv "$run-pg" "$run-mssql" >/dev/null
+my_password=Tls-check-my-1
+small_mysql="--innodb-buffer-pool-size=32M --innodb-redo-log-capacity=16M --mysqlx=OFF --table-open-cache=400 --skip-log-bin"
+tls_files="--ssl-cert=/certs/srv.crt --ssl-key=/certs/srv.key"
+# The second name of each leads to the same server: the certificate isn't for it. $small_mysql and $tls_files are lists.
+# shellcheck disable=SC2086
+{
+    docker create --name "$run-mysql" --network "$run" --network-alias mysql.example.test --network-alias other-mysql.example.test \
+        -e MYSQL_ROOT_PASSWORD="$my_password" mysql:8.4 $tls_files $small_mysql >/dev/null
+    # An empty --tls-version switches TLS off.
+    docker create --name "$run-mysql-plain" --network "$run" --network-alias plain-mysql.example.test \
+        -e MYSQL_ROOT_PASSWORD="$my_password" mysql:8.4 --tls-version= $small_mysql >/dev/null
+    docker create --name "$run-mariadb" --network "$run" --network-alias mariadb.example.test --network-alias other-mariadb.example.test \
+        -e MARIADB_ROOT_PASSWORD="$my_password" mariadb:11.8 $tls_files --innodb-buffer-pool-size=32M >/dev/null
+}
+docker cp server "$run-mysql:/certs"
+docker cp server "$run-mariadb:/certs"
+docker start "$run-mysql" "$run-mysql-plain" "$run-mariadb" >/dev/null
+
+# 127.0.0.1, because the image's temporary first server listens on no port. A ping doesn't sign in: a sign-in to the
+# server without TLS could put the account into its cache, and then the app's sign-in without TLS would work.
+ready=
+for _ in $(seq 1 90); do
+    if docker exec "$run-mysql" mysqladmin ping -h 127.0.0.1 --silent >/dev/null 2>&1 \
+        && docker exec "$run-mysql-plain" mysqladmin ping -h 127.0.0.1 --silent >/dev/null 2>&1 \
+        && docker exec "$run-mariadb" mariadb-admin ping -h 127.0.0.1 --silent >/dev/null 2>&1; then
+        ready=yes
+        break
+    fi
+    sleep 2
+done
+if [ -z "$ready" ]; then
+    echo "MySQL or MariaDB was not ready in time." >&2
+    for server in mysql mysql-plain mariadb; do docker logs "$run-$server" 2>&1 | tail -n 20 >&2; done
+    exit 1
+fi
+
+my_sql() { # <host> <mode>
+    printf '{"serverType":"MySQL","serverName":"%s","port":3306,"userName":"root","password":"%s","databaseName":"mysql","encryption":"%s"}' "$1" "$my_password" "$2"
+}
+
+check "with CA: MySQL mysql.example.test, verify-full" ca 200 "" "$(my_sql mysql.example.test verify-full)"
+# Right after the line above, as for PostgreSQL: the pool must not hand its checked connection over for another name.
+check "with CA: MySQL other-mysql.example.test, verify-full (wrong name)" ca 400 'isn'"'"'t for "other-mysql.example.test"' "$(my_sql other-mysql.example.test verify-full)"
+check "with CA: MySQL other-mysql.example.test, require" ca 200 "" "$(my_sql other-mysql.example.test require)"
+check "with CA: MariaDB mariadb.example.test, verify-full" ca 200 "" "$(my_sql mariadb.example.test verify-full)"
+check "with CA: MariaDB other-mariadb.example.test, verify-full (wrong name)" ca 400 'isn'"'"'t for "other-mariadb.example.test"' "$(my_sql other-mariadb.example.test verify-full)"
+check "with CA: MySQL without TLS plain-mysql.example.test, prefer" ca 400 "needs an encrypted connection" "$(my_sql plain-mysql.example.test prefer)"
+check "with CA: MySQL without TLS plain-mysql.example.test, verify-full" ca 400 "Server does not support SSL" "$(my_sql plain-mysql.example.test verify-full)"
+check "without CA: MySQL mysql.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(my_sql mysql.example.test verify-full)"
+check "without CA: MariaDB mariadb.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(my_sql mariadb.example.test verify-full)"
+check "without CA: MySQL mysql.example.test, prefer" plain 200 "" "$(my_sql mysql.example.test prefer)"
 
 exit "$failed"

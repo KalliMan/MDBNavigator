@@ -27,8 +27,9 @@ jobs:
       # Release treats warnings as errors.
       - name: Build
         run: dotnet build MDBNavigator.slnx -c Release --no-restore
-      # The API smoke tests start PostgreSQL and SQL Server in containers; the runner has Docker. SQL Server's needs about
-      # 2 GB of memory and up to a minute to start (one container for all its tests).
+      # The API smoke tests start PostgreSQL, SQL Server, MySQL and MariaDB in containers; the runner has Docker. SQL Server's
+      # needs about 2 GB of memory and up to a minute to start (one container for all its tests); MySQL and MariaDB about
+      # 500 MB together.
       - name: Test
         run: dotnet test MDBNavigator.slnx -c Release --no-build --logger "trx" --results-directory test-results
       - name: Keep the test results
@@ -95,6 +96,28 @@ jobs:
               print concat('dbo.film: ', @films, ' rows, demo.measurements: ', @rows, ' rows');
               if @films <> 1000 or @rows <> 1000000 throw 50000, 'The sample data is incomplete.', 1;"
           docker compose --profile mssql down -v
+      # The MySQL and MariaDB samples (Compose profiles mysql and mariadb), one after the other: each must build, load
+      # Sakila and the big table, and turn healthy. The last number is a checksum of all rows of demo.measurements: the same
+      # on both servers.
+      - name: Start the MySQL and MariaDB samples and count their rows
+        run: |
+          for server in mysql mariadb; do
+            # The server's name is also its profile's and its client's.
+            if ! docker compose --profile $server up -d --build --wait --wait-timeout 600 sample-db-$server; then
+              docker compose --profile $server logs sample-db-$server | tail -60
+              exit 1
+            fi
+            loaded=$(docker compose --profile $server exec -T sample-db-$server $server -h 127.0.0.1 -u sample -psample -N -B -e "
+              select (select count(*) from sakila.film), (select count(*) from sakila.payment), count(*),
+                     sum(crc32(concat_ws('|', id, unix_timestamp(taken_at), sensor, value, note)))
+              from demo.measurements" | tr '\t' ' ')
+            echo "$server: $loaded"
+            if [ "$loaded" != "1000 16049 1000000 2147906455867439" ]; then
+              echo "The sample data is incomplete, or not the same."
+              exit 1
+            fi
+            docker compose --profile $server down -v
+          done
       - name: Check the demo Compose file and the Caddyfile
         # Placeholders for the values the demo requires from .env.
         env:

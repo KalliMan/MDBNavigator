@@ -2,7 +2,7 @@
 
 A script that checks the encryption options of database connections (plan 2.9, [docs/security.md](../../docs/security.md)) with **real certificates and the real app image**. The unit and API tests can't do this: a certificate that is accepted must come from an authority the app trusts, and that would mean changing the trust store of the machine that runs the tests. They cover everything else (what is refused, the fields, the messages).
 
-The script makes its own certificate authority and a server certificate for `db.example.test`, starts PostgreSQL 17 and SQL Server 2022 with that certificate, and two containers of the app image: one with the authority in `/app/ca-certificates` (the folder that is read through `SSL_CERT_DIR`, see the README) and one without. It signs in with `curl` and makes eight connections:
+The script makes its own certificate authority and a server certificate for `db.example.test`, starts PostgreSQL 17 and SQL Server 2022 with that certificate (the certificate is also for `mysql.example.test` and `mariadb.example.test`), later MySQL 8.4 twice (once without TLS) and MariaDB 11.8 with it, and two containers of the app image: one with the authority in `/app/ca-certificates` (the folder that is read through `SSL_CERT_DIR`, see the README) and one without. It signs in with `curl` and makes eighteen connections:
 
 | App | Connect | Expect |
 |---|---|---|
@@ -14,15 +14,27 @@ The script makes its own certificate authority and a server certificate for `db.
 | with the authority | SQL Server `other-mssql.example.test`, default (not checked) | 200 |
 | without it | PostgreSQL `db.example.test`, `verify-full` | 400, not from an authority this server trusts |
 | without it | PostgreSQL `db.example.test`, `prefer` | 200 |
+| with the authority | MySQL `mysql.example.test`, `verify-full` | 200 |
+| with the authority | MySQL `other-mysql.example.test` (the same server), `verify-full`, right after the line above | 400, the certificate isn't for `other-mysql.example.test` |
+| with the authority | MySQL `other-mysql.example.test`, `require` | 200 |
+| with the authority | MariaDB `mariadb.example.test`, `verify-full` | 200 |
+| with the authority | MariaDB `other-mariadb.example.test` (the same server), `verify-full` | 400, the certificate isn't for `other-mariadb.example.test` |
+| with the authority | MySQL without TLS `plain-mysql.example.test`, `prefer` | 400, the account's sign-in method needs an encrypted connection |
+| with the authority | MySQL without TLS `plain-mysql.example.test`, `verify-full` | 400, `Server does not support SSL` |
+| without it | MySQL `mysql.example.test`, `verify-full` | 400, not from an authority this server trusts |
+| without it | MariaDB `mariadb.example.test`, `verify-full` | 400, not from an authority this server trusts |
+| without it | MySQL `mysql.example.test`, `prefer` | 200 |
 
-The second line is the one that guards the data sources: the first line left a pooled connection that was checked for `db.example.test`, and the pool must not hand it out for another name at the same address.
+The second line is the one that guards the data sources: the first line left a pooled connection that was checked for `db.example.test`, and the pool must not hand it out for another name at the same address. The same holds for the MySQL pair.
+
+The MySQL and MariaDB servers start after the check of PostgreSQL and SQL Server is over, and the script removes those two first: SQL Server alone needs about 2 GB, and a PC with 4 GB for Docker can't hold all four. The app has no limit on connects (`RateLimiting__ConnectsPerMinute=0`): it makes more than the 10 a minute allowed by default. The server without TLS is there because a MySQL account on the default sign-in method can't sign in to it from another machine; the API tests can't show that (their containers are on a loopback address, where the driver signs in anyway).
 
 Each check prints one line (`ok`, or `FAIL` with what came back). The script exits with 1 if any check failed, and 0 when all are fine. Progress messages go to stderr.
 
 ## What it needs
 
 - Docker, `openssl` and `curl`. It works in Git Bash on Windows (files go into the containers with `docker cp`, not bind mounts).
-- About 2 GB of memory for SQL Server, and the images `postgres:17-alpine` and `mcr.microsoft.com/mssql/server:2022-latest`.
+- About 2 GB of memory for SQL Server, and the images `postgres:17-alpine`, `mcr.microsoft.com/mssql/server:2022-latest`, `mysql:8.4` and `mariadb:11.8`.
 - An app image to test: `docker build -t mdbnavigator:tls-check-test .` from the repository root. Don't use a tag you want to keep; the script only starts containers from it.
 
 ## Running it

@@ -24,6 +24,7 @@ import {
 } from "./databaseTreeViewUtils";
 import { DatabaseServerConnection } from "../../contexts/databaseServerConnect/DatabaseServerConnectReducer";
 import TableDefinition from "../../models/schema/table/tableDefinitionDetails";
+import { hasSchemas, sqlDialect } from "../../models/connect/sqlDialect";
 
 export default function useDatabaseTreeState(
   databaseSchemas: DatabaseSchema[] | null,
@@ -47,6 +48,8 @@ export default function useDatabaseTreeState(
     }
 
     const { connectionId } = connectedResult;
+    // MySQL and MariaDB: the schema of an object is its database, which the tree already shows.
+    const showSchema = hasSchemas(sqlDialect(connectedResult.serverType));
     const serverNode = createServerNode(connectionId, connection.name, true, connection.color);
     serversRoot.nodes!.push(serverNode);
 
@@ -73,7 +76,7 @@ export default function useDatabaseTreeState(
           tablesFolder.nodes =
             db.tablesDetails.tables.map((t) => {
               const tableDefinitionDetails = db.tableDefinitionDetails?.find(td => td.databaseSchema === t.databaseSchema && td.name === t.name) || null;
-              const recreateTableNode = createTableNode(t.databaseSchema, t.name, tablesFolder, tableDefinitionDetails === null);
+              const recreateTableNode = createTableNode(t.databaseSchema, t.name, tablesFolder, tableDefinitionDetails === null, showSchema);
 
               if (tableDefinitionDetails && !tableDefinitionDetails.tableDefinitionError) {
                 const definitionNodes = createTableDefinitionNodes(tableDefinitionDetails, recreateTableNode);
@@ -98,7 +101,7 @@ export default function useDatabaseTreeState(
         if (db.storedProceduresDetails?.procedures) {
           spFolder.nodes =
             db.storedProceduresDetails.procedures.map((p) =>
-              createStoredProcedureNode(p.databaseSchema, p.name, spFolder)
+              createStoredProcedureNode(p.databaseSchema, p.name, spFolder, showSchema)
             ) ?? [];
         } else if (db.storedProceduresError) {
           spFolder.nodes = [
@@ -116,7 +119,7 @@ export default function useDatabaseTreeState(
         if (db.functionsDetails?.procedures) {
           functionsFolder.nodes =
             db.functionsDetails.procedures.map((f) =>
-              createFunctionNode(f.databaseSchema, f.name, functionsFolder)
+              createFunctionNode(f.databaseSchema, f.name, functionsFolder, showSchema)
             ) ?? [];
         } else if (db.functionsError) {
           functionsFolder.nodes = [
@@ -134,7 +137,7 @@ export default function useDatabaseTreeState(
         if (db.viewsDetails?.views) {
           viewsFolder.nodes =
             db.viewsDetails.views.map((v) =>
-              createViewNode(v.databaseSchema, v.name, viewsFolder)
+              createViewNode(v.databaseSchema, v.name, viewsFolder, showSchema)
             ) ?? [];
         } else if (db.viewsError) {
           viewsFolder.nodes = [

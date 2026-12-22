@@ -13,7 +13,8 @@ interface Props {
   canCancelQuery: boolean;
   // Ending a session can take long (SqlDialect.slowRollback).
   slowRollback: boolean;
-  // The permission the user needs to see other sessions; null when they are listed.
+  // The permission the user needs to see other users' sessions; null when they are listed. MySQL and MariaDB still list the
+  // user's own.
   missingPermission: string | null;
   // Called after Cancel or End session, to show the new state.
   onChanged: () => void;
@@ -49,12 +50,14 @@ export default function SessionsPanel({ connectionId, sessions, canCancelQuery, 
   async function signal(session: ServerSession, kind: 'cancel' | 'terminate') {
     try {
       const result = kind === 'cancel'
-        ? await agent.serverActivityApi.cancel(connectionId, session.pid)
+        ? await agent.serverActivityApi.cancel(connectionId, session.pid, session.sessionKey ?? null)
         : await agent.serverActivityApi.terminate(connectionId, session.pid, session.sessionKey ?? null);
       if (!result.done) {
-        // With a key the pid may still be there: for another session, or a pooled connection that was taken out again.
-        toast.info(session.sessionKey ? 'That session has ended or started new work since the list was read. Nothing was ended.'
-          : 'That session had already ended.');
+        // With a key the pid may still be there: for another session, or (SQL Server) a pooled connection that was taken
+        // out again. Only MySQL and MariaDB cancel with a key, and there a pooled connection keeps its key.
+        toast.info(!session.sessionKey ? 'That session had already ended.'
+          : kind === 'cancel' ? 'That session has ended since the list was read. Nothing was cancelled.'
+          : 'That session has ended or started new work since the list was read. Nothing was ended.');
       } else {
         toast.success(kind === 'cancel' ? 'Asked the server to cancel the query.'
           : slowRollback ? 'Asked the server to end the session. It stays listed while its transaction is rolled back.'
@@ -66,7 +69,7 @@ export default function SessionsPanel({ connectionId, sessions, canCancelQuery, 
     onChanged();
   }
 
-  if (missingPermission) {
+  if (missingPermission && sessions.length === 0) {
     return (
       <div className="p-4 text-fg-muted">
         The server shows this user no other sessions. To see them, the user needs the permission {missingPermission}.
@@ -79,7 +82,10 @@ export default function SessionsPanel({ connectionId, sessions, canCancelQuery, 
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex-none px-3 py-1.5 text-xs text-fg-muted">{summaryText(sessions)}</div>
+      <div className="flex-none px-3 py-1.5 text-xs text-fg-muted">
+        {summaryText(sessions)}
+        {missingPermission && `. Only this user's own sessions are shown: to see the others, the user needs the permission ${missingPermission}.`}
+      </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[1200px] border-collapse text-left text-xs">
           <thead className="sticky top-0 z-10 bg-chrome">

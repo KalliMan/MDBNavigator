@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { sqlDialect } from '../../models/connect/sqlDialect'
+import { ServerType } from '../../types/serverTypeOptions'
 import {
+  asksBeforeAnalyze,
   formatPlanValue,
   formatShare,
   mayChangeData,
@@ -460,5 +463,25 @@ describe('mayChangeData', () => {
   it("is not misled by a quote inside one of T-SQL's [names]", () => {
     expect(mayChangeData("select [it's] from a; delete b where c = 'x'", true)).toBe(true)
     expect(mayChangeData('select * from a', true)).toBe(false)
+  })
+})
+
+describe('asksBeforeAnalyze', () => {
+  // As DatabaseCommand reads them from the connection's dialect.
+  const asks = (sql: string, serverType: ServerType) => {
+    const dialect = sqlDialect(serverType)
+    return asksBeforeAnalyze(sql, dialect.editorLanguage === 'sql', dialect.analyzeReadOnly === true)
+  }
+
+  it('asks on PostgreSQL and SQL Server when the statement may change data, and only then', () => {
+    expect(asks('delete from t', ServerType.PostgreSQL)).toBe(true)
+    expect(asks('select * from t', ServerType.PostgreSQL)).toBe(false)
+    expect(asks('update t set a = 1', ServerType.MSSQLServer)).toBe(true)
+    expect(asks('select * from t', ServerType.MSSQLServer)).toBe(false)
+  })
+
+  it('never asks on MySQL and MariaDB, which run Analyze read-only and refuse a change', () => {
+    expect(asks('insert into t values (1)', ServerType.MySQL)).toBe(false)
+    expect(asks('select * from t for update', ServerType.MySQL)).toBe(false)
   })
 })

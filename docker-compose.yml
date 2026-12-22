@@ -2,6 +2,8 @@
 #   docker compose up --build
 # With an MS SQL Server with sample data as well (about 2 GB more memory; see README, "With Compose"):
 #   docker compose --profile mssql up --build
+# With MySQL or MariaDB with sample data, or both (--profile mysql --profile mariadb):
+#   docker compose --profile mysql up --build
 # Then open http://localhost:8080 and sign in (see README, "With Compose").
 # Not a deployment: no HTTPS, a default password, and the port is open to this machine only.
 name: mdbnavigator
@@ -101,7 +103,76 @@ services:
       - sample-db-mssql
     restart: "no"
 
+  # MySQL 8.4 with Sakila and demo.measurements, only with --profile mysql (about 400 MB of memory). The image is under
+  # the GPL; it is never part of the app's image. The app doesn't wait for it: nothing connects to it until you do.
+  sample-db-mysql:
+    profiles: [mysql]
+    build: docker/sample-db-mysql
+    image: mdbnavigator-sample-db-mysql:local
+    command:
+      # No binary log: a sample needs none, and with it only an administrator could create functions and triggers.
+      - --skip-log-bin
+      # Less memory than by default, for a small PC. mysqlx is a second protocol that nothing here uses.
+      - --mysqlx=OFF
+      - --innodb-buffer-pool-size=64M
+      - --max-connections=50
+      - --table-definition-cache=400
+      - --table-open-cache=400
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MDBNAV_MYSQL_ROOT_PASSWORD:-Sample-root-password-1}
+      MYSQL_DATABASE: sakila
+      MYSQL_USER: sample
+      MYSQL_PASSWORD: sample
+    ports:
+      # This machine only, so the app run from an IDE (or MySQL Workbench) can reach it as 127.0.0.1; the app in Compose
+      # uses sample-db-mysql:3306.
+      - "127.0.0.1:${MDBNAV_MYSQL_PORT:-3306}:3306"
+    volumes:
+      - sample-db-mysql-data:/var/lib/mysql
+    healthcheck:
+      # Healthy only once the sample data is loaded: the table gets this name last. 127.0.0.1, because the temporary
+      # server that loads the data listens only on its socket. desc, not select: it doesn't wait while a script has the
+      # table locked. Waiting checks would pile up and use up the connections.
+      test: ["CMD", "mysql", "-h", "127.0.0.1", "-u", "sample", "-psample", "-e", "desc demo.measurements"]
+      interval: 5s
+      timeout: 5s
+      # Loading takes less than a minute, on a slow PC several.
+      start_period: 10m
+      retries: 3
+    restart: unless-stopped
+
+  # The same on MariaDB 11.8, only with --profile mariadb (about 200 MB of memory). The same image files, built on
+  # MariaDB's image, which knows the MYSQL_* variables too.
+  sample-db-mariadb:
+    profiles: [mariadb]
+    build:
+      context: docker/sample-db-mysql
+      args:
+        SERVER_IMAGE: mariadb:11.8
+    image: mdbnavigator-sample-db-mariadb:local
+    command: ["--innodb-buffer-pool-size=64M"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MDBNAV_MARIADB_ROOT_PASSWORD:-Sample-root-password-1}
+      MYSQL_DATABASE: sakila
+      MYSQL_USER: sample
+      MYSQL_PASSWORD: sample
+    ports:
+      # 3307 on this machine, so both can run; the app in Compose uses sample-db-mariadb:3306.
+      - "127.0.0.1:${MDBNAV_MARIADB_PORT:-3307}:3306"
+    volumes:
+      - sample-db-mariadb-data:/var/lib/mysql
+    healthcheck:
+      # As for sample-db-mysql. MariaDB's image has no client called mysql.
+      test: ["CMD", "mariadb", "-h", "127.0.0.1", "-u", "sample", "-psample", "-e", "desc demo.measurements"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10m
+      retries: 3
+    restart: unless-stopped
+
 volumes:
   app-data:
   sample-db-data:
   sample-db-mssql-data:
+  sample-db-mysql-data:
+  sample-db-mariadb-data:

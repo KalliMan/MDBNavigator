@@ -251,10 +251,10 @@ SELECT COUNT(DISTINCT object_id) FROM sys.partitions WITH (NOLOCK) WHERE index_i
             };
         }
 
-        public async Task<IReadOnlyList<ServerLock>> GetLocks(CancellationToken ct = default)
+        public async Task<ServerLocks> GetLocks(CancellationToken ct = default)
         {
             var rows = await _connection.QueryAsync<LockRow>(SqlServerCommands.Command(LocksSql, ct: ct));
-            return rows.Select(r => new ServerLock
+            var locks = rows.Select(r => new ServerLock
             {
                 Pid = r.Pid,
                 UserName = r.UserName,
@@ -265,6 +265,7 @@ SELECT COUNT(DISTINCT object_id) FROM sys.partitions WITH (NOLOCK) WHERE index_i
                 Relation = r.Relation,
                 Query = r.Query
             }).ToList();
+            return new ServerLocks { Locks = locks };
         }
 
         public async Task<TableSizes> GetTableSizes(CancellationToken ct = default)
@@ -277,7 +278,7 @@ SELECT COUNT(DISTINCT object_id) FROM sys.partitions WITH (NOLOCK) WHERE index_i
             };
         }
 
-        public Task<bool> CancelQuery(int pid, CancellationToken ct = default)
+        public Task<bool> CancelQuery(int pid, string? sessionKey, CancellationToken ct = default)
             => throw new FeatureNotAvailableException(ServerType.MSSQLServer, DatabaseFeature.CancelQuery);
 
         // SQL Server gives a closed session's id to the next one that connects, often within milliseconds, and KILL knows

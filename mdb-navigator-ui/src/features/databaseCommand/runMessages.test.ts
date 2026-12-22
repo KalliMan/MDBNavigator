@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NoticeMessage, RunMessage, StatementMessage } from '../../models/databaseCommand/result/runMessage'
-import { elapsedText, orderMessages, PREVIEW_MAX, showStatementNumber, statementPreview, statementResultText } from './runMessages'
+import { elapsedText, orderMessages, PREVIEW_MAX, severityClass, showStatementNumber, statementPreview, statementResultText } from './runMessages'
 
 function statement(statementIndex: number, overrides: Partial<StatementMessage> = {}): StatementMessage {
   return { kind: 'statement', statementIndex, line: 1, offset: 0, rowCount: 0, resultSetCount: 1, recordsAffected: -1, elapsedMs: 1, ...overrides }
@@ -136,5 +136,21 @@ describe('statementPreview', () => {
     expect(statementPreview('select 1', -1)).toBe('')
     expect(statementPreview('select 1', 8)).toBe('')
     expect(statementPreview('select 1;   \n  ', 9)).toBe('')
+  })
+})
+
+describe('severityClass', () => {
+  it('colours a warning, whatever the case', () => {
+    expect(severityClass('WARNING')).toBe('text-warning')
+    expect(severityClass('Warning')).toBe('text-warning')
+  })
+
+  it('colours an error', () => {
+    expect(severityClass('Error')).toBe('text-danger')
+  })
+
+  it('leaves every other level quiet', () => {
+    expect(severityClass('Note')).toBe('text-fg-muted')
+    expect(severityClass('INFO')).toBe('text-fg-muted')
   })
 })

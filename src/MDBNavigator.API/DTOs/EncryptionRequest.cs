@@ -8,7 +8,7 @@ namespace MDBNavigator.API.DTOs
     {
         // A null or blank encryption is the server type's default mode; an unknown name becomes EncryptionMode.None, which the
         // validators refuse (as an unknown server type becomes ServerType.None). Create then drops what the mode doesn't use
-        // (trustServerCertificate for strict and PostgreSQL, the name unless the certificate is checked).
+        // (trustServerCertificate for strict, PostgreSQL and MySQL, the name unless the certificate is checked).
         public static ConnectionEncryption ToEncryption(ServerType serverType, string? encryption, bool? trustServerCertificate, string? hostNameInCertificate)
         {
             var mode = string.IsNullOrWhiteSpace(encryption) ? ConnectionEncryption.DefaultFor(serverType).Mode

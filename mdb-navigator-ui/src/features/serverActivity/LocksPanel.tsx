@@ -4,12 +4,14 @@ import Checkbox from '../../ui/common/Checkbox';
 
 interface Props {
   locks: ServerLock[];
+  // The server lists a lock only while some session waits for it (LocksResult.onlyWaitedFor).
+  onlyWaitedFor: boolean;
 }
 
 const HEADERS = ['PID', 'User', 'Database', 'Type', 'Mode', 'Granted', 'Relation', 'Query'];
 
 // The locks held and waited for. The server lists those not granted first, so a wait is the first thing seen.
-export default function LocksPanel({ locks }: Props) {
+export default function LocksPanel({ locks, onlyWaitedFor }: Props) {
   const [onlyWaiting, setOnlyWaiting] = useState(false);
   const shown = onlyWaiting ? locks.filter(l => !l.granted) : locks;
   const waiting = locks.filter(l => !l.granted).length;
@@ -19,9 +21,10 @@ export default function LocksPanel({ locks }: Props) {
       <div className="flex flex-none items-center gap-4 px-3 py-1.5 text-xs">
         <span className="text-fg-muted">{locks.length} {locks.length === 1 ? 'lock' : 'locks'}, {waiting} waiting</span>
         <Checkbox checked={onlyWaiting} onChange={setOnlyWaiting}>Only waiting</Checkbox>
+        {onlyWaitedFor && <span className="text-fg-muted">This server lists a lock only while a session waits for it.</span>}
       </div>
       {shown.length === 0 ? (
-        <div className="p-4 text-fg-muted">{onlyWaiting ? 'No lock is waiting.' : 'No locks are held by other sessions.'}</div>
+        <div className="p-4 text-fg-muted">{onlyWaiting || onlyWaitedFor ? 'No lock is waiting.' : 'No locks are held by other sessions.'}</div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full min-w-[1000px] border-collapse text-left text-xs">

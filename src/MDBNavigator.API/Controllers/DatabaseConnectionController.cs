@@ -38,7 +38,7 @@ namespace MDBNavigator.API.Controllers
             return Ok();
         }
 
-        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server"); an unknown name becomes
+        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server", "MySQL"); an unknown name becomes
         // ServerType.None, which the connect validator rejects.
         private static ConnectionSettings MapToSettings(ConnectionSettingsQuery q)
         {

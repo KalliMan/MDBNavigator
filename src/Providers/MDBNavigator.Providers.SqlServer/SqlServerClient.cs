@@ -44,6 +44,7 @@ namespace MDBNavigator.Providers.SqlServer
 
         public string DataSource => _connection.DataSource;
         public ServerType ServerType => ServerType.MSSQLServer;
+        public string ProductName => "Microsoft SQL Server";
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }

@@ -231,9 +231,9 @@ const serverActivityApi = {
     requests.get<LocksResult>(`/serverActivity/locks/${id(connectionId)}`),
   tableSizes: (connectionId: string, database: string): Promise<TableSizesResult> =>
     requests.get<TableSizesResult>(`/serverActivity/tableSizes/${id(connectionId)}`, { database }),
-  cancel: (connectionId: string, pid: number): Promise<ActivityActionResult> =>
-    requests.post<ActivityActionResult>(`/serverActivity/cancel/${id(connectionId)}`, { pid }),
   // sessionKey: the session's own from the list, when it has one (models/activity/serverActivity.ts).
+  cancel: (connectionId: string, pid: number, sessionKey: string | null): Promise<ActivityActionResult> =>
+    requests.post<ActivityActionResult>(`/serverActivity/cancel/${id(connectionId)}`, { pid, sessionKey }),
   terminate: (connectionId: string, pid: number, sessionKey: string | null): Promise<ActivityActionResult> =>
     requests.post<ActivityActionResult>(`/serverActivity/terminate/${id(connectionId)}`, { pid, sessionKey }),
 };

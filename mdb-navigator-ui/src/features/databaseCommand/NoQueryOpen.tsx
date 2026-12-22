@@ -7,6 +7,8 @@ import { ButtonType } from '../../ui/common/ButtonType.enum';
 import EmptyState from '../../ui/common/EmptyState';
 import Kbd from '../../ui/common/Kbd';
 import { newQueryTarget } from './queryTargets';
+import { dialectOf } from '../connect/connectionFeatures';
+import { hasSchemas } from '../../models/connect/sqlDialect';
 
 // The workspace while no query tab is open: says how to open one, and offers the shortest way.
 export default function NoQueryOpen() {
@@ -21,7 +23,7 @@ export default function NoQueryOpen() {
     <EmptyState icon={<LuSquareTerminal size={40} strokeWidth={1.25} aria-hidden="true" />} title="No query open">
       <span>Click a database in the tree and choose "New Query for this database", or start here.</span>
       <div className="flex flex-col items-center gap-2">
-        <Button type={ButtonType.primary} disabled={!target} onClick={() => target && queryForDatabase(target.connectionId, target.databaseName, '')}>
+        <Button type={ButtonType.primary} disabled={!target} onClick={() => target && queryForDatabase(target.connectionId, target.databaseName, '', hasSchemas(dialectOf(databaseServerConnections, target.connectionId)))}>
           <LuPlus size={14} aria-hidden="true" />
           New query
         </Button>

@@ -7,14 +7,18 @@ import { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import PgSQLWorker from 'monaco-sql-languages/esm/languages/pgsql/pgsql.worker?worker';
+import MySQLWorker from 'monaco-sql-languages/esm/languages/mysql/mysql.worker?worker';
 import 'monaco-sql-languages/esm/languages/pgsql/pgsql.contribution';
+import 'monaco-sql-languages/esm/languages/mysql/mysql.contribution';
 // Monaco's basic SQL language, for SQL Server tabs (sqlDialect.ts): its keywords are T-SQL's. The editor core above has
 // no basic languages, so this one is imported by itself; its tokenizer loads when a tab first uses it. Highlighting and
 // comment toggling only: no worker and no checks. Its completion is ours (tsqlCompletionProvider.ts). The .js ending is needed
 // for TypeScript to find its typings.
 import 'monaco-editor/esm/vs/basic-languages/sql/sql.contribution.js';
-import { LanguageIdEnum, setupLanguageFeatures } from 'monaco-sql-languages';
+import { LanguageIdEnum, loadLanguage, setupLanguageFeatures } from 'monaco-sql-languages';
 import { completionService } from './completion/completionService';
+import { mysqlCompletionService } from './completion/mysqlCompletionService';
+import { parserText } from './completion/mysqlText';
 import { registerTsqlCompletion } from './completion/tsqlCompletionProvider';
 // Monaco's own adapter for the old worker options (moduleId, label, createData); its JSON language uses it.
 import { createWebWorker as createLegacyWebWorker } from 'monaco-editor/esm/vs/common/workers.js';
@@ -22,7 +26,9 @@ import { createWebWorker as createLegacyWebWorker } from 'monaco-editor/esm/vs/c
 self.MonacoEnvironment = {
   // monaco-sql-languages requests its worker with the language id as label.
   getWorker(_workerId: string, label: string) {
-    return label === 'pgsql' ? new PgSQLWorker() : new EditorWorker();
+    if (label === 'pgsql') return new PgSQLWorker();
+    if (label === 'mysql') return new MySQLWorker();
+    return new EditorWorker();
   },
 };
 
@@ -79,6 +85,31 @@ setupLanguageFeatures(LanguageIdEnum.PG, {
   diagnostics: false,
   references: true,
   definitions: true,
+});
+
+// MySQL and MariaDB, as PostgreSQL above: the library's parser runs in its worker (2.3 MB, loaded when a MySQL tab first asks for
+// a list) and reads the text as parserText gives it (DELIMITER, a backtick still being typed); mysqlCompletionService.ts makes the
+// list. No error marks, as for PostgreSQL. A typed backtick opens the list too.
+setupLanguageFeatures(LanguageIdEnum.MYSQL, {
+  completionItems: { enable: true, completionService: mysqlCompletionService, triggerCharacters: ['.', ' ', '`'] },
+  diagnostics: false,
+  references: true,
+  definitions: true,
+  preprocessCode: parserText,
+});
+
+// A typed backtick is closed at once, as quotes are, so the parser sees a whole name while it is being typed. The library sets the
+// language's configuration when a tab first uses it, once the language is loaded; this waits for the same load and comes after it,
+// and the configuration set last counts.
+monaco.languages.onLanguage(LanguageIdEnum.MYSQL, () => {
+  void loadLanguage(LanguageIdEnum.MYSQL)
+    .then(() => import('./mysqlLanguage'))
+    .then(({ mysqlConfiguration }) => monaco.languages.setLanguageConfiguration(LanguageIdEnum.MYSQL, mysqlConfiguration));
+});
+
+// The last registration wins, so this replaces the library's own colours for this language.
+monaco.languages.registerTokensProviderFactory('mysql', {
+  create: async () => (await import('./mysqlLanguage')).mysqlLanguage,
 });
 
 registerTsqlCompletion();
