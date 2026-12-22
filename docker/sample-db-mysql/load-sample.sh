@@ -15,6 +15,16 @@ as_sample() {
     docker_process_sql --user="$MYSQL_USER" --password="$MYSQL_PASSWORD" --default-character-set=utf8mb4 "$@"
 }
 
+# The public demo (compose.demo.yaml) sets DEMO_READER_PASSWORD: the data is then locked down after the load.
+if [ -n "${DEMO_READER_PASSWORD:-}" ]; then
+    # It goes into a SQL text below, so only characters that mean nothing there (hex and base64 fit).
+    case "$DEMO_READER_PASSWORD" in
+        *[!A-Za-z0-9+/=._-]*) mysql_error "DEMO_READER_PASSWORD may contain only letters, digits and + / = . _ -" ;;
+    esac
+    # The demo's server runs with --read-only, this temporary one too. Only this one is opened: the real one starts anew.
+    docker_process_sql <<< "set global read_only = 0;"
+fi
+
 mysql_note "Loading Sakila..."
 # Drops the database sakila and creates it again. sample's rights on it stay.
 as_sample < "$sample/10-sakila-schema.sql"
@@ -28,3 +38,9 @@ docker_process_sql <<< "create database demo; grant all on demo.* to '$MYSQL_USE
 as_sample --database=demo < "$sample/90-measurements.sql" > /dev/null
 
 mysql_note "The sample data is loaded: databases sakila and demo, user $MYSQL_USER."
+
+if [ -n "${DEMO_READER_PASSWORD:-}" ]; then
+    lock_down=$(< "$sample/demo-lock-down.sql")
+    docker_process_sql <<< "${lock_down//@DEMO_READER_PASSWORD@/$DEMO_READER_PASSWORD}"
+    mysql_note "Locked down for the public demo: only demo_reader can sign in."
+fi

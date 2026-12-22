@@ -13,10 +13,14 @@ namespace MDBNavigator.API.DTOs
     public record AssistantSettingsDto(IReadOnlyList<string> Providers);
 
     // ContactEmail: for the demo terms. ConnectionName: what the guest's connection is called in the UI;
-    // SqlServerConnectionName: the same for the MS SQL Server sample, null when the demo has none.
+    // OtherSamples: the demo's further sample databases, in the order they are named to visitors; empty when there is only
+    // PostgreSQL.
     // ViolationsBeforeBlock, BlockHours: the rule the start page names (refused actions end the session and block).
-    public record DemoSettingsDto(string ContactEmail, int SessionMinutes, string ConnectionName, string? SqlServerConnectionName,
+    public record DemoSettingsDto(string ContactEmail, int SessionMinutes, string ConnectionName, IReadOnlyList<DemoSampleDto> OtherSamples,
         int ViolationsBeforeBlock, int BlockHours);
+
+    // ServerType: as in the connect request ("MS SQL Server", "MySQL"). Name: the connection's name in the UI.
+    public record DemoSampleDto(string ServerType, string Name);
 
     // SignInMethod: how this session signed in, "Password" or a provider name such as "Google"; null when unknown.
     // Guest: set for a demo guest; Email is then a made-up address, and Guest.Name is the visitor's name.

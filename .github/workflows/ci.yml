@@ -130,6 +130,8 @@ jobs:
           MDBNAV_SMTP_PASSWORD: ci
         run: |
           docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
+          # Again with the optional samples.
+          COMPOSE_PROFILES=mssql,mariadb docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
           # Caddy reads its file only when it starts, so a mistake would otherwise show first on the server.
           docker compose -f docker-compose.yml -f compose.demo.yaml run --rm --no-deps caddy \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -167,6 +169,36 @@ jobs:
           if sql sa "$MDBNAV_DEMO_MSSQL_SA_PASSWORD" "select 1;"; then
             echo "sa still works."; exit 1
           fi
+          demo down -v
+      # The MariaDB sample as the public demo runs it: read-only, and locked down at the end of the load
+      # (docker/sample-db-mysql/demo/lock-down.sql). The image is the one built for the samples above.
+      - name: Start the demo's MariaDB and check that it is read-only
+        env:
+          MDBNAV_DEMO_CODE_LINKEDIN: ci-placeholder-invite-code
+          MDBNAV_DEMO_OWNER_EMAIL: owner@example.test
+          MDBNAV_DEMO_CONTACT_EMAIL: support@example.test
+          MDBNAV_DOMAIN: demo.example.test
+          MDBNAV_EMAIL_FROM: demo@example.test
+          MDBNAV_SMTP_USERNAME: ci
+          MDBNAV_SMTP_PASSWORD: ci
+          COMPOSE_PROFILES: mariadb
+        run: |
+          demo() { docker compose -f docker-compose.yml -f compose.demo.yaml "$@"; }
+          sql() { # user, password, statement
+            demo exec -T -e MYSQL_PWD="$2" sample-db-mariadb mariadb -h 127.0.0.1 -u "$1" -N -B -e "$3" 2>&1
+          }
+          refused() { # error number, user, password, statement
+            answer=$(sql "$2" "$3" "$4" || true)
+            case "$answer" in *"ERROR $1 "*) ;; *) echo "$2: '$4' should fail with $1, but: $answer"; exit 1 ;; esac
+          }
+          if ! demo up -d --wait --wait-timeout 600 sample-db-mariadb; then
+            demo logs sample-db-mariadb | grep -v 'ROOT PASSWORD' | tail -60; exit 1
+          fi
+          [ "$(sql demo_reader demo-reader 'select count(*) from sakila.film')" = 1000 ] || { echo "sakila.film is incomplete."; exit 1; }
+          refused 1290 demo_reader demo-reader "update sakila.film set title = title where film_id = 1"
+          refused 1290 demo_reader demo-reader "set password = password('x')"
+          refused 1227 demo_reader demo-reader "set global read_only = 0"
+          refused 4151 sample sample "select 1"
           demo down -v
       # The encryption options with real certificates: after the demo's SQL Server was taken down, because two SQL Servers
       # at once need too much memory. Its own containers and network are removed at the end (tools/tls-check/README.md).

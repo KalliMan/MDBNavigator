@@ -1,6 +1,7 @@
 import axios, { AxiosError, AxiosResponse } from 'axios'
 import LocalSessionStorage from '../utils/localSessionStorage';
 import { ConnectionSettings } from '../models/connect/connectionSettings';
+import type { ServerType } from '../types/serverTypeOptions';
 import { TablesDetails } from '../models/schema/table/tablesDetails';
 import { DatabasesDetails } from '../models/schema/database/databasesDetails';
 import { ExecuteQueryRequest } from '../models/databaseCommand/query/executeQueryRequest';
@@ -295,13 +296,14 @@ const assistantApi = {
     axios.post<AssistantAnswer>(`/assistant/${id(connectionId)}`, request, { quiet: true }).then(responseBody),
 };
 
-// A demo guest's connection to a sample database (sqlServer: the MS SQL Server one): the server fills in the settings,
-// so the password never reaches the browser.
+// A demo guest's connection to a sample database (serverType: which one): the server fills in the settings, so the
+// password never reaches the browser.
 const demoApi = {
-  connect: (sqlServer = false): Promise<ConnectedResult> => requests.post<ConnectedResult>(`/demo/connect?sqlServer=${sqlServer}`, {}),
+  connect: (serverType: ServerType): Promise<ConnectedResult> =>
+    requests.post<ConnectedResult>(`/demo/connect?serverType=${encodeURIComponent(serverType)}`, {}),
   // The same connection again, under its id, after the server forgot it.
-  reconnect: (connectionId: string, sqlServer: boolean): Promise<ConnectedResult> =>
-    requests.post<ConnectedResult>(`/demo/reconnect/${id(connectionId)}?sqlServer=${sqlServer}`, {}),
+  reconnect: (connectionId: string, serverType: ServerType): Promise<ConnectedResult> =>
+    requests.post<ConnectedResult>(`/demo/reconnect/${id(connectionId)}?serverType=${encodeURIComponent(serverType)}`, {}),
 };
 
 const agent = {

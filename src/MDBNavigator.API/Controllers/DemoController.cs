@@ -1,4 +1,5 @@
 using MDBNavigator.Accounts.Demo;
+using MDBNavigator.API.Demo;
 using MDBNavigator.API.Errors;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.Connections.Application;
@@ -11,27 +12,31 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace MDBNavigator.API.Controllers
 {
-    // A demo guest's connections to the sample databases: PostgreSQL, and MS SQL Server with sqlServer=true, when the
-    // demo has one. The server fills in the settings itself (Demo:Connection, Demo:SqlServerConnection), so the
-    // passwords never reach the browser and a guest can't point a connection elsewhere. The result names the
-    // server, user and database, like any connect: the UI shows them. The rest of /api/demo is in Demo/DemoEndpoints.cs;
-    // these are a controller because they need the browser tab's session, like every other connect.
+    // A demo guest's connections to the sample databases: PostgreSQL, or with serverType another one the demo has
+    // (DemoSamples). The server fills in the settings itself (Demo:Connection, Demo:SqlServerConnection,
+    // Demo:MySqlConnection), so the passwords never reach the browser and a guest can't point a connection elsewhere.
+    // The result names the server, user and database, like any connect: the UI shows them. The rest of /api/demo is in
+    // Demo/DemoEndpoints.cs; these are a controller because they need the browser tab's session, like every other connect.
     public class DemoController : BaseApiController
     {
         [HttpPost("connect")]
         [EnableRateLimiting(RateLimitPolicies.Connect)]
         public async Task<IActionResult> Connect([FromServices] DemoOptions demo,
             [FromServices] ICommandHandler<ConnectCommand, ConnectedResultDto> handler, CancellationToken cancellationToken,
-            [FromQuery] bool sqlServer = false)
+            [FromQuery] string? serverType = null)
         {
-            if (Refusal(demo, sqlServer) is { } refusal)
+            if (Refusal(demo) is { } refusal)
             {
                 return refusal;
             }
+            if (DemoSamples.Find(demo, serverType) is not { } sample)
+            {
+                return NotFound();
+            }
 
-            var result = await handler.Handle(new ConnectCommand(SessionId, DemoSettings(demo, sqlServer)), cancellationToken);
+            var result = await handler.Handle(new ConnectCommand(SessionId, DemoSettings(sample)), cancellationToken);
             // The UI's name for it, rather than "server:port".
-            result.ConnectionName = Sample(demo, sqlServer).Name;
+            result.ConnectionName = sample.Connection.Name;
             return Ok(result);
         }
 
@@ -43,21 +48,25 @@ namespace MDBNavigator.API.Controllers
         [EnableRateLimiting(RateLimitPolicies.Connect)]
         public async Task<IActionResult> Reconnect([FromRoute] string connectionId, [FromServices] DemoOptions demo,
             [FromServices] ICommandHandler<ReconnectCommand, ConnectedResultDto> handler, CancellationToken cancellationToken,
-            [FromQuery] bool sqlServer = false)
+            [FromQuery] string? serverType = null)
         {
-            if (Refusal(demo, sqlServer) is { } refusal)
+            if (Refusal(demo) is { } refusal)
             {
                 return refusal;
             }
+            if (DemoSamples.Find(demo, serverType) is not { } sample)
+            {
+                return NotFound();
+            }
 
-            var result = await handler.Handle(new ReconnectCommand(SessionId, connectionId, DemoSettings(demo, sqlServer)), cancellationToken);
-            result.ConnectionName = Sample(demo, sqlServer).Name;
+            var result = await handler.Handle(new ReconnectCommand(SessionId, connectionId, DemoSettings(sample)), cancellationToken);
+            result.ConnectionName = sample.Connection.Name;
             return Ok(result);
         }
 
-        private IActionResult? Refusal(DemoOptions demo, bool sqlServer)
+        private IActionResult? Refusal(DemoOptions demo)
         {
-            if (!demo.Enabled || (sqlServer && !demo.HasSqlServer))
+            if (!demo.Enabled)
             {
                 return NotFound();
             }
@@ -69,21 +78,14 @@ namespace MDBNavigator.API.Controllers
             return null;
         }
 
-        private static DemoConnectionOptions Sample(DemoOptions demo, bool sqlServer)
-            => sqlServer ? demo.SqlServerConnection : demo.Connection;
-
-        private static ConnectionSettings DemoSettings(DemoOptions demo, bool sqlServer)
+        private static ConnectionSettings DemoSettings(DemoSample sample) => new()
         {
-            var sample = Sample(demo, sqlServer);
-            return new()
-            {
-                ServerType = sqlServer ? ServerType.MSSQLServer : ServerType.PostgreSQL,
-                ServerName = sample.ServerName,
-                Port = sample.Port,
-                UserName = sample.UserName,
-                Password = sample.Password,
-                DatabaseName = sample.DatabaseName
-            };
-        }
+            ServerType = sample.ServerType,
+            ServerName = sample.Connection.ServerName,
+            Port = sample.Connection.Port,
+            UserName = sample.Connection.UserName,
+            Password = sample.Connection.Password,
+            DatabaseName = sample.Connection.DatabaseName
+        };
     }
 }

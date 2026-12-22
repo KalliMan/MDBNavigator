@@ -137,7 +137,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             }
         }
 
-        public async Task InitializeAsync()
+        public virtual async Task InitializeAsync()
         {
             await Task.WhenAll(Container.StartAsync(), App.InitializeAsync(), Limits.InitializeAsync());
             Host = Container.Hostname;
@@ -153,7 +153,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             }
         }
 
-        public async Task DisposeAsync()
+        public virtual async Task DisposeAsync()
         {
             await Limits.DisposeAsync();
             await App.DisposeAsync();

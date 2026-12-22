@@ -23,6 +23,7 @@ Never put real addresses, emails or secrets into this file.
 11. [Day to day](#11-day-to-day)
 12. [When something is wrong](#12-when-something-is-wrong)
 13. [MS SQL Server](#13-ms-sql-server)
+14. [MariaDB](#14-mariadb)
 
 ## 1. What you need
 
@@ -191,7 +192,7 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 |---|---|
 | `COMPOSE_FILE` | `docker-compose.yml:compose.demo.yaml` (uncomment it): plain `docker compose ...` commands then always use the demo setup |
 | `MDBNAV_ADMIN_EMAIL`, `MDBNAV_ADMIN_PASSWORD` | your email; the random password (the admin can sign in on the public site) |
-| `MDBNAV_DEMO_READER_PASSWORD` | random |
+| `MDBNAV_DEMO_READER_PASSWORD` | random (`openssl rand -hex 24`), used nowhere else; only letters, digits and `+ / = . _ -` |
 | `MDBNAV_PASSWORD_KEY` | empty (no remembered passwords on an instance strangers use) |
 | `MDBNAV_DEMO_CODE_LINKEDIN`, `MDBNAV_DEMO_CODE_CV`, `MDBNAV_DEMO_CODE_FRIENDS`, `MDBNAV_DEMO_CODE_GITHUB` | random, one each (the GitHub one goes into the README's demo link, so it is public) |
 | `MDBNAV_DEMO_OWNER_EMAIL` | your own inbox (new visitors, and a failed weekly rebuild) |
@@ -202,7 +203,8 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_SMTP_USERNAME`, `MDBNAV_SMTP_PASSWORD` | Brevo's SMTP login and key |
 | `MDBNAV_AI_CLOUDFLARE_URL`, `MDBNAV_AI_CLOUDFLARE_TOKEN` | optional, the AI assistant: `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`, and a Workers AI token (Read and Edit) made for this server only, limited to its IP address if you like, so it can be revoked without touching your local one |
 | `MDBNAV_AI_GROQ_URL`, `MDBNAV_AI_GROQ_KEY` | optional, the assistant's fallback: `https://api.groq.com/openai/v1` and a Groq API key. With all four blank the assistant is off |
-| `COMPOSE_PROFILES`, `MDBNAV_DEMO_MSSQL_SA_PASSWORD` | optional, MS SQL Server as a second sample database: `mssql`, and a random password (`openssl rand -base64 24`). See section 13 |
+| `COMPOSE_PROFILES` | optional, more sample databases: `mssql`, `mariadb` or `mssql,mariadb`. See sections 13 and 14 |
+| `MDBNAV_DEMO_MSSQL_SA_PASSWORD` | needed with `mssql`: a random password (`openssl rand -base64 24`) |
 
 Copy the finished `.env` into the password manager. Then, once the `nslookup` checks of section 3 pass:
 
@@ -254,13 +256,13 @@ journalctl -u mdbnavigator-update -n 30 --no-pager     # ends without errors
 sh /opt/mdbnavigator/deploy/notify-failure.sh --test   # a test email arrives at MDBNAV_DEMO_OWNER_EMAIL
 ```
 
-Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample databases on fresh base images (.NET, Node, PostgreSQL 17, SQL Server 2022), restarts only what changed, and removes old images and build cache.
+Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample databases on fresh base images (.NET, Node, PostgreSQL 17, SQL Server 2022, MariaDB 11.8), restarts only what changed, and removes old images and build cache.
 
 - It **never runs `git pull`**: new code goes live only when you pull it yourself (section 11).
 - A failed build leaves the running containers as they were, **and you get an email** with the last lines of the run (`deploy/notify-failure.sh`, sent through the app's SMTP account to `MDBNAV_DEMO_OWNER_EMAIL`). Nothing else would show it: the old containers still answer, so the uptime monitor stays green while the security fixes stop arriving. What to do then: section 12.
 - `sh deploy/update.sh` run by hand sends no email: you see its output.
 - A guest in a session at that moment loses it.
-- With MS SQL Server on, it is stopped while the images are built (the build needs its memory) and started again afterwards, also after a failed build. Guests have only PostgreSQL meanwhile. The run ends only when SQL Server is ready again; if it isn't within 15 minutes, you get the email.
+- With MS SQL Server on, it is stopped while the images are built (the build needs its memory) and started again afterwards, also after a failed build. Guests have only the other samples meanwhile. The run ends only when SQL Server and MariaDB, if they are on, are ready; if they aren't within 15 minutes, you get the email.
 - If something stays down, the uptime monitor (section 10) tells you.
 
 ## 10. Uptime monitor
@@ -294,11 +296,11 @@ In `/opt/mdbnavigator`:
 - **The rebuild failed (an email says so):** the demo keeps running on the old images meanwhile. The email has the last lines; `journalctl -u mdbnavigator-update -n 100 --no-pager` shows more. `error NU1901` to `NU1904`: a NuGet package has a new security advisory, and the Release build refuses it. Update the version in `Directory.Packages.props`, push, then "Put new code live" (section 11). A download or registry that didn't answer: run `sh deploy/update.sh` by hand, or wait for next Sunday. `no space left on device`: `df -h /`, then `docker system prune`.
 - **No email after a failed rebuild:** `journalctl -u mdbnavigator-update-failed -n 20 --no-pager` shows why (a setting missing from `.env`, or the mail server's answer). `sh deploy/notify-failure.sh --test` tries again.
 - **The build is killed (out of memory):** `free -h` must show the swap (section 5).
-- **MS SQL Server isn't there or not healthy:** section 13.
+- **MS SQL Server or MariaDB isn't there or not healthy:** section 13 or 14.
 
 ## 13. MS SQL Server
 
-Optional: guests get a second connection, the Sakila sample on SQL Server 2022 Express. Express is free, also in production, but not open source: starting it accepts [Microsoft's licence terms](https://www.microsoft.com/content/dam/microsoft/usetm/documents/sql-server/sql-server-2022-developer-express-evaluation/retail-packaged/SQLServer2022_SQLServer2022DeveloperExpressEvaluation_English.pdf) (`ACCEPT_EULA` in `docker-compose.yml`). It takes up to 2 GB of memory and about 4 GB of disk (the image 2.2 GB, the data at most 1.5 GB). It fits on the CX23 next to the rest. What guests can and can't do there: [security.md](security.md#public-demo).
+Optional: guests get a further connection, the Sakila sample on SQL Server 2022 Express. Express is free, also in production, but not open source: starting it accepts [Microsoft's licence terms](https://www.microsoft.com/content/dam/microsoft/usetm/documents/sql-server/sql-server-2022-developer-express-evaluation/retail-packaged/SQLServer2022_SQLServer2022DeveloperExpressEvaluation_English.pdf) (`ACCEPT_EULA` in `docker-compose.yml`). It takes up to 2 GB of memory and about 4 GB of disk (the image 2.2 GB, the data at most 1.5 GB). It fits on the CX23 next to the rest. What guests can and can't do there: [security.md](security.md#public-demo).
 
 **Switch it on**, in `/opt/mdbnavigator`:
 
@@ -310,19 +312,21 @@ git pull --ff-only && sh deploy/update.sh    # ends when SQL Server has its data
 docker compose ps               # sample-db-mssql is "healthy"; a new guest session shows both connections
 ```
 
+With MariaDB already on, there is a `COMPOSE_PROFILES` line: make it `COMPOSE_PROFILES=mssql,mariadb` instead of adding a second one.
+
 Copy the two new lines into the password manager's copy of `.env`, then `rm .env.before-mssql` (it holds the same secrets).
 
-**Switch it off** (the demo is then as before, with PostgreSQL only): put a `#` in front of `COMPOSE_PROFILES=mssql` in `.env`, then
+**Switch it off:** take `mssql` out of `COMPOSE_PROFILES` in `.env` (with nothing left in it, put a `#` in front of the line), then
 
 ```sh
 docker compose rm -fs sample-db-mssql sample-db-mssql-load && docker compose up -d
 ```
 
-The first command is needed: Compose doesn't stop a service whose profile is switched off. The data stays, so taking the `#` away and `docker compose up -d` brings it back in seconds. To free its disk as well: `docker volume rm mdbnavigator_sample-db-mssql-data` and `docker image rm mdbnavigator-sample-db-mssql:local`.
+The first command is needed: Compose doesn't stop a service whose profile is switched off. The data stays, so putting `mssql` back and `docker compose up -d` brings it back in seconds. To free its disk as well: `docker volume rm mdbnavigator_sample-db-mssql-data` and `docker image rm mdbnavigator-sample-db-mssql:local`.
 
 | Task | How |
 |---|---|
-| Take its memory back for a moment | `docker compose stop sample-db-mssql`, later `docker compose start sample-db-mssql`. New guests see "Connection failed" for it and have PostgreSQL. It also starts again when the server restarts; to leave it off, switch it off (above) |
+| Take its memory back for a moment | `docker compose stop sample-db-mssql`, later `docker compose start sample-db-mssql`. New guests see "Connection failed" for it and have the other samples. It also starts again when the server restarts; to leave it off, switch it off (above) |
 | Logs | `docker compose logs sample-db-mssql` (the server), `docker compose logs sample-db-mssql-load` (loading the data) |
 | What guests ran | `docker compose cp sample-db-mssql:/var/opt/mssql/log ./mssql-log`, then open its `demo_statements*.xel` files in SQL Server Management Studio; delete the copy afterwards |
 | Start over, or after changing `MDBNAV_DEMO_READER_PASSWORD` | `docker compose rm -fs sample-db-mssql sample-db-mssql-load && docker volume rm mdbnavigator_sample-db-mssql-data && docker compose up -d`: loads the data again. `sa` is switched off and the password is set only while loading, so this is the only way to change anything in it |
@@ -332,3 +336,38 @@ When something is wrong:
 - **`sample-db-mssql` restarts again and again:** its log says why. Usually `MDBNAV_DEMO_MSSQL_SA_PASSWORD` is missing or too weak.
 - **It stays "health: starting" or "unhealthy":** the loader's log. `Login failed for user 'demo_reader'` means the reader's password changed after the load: start over (above). A load that was cut off starts again by itself at the next `docker compose up -d`.
 - **The server is short of memory:** `docker stats --no-stream`. SQL Server keeps what it has taken (up to about 1.7 GB), which is normal. If the rest has too little, switch it off.
+
+## 14. MariaDB
+
+Optional: guests get a further connection, the Sakila sample on MariaDB 11.8. It may use 512 MB of memory (about 125 MB after the start) and needs up to 1.3 GB of disk: the image 465 MB, the data 270 MB, the statement log at most 60 MB, temporary data at most 512 MB. It needs no password of its own. What guests can and can't do there: [security.md](security.md#public-demo).
+
+**Switch it on**, in `/opt/mdbnavigator`:
+
+```sh
+free -h && df -h /              # at least 1 GB "available" and 3 GB free disk
+grep '^MDBNAV_DEMO_READER_PASSWORD=' .env | grep -cv '^[A-Za-z0-9+/=._-]*$'    # 0: MariaDB's loader accepts the password
+nano .env                       # COMPOSE_PROFILES=mssql,mariadb (without SQL Server: COMPOSE_PROFILES=mariadb); one such line only
+git pull --ff-only && sh deploy/update.sh    # ends when MariaDB has its data
+docker compose ps               # sample-db-mariadb is "healthy"; a new guest session shows the connection
+```
+
+Then update the password manager's copy of `.env`.
+
+**Switch it off:** take `mariadb` out of `COMPOSE_PROFILES`, then
+
+```sh
+docker compose rm -fs sample-db-mariadb && docker compose up -d
+```
+
+The first command is needed: Compose doesn't stop a service whose profile is switched off. The data stays. To free its disk as well: `docker volume rm mdbnavigator_sample-db-mariadb-data` and `docker image rm mdbnavigator-sample-db-mariadb:local`.
+
+| Task | How |
+|---|---|
+| Logs | `docker compose logs sample-db-mariadb`. The root password in it opens nothing: root is locked |
+| What guests ran | `docker compose cp sample-db-mariadb:/var/lib/mysql/demo_statements.log ./`, and the older `demo_statements.log.1` to `.5`; delete the copies afterwards. The health check's own statement is there once a minute |
+| Start over, or after changing `MDBNAV_DEMO_READER_PASSWORD` | `docker compose rm -fs sample-db-mariadb && docker volume rm mdbnavigator_sample-db-mariadb-data && docker compose up -d`: loads the data again. Every account but the guests' is locked and the password is set only while loading, so this is the only way to change anything in it |
+
+When something is wrong:
+
+- **It stays "health: starting" or "unhealthy", or restarts again and again:** its log. A first start that was cut off leaves a volume that never gets ready: start over (above). `DEMO_READER_PASSWORD may contain only …`: change the password in `.env`, then start over; SQL Server's sample takes the new one only after a new load too (section 13).
+- **It restarted by itself:** `docker inspect -f '{{.RestartCount}} {{.State.OOMKilled}}' mdbnavigator-sample-db-mariadb-1`. A query that uses up its 512 MB can do that; nothing is lost.
