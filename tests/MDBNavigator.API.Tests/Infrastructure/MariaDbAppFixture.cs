@@ -19,7 +19,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             .WithDatabase(Database)
             .WithUsername(RootUser)
             .WithPassword(RootPassword)
-            .WithCommand("--innodb-buffer-pool-size=32M")
+            .WithCommand("--innodb-buffer-pool-size=32M", MaxConnectionsOption)
             .Build();
 
         public override bool IsMariaDb => true;

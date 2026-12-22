@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace MDBNavigator.API.Tests.Infrastructure
 {
     // What the MySQL and the MariaDB fixtures share: the sample schema, the accounts, and the way tests connect. Each server has
-    // its own container (about 360 MB for MySQL, 100 to 130 MB for MariaDB) and its own collection, so a fact written once runs
+    // its own container (about 420 MB for MySQL after the start, 100 to 130 MB for MariaDB) and its own collection, so a fact written once runs
     // against both (MySqlSchemaTests and the others are abstract, with one sealed class per server).
     // The app comes from an AppFixture, used as it is: that also brings a PostgreSQL container, so a test can open both server
     // types side by side. Tests that depend on state use a fresh account (App.NewUserAsync).
@@ -103,6 +103,11 @@ namespace MDBNavigator.API.Tests.Infrastructure
         private const string DropRunDatabaseSql = """
             DROP DATABASE IF EXISTS run_tests; DROP USER IF EXISTS 'run_writer'@'%'; DROP USER IF EXISTS 'run_role_user'@'%'; DROP ROLE IF EXISTS run_role;
             """;
+
+        // Many tests make a database of their own, and the app pools connections per database: each leaves an idle connection
+        // behind that the driver closes only after about three minutes. Together they pass the servers' default limit of 151, and
+        // then every test that follows fails with "Too many connections".
+        protected const string MaxConnectionsOption = "--max-connections=1000";
 
         private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(30);
 

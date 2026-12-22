@@ -16,8 +16,9 @@ namespace MDBNavigator.API.Tests.Infrastructure
             .WithDatabase(Database)
             .WithUsername(RootUser)
             .WithPassword(RootPassword)
-            // Less memory than the defaults: about 360 MB instead of 500.
-            .WithCommand("--innodb-buffer-pool-size=32M", "--innodb-redo-log-capacity=16M", "--mysqlx=OFF", "--table-open-cache=400", "--skip-log-bin")
+            // Less memory than the defaults: about 420 MB after the start (it grows to 1 GB in a full run).
+            .WithCommand("--innodb-buffer-pool-size=32M", "--innodb-redo-log-capacity=16M", "--mysqlx=OFF", "--table-open-cache=400", "--skip-log-bin",
+                MaxConnectionsOption)
             .Build();
 
         public override bool IsMariaDb => false;
