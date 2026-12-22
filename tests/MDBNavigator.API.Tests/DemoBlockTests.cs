@@ -68,7 +68,7 @@ namespace MDBNavigator.API.Tests
         {
             using var guest = await _fixture.NewGuestAsync();
             var connectionId = await DemoConnectAsync(guest);
-            await using var hub = await guest.ListenAsync();
+            await using var hub = await guest.ListenAsync(webSocket: true);
 
             for (var i = 1; i <= DemoBlockAppFixture.ViolationsBeforeBlock; i++)
             {

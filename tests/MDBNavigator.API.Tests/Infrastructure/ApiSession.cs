@@ -44,7 +44,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             return connectionId;
         }
 
-        public Task<HubListener> ListenAsync() => HubListener.StartAsync(_fixture.Factory, TabId, Cookie);
+        public Task<HubListener> ListenAsync(bool webSocket = false) => HubListener.StartAsync(_fixture.Factory, TabId, Cookie, webSocket);
 
         // Starts an execution without waiting for it; the response is the 202 (or whatever the API answered).
         // plan: "Estimate" or "Analyze" asks for the plan of one statement. Left out of the body when null: the enum

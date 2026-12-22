@@ -31,15 +31,26 @@ namespace MDBNavigator.API.Tests.Infrastructure
             _connection.On<JsonElement>("TableCopyFinished", message => CopySeen(message, "TableCopyFinished").Finished.TrySetResult(message));
         }
 
-        // Long polling through the test server's own handler: WebSockets would need a real port.
-        public static async Task<HubListener> StartAsync(ApiFactory factory, string tabId, string cookie)
+        // Long polling through the test server's own handler, or with webSocket the one connection that a browser keeps open.
+        // Long polling asks for each message with a new request, which is refused once the session is over: a test whose run
+        // ends the session needs webSocket, or the run's last message is lost when it is sent a moment after that.
+        public static async Task<HubListener> StartAsync(ApiFactory factory, string tabId, string cookie, bool webSocket = false)
         {
             var connection = new HubConnectionBuilder()
                 .WithUrl($"https://localhost/batchCommandResult?tabId={tabId}", options =>
                 {
                     options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
-                    options.Transports = HttpTransportType.LongPolling;
+                    options.Transports = webSocket ? HttpTransportType.WebSockets : HttpTransportType.LongPolling;
                     options.Headers.Add("Cookie", cookie);
+                    if (webSocket)
+                    {
+                        options.WebSocketFactory = async (context, ct) =>
+                        {
+                            var client = factory.Server.CreateWebSocketClient();
+                            client.ConfigureRequest = request => request.Headers.Cookie = cookie;
+                            return await client.ConnectAsync(context.Uri, ct);
+                        };
+                    }
                 })
                 .Build();
 
