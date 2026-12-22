@@ -1,5 +1,6 @@
 using Gatehouse.Accounts;
 using MDBNavigator.API.Captcha;
+using MDBNavigator.API.Demo;
 using MDBNavigator.API.Errors;
 using MDBNavigator.API.DTOs;
 using MDBNavigator.API.RateLimiting;
@@ -7,6 +8,7 @@ using MDBNavigator.Connections.Application.SavedConnections;
 using MDBNavigator.Accounts;
 using MDBNavigator.Accounts.Demo;
 using MDBNavigator.Accounts.Identity;
+using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.SharedKernel.Captcha;
 using MDBNavigator.SharedKernel.Violations;
 using MDBNavigator.Workbench.Application.Assistant;
@@ -41,7 +43,11 @@ namespace MDBNavigator.API.Auth
             // Only what the UI shows: the guest's connection is opened by the server (DemoController).
             var demoSettings = demo.Enabled
                 ? new DemoSettingsDto(demo.ContactEmail, demo.SessionMinutes, demo.Connection.Name,
-                    demo.HasSqlServer ? demo.SqlServerConnection.Name : null, demo.ViolationsBeforeBlock, demo.BlockHours)
+                    // The first is PostgreSQL, named above.
+                    DemoSamples.Of(demo).Skip(1)
+                        .Select(sample => new DemoSampleDto(ServerTypes.NameOf(sample.ServerType), sample.Connection.Name))
+                        .ToList(),
+                    demo.ViolationsBeforeBlock, demo.BlockHours)
                 : null;
             auth.MapGet("settings", (ExternalProviderList providers, IOptions<EmailOptions> email, ISavedPasswordProtector passwords, IAssistantClient assistant) =>
                 new AuthSettingsDto(options.Mode.ToString(), options.SignUp.ToString(), providers.Names, email.Value.Enabled,

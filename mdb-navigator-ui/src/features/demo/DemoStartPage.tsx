@@ -7,6 +7,7 @@ import AuthLayout from "../auth/AuthLayout";
 import { SubmitButton } from "../auth/AuthControls";
 import { forgetGuestHistory } from "../queryHistory/guestHistory";
 import { toDemoErrors } from "./demoErrors";
+import { demoServerNames, joinNames } from "./demoSamples";
 
 // /demo/start?token=...: the emailed link opens this page. Nothing happens until Start is pressed: a mail scanner that
 // opens the link uses nothing, and the session's minutes start when the visitor is ready.
@@ -17,7 +18,11 @@ export default function DemoStartPage() {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const minutes = settings?.demo?.sessionMinutes ?? 10;
-  const samples = settings?.demo?.sqlServerConnectionName ? 'two sample databases (PostgreSQL and SQL Server)' : 'a sample database';
+  const servers = demoServerNames(settings?.demo);
+  // Two or three: the demo has no more kinds.
+  const samples = servers.length > 1
+    ? `${servers.length === 2 ? 'two' : 'three'} sample databases (${joinNames(servers)})`
+    : 'a sample database';
   const violationsBeforeBlock = settings?.demo?.violationsBeforeBlock ?? 20;
   const blockHours = settings?.demo?.blockHours ?? 24;
 

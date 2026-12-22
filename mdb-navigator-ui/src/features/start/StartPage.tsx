@@ -4,6 +4,7 @@ import useAuth from "../../contexts/auth/useAuth";
 import { buttonClass } from "../../ui/common/controlStyles";
 import { ButtonType } from "../../ui/common/ButtonType.enum";
 import { countVisit } from "./countVisit";
+import { demoServerNames, joinNames } from "../demo/demoSamples";
 import { START_PAGE_VIDEO } from "./startPageMedia";
 
 const GITHUB_URL = 'https://github.com/KalliMan/MDBNavigator';
@@ -46,7 +47,8 @@ export default function StartPage() {
   const [searchParams] = useSearchParams();
   const code = searchParams.get('code')?.trim() || null;
   const minutes = settings?.demo?.sessionMinutes ?? 10;
-  const samples = settings?.demo?.sqlServerConnectionName ? 'sample PostgreSQL and SQL Server databases' : 'a sample PostgreSQL database';
+  const servers = demoServerNames(settings?.demo);
+  const samples = servers.length > 1 ? `sample databases on ${joinNames(servers)}` : 'a sample PostgreSQL database';
 
   useEffect(countVisit, []);
 

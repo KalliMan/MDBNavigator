@@ -118,6 +118,10 @@ namespace MDBNavigator.Providers.MySql.Tests
 
         [Theory]
         [InlineData(-1)]
+        [InlineData(41)]
+        [InlineData(42)]
+        [InlineData(201)]
+        [InlineData(202)]
         [InlineData(1040)]
         [InlineData(1104)]
         [InlineData(1114)]

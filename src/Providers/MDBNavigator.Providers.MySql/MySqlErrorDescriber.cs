@@ -46,6 +46,12 @@ namespace MDBNavigator.Providers.MySql
         internal static readonly IReadOnlySet<int> LimitReachedNumbers = new HashSet<int>
         {
             -1,    // The driver's command timeout
+            // MariaDB's limits for temporary disk space. It has each twice, from its file functions (41, 42) and from its
+            // storage engines (201, 202): the same query can end with either.
+            41,    // Local temporary space limit reached
+            42,    // Global temporary space limit reached
+            201,   // Local temporary space limit reached
+            202,   // Global temporary space limit reached
             1040,  // Too many connections
             1104,  // The SELECT would examine more than MAX_JOIN_SIZE rows
             1114,  // The table ... is full

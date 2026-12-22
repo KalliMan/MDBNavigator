@@ -5,6 +5,7 @@ import { ConnectionSettings } from "../../models/connect/connectionSettings";
 import { ConnectedResult } from "../../models/connect/connectedResult";
 import { ConnectionDisplay, DatabaseServerConnectActionTypes } from "./DatabaseServerConnectActionTypes";
 import { ServerType } from "../../types/serverTypeOptions";
+import type { DemoSample } from "../../models/auth/auth";
 import agent, { isCaptchaRequired } from "../../services/apiAgent";
 import { getErrorMessage } from "../../utils/errorMessage";
 import { formFromConnected, toConnectionSettings } from "../../features/connect/savedConnectionForm";
@@ -12,9 +13,9 @@ import { invalidateCompletionSchema } from "../../features/databaseCommand/compl
 
 export const DatabaseServerConnectContext = createContext<DatabaseServerConnectContextType | null>(null);
 
-// The server has forgotten which of the two samples it was.
+// The server has forgotten which sample it was.
 const reconnectDemo = ({ connectedResult }: DatabaseServerConnection) =>
-  agent.demoApi.reconnect(connectedResult!.connectionId, connectedResult!.serverType === ServerType.MSSQLServer);
+  agent.demoApi.reconnect(connectedResult!.connectionId, connectedResult!.serverType);
 
 // Connections being reconnected silently right now. Reports for one connection come in bursts (the tree loads several
 // nodes at once, a query tab may report too), and the state only shows the first one after the next render. Kept here,
@@ -66,7 +67,7 @@ export default function useDatabaseServerConnectContext() {
   async function connectDemo(name: string): Promise<boolean> {
     context!.dispatch({ type: DatabaseServerConnectActionTypes.Connecting, payload: null });
     try {
-      const result = await agent.demoApi.connect();
+      const result = await agent.demoApi.connect(ServerType.PostgreSQL);
       context!.dispatch({ type: DatabaseServerConnectActionTypes.Connected, payload: result, display: { name, color: null }, demo: true });
       return true;
     } catch (error: unknown) {
@@ -75,11 +76,11 @@ export default function useDatabaseServerConnectContext() {
     }
   }
 
-  // The demo's second sample, MS SQL Server, in the background: the guest already works with the first one, so there is
-  // no "Connecting…", and when it doesn't answer, the message the API layer shows is all.
-  async function connectDemoSqlServer(name: string): Promise<void> {
+  // A further sample of the demo, in the background: the guest already works with the first one, so there is no
+  // "Connecting…", and when it doesn't answer, the message the API layer shows is all.
+  async function connectDemoSample({ serverType, name }: DemoSample): Promise<void> {
     try {
-      const result = await agent.demoApi.connect(true);
+      const result = await agent.demoApi.connect(serverType);
       context!.dispatch({ type: DatabaseServerConnectActionTypes.Connected, payload: result, display: { name, color: null }, demo: true });
     } catch {
       // Shown already.
@@ -240,7 +241,7 @@ export default function useDatabaseServerConnectContext() {
     reconnectDatabaseServerId,
     connect,
     connectDemo,
-    connectDemoSqlServer,
+    connectDemoSample,
     connectNewDatabase,
     cancelConnectDialog,
     disconnect,

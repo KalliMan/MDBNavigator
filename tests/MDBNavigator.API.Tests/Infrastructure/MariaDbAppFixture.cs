@@ -22,6 +22,26 @@ namespace MDBNavigator.API.Tests.Infrastructure
             .WithCommand("--innodb-buffer-pool-size=32M", MaxConnectionsOption)
             .Build();
 
+        // A third app, with the demo on and this MariaDB as its second sample.
+        public DemoMariaDbAppFixture Demo { get; private set; } = null!;
+
+        public override async Task InitializeAsync()
+        {
+            await base.InitializeAsync();
+            // Its settings name the server, so only now.
+            Demo = new DemoMariaDbAppFixture(Host, Port);
+            await Demo.InitializeAsync();
+        }
+
+        public override async Task DisposeAsync()
+        {
+            if (Demo is not null)
+            {
+                await Demo.DisposeAsync();
+            }
+            await base.DisposeAsync();
+        }
+
         public override bool IsMariaDb => true;
         protected override DockerContainer Container => _container;
         protected override int ContainerPort => MariaDbBuilder.MariaDbPort;

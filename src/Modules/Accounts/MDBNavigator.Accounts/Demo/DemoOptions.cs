@@ -63,10 +63,23 @@ namespace MDBNavigator.Accounts.Demo
 
         public DemoConnectionOptions Connection { get; set; } = new();
 
+        // The optional samples that are switched on, separated by commas: Compose passes its COMPOSE_PROFILES. Only samples
+        // that name a Profile are looked up here.
+        public string SampleProfiles { get; set; } = string.Empty;
+
         // A second sample database, MS SQL Server, next to Connection. Optional: off while ServerName is empty.
         public DemoConnectionOptions SqlServerConnection { get; set; } = new() { Name = "SQL Server sample database", Port = 1433 };
 
-        public bool HasSqlServer => !string.IsNullOrWhiteSpace(SqlServerConnection.ServerName);
+        // A further sample, MySQL or MariaDB. Optional, as SqlServerConnection.
+        public DemoConnectionOptions MySqlConnection { get; set; } = new() { Name = "MySQL sample database", Port = 3306 };
+
+        public bool HasSqlServer => IsOffered(SqlServerConnection);
+        public bool HasMySql => IsOffered(MySqlConnection);
+
+        // "*" is Compose's own "every profile".
+        private bool IsOffered(DemoConnectionOptions sample) => !string.IsNullOrWhiteSpace(sample.ServerName)
+            && (string.IsNullOrWhiteSpace(sample.Profile)
+                || SampleProfiles.Split(',', StringSplitOptions.TrimEntries).Any(p => p == sample.Profile || p == "*"));
 
         // Fails at startup rather than when the first visitor arrives.
         internal void Validate(EmailOptions email)
@@ -112,6 +125,10 @@ namespace MDBNavigator.Accounts.Demo
             if (HasSqlServer && !SqlServerConnection.IsComplete)
             {
                 problems.Add("Demo:SqlServerConnection needs Port, UserName, Password and DatabaseName (or no ServerName, to leave it out)");
+            }
+            if (HasMySql && !MySqlConnection.IsComplete)
+            {
+                problems.Add("Demo:MySqlConnection needs Port, UserName, Password and DatabaseName (or no ServerName, to leave it out)");
             }
 
             if (problems.Count > 0)
@@ -194,9 +211,12 @@ namespace MDBNavigator.Accounts.Demo
         public string ServerName { get; set; } = string.Empty;
         public int Port { get; set; } = 5432;
         public string UserName { get; set; } = string.Empty;
-        // Environment variable Demo__Connection__Password or Demo__SqlServerConnection__Password.
+        // Environment variable Demo__Connection__Password, Demo__SqlServerConnection__Password or
+        // Demo__MySqlConnection__Password.
         public string Password { get; set; } = string.Empty;
         public string DatabaseName { get; set; } = string.Empty;
+        // Offered only when Demo:SampleProfiles has this name; empty: always. Not used for Demo:Connection.
+        public string Profile { get; set; } = string.Empty;
 
         internal bool IsComplete => !string.IsNullOrWhiteSpace(ServerName) && Port >= 1 && !string.IsNullOrWhiteSpace(UserName)
             && !string.IsNullOrEmpty(Password) && !string.IsNullOrWhiteSpace(DatabaseName);

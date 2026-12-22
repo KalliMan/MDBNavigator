@@ -317,9 +317,16 @@ Known limits:
 
 Decided 2026-12-22: the demo gets one of the two servers, MariaDB, because it needs less memory (about 120 MB after the start, MySQL 350 to 420 MB). The server has 4 GB, shared by the app, PostgreSQL and SQL Server.
 
+- **One switch:** `COMPOSE_PROFILES` in `.env` (`mssql`, `mariadb` or both). It starts the sample, and the app offers a sample to guests only when its profile is in that list.
+- **Locked down at the end of the load:** a read-only server, one user that may only read, and every other account locked. No new secret.
+- **`max_allowed_packet` is 64 KB,** because neither the driver nor the server limits a row, and `QueryExecution:MaxRowBytes` cuts it too late.
+- **Accepted:** guests share a user, so one can see and end another's query. MariaDB has no setting against it.
+- MariaDB's errors 41, 42, 201 and 202 (temporary disk space) count as a limit reached.
+- What guests can and can't do: [security.md](../security.md#public-demo). Running it: [hosting.md](../hosting.md#14-mariadb). The [2.10m plan](../plans/2.10m-demo.md) has what was measured.
+
 ## Contract changes
 
-All are additive.
+All are additive, except the two of 2.10m.
 
 | Where | Change | Step |
 |---|---|---|
@@ -333,6 +340,8 @@ All are additive.
 | `IActivityReader.GetLocks`, `GET serverActivity/locks` | Returns `ServerLocks`; the answer gains `onlyWaitedFor` (true on MariaDB only) | 2.10i |
 | `sqlDialect.ts` | MySQL gets `slowRollback`, and a new optional `lockedTablesInLocks` (`false`, only MySQL has it) | 2.10i |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 64 for MySQL | 2.10k |
+| `GET auth/settings` | `demo.sqlServerConnectionName` is replaced by the list `demo.otherSamples` (`serverType`, `name`) | 2.10m |
+| `POST demo/connect`, `POST demo/reconnect/{connectionId}` | `?sqlServer=true` is replaced by `?serverType=` | 2.10m |
 
 Nothing changes in the app's own database. The server type and the encryption mode are stored as they are today; the 2.10a plan confirms that no migration is needed.
 

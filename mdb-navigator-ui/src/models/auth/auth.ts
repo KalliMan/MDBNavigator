@@ -1,3 +1,5 @@
+import type { ServerType } from "../../types/serverTypeOptions";
+
 // What GET /api/auth/settings returns: which sign-in screens the UI shows.
 export interface AuthSettings {
   // 'None': no sign-in at all (the API serves only the local machine).
@@ -26,12 +28,18 @@ export interface DemoSettings {
   sessionMinutes: number;
   // What the guest's connection to the sample database is called.
   connectionName: string;
-  // The same for the MS SQL Server sample; null when the demo has none.
-  sqlServerConnectionName: string | null;
+  // The demo's further samples, in the order they are named to visitors; empty when there is only PostgreSQL.
+  otherSamples: DemoSample[];
   // Refused actions (writes, permission errors, refused connections, limits) in one session before it ends and the
   // visitor is blocked for blockHours.
   violationsBeforeBlock: number;
   blockHours: number;
+}
+
+export interface DemoSample {
+  serverType: ServerType;
+  // What the guest's connection to it is called.
+  name: string;
 }
 
 // GET /api/auth/account: the signed-in user's own account.

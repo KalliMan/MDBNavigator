@@ -27,3 +27,5 @@ ADD --chmod=644 \
 # Ours, after Sakila, and the script that loads both at the first start. 644: the entrypoint must read it, not start it.
 COPY --chmod=644 90-measurements.sql /usr/local/share/mdbnavigator/sample/
 COPY --chmod=644 load-sample.sh /docker-entrypoint-initdb.d/
+# Used only by the public demo (compose.demo.yaml).
+COPY --chmod=644 demo/lock-down.sql /usr/local/share/mdbnavigator/sample/demo-lock-down.sql

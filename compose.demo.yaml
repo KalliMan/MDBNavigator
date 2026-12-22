@@ -4,7 +4,8 @@
 # run is limited. Invited guests get in through an emailed link (README, "Public demo setup"), so the MDBNAV_DEMO_*,
 # MDBNAV_DOMAIN, MDBNAV_EMAIL_FROM and MDBNAV_SMTP_* values must be set in .env (see .env.example). What each part
 # does and why: docs/security.md, "Public demo". Running it on a server: docs/hosting.md.
-# COMPOSE_PROFILES=mssql in .env adds MS SQL Server as a second sample database.
+# COMPOSE_PROFILES=mssql,mariadb in .env adds MS SQL Server and MariaDB as further sample databases; each works alone
+# too.
 
 # Rotated logs, so a busy demo can't fill the disk: 5 files of 10 MB per container.
 x-logging: &logging
@@ -19,10 +20,11 @@ services:
       # Only Caddy's network may tell the app the visitor's address and that the request came over HTTPS. Keep the
       # same value and default as proxy-net's subnet below.
       ReverseProxy__TrustedNetworks__0: ${MDBNAV_PROXY_SUBNET:-172.30.254.0/24}
-      # Only the bundled database.
+      # Only the bundled databases.
       ConnectionGuard__Mode: AllowList
       ConnectionGuard__Allow__0: sample-db
       ConnectionGuard__Allow__1: sample-db-mssql
+      ConnectionGuard__Allow__2: sample-db-mariadb
       # Limits per run (README, "Configuration"). demo_reader's statement_timeout (30 s) stops a long statement with
       # PostgreSQL's clear message; a guest can SET it to 0, and then MaxRunSeconds stops the run. CommandTimeoutSeconds
       # stays off: it would race the statement_timeout and report only "Exception while reading from stream".
@@ -56,13 +58,22 @@ services:
       Demo__Connection__UserName: demo_reader
       Demo__Connection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
       Demo__Connection__DatabaseName: pagila
-      # The second sample, MS SQL Server: offered when COMPOSE_PROFILES is set in .env, the same setting that starts it.
+      # The optional samples: each is offered when its profile is in COMPOSE_PROFILES, the setting that also starts it.
+      Demo__SampleProfiles: ${COMPOSE_PROFILES:-}
+      Demo__SqlServerConnection__Profile: mssql
       Demo__SqlServerConnection__Name: SQL Server sample (Sakila)
-      Demo__SqlServerConnection__ServerName: ${COMPOSE_PROFILES:+sample-db-mssql}
+      Demo__SqlServerConnection__ServerName: sample-db-mssql
       Demo__SqlServerConnection__Port: "1433"
       Demo__SqlServerConnection__UserName: demo_reader
       Demo__SqlServerConnection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
       Demo__SqlServerConnection__DatabaseName: sakila
+      Demo__MySqlConnection__Profile: mariadb
+      Demo__MySqlConnection__Name: Sakila (MariaDB, MySQL-compatible)
+      Demo__MySqlConnection__ServerName: sample-db-mariadb
+      Demo__MySqlConnection__Port: "3306"
+      Demo__MySqlConnection__UserName: demo_reader
+      Demo__MySqlConnection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+      Demo__MySqlConnection__DatabaseName: sakila
       # The AI assistant (README, "Configuration", Assistant). A provider without an address is left out, so with neither
       # MDBNAV_AI_* address set in .env the assistant is off. Guests may use it: it only reads table and column names.
       Assistant__Providers__0__Name: Cloudflare Workers AI
@@ -116,7 +127,7 @@ services:
     logging: *logging
 
   sample-db-mssql:
-    # MS SQL Server, only with COMPOSE_PROFILES=mssql in .env. Express: free for production use.
+    # MS SQL Server, only with mssql in COMPOSE_PROFILES in .env. Express: free for production use.
     # always, not unless-stopped: deploy/update.sh stops it while it builds, and a reboot of the server in the middle of
     # that would otherwise leave it stopped for good.
     restart: always
@@ -150,6 +161,57 @@ services:
       DEMO_READER_PASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
     networks:
       - sample-db-net
+    logging: *logging
+
+  sample-db-mariadb:
+    # MariaDB, only with mariadb in COMPOSE_PROFILES in .env. always: if a query ever uses up its memory, it comes back.
+    restart: always
+    command:
+      - --innodb-buffer-pool-size=64M
+      # Nobody writes. demo_reader has no right to anyway; this also stops SET PASSWORD (demo/lock-down.sql).
+      - --read-only=ON
+      # The longest value and the longest script. The app holds a whole row in memory (docs/security.md, "Public demo").
+      - --max-allowed-packet=64K
+      - --max-connections=60
+      # Disk for sorts and temporary tables, all sessions together. The limit per session is one a guest can lift.
+      - --max-tmp-total-space-usage=512M
+      - --local-infile=OFF
+      # Every statement of demo_reader, to look back at what someone tried: at most 60 MB, in the data volume.
+      - --plugin-load-add=server_audit
+      - --server-audit-logging=ON
+      - --server-audit-events=CONNECT,QUERY
+      - --server-audit-incl-users=demo_reader
+      - --server-audit-output-type=file
+      - --server-audit-file-path=demo_statements.log
+      - --server-audit-file-rotate-size=10M
+      - --server-audit-file-rotations=5
+      # The most a guest can SET for their own session.
+      - --maximum-max-session-mem-used=64M
+      - --maximum-sort-buffer-size=4M
+      - --maximum-join-buffer-size=4M
+      - --maximum-max-heap-table-size=32M
+      - --maximum-tmp-memory-table-size=32M
+      - --maximum-group-concat-max-len=1M
+    environment:
+      # No password to keep: root gets a random one, and is locked after the load.
+      MYSQL_ROOT_PASSWORD: !reset null
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MARIADB_ROOT_HOST: localhost
+      # Switches load-sample.sh to the locked-down mode. Used only at the first start, when the volume is empty.
+      DEMO_READER_PASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+    ports: !reset []
+    networks:
+      - sample-db-net
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$DEMO_READER_PASSWORD" mariadb -h 127.0.0.1 -u demo_reader -e "desc demo.measurements" > /dev/null']
+      # Each check is a line in the statement log, so once a minute; often while it loads.
+      interval: 1m
+      start_interval: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
     logging: *logging
 
   caddy:
