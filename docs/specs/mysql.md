@@ -315,7 +315,7 @@ Known limits:
 
 ### Public demo (2.10m)
 
-Optional, and the owner decides when the rest is done. The server has 4 GB, shared by the app, PostgreSQL and SQL Server.
+Decided 2026-12-22: the demo gets one of the two servers, MariaDB, because it needs less memory (about 120 MB after the start, MySQL 350 to 420 MB). The server has 4 GB, shared by the app, PostgreSQL and SQL Server.
 
 ## Contract changes
 
@@ -363,7 +363,7 @@ Each step ends with a working app, green tests and its docs updated. One commit 
 | **2.10j** Edit data | Rows, filter, review script, apply | b |
 | **2.10k** Copy a table | Temporary name and rename, many-row inserts | e, f |
 | **2.10l** Import CSV | The same way of writing, type labels, failing line | k |
-| **2.10m** Public demo | Only if the owner wants it | all |
+| **2.10m** Public demo | MariaDB as a sample database in the demo | all |
 
 ## How the steps are built
 
