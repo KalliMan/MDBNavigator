@@ -23,7 +23,7 @@ namespace MDBNavigator.Providers.MySql
     {
         private static readonly Regex Integer = new(@"^-?[0-9]+\z", RegexOptions.CultureInvariant);
         private static readonly Regex Decimal = new(@"^(-?)([0-9]*)(?:\.([0-9]*))?\z", RegexOptions.CultureInvariant);
-        private static readonly Regex Real = new(@"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]{1,4})?\z", RegexOptions.CultureInvariant);
+        internal static readonly Regex Real = new(@"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]{1,4})?\z", RegexOptions.CultureInvariant);
         private static readonly Regex Year = new(@"^(?:0|[0-9]{4})\z", RegexOptions.CultureInvariant);
         private static readonly Regex Date = new(@"^[0-9]{4}-[0-9]{2}-[0-9]{2}\z", RegexOptions.CultureInvariant);
         private static readonly Regex DateTime = new(@"^([0-9]{4}-[0-9]{2}-[0-9]{2})(?: ([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?)?\z", RegexOptions.CultureInvariant);
@@ -131,7 +131,7 @@ namespace MDBNavigator.Providers.MySql
         private static bool SameNumber(string a, string b) => Digits(a) == Digits(b);
 
         // The significant digits and the power of ten of the last one: 120 is ("12", 1), -0.05 is ("-5", -2), 0 is ("0", 0).
-        private static (string Digits, int Exponent) Digits(string text)
+        internal static (string Digits, int Exponent) Digits(string text)
         {
             var negative = text.StartsWith('-');
             text = text.TrimStart('+', '-');

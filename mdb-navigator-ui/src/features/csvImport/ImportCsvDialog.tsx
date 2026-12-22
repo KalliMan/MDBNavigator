@@ -8,6 +8,7 @@ import type {
 } from '../../models/csvImport/csvImport';
 import { IMPORT_COLUMN_TYPES } from '../../models/csvImport/csvImport';
 import { MAX_FILE_BYTES, NAME_MAX_LENGTH } from '../../models/csvImport/csvImportLimits';
+import { hasSchemas } from '../../models/connect/sqlDialect';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import agent from '../../services/apiAgent';
 import { getErrorMessage } from '../../utils/errorMessage';
@@ -22,10 +23,11 @@ import TextInput from '../../ui/common/TextInput';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
 import { dialectOf } from '../connect/connectionFeatures';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
+import { objectText } from '../databaseTreeView/objectText';
 import { defaultSchema, tablesIn, targetSchemas } from '../tableCopy/tableCopyForm';
 import { isOutcomeUnknown } from '../tableData/failureText';
 import {
-  cannotImportReason, columnLabel, defaultTargets, existingTableOf, initialColumns, targetTableName, toImportRequest,
+  cannotImportReason, columnLabel, defaultTargets, existingTableOf, initialColumns, stoppedText, targetTableName, toImportRequest,
   type ImportColumnChoice, type ImportForm,
 } from './csvImportForm';
 import { formatBytes, readSample } from './csvSample';
@@ -138,6 +140,8 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
   const [targetsFor, setTargetsFor] = useState<string[] | null>(null);
 
   const dialect = dialectOf(databaseServerConnections, target.connectionId);
+  // Where the schema is the database (MySQL, MariaDB), the list has that one name, and the form doesn't show it.
+  const showSchema = hasSchemas(dialect);
   const nameMaxLength = dialect.tableNameMaxLength ?? NAME_MAX_LENGTH;
 
   const busy = phase.kind === 'previewing' || phase.kind === 'checking' || phase.kind === 'scripting';
@@ -295,23 +299,25 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
     await readPreview(chosen, read, null, true, true);
   }
 
+  // From here on every change starts from the latest form (f), not from the one of this render: the schemas may arrive in between,
+  // and an older form would put the empty schema back.
   function handleDelimiterChange(value: string) {
     const delimiter = value as CsvDelimiter;
-    setForm({ ...form, delimiter });
+    setForm(f => ({ ...f, delimiter }));
     if (file && sample) {
       void readPreview(file, sample, delimiter, form.hasHeader, false);
     }
   }
 
   function handleHeaderChange(hasHeader: boolean) {
-    setForm({ ...form, hasHeader });
+    setForm(f => ({ ...f, hasHeader }));
     if (file && sample) {
       void readPreview(file, sample, form.delimiter, hasHeader, false);
     }
   }
 
   function updateColumn(source: number, patch: Partial<ImportColumnChoice>) {
-    setForm({ ...form, columns: form.columns.map(c => (c.source === source ? { ...c, ...patch } : c)) });
+    setForm(f => ({ ...f, columns: f.columns.map(c => (c.source === source ? { ...c, ...patch } : c)) }));
   }
 
   // The server's script for the file's first rows, in a query tab. Reads the sample again: the file may have changed.
@@ -388,10 +394,10 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
 
   function stop() {
     abortRef.current?.abort();
-    setPhase({ kind: 'failed', message: 'Stopped. Nothing was written.', stopped: true });
+    setPhase({ kind: 'failed', message: stoppedText(form.mode, dialect), stopped: true });
   }
 
-  const where = `${effective.schema}.${targetTableName(effective)}`;
+  const where = objectText(effective.schema, targetTableName(effective), showSchema);
 
   // The form stays mounted (hidden) while the other views show, so the file input keeps its file and Back returns to
   // the form as it was.
@@ -528,7 +534,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                 </FormField>
                 <div className="col-span-2 flex flex-col gap-1">
                   <Checkbox checked={form.hasHeader} onChange={handleHeaderChange}>First row has the column names</Checkbox>
-                  <Checkbox checked={form.emptyAsNull} onChange={emptyAsNull => setForm({ ...form, emptyAsNull })}>
+                  <Checkbox checked={form.emptyAsNull} onChange={emptyAsNull => setForm(f => ({ ...f, emptyAsNull }))}>
                     Empty values become NULL
                   </Checkbox>
                 </div>
@@ -548,21 +554,23 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                     id={`${ids}-mode`}
                     value={form.mode}
                     values={MODES}
-                    onChange={mode => setForm({ ...form, mode: mode as TableImportMode })}
+                    onChange={mode => setForm(f => ({ ...f, mode: mode as TableImportMode }))}
                   />
                 </FormField>
-                <FormField label="Schema" htmlFor={`${ids}-schema`} layout="side">
-                  <Select
-                    id={`${ids}-schema`}
-                    value={loaded ? form.schema : ''}
-                    values={schemaValues}
-                    disabled={!loaded}
-                    onChange={schema => setForm({ ...form, schema })}
-                  />
-                </FormField>
+                {showSchema && (
+                  <FormField label="Schema" htmlFor={`${ids}-schema`} layout="side">
+                    <Select
+                      id={`${ids}-schema`}
+                      value={loaded ? form.schema : ''}
+                      values={schemaValues}
+                      disabled={!loaded}
+                      onChange={schema => setForm(f => ({ ...f, schema }))}
+                    />
+                  </FormField>
+                )}
                 {schemaState.state === 'failed' && (
                   <div className="col-span-2">
-                    <Notice tone="error">Couldn&apos;t load the schemas: {schemaState.message}</Notice>
+                    <Notice tone="error">Couldn&apos;t load the {showSchema ? 'schemas' : 'tables'}: {schemaState.message}</Notice>
                   </div>
                 )}
                 {create ? (
@@ -571,7 +579,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                     type="text"
                     layout="side"
                     value={form.newTable}
-                    onChange={newTable => setForm({ ...form, newTable })}
+                    onChange={newTable => setForm(f => ({ ...f, newTable }))}
                     maxLength={nameMaxLength}
                     autoComplete="off"
                     hint="The new table gets these columns and types, without a primary key. Add one later to edit its rows in Edit Data."
@@ -579,14 +587,14 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                 ) : (
                   <FormField label="Table" htmlFor={`${ids}-table`} layout="side">
                     {loaded && tables.length === 0 ? (
-                      <p className="flex h-7 items-center text-sm text-fg-muted">No tables in this schema.</p>
+                      <p className="flex h-7 items-center text-sm text-fg-muted">No tables in this {showSchema ? 'schema' : 'database'}.</p>
                     ) : (
                       <Select
                         id={`${ids}-table`}
                         value={loaded ? existingTable : ''}
                         values={tableValues}
                         disabled={!loaded}
-                        onChange={t => setForm({ ...form, existingTable: t })}
+                        onChange={t => setForm(f => ({ ...f, existingTable: t }))}
                       />
                     )}
                   </FormField>
@@ -704,7 +712,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
             )}
           </fieldset>
         </div>
-        {reason !== null && preview !== null && schemaState.state !== 'loading' && !busy && (
+        {reason !== null && preview !== null && schemaState.state !== 'loading' && !busy && (showSchema || form.schema !== '') && (
           <p className="shrink-0 px-4 pb-2 text-xs text-fg-muted">{reason}</p>
         )}
         <div data-actions className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">

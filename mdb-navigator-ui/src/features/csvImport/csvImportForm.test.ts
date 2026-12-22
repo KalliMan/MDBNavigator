@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CsvPreview, CsvPreviewColumn } from '../../models/csvImport/csvImport';
+import { sqlDialect } from '../../models/connect/sqlDialect';
+import { ServerType } from '../../types/serverTypeOptions';
 import {
-  cannotImportReason, columnLabel, defaultTargets, existingTableOf, importColumns, initialColumns, targetTableName, toImportRequest,
+  cannotImportReason, columnLabel, defaultTargets, existingTableOf, importColumns, initialColumns, stoppedText, targetTableName, toImportRequest,
   type ImportColumnChoice, type ImportForm,
 } from './csvImportForm';
 
@@ -20,6 +22,16 @@ describe('columnLabel', () => {
   it('is the header, or the place without one', () => {
     expect(columnLabel(column('Order ID', 'order_id'), 0)).toBe('Order ID');
     expect(columnLabel(column(null, 'column_3'), 2)).toBe('Column 3');
+  });
+});
+
+describe('stoppedText', () => {
+  it('promises for MySQL only what a trigger cannot break', () => {
+    expect(stoppedText('Create', sqlDialect(ServerType.PostgreSQL))).toBe('Stopped. Nothing was written.');
+    expect(stoppedText('Append', sqlDialect(ServerType.MSSQLServer))).toBe('Stopped. Nothing was written.');
+    expect(stoppedText('Create', sqlDialect(ServerType.MySQL))).toBe("Stopped. The new table wasn't made.");
+    expect(stoppedText('Append', sqlDialect(ServerType.MySQL)))
+      .toBe('Stopped. No rows were added. If the table has triggers, what they wrote to tables without transactions (MyISAM) stays.');
   });
 });
 

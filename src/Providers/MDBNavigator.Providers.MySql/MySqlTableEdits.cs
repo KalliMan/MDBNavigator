@@ -398,7 +398,7 @@ namespace MDBNavigator.Providers.MySql
                     && (cell.Value is not null || (change.Kind == TableChangeKind.Update && cell.Original is not null)));
 
         // The review script's user variable for the session's own zone.
-        private const string ZoneVariable = "@mdbnav_time_zone";
+        internal const string ZoneVariable = "@mdbnav_time_zone";
 
         // MariaDB's mode that reads '' as NULL.
         private const string EmptyIsNull = "EMPTY_STRING_IS_NULL";
@@ -453,27 +453,7 @@ namespace MDBNavigator.Providers.MySql
                     .Append("-- and so does a timestamp that a trigger or a stored generated column turns into a datetime.\n")
                     .Append(CultureInfo.InvariantCulture, $"SET {ZoneVariable} = COALESCE({ZoneVariable}, @@SESSION.time_zone);\n");
             }
-            var modes = new List<string>();
-            var session = table.SqlMode.Split(',');
-            if (!session.Any(word => word is "STRICT_ALL_TABLES" or "STRICT_TRANS_TABLES"))
-            {
-                modes.Add("STRICT_ALL_TABLES");
-            }
-            if (!session.Contains("NO_AUTO_VALUE_ON_ZERO") && GivesAutoIncrementZero(table, changes))
-            {
-                modes.Add("NO_AUTO_VALUE_ON_ZERO");
-            }
-            if (modes.Count > 0)
-            {
-                script.Append("-- As in Apply").Append(modes.Contains("STRICT_ALL_TABLES") ? ": a value that doesn't fit a column is refused, not changed" : "")
-                    .Append(modes.Contains("NO_AUTO_VALUE_ON_ZERO") ? (modes.Count > 1 ? "; " : ": ") + "a 0 in an auto-increment column stays 0" : "")
-                    .Append(".\n")
-                    .Append("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, '").Append(string.Concat(modes.Select(mode => "," + mode))).Append("');\n");
-            }
-            if (session.Contains(EmptyIsNull))
-            {
-                script.Append("-- As in Apply: '' is an empty text, not NULL.\nSET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, '" + EmptyIsNull + "', '');\n");
-            }
+            script.Append(ScriptModes("Apply", table.SqlMode, GivesAutoIncrementZero(table, changes)));
             script.Append("START TRANSACTION;\n");
 
             // A blank line between the groups (deletes, updates, inserts).
@@ -501,6 +481,36 @@ namespace MDBNavigator.Providers.MySql
             }
 
             script.Append("\nCOMMIT;");
+            return script.ToString();
+        }
+
+        // What a script has to add to the session's mode, or take from it, to do as the app does (ApplySqlMode). what: "Apply" or
+        // "the import", for the comments. NO_BACKSLASH_ESCAPES doesn't matter to a script (MySqlSqlLiteral).
+        internal static string ScriptModes(string what, string sessionMode, bool givesAutoIncrementZero)
+        {
+            var script = new StringBuilder();
+            var modes = new List<string>();
+            var session = sessionMode.Split(',');
+            if (!session.Any(word => word is "STRICT_ALL_TABLES" or "STRICT_TRANS_TABLES"))
+            {
+                modes.Add("STRICT_ALL_TABLES");
+            }
+            if (!session.Contains("NO_AUTO_VALUE_ON_ZERO") && givesAutoIncrementZero)
+            {
+                modes.Add("NO_AUTO_VALUE_ON_ZERO");
+            }
+            if (modes.Count > 0)
+            {
+                script.Append("-- As in ").Append(what).Append(modes.Contains("STRICT_ALL_TABLES") ? ": a value that doesn't fit a column is refused, not changed" : "")
+                    .Append(modes.Contains("NO_AUTO_VALUE_ON_ZERO") ? (modes.Count > 1 ? "; " : ": ") + "a 0 in an auto-increment column stays 0" : "")
+                    .Append(".\n")
+                    .Append("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, '").Append(string.Concat(modes.Select(mode => "," + mode))).Append("');\n");
+            }
+            if (session.Contains(EmptyIsNull))
+            {
+                // SPACE(0): in this very mode '' would be NULL, the whole REPLACE too, and the session would lose all its modes.
+                script.Append("-- As in ").Append(what).Append(": '' is an empty text, not NULL.\nSET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, '" + EmptyIsNull + "', SPACE(0));\n");
+            }
             return script.ToString();
         }
 

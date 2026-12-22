@@ -22,6 +22,9 @@ export interface SqlDialect {
   // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
   // says so before and after.
   slowRollback?: true;
+  // MySQL and MariaDB: a table can have a storage engine that can't undo changes, so what a trigger wrote to one stays after a
+  // rollback. Missing: a rollback undoes everything.
+  tablesWithoutTransactions?: true;
   // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
   hasSchemas?: false;
   // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
@@ -89,10 +92,18 @@ const MYSQL: SqlDialect = {
   hasSchemas: false,
   analyzeReadOnly: true,
   slowRollback: true,
+  tablesWithoutTransactions: true,
   lockedTablesInLocks: false,
   // newObjectSchema gives the database instead.
   defaultSchema: '',
   tableNameMaxLength: 64,
+  // MySqlImportColumn.cs makes them. Neither server has a type that keeps an offset: a moment is stored in UTC.
+  importColumnTypes: [
+    { value: 'Text', text: 'longtext' }, { value: 'Integer', text: 'int' }, { value: 'BigInt', text: 'bigint' },
+    { value: 'Numeric', text: 'decimal' }, { value: 'Boolean', text: 'boolean' }, { value: 'Date', text: 'date' },
+    { value: 'Timestamp', text: 'datetime' }, { value: 'TimestampTz', text: 'datetime (UTC)' }, { value: 'Uuid', text: 'char(36)' },
+    { value: 'Jsonb', text: 'json' },
+  ],
   // LanguageIdEnum.MYSQL of monaco-sql-languages, with our colours (mysqlLanguage.ts).
   editorLanguage: 'mysql',
   // MySQL's own names (--ssl-mode). VERIFY_CA is left out, as PostgreSQL's verify-ca is.

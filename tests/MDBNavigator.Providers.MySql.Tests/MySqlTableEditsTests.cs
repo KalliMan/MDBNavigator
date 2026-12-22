@@ -255,7 +255,7 @@ namespace MDBNavigator.Providers.MySql.Tests
 
         [Fact]
         public void The_script_turns_off_the_mode_that_makes_an_empty_text_NULL()
-            => Assert.Contains("SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'EMPTY_STRING_IS_NULL', '');\nSTART TRANSACTION;",
+            => Assert.Contains("SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'EMPTY_STRING_IS_NULL', SPACE(0));\nSTART TRANSACTION;",
                 MySqlTableEdits.Script(Table(new MySqlEditTableRow { SqlMode = "STRICT_TRANS_TABLES,EMPTY_STRING_IS_NULL", MaxAllowedPacket = 1 << 24, Engine = "InnoDB", Transactions = "YES" }),
                     [Insert(Cell("name", ""))]));
 

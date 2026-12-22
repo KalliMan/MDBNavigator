@@ -60,7 +60,10 @@ namespace MDBNavigator.Workbench.Application.CsvImport.ImportCsv
             {
                 // The database refused a value or the commit.
                 var refused = lines.Explain(ex);
-                return new CsvImportResultDto { Imported = false, RowsImported = 0, Error = refused.MessageWithValue, Line = refused.Line };
+                return ex.Kept is null
+                    ? new CsvImportResultDto { Imported = false, RowsImported = 0, Error = refused.MessageWithValue, Line = refused.Line }
+                    // "Nothing was written" would be false. When the file itself was wrong, it knows its line.
+                    : new CsvImportResultDto { Imported = false, RowsImported = 0, Error = $"{refused.MessageWithValue.TrimEnd('.')}. {ex.Kept}", Line = refused.Line ?? (ex.InnerException as CsvFormatException)?.Line, OutcomeUnknown = true };
             }
             catch (ChangesKeptException ex)
             {

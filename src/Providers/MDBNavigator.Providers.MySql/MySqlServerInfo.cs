@@ -28,7 +28,10 @@ namespace MDBNavigator.Providers.MySql
         // The type vector: MySQL 9.0 and MariaDB 11.7. As HasPlanFormat, a version that couldn't be read is let through.
         internal bool HasVectors => Version.Major == 0 || Version >= (IsMariaDb ? new Version(11, 7) : new Version(9, 0));
 
-        // The first statement of every session of a table copy. A global setting must not cut a SELECT short (rows and columns would
+        // MariaDB's JSON functions take any number of levels from 12.2 on (MDEV-32854), 31 before. MySQL takes 100.
+        internal bool TakesDeepJson => IsMariaDb && Version >= new Version(12, 2);
+
+        // The first statement of every session of a table copy or an import. A global setting must not cut a SELECT short (rows and columns would
         // be missing from a copy that says it is complete), leave the names in SHOW CREATE TABLE without quotes, or end a statement
         // that runs long: a copy has no time limit.
         internal string AllRowsSql => "SET SESSION sql_select_limit = 18446744073709551615, sql_quote_show_create = 1, "

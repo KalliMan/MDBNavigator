@@ -7,7 +7,7 @@ using static MDBNavigator.Providers.MySql.MySqlIdentifier;
 
 namespace MDBNavigator.Providers.MySql
 {
-    // The table row of the copier's catalog query.
+    // The table row of MySqlCopyCatalog's query.
     internal sealed class MySqlCopyTableRow
     {
         public string? Engine { get; init; }
@@ -64,6 +64,9 @@ namespace MDBNavigator.Providers.MySql
     internal sealed record MySqlCopyPlan(IReadOnlyList<MySqlCopyWrite> Writes, IReadOnlyList<string> Skipped, IReadOnlyList<string> Notes, bool InUtc,
         IReadOnlyList<(string Target, string Value)> Fills, Func<string, string>? CreateTable = null, IReadOnlyList<string>? Computed = null,
         bool AreShortNamesSure = false);
+
+    // Of an existing table (MySqlTableCopySql.Filled). InUtc, Fills, Computed, AreShortNamesSure: as in MySqlCopyPlan.
+    internal sealed record MySqlFilledColumns(bool InUtc, IReadOnlyList<(string Target, string Value)> Fills, IReadOnlyList<string> Computed, bool AreShortNamesSure);
 
     // What a copy makes, reads and writes, worked out from the two catalogs. Pure, so it has unit tests.
     // A value arrives as it was, or the copy is refused or fails (docs/plans/2.10k-copy-table.md, decisions 3 to 9).
@@ -583,20 +586,11 @@ namespace MDBNavigator.Providers.MySql
                 notes.Add($"If {target.Name} has triggers, they ran for the new rows and may have changed them. MySQL shows triggers only to a user with the privilege TRIGGER.");
             }
 
-            // A timestamp needs a session in UTC: in the zone of the server the hour that comes twice in autumn would be ambiguous.
-            // But what the target fills in itself would then be in UTC too. For a DEFAULT CURRENT_TIMESTAMP of a datetime, the copy
-            // gives the local time itself, read before the zone changes. A trigger or another default can't be helped.
             var written = writes.Select(write => write.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var inUtc = target.Columns.Any(column => column.Kind == MySqlEditKind.Timestamp && written.Contains(column.Name));
-            var fills = new List<(string, string)>();
-            if (inUtc)
+            var filled = Filled(target, written);
+            if (filled.InUtc)
             {
-                var filled = target.Columns.Where(column => !written.Contains(column.Name)).ToList();
-                foreach (var column in filled.Where(column => column.Kind == MySqlEditKind.DateTime && IsNow(column.Definition.Default)))
-                {
-                    fills.Add((column.Name, LocalNow(column.Edit.Precision)));
-                }
-                var others = filled.Where(column => column.Kind != MySqlEditKind.Timestamp && column.Definition.Default is { } value && !IsNow(value) && value.Contains('(')
+                var others = target.Columns.Where(column => !written.Contains(column.Name)).Where(column => column.Kind != MySqlEditKind.Timestamp && column.Definition.Default is { } value && !IsNow(value) && value.Contains('(')
                         || column.Definition is { IsStored: true, Generated: not null })
                     .Select(column => Quote(column.Name)).ToList();
                 if (target.Triggers.Count > 0 || others.Count > 0)
@@ -605,12 +599,23 @@ namespace MDBNavigator.Providers.MySql
                     notes.Add($"The copy ran in UTC, because it writes timestamps. If {what} use the current time or a timestamp, they have it in UTC.");
                 }
             }
+            return new MySqlCopyPlan(writes, skipped, notes, filled.InUtc, filled.Fills, null, filled.Computed, filled.AreShortNamesSure);
+        }
+
+        // What an existing table fills itself when a copy or an import adds rows with these columns.
+        // A timestamp needs a session in UTC: in the zone of the server the hour that comes twice in autumn would be ambiguous.
+        // But what the target fills in itself would then be in UTC too. For a DEFAULT CURRENT_TIMESTAMP of a datetime, we
+        // give the local time ourselves, read before the zone changes (KeepNowSql). A trigger or another default can't be helped.
+        internal static MySqlFilledColumns Filled(MySqlCopyTable target, IReadOnlySet<string> written)
+        {
+            var inUtc = target.Columns.Any(column => column.Kind == MySqlEditKind.Timestamp && written.Contains(column.Name));
+            var fills = inUtc ? target.Columns.Where(column => !written.Contains(column.Name) && column.Kind == MySqlEditKind.DateTime && IsNow(column.Definition.Default))
+                .Select(column => (column.Name, LocalNow(column.Edit.Precision))).ToList() : [];
             // What the server computes as it takes a row, and may round with a note (MySqlRowWriter).
-            var given = written.Concat(fills.Select(fill => fill.Item1)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var computed = target.Columns.Where(column => !given.Contains(column.Name) && (column.Definition.Generated is not null || IsExpression(column.Definition.Default)))
+            var computed = target.Columns.Where(column => !written.Contains(column.Name) && fills.All(fill => !fill.Name.Equals(column.Name, StringComparison.OrdinalIgnoreCase))
+                    && (column.Definition.Generated is not null || IsExpression(column.Definition.Default)))
                 .Select(column => column.Name).ToList();
-            return new MySqlCopyPlan(writes, skipped, notes, inUtc, fills, null, computed,
-                target.Triggers.Count == 0 && !target.HidesTriggers && !HasQuotedName(target));
+            return new MySqlFilledColumns(inUtc, fills, computed, target.Triggers.Count == 0 && !target.HidesTriggers && !HasQuotedName(target));
         }
 
         // (now()), current_timestamp(). A literal is rounded once, as the table is made, and notes nothing later.
@@ -619,8 +624,9 @@ namespace MDBNavigator.Providers.MySql
         // CURRENT_TIMESTAMP, CURRENT_TIMESTAMP(3), current_timestamp().
         private static bool IsNow(string? value) => value is not null && value.StartsWith("current_timestamp", StringComparison.OrdinalIgnoreCase);
 
-        // The copier sets the variable: NOW(6) as text. Cut, as NOW(n) is, not rounded.
-        internal const string NowVariable = "@mdbnav_now";
+        // NOW(6) as text. Cut, as NOW(n) is, not rounded.
+        private const string NowVariable = "@mdbnav_now";
+        internal const string KeepNowSql = $"SET {NowVariable} = CAST(NOW(6) AS CHAR)";
         private static string LocalNow(int digits) => string.Create(CultureInfo.InvariantCulture, $"LEFT({NowVariable}, {(digits == 0 ? 19 : 20 + digits)})");
 
         // "decimal(10,4)"; with the character set when there is one: that can be the reason.

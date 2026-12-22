@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { serverTypeChanges, type ConnectForm } from '../../features/connect/savedConnectionForm'
 import { ServerType } from '../../types/serverTypeOptions'
+import { IMPORT_COLUMN_TYPES } from '../csvImport/csvImport'
 import { hasSchemas, newObjectSchema, sqlDialect } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
@@ -14,8 +15,8 @@ function form(changes: Partial<ConnectForm>): ConnectForm {
 describe('the MySQL and MariaDB dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.MySQL)).toEqual({
-      defaultPort: 3306, hasSchemas: false, analyzeReadOnly: true, slowRollback: true, lockedTablesInLocks: false, defaultSchema: '',
-      editorLanguage: 'mysql', tableNameMaxLength: 64,
+      defaultPort: 3306, hasSchemas: false, analyzeReadOnly: true, slowRollback: true, tablesWithoutTransactions: true, lockedTablesInLocks: false, defaultSchema: '',
+      editorLanguage: 'mysql', tableNameMaxLength: 64, importColumnTypes: expect.any(Array) as unknown,
       encryption: expect.any(Object) as unknown,
     })
   })
@@ -27,6 +28,12 @@ describe('the MySQL and MariaDB dialect', () => {
     expect(defaultMode).toBe('prefer')
     expect(options.map(o => `${o.value} ${o.text}`)).toEqual(['prefer PREFERRED', 'require REQUIRED', 'verify-full VERIFY_IDENTITY'])
     expect(options.every(o => o.hint)).toBe(true)
+  })
+
+  it('names the types an import can give a new column, one for each that the server knows', () => {
+    const types = sqlDialect(ServerType.MySQL).importColumnTypes ?? []
+    expect(types.map(t => t.value)).toEqual(IMPORT_COLUMN_TYPES.map(t => t.value))
+    expect(types.map(t => t.text)).toEqual(['longtext', 'int', 'bigint', 'decimal', 'boolean', 'date', 'datetime', 'datetime (UTC)', 'char(36)', 'json'])
   })
 
   it('is the only one without schemas inside a database', () => {
@@ -46,6 +53,8 @@ describe('the MySQL and MariaDB dialect', () => {
     expect('hasSchemas' in sqlDialect(ServerType.MSSQLServer)).toBe(false)
     expect('analyzeReadOnly' in sqlDialect(ServerType.PostgreSQL)).toBe(false)
     expect('analyzeReadOnly' in sqlDialect(ServerType.MSSQLServer)).toBe(false)
+    expect('tablesWithoutTransactions' in sqlDialect(ServerType.PostgreSQL)).toBe(false)
+    expect('tablesWithoutTransactions' in sqlDialect(ServerType.MSSQLServer)).toBe(false)
     expect('lockedTablesInLocks' in sqlDialect(ServerType.PostgreSQL)).toBe(false)
     expect('lockedTablesInLocks' in sqlDialect(ServerType.MSSQLServer)).toBe(false)
   })

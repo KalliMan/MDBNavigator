@@ -10,10 +10,10 @@ namespace MDBNavigator.Workbench.Application.CsvImport
         // The start of a file, for preview and script.
         public const int SampleBytes = 1024 * 1024;
 
-        // PostgreSQL's limit for one table, the larger one; SQL Server's provider checks its own (1,024).
+        // PostgreSQL's limit for one table, the largest one; the other providers check their own (SQL Server 1,024, MySQL and MariaDB 1,017).
         public const int MaxColumns = 1600;
 
-        // Table and column names: SQL Server's limit, the larger one; PostgreSQL's provider checks its own (63 bytes).
+        // Table and column names: SQL Server's limit, the largest one; the other providers check their own (PostgreSQL 63 bytes, MySQL and MariaDB 64 characters).
         public const int NameMaxLength = 128;
 
         // One row's text. More is an error: it is usually a quote that never ends, which would otherwise swallow the file.

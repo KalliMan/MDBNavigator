@@ -42,10 +42,10 @@ namespace MDBNavigator.Providers.MySql
             Activity = new MySqlActivityReader(connection, _server);
             TableData = new MySqlTableEditor(connection, _server);
             TableCopy = new MySqlTableCopier(this);
-            TableImport = new MySqlTableImporter();
+            TableImport = new MySqlTableImporter(this);
         }
 
-        // For MySqlTableCopier, which works with two clients.
+        // For MySqlTableCopier, which works with two clients, and for what fills a table (MySqlTableFill).
         internal MySqlConnection Connection => _connection;
         internal MySqlServerInfo Server => _server;
         // For a second connection with the same address, account and certificate check.

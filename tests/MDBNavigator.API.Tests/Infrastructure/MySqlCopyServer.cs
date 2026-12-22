@@ -1,5 +1,6 @@
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.TableCopy;
+using MDBNavigator.Providers.Abstractions.TableImport;
 using MDBNavigator.Providers.MySql;
 using MySqlConnector;
 using System.Collections.Concurrent;
@@ -10,7 +11,7 @@ using System.Text;
 
 namespace MDBNavigator.API.Tests.Infrastructure
 {
-    // A MySQL or MariaDB server for the tests of the table copy, which call the provider directly. What a copy did is always read by a
+    // A MySQL or MariaDB server for the tests of the table copy and the CSV import, which call the provider directly. What they did is always read by a
     // connection of its own, value by value as the server's bytes: the code here knows nothing of the provider's.
     internal sealed record MySqlCopyServer(string Host, int Port, bool IsMariaDb)
     {
@@ -189,6 +190,47 @@ namespace MDBNavigator.API.Tests.Infrastructure
                 }
             }
             return outcome;
+        }
+
+        // Imports, and compares the database before and after: nothing but the table may ever differ, and after an import that failed
+        // not even that. Returns the rows, or why not.
+        public async Task<(long Rows, Exception? Error)> ImportAsync(Place to, TableImportMode mode, IReadOnlyList<ImportColumn> columns, IAsyncEnumerable<string?[]> rows, CancellationToken ct = default,
+            Action? onConnected = null, bool compares = true)
+        {
+            var before = compares ? await StateAsync(to.Database) : "";
+            var others = compares ? await StateAsync(to.Database, to.Table) : "";
+            long count = 0;
+            Exception? error = null;
+            await using (var client = await ConnectAsync(to))
+            {
+                onConnected?.Invoke();
+                try
+                {
+                    count = await client.TableImport.Import(new TableImportSpec { Schema = to.Database, Table = to.Table, Mode = mode, Columns = columns }, rows, ct);
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            }
+            if (compares)
+            {
+                Assert.Equal(others, await StateAsync(to.Database, to.Table));
+                if (error is not null)
+                {
+                    Assert.Equal(before, await StateAsync(to.Database));
+                }
+            }
+            return (count, error);
+        }
+
+        // A script of the app's, run as another tool would.
+        public async Task RunScriptAsync(string database, string script)
+        {
+            await using var connection = Root(database);
+            await connection.OpenAsync();
+            await using var command = new MySqlCommand(script, connection);
+            await command.ExecuteNonQueryAsync();
         }
 
         public async Task<IAsyncDisposable> WithGlobalAsync(string variable, string value)

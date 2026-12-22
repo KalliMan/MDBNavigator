@@ -19,5 +19,9 @@ namespace MDBNavigator.Providers.Abstractions.TableImport
 
         // The value, when the message doesn't have it: it is the user's data, and a message can reach the log.
         public string? Value { get; init; }
+
+        // What stayed all the same, as a sentence for the user; null when nothing was written. MySQL and MariaDB: what a trigger wrote
+        // to a table that can't undo changes, or a new table that couldn't be removed.
+        public string? Kept { get; init; }
     }
 }

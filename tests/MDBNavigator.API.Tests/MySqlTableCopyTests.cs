@@ -955,10 +955,10 @@ namespace MDBNavigator.API.Tests
             // Every note is seen: a statement never has more rows than the server lists notes.
             Assert.Equal(1000, await WriteAsync("abc", rows: 1000, listed: 40));
             // Two spaces more than the column takes: the server cuts them, and says it next to the note about total.
-            Assert.StartsWith("The server would have changed a value. Data truncated for column 'v' at row 1", (await Assert.ThrowsAsync<InvalidScriptException>(() => WriteAsync("abc  "))).Message);
+            Assert.StartsWith("The server would have changed a value. Data truncated for column 'v' at row 1", (await Assert.ThrowsAnyAsync<InvalidScriptException>(() => WriteAsync("abc  "))).Message);
             // With triggers on the target a note could be about another table's column of the same name.
             Assert.EndsWith(" The target computes `total` itself, but the app can't be sure that this is about it: the target has triggers, or a column name with a quote.",
-                (await Assert.ThrowsAsync<InvalidScriptException>(() => WriteAsync("abc", areShortNamesSure: false))).Message);
+                (await Assert.ThrowsAnyAsync<InvalidScriptException>(() => WriteAsync("abc", areShortNamesSure: false))).Message);
         }
 
         [Fact]
@@ -1021,6 +1021,35 @@ namespace MDBNavigator.API.Tests
             await AssertSameContentAsync("t", "new");
             await AssertSameContentAsync("t");
             Assert.Equal((await _server.DefinitionAsync(_source, "t")).Split('\n')[1..^1], (await _server.DefinitionAsync(_target, "new")).Split('\n')[1..^1]);
+        }
+
+        // The server says "at row 1" for a trigger's own INSERT of one row, and "at row 2" for one of two. Both are about the source's third.
+        [Theory]
+        [InlineData("INSERT INTO small VALUES (NEW.n)")]
+        [InlineData("INSERT INTO small SELECT 1 UNION ALL SELECT NEW.n")]
+        public async Task An_error_of_a_trigger_names_no_wrong_row(string statement)
+        {
+            await SourceAsync("CREATE TABLE t (id int PRIMARY KEY, n int); INSERT INTO t VALUES (1, 1), (2, 2), (3, 1000)");
+            await TargetAsync("CREATE TABLE t (id int PRIMARY KEY, n int); CREATE TABLE small (n tinyint); CREATE TRIGGER tr AFTER INSERT ON t FOR EACH ROW " + statement);
+            var refusal = (await CopyAsync(From("t"), To("t"), TableCopyMode.Append)).Refusal;
+            Assert.EndsWith("Out of range value for column 'n'. The target has triggers, or may have some that this user can't see, so the row isn't known: this can be about a row that one of them wrote.", refusal);
+        }
+
+        // MariaDB ends a session whose transaction waits longer than these: the source's while the target gets ready, and the target's
+        // while the source reads.
+        [Fact]
+        public async Task A_side_may_wait_for_the_other()
+        {
+            if (!_server.IsMariaDb)
+            {
+                return;
+            }
+            await SourceAsync("CREATE TABLE t (id int PRIMARY KEY); INSERT INTO t VALUES (1), (2)");
+            await TargetAsync("CREATE TABLE t (id int PRIMARY KEY)");
+            await using var any = await _server.WithGlobalAsync("idle_transaction_timeout", "1");
+            await using var reading = await _server.WithGlobalAsync("idle_readonly_transaction_timeout", "1");
+            MySqlConnection.ClearAllPools();
+            Assert.Equal(2, (await CopyAsync(From("t"), To("t"), TableCopyMode.Append, onStarted: () => Task.Delay(2500))).Completed.RowsCopied);
         }
 
         [Fact]
@@ -1336,8 +1365,8 @@ namespace MDBNavigator.API.Tests
             await SourceAsync("CREATE TABLE t (id int PRIMARY KEY); INSERT INTO t VALUES (1), (2)");
             await TargetAsync("CREATE TABLE t (id int PRIMARY KEY)");
             using var proxy = new MySqlCommitProxy(_server.Host, _server.Port, close);
-            var seconds = MySqlTableCopier.CommitSeconds;
-            MySqlTableCopier.CommitSeconds = 2;
+            var seconds = MySqlTableFill.CommitSeconds;
+            MySqlTableFill.CommitSeconds = 2;
             try
             {
                 var outcome = await CopyAsync(From("t"), To("t") with { Port = proxy.Port, IsPlain = true }, TableCopyMode.Append, compares: false);
@@ -1345,7 +1374,7 @@ namespace MDBNavigator.API.Tests
             }
             finally
             {
-                MySqlTableCopier.CommitSeconds = seconds;
+                MySqlTableFill.CommitSeconds = seconds;
             }
             Assert.Equal("2", await _server.TextAsync(_target, "SELECT COUNT(*) FROM t"));
         }

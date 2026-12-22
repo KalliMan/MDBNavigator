@@ -27,7 +27,18 @@ namespace MDBNavigator.Providers.MySql
         Timestamp
     }
 
-    // Adds rows to a table with INSERT statements of many rows each (spec, decision 12), for a table copy.
+    // The server refused a row, or would have changed a value of it. Message has the place in the server's words ("at row 12"), counted
+    // over all rows. For an import, which names the line of its file: Row (from 1) and Column, when the server named them, and Text,
+    // the message without the row. When the table has triggers the row can't be trusted: a statement of a trigger can fail too, and the
+    // server then names a row of that statement.
+    internal sealed class MySqlRowRefusedException(string message, Exception? inner, long? row, string? column, string text) : InvalidScriptException(message, inner)
+    {
+        public long? Row { get; } = row;
+        public string? Column { get; } = column;
+        public string Text { get; } = text;
+    }
+
+    // Adds rows to a table with INSERT statements of many rows each (spec, decision 12), for a table copy or an import.
     // - A statement has about TargetBytes, and never more than the server takes (max_allowed_packet).
     // - Bytes are hex literals, which the driver sends as they are: a million small rows take 11 s, 17 s with a parameter for each
     //   value (measured). Long ones are parameters, because hex doubles them.
@@ -75,6 +86,9 @@ namespace MDBNavigator.Providers.MySql
         // "Statement is unsafe … binlog_format = STATEMENT", for a trigger that fills an auto-increment column, say: about how the
         // server logs the statement, not about a value.
         private const int UnsafeToLog = 1592;
+        // MySQL 9.7's "Combining the storage engines MyISAM and InnoDB is deprecated", for a trigger that writes to a MyISAM table: about
+        // the tables. What stays there is said when the rows are undone (MySqlTableFill).
+        private const int MixedEngines = 6414;
         // The places in the server's list that stay free of Deprecated and of notes about computed columns: one for each reason to
         // say UnsafeToLog, and to spare.
         private const int OtherWarnings = 32;
@@ -214,8 +228,8 @@ namespace MDBNavigator.Providers.MySql
             }
             if (size > _maxPacket - Reserve)
             {
-                throw new InvalidScriptException(string.Create(CultureInfo.InvariantCulture,
-                    $"Row {Written + 1} is too long: the target server takes at most {_maxPacket:N0} bytes in one statement (max_allowed_packet)."));
+                var limit = string.Create(CultureInfo.InvariantCulture, $"too long: the target server takes at most {_maxPacket:N0} bytes in one statement (max_allowed_packet).");
+                throw new MySqlRowRefusedException(string.Create(CultureInfo.InvariantCulture, $"Row {Written + 1} is {limit}"), null, Written + 1, null, $"the row is {limit}");
             }
             _rows++;
             _sql.Append(',');
@@ -252,22 +266,20 @@ namespace MDBNavigator.Providers.MySql
             catch (MySqlException ex) when (MySqlTableEditor.IsRefusal(ex) && !ct.IsCancellationRequested)
             {
                 // A computed column's expression that fails on a value is an error, which names no column (a text used as a number).
-                var message = InRow(new MySqlErrorDescriber().Describe(ex), Written);
-                throw new InvalidScriptException(_computed is not null && IsAboutAValue(ex) && !NamesAColumn(ex.Message) ? Followed(message, MayBeComputed) : message, ex);
+                throw Refused("", new MySqlErrorDescriber().Describe(ex), _computed is not null && IsAboutAValue(ex) && !NamesAColumn(ex.Message) ? MayBeComputed : null, ex);
             }
             finally
             {
                 _connection.InfoMessage -= Listen;
             }
-            if (warnings.FirstOrDefault(warning => (int)warning.ErrorCode is not (Deprecated or UnsafeToLog) && !IsAboutComputed(warning)) is { } first)
+            if (warnings.FirstOrDefault(warning => (int)warning.ErrorCode is not (Deprecated or UnsafeToLog or MixedEngines) && !IsAboutComputed(warning)) is { } first)
             {
-                var message = $"The server would have changed a value. {InRow(first.Message, Written)}";
                 var hint = _computed is null ? null
                     : !NamesAColumn(first.Message) ? MayBeComputed
                     : ComputedNamed(first.Message) is { } column ? $"The target computes {Quote(column)} itself, but the app can't be sure that this is about it: the target has triggers, or a column name with a quote."
                     : null;
                 // The server's text can have a value in it, so it isn't for the log: with an inner exception it stays out (LoggedError).
-                throw new InvalidScriptException(hint is null ? message : Followed(message, hint),
+                throw Refused("The server would have changed a value. ", first.Message, hint,
                     new InvalidScriptException(string.Create(CultureInfo.InvariantCulture, $"Warning {(int)first.ErrorCode} after an INSERT.")));
             }
             if (warnings.Count >= _listed)
@@ -303,17 +315,26 @@ namespace MDBNavigator.Providers.MySql
         }
 
         // The computed column that the message ends with, by either spelling; null when it ends with none.
-        private string? ComputedNamed(string message)
-        {
-            var name = FullName().Match(message) is { Success: true } full ? full.Groups[3].Value
-                : ShortName().Match(message) is { Success: true } shortName ? shortName.Groups[1].Value : null;
-            return name is not null && _computed?.Names.Contains(name) == true ? name : null;
-        }
+        private string? ComputedNamed(string message) => ColumnNamed(message) is { } name && _computed?.Names.Contains(name) == true ? name : null;
+
+        private static string? ColumnNamed(string message) => FullName().Match(message) is { Success: true } full ? full.Groups[3].Value
+            : ShortName().Match(message) is { Success: true } shortName ? shortName.Groups[1].Value : null;
 
         private static bool NamesAColumn(string message) => FullName().IsMatch(message) || AnyColumn().IsMatch(message);
 
         // SQLSTATE 22: data exception. The others are a function's own.
         private static bool IsAboutAValue(MySqlException ex) => ex.SqlState?.StartsWith("22", StringComparison.Ordinal) == true || ex.Number is 1301 or 1411 or 4038;
+
+        // said: the server's words.
+        private MySqlRowRefusedException Refused(string before, string said, string? hint, Exception inner)
+        {
+            string Whole(string words) => before + (hint is null ? words : Followed(words, hint));
+            // Only a row that was sent: a trigger can say anything (SIGNAL).
+            long? row = AtRow().Match(said) is { Success: true } at && long.Parse(at.Groups[1].ValueSpan, CultureInfo.InvariantCulture) is var number && number >= 1 && number <= _rows ? number : null;
+            return row is null
+                ? new MySqlRowRefusedException(Whole(said), inner, null, null, Whole(said))
+                : new MySqlRowRefusedException(Whole(InRow(said, Written)), inner, Written + row, ColumnNamed(said), Whole(AtRow().Replace(said, "").TrimEnd()));
+        }
 
         private static string Followed(string message, string hint) => (message.EndsWith('.') ? message : message + ".") + " " + hint;
 

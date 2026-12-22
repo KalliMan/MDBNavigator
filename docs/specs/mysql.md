@@ -2,9 +2,9 @@
 
 What MDBNavigator does with a MySQL or MariaDB connection, and how the work is cut into steps. This covers roadmap step **2.10** (2.10a–2.10m). Each step gets its own plan in `docs/plans/2.10x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree), 2.10f (autocomplete and the assistant), 2.10g (ER diagram), 2.10h (plan viewer), 2.10i (server activity), 2.10j (edit data) and 2.10k (copy a table) are built; no other step is yet.
+Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 2.10b (run scripts), 2.10c (errors, messages, editor), 2.10d (sample databases), 2.10e (scripts from the tree), 2.10f (autocomplete and the assistant), 2.10g (ER diagram), 2.10h (plan viewer), 2.10i (server activity), 2.10j (edit data), 2.10k (copy a table) and 2.10l (import CSV) are built; no other step is yet.
 
-**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)), step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)), step 2.10g ([plan](../plans/2.10g-er-diagram.md)), step 2.10h ([plan](../plans/2.10h-plan-viewer.md)), step 2.10i ([plan](../plans/2.10i-server-activity.md)), step 2.10j ([plan](../plans/2.10j-edit-data.md)) and step 2.10k ([plan](../plans/2.10k-copy-table.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
+**How sure the facts are.** They come from the MySQL 8.4 and 9.7 manuals, MariaDB's documentation, and the source and documentation of MySqlConnector 3.0.0. The facts that step 2.10a needs were tried on MySQL 8.4.13 and MariaDB 11.8.10 on 2026-12-19, and corrected here where they were wrong (its [plan](../plans/2.10a-connect-tree.md) lists them). The same was done for step 2.10b on 2026-12-20 ([plan](../plans/2.10b-run-scripts.md)), and for step 2.10c the same day ([plan](../plans/2.10c-errors-messages-editor.md)), as well as for step 2.10d ([plan](../plans/2.10d-sample-databases.md)), step 2.10e ([plan](../plans/2.10e-scripts.md)), step 2.10f ([plan](../plans/2.10f-autocomplete-assistant.md)), step 2.10g ([plan](../plans/2.10g-er-diagram.md)), step 2.10h ([plan](../plans/2.10h-plan-viewer.md)), step 2.10i ([plan](../plans/2.10i-server-activity.md)), step 2.10j ([plan](../plans/2.10j-edit-data.md)), step 2.10k ([plan](../plans/2.10k-copy-table.md)) and step 2.10l ([plan](../plans/2.10l-import-csv.md)). The rest wasn't run against a real server yet. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on both servers before it decides, and corrects this spec if needed.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -299,16 +299,19 @@ Known limits:
 |---|---|
 | Text | `longtext` |
 | Integer, BigInt | `int`, `bigint` |
-| Numeric | `decimal(38,10)`, or with more places when the values need them |
+| Numeric | `decimal(38,10)`, or wider when a value needs it, up to `decimal(65,30)`: the table is changed while it still has its temporary name |
 | Boolean | `boolean`, which MySQL makes `tinyint(1)`; the app turns `true`, `yes`, `t` and so on into 1 and 0 |
 | Date, Timestamp | `date`, `datetime(6)` |
 | TimestampTz | `datetime(6)`, converted to UTC; the list says "datetime (UTC)". MySQL has no type that keeps an offset, and `timestamp` ends in 2038. |
 | Uuid | `char(36)` |
 | Jsonb | `json` |
 
-- New tables follow decision 13; existing ones get all rows in one transaction.
-- MySQL names the failing row within an `INSERT` ("at row 3"), which gives the line in the file.
-- At most 1,017 columns, InnoDB's limit.
+- New tables follow decision 13; existing ones get all rows in one transaction. The target's side is the table copy's (`MySqlTableFill`), and so is the writer.
+- **Every value passes Edit Data's rules** (`MySqlEditValue`) before it is sent, for new and existing tables, so what the servers would change silently is refused with its line and column. What only the server knows (whether a character set keeps a character, whether MySQL's `json` keeps a number) is asked of the server for the values in question.
+- **A text without an offset is UTC** for a `timestamp` column and for "datetime (UTC)", as in Edit Data. With an offset it is converted to UTC. A `datetime` refuses an offset.
+- MySQL names the failing row within an `INSERT` ("at row 3"), which gives the line in the file. For a broken key or check it names none, and with triggers the row can be one of a trigger's own statement, so then there is no line.
+- At most 1,017 columns, InnoDB's limit, and fewer `longtext` ones.
+- The [2.10l plan](../plans/2.10l-import-csv.md) has what was measured.
 
 ### Public demo (2.10m)
 

@@ -45,7 +45,7 @@ namespace MDBNavigator.Providers.MySql
         // COLUMN_TYPE: "int unsigned", "varchar(20)", "enum('a','b')".
         public string ColumnType { get; init; } = "";
         public string? CharacterSet { get; init; }
-        // Only for a copy (MySqlTableCopier).
+        // Only for a copy or an import (MySqlCopyCatalog).
         public string? Collation { get; init; }
         public bool IsNullable { get; init; }
         public string? ColumnDefault { get; init; }

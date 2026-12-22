@@ -18,6 +18,7 @@ namespace MDBNavigator.Providers.MySql
         private readonly MySqlConnection _connection;
         private readonly MySqlDataSource _dataSource;
         private readonly string _name;
+        private readonly string _work;
         private bool _isSent;
         // Which server the table is on (ServerSql).
         private string? _server;
@@ -26,34 +27,24 @@ namespace MDBNavigator.Providers.MySql
         // can't. SHOW, because naming a variable that a server doesn't have is an error.
         private const string ServerSql = "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('hostname', 'port', 'server_id', 'server_uuid', 'server_uid')";
 
-        public MySqlNewTable(MySqlConnection connection, MySqlDataSource dataSource, string name)
+        // work: "copy" or "import", for the messages.
+        public MySqlNewTable(MySqlConnection connection, MySqlDataSource dataSource, string name, string work)
         {
             _connection = connection;
             _dataSource = dataSource;
             _name = name;
+            _work = work;
         }
 
         public string TemporaryName { get; } = $"_mdbnavigator_{Guid.NewGuid():N}";
 
         // Before anything is made: is the name free, and may the user do all of it? RENAME TABLE of a table that doesn't exist changes
-        // nothing, and the server first looks at the new name and the user's rights: without CREATE, INSERT, ALTER and DROP the copy
+        // nothing, and the server first looks at the new name and the user's rights: without CREATE, INSERT, ALTER and DROP it
         // would fail only after its last row, and could not even remove its table.
         public async Task CheckAsync(CancellationToken ct)
         {
             _server = await ServerAsync(_connection, ct);
-            // Names are utf8mb3: MySQL would write ? for such a character, without a word, and name the table so.
-            if (_name.Any(char.IsSurrogate))
-            {
-                throw new InvalidScriptException("The new name has a character that MySQL and MariaDB don't allow in names, such as an emoji.");
-            }
-            // MariaDB would say that the other table is missing, whether this name is taken or not.
-            var bytes = "X'" + Convert.ToHexString(Encoding.UTF8.GetBytes(_name)) + "'";
-            await using var exists = new MySqlCommand("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND "
-                + $"(CAST(TABLE_NAME AS BINARY) = {bytes} OR @@lower_case_table_names <> 0 AND CAST(LOWER(TABLE_NAME) AS BINARY) = CAST(LOWER(CONVERT({bytes} USING utf8mb4)) AS BINARY))", _connection) { CommandTimeout = 0 };
-            if (Convert.ToInt64(await exists.ExecuteScalarAsync(ct)) > 0)
-            {
-                throw new InvalidScriptException(Taken);
-            }
+            await CheckNameAsync(_connection, _name, ct);
             try
             {
                 await ExecuteAsync(_connection, Rename($"_mdbnavigator_{Guid.NewGuid():N}"), 0, ct);
@@ -64,15 +55,33 @@ namespace MDBNavigator.Providers.MySql
             }
             catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.TableExists)
             {
-                throw new InvalidScriptException(Taken, ex);
+                throw new InvalidScriptException(Taken(_connection, _name), ex);
             }
             catch (MySqlException ex) when (ex.ErrorCode is MySqlErrorCode.TableAccessDenied or MySqlErrorCode.DatabaseAccessDenied)
             {
-                throw new InvalidScriptException("A copy into a new table needs the privileges CREATE, INSERT, ALTER and DROP on the target database. " + new MySqlErrorDescriber().Describe(ex), ex);
+                throw new InvalidScriptException($"{(_work == "copy" ? "A copy" : "An import")} into a new table needs the privileges CREATE, INSERT, ALTER and DROP on the target database. " + new MySqlErrorDescriber().Describe(ex), ex);
             }
         }
 
-        private string Taken => $"Something named {_name} already exists in {_connection.Database}. Choose another name, or add the rows to it if it is a table.";
+        // Without a look at the user's rights: a script is also shown to someone who can't run it.
+        public static async Task CheckNameAsync(MySqlConnection connection, string name, CancellationToken ct)
+        {
+            // Names are utf8mb3: MySQL would write ? for such a character, without a word, and name the table so.
+            if (name.Any(char.IsSurrogate))
+            {
+                throw new InvalidScriptException("The new name has a character that MySQL and MariaDB don't allow in names, such as an emoji.");
+            }
+            // MariaDB would say that the other table is missing, whether this name is taken or not.
+            var bytes = "X'" + Convert.ToHexString(Encoding.UTF8.GetBytes(name)) + "'";
+            await using var exists = new MySqlCommand("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND "
+                + $"(CAST(TABLE_NAME AS BINARY) = {bytes} OR @@lower_case_table_names <> 0 AND CAST(LOWER(TABLE_NAME) AS BINARY) = CAST(LOWER(CONVERT({bytes} USING utf8mb4)) AS BINARY))", connection) { CommandTimeout = 0 };
+            if (Convert.ToInt64(await exists.ExecuteScalarAsync(ct)) > 0)
+            {
+                throw new InvalidScriptException(Taken(connection, name));
+            }
+        }
+
+        private static string Taken(MySqlConnection connection, string name) => $"Something named {name} already exists in {connection.Database}. Choose another name, or add the rows to it if it is a table.";
 
         // sql: the CREATE TABLE of TemporaryName.
         public async Task CreateAsync(string sql, CancellationToken ct)
