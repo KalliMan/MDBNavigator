@@ -34,10 +34,10 @@ Each scan and check prints one line (`ok`, or the rule ids with their counts). `
 ```sh
 cd ../start-video
 npm install
-npm run db          # the sample database on 127.0.0.1:55432
+npm run db:postgres # the PostgreSQL sample database on 127.0.0.1:55432 (npm run db starts SQL Server and MariaDB too)
 npm run build-app   # the API and the production UI (builds the current working tree)
 npm run api         # leave running (port 5199); the rest in a second terminal
-npm run setup       # the throwaway account alex@example.com
+npm run setup:postgres   # the throwaway account alex@example.com
 
 cd ../a11y-scan
 npm install

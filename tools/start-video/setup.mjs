@@ -1,8 +1,11 @@
-// Before the take, not filmed: the throwaway account and the sample database connection, saved with a remembered
-// password so a fresh page opens on the connect dialog with it picked. Leaves work/state.json (the signed-in browser)
-// for record.mjs. Safe to run again.
+// Before the take, not filmed: the throwaway account and the three sample database connections, saved with remembered
+// passwords so the take connects with two clicks each. Leaves work/state.json (the signed-in browser) for record.mjs.
+// Safe to run again.
+//   node setup.mjs             all three connections
+//   node setup.mjs postgres    only the named ones (postgres, mssql, mariadb): the accessibility scan needs the account
+//                              and one database
 import { chromium } from 'playwright-core';
-import { ACCOUNT, BASE, BROWSER, CONNECTION_COLOR, CONNECTION_NAME, DB, VIEW, workPath } from './common.mjs';
+import { ACCOUNT, BASE, BROWSER, CONNECTIONS, HOST, VIEW, workPath } from './common.mjs';
 
 const browser = await chromium.launch(BROWSER);
 const context = await browser.newContext({ viewport: VIEW });
@@ -23,27 +26,43 @@ if (page.url().includes('/register')) {
   await page.waitForTimeout(2500);
 }
 
-// The connect dialog opens by itself on an empty workspace; a saved connection with this name is reused.
-const host = page.getByLabel('Host', { exact: true });
-if (!(await host.isVisible().catch(() => false))) await page.getByRole('button', { name: 'New connection' }).click();
-await host.waitFor();
-if (await page.getByText(CONNECTION_NAME).first().isVisible().catch(() => false)) {
-  await page.getByText(CONNECTION_NAME).first().click();
+// Connects once and saves the connection; one saved with this name already is filled in again.
+async function saveConnection({ name, serverType, color, db }) {
+  const host = page.getByLabel('Host', { exact: true });
+  // The connect dialog opens by itself on an empty workspace.
+  if (!(await host.isVisible().catch(() => false))) await page.getByRole('button', { name: 'New connection' }).click();
+  await host.waitFor();
+  const dialog = page.locator('form').filter({ has: host });
+  await dialog.getByText('Loading…').waitFor({ state: 'hidden' });
+  const entry = dialog.locator('button[aria-pressed]', { hasText: name });
+  await (await entry.count() ? entry : dialog.locator('button[aria-pressed]', { hasText: 'New connection' })).first().click();
+
+  // The server type first: choosing it sets the port and the encryption choices.
+  await dialog.getByLabel('Server type').selectOption({ label: serverType });
+  await dialog.getByLabel('Name').fill(name);
+  await host.fill(HOST);
+  await dialog.getByLabel('Port', { exact: true }).fill(String(db.port));
+  await dialog.getByLabel('Database').fill(db.database);
+  await dialog.getByLabel('User', { exact: true }).fill(db.user);
+  await dialog.getByLabel('Password', { exact: true }).fill(db.password);
+  await dialog.getByRole('button', { name: color }).click();
+  const save = dialog.getByRole('checkbox', { name: /^Save (this connection|changes to this connection)$/ });
+  if (!(await save.isChecked())) await save.click();
+  const remember = dialog.getByRole('checkbox', { name: 'Remember password' });
+  if (!(await remember.isChecked())) await remember.click();
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  // Saved after the connect: the notice says it is done.
+  await page.getByText(`Saved "${name}".`).waitFor({ timeout: 60000 });
+  console.log(`Saved "${name}".`);
 }
-await page.getByLabel('Name').fill(CONNECTION_NAME);
-await host.fill('localhost');
-await page.getByLabel('Port', { exact: true }).fill(String(DB.port));
-await page.getByLabel('Database').fill(DB.database);
-await page.getByLabel('User', { exact: true }).fill(DB.user);
-await page.getByLabel('Password', { exact: true }).fill(DB.password);
-await page.getByRole('button', { name: CONNECTION_COLOR }).click();
-const save = page.getByRole('checkbox', { name: /^Save (this connection|changes to this connection)$/ });
-if (!(await save.isChecked())) await save.click();
-const remember = page.getByRole('checkbox', { name: 'Remember password' });
-if (!(await remember.isChecked())) await remember.click();
-await page.getByRole('button', { name: 'Connect', exact: true }).click();
-await page.getByText('Databases', { exact: true }).waitFor({ timeout: 30000 });
+
+// PostgreSQL last: the dialog opens on the connection used last, and the take starts with PostgreSQL.
+const names = process.argv.slice(2);
+if (names.some(n => !(n in CONNECTIONS))) throw new Error(`Unknown server: ${names.join(' ')}. Known: ${Object.keys(CONNECTIONS).join(', ')}.`);
+const saved = ['mssql', 'mariadb', 'postgres'].filter(n => names.length === 0 || names.includes(n));
+for (const name of saved) await saveConnection(CONNECTIONS[name]);
+await page.waitForTimeout(500);
 
 await context.storageState({ path: workPath('state.json') });
 await browser.close();
-console.log(`Signed in as ${ACCOUNT.email} with "${CONNECTION_NAME}" saved.`);
+console.log(`Signed in as ${ACCOUNT.email} with ${saved.length === 1 ? 'the connection' : `the ${saved.length} connections`} saved.`);

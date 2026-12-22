@@ -13,7 +13,7 @@ An open-source database navigator and SQL client that runs in the browser: conne
 
 ## A short tour
 
-75 seconds, no sound: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway, the ER diagram, and the dark theme. The same video is on the demo's start page.
+Two minutes, no sound, on three servers. PostgreSQL: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway. MS SQL Server: a query written by the AI assistant, and a CSV file imported into a new table. MariaDB: the ER diagram, a row edited, a table copied to another database. The same video is on the demo's start page.
 
 <!-- GitHub plays a video in a README only from a file uploaded on github.com, not from a path in the repository.
      This is mdb-navigator-ui/public/start/tour.mp4; after a new take, upload it again and replace the address

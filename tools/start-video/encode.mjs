@@ -1,8 +1,9 @@
 // Turns work/frames/ into the video and its poster.
 //   node encode.mjs             work/tour.mp4 and work/tour-poster.jpg
 //   node encode.mjs --install   the same, then copies both into mdb-navigator-ui/public/start/
-// POSTER_AT=seconds picks the poster frame (default: the ER diagram with film's relations lit, in the first take).
-// CRF=n sets the quality (lower is sharper and larger; 20 gave 2.1 MB for 75 s, the page allows about 10 MB).
+// POSTER_AT=seconds picks the poster frame (default: the ER diagram with film's relations lit and the three servers
+// in the tree, in the take of December 2026).
+// CRF=n sets the quality (lower is sharper and larger; 20 gave 4.6 MB for 119 s, the page allows about 10 MB).
 //
 // The screencast sends a frame only when the page changes, each with its time: every frame is shown until the next
 // one came, then the whole is resampled to a constant 30 fps.
@@ -31,7 +32,7 @@ run(ff, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.jo
 // stillimage suits a screen recording: large flat areas, sharp text. faststart lets it play before it has all loaded.
 run(ff, ['-y', '-loglevel', 'error', '-i', raw, '-c:v', 'libx264', '-preset', 'veryslow', '-crf', process.env.CRF ?? '20',
   '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', video]);
-run(ff, ['-y', '-loglevel', 'error', '-ss', process.env.POSTER_AT ?? '68.5', '-i', raw, '-frames:v', '1', '-q:v', '3', poster]);
+run(ff, ['-y', '-loglevel', 'error', '-ss', process.env.POSTER_AT ?? '89.8', '-i', raw, '-frames:v', '1', '-q:v', '3', poster]);
 
 const mb = bytes => (bytes / 1024 / 1024).toFixed(1);
 console.log(`${video}: ${mb(fs.statSync(video).size)} MB, ${(log.at(-1).t - log[0].t).toFixed(0)} s; poster ${poster}`);

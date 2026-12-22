@@ -17,21 +17,51 @@ export const RECORD_PORT = 5199;
 export const DEMO_CHECK_PORT = 5198;
 export const BASE = `http://localhost:${RECORD_PORT}`;
 
-// The sample database: the same image as the Compose try-out (docker/sample-db), under names of its own so it never
-// touches the Compose stack's container, volume or image.
+// Where the sample databases listen. Not "localhost": that is tried as ::1 first, where the containers don't listen,
+// and every connection the app opens would wait two seconds for it before it goes to 127.0.0.1.
+export const HOST = '127.0.0.1';
+
+// The sample databases: the same images as the Compose try-out (docker/sample-db, sample-db-mssql, sample-db-mysql),
+// under names and ports of their own so they never touch the Compose stack's containers, volumes or images.
 export const DB = {
   image: 'mdbnav-video-sample-db:local',
   container: 'mdbnav-video-db',
   port: 55432,
   database: 'pagila',
-  user: 'demo_reader',            // the demo's read-only role, so the take shows what visitors get
+  user: 'demo_reader',            // the demo's read-only role: the PostgreSQL scenes only read
   password: 'demo-reader',
+};
+// SQL Server and MariaDB as the user sample, who may write: the take imports a file, edits rows and copies a table
+// there, which the public demo's read-only guests can't.
+export const MSSQL = {
+  image: 'mdbnav-video-sample-db-mssql:local',
+  container: 'mdbnav-video-mssql',
+  port: 51433,
+  database: 'sakila',
+  user: 'sample',
+  password: 'sample',
+  saPassword: 'Video-sa-password-1',   // this machine only, as the port is
+};
+export const MARIADB = {
+  image: 'mdbnav-video-sample-db-mariadb:local',
+  container: 'mdbnav-video-mariadb',
+  port: 53307,
+  database: 'sakila',
+  user: 'sample',
+  password: 'sample',
+  rootPassword: 'Video-root-password-1',
 };
 
 // The throwaway account the take is signed in with; its address shows in the top bar.
 export const ACCOUNT = { email: 'alex@example.com', password: 'video-password-123' };
-export const CONNECTION_NAME = 'Sample database (Pagila)';   // as the demo names it
-export const CONNECTION_COLOR = '#7c3aed';
+
+// The saved connections, in the order the take opens them. The names say which server each is: that the app works
+// with all three is the take's point. serverType is the connect dialog's option text.
+export const CONNECTIONS = {
+  postgres: { name: 'PostgreSQL (Pagila)', serverType: 'PostgreSQL', color: '#7c3aed', db: DB },
+  mssql: { name: 'SQL Server (Sakila)', serverType: 'MS SQL Server', color: '#0284c7', db: MSSQL },
+  mariadb: { name: 'MariaDB (Sakila)', serverType: 'MySQL / MariaDB', color: '#ea580c', db: MARIADB },
+};
 
 // The browser: 1536×864 CSS pixels. The DevTools screencast delivers frames at this size whatever the device scale
 // (a larger scale doesn't give larger frames). 1.25 is what the first take used: keep it so a new take looks the same.
