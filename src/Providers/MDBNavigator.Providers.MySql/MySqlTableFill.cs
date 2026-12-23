@@ -30,6 +30,9 @@ namespace MDBNavigator.Providers.MySql
         // The COMMIT of a big transaction writes all of it to the binary log. A field, so that a test can shorten it.
         internal static int CommitSeconds = 300;
 
+        // Seconds for a table that another session is changing.
+        internal const int LockWait = 50;
+
         // The server ends a session that isn't read, or sends nothing, for a time (net_write_timeout is a minute); here one side waits
         // while the other works, and a slow upload sends nothing for long.
         internal const int IdleSeconds = 28800;
@@ -74,6 +77,9 @@ namespace MDBNavigator.Providers.MySql
             _work = work;
             _ct = ct;
         }
+
+        // For a test of a copy from another database type, which sets it for its own copy only.
+        internal int LockWaitSeconds { get; init; } = LockWait;
 
         // Whether the table can have triggers: rows of theirs can cause an error too.
         public bool MayHaveTriggers => _triggerWarning is not null;
@@ -144,7 +150,7 @@ namespace MDBNavigator.Providers.MySql
             await ExecuteAsync(_client.Server.AllRowsSql);
             var session = await MySqlCopyCatalog.SessionAsync(_connection, _ct);
             await ExecuteAsync(string.Create(CultureInfo.InvariantCulture,
-                $"SET SESSION sql_mode = '{sqlMode(session.SqlMode).Replace("'", "''")}', lock_wait_timeout = 50, wait_timeout = {IdleSeconds}, lc_messages = 'en_US', {(_client.Server.IsMariaDb ? $"{NoIdleLimits}, " : "")}{settings}"));
+                $"SET SESSION sql_mode = '{sqlMode(session.SqlMode).Replace("'", "''")}', lock_wait_timeout = {LockWaitSeconds}, wait_timeout = {IdleSeconds}, lc_messages = 'en_US', {(_client.Server.IsMariaDb ? $"{NoIdleLimits}, " : "")}{settings}"));
             return session;
         }
 

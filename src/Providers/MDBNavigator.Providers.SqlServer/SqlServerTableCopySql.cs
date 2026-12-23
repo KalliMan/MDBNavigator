@@ -240,7 +240,7 @@ namespace MDBNavigator.Providers.SqlServer
             // A column set only shows the sparse columns, which are copied themselves.
             foreach (var column in source.Columns.Where(c => !c.IsColumnSet))
             {
-                if (Match(column.Name, source.Columns, target.Columns) is not { } match)
+                if (Match(column.Name, source.Columns, target.Columns, c => c.Name, c => c.Name) is not { } match)
                 {
                     skipped.Add(column.Name);
                 }
@@ -295,15 +295,17 @@ namespace MDBNavigator.Providers.SqlServer
 
         // The target column of the same name; without one, the only one whose name differs in case alone, unless another source
         // column has that name exactly or also differs in case alone (two names in a case-sensitive database).
-        private static SqlServerColumnInfo? Match(string name, IReadOnlyList<SqlServerColumnInfo> source, IReadOnlyList<SqlServerColumnInfo> target)
+        // Also for a copy from another database type (SqlServerTransferSql).
+        internal static TTarget? Match<TSource, TTarget>(string name, IReadOnlyList<TSource> source, IReadOnlyList<TTarget> target,
+            Func<TSource, string> sourceName, Func<TTarget, string> targetName) where TTarget : class
         {
-            if (target.FirstOrDefault(c => c.Name == name) is { } exact)
+            if (target.FirstOrDefault(column => targetName(column) == name) is { } exact)
             {
                 return exact;
             }
-            bool IsName(SqlServerColumnInfo column) => string.Equals(column.Name, name, StringComparison.OrdinalIgnoreCase);
-            var candidates = target.Where(IsName).ToList();
-            return candidates.Count == 1 && source.Count(IsName) == 1 ? candidates[0] : null;
+            bool IsName(string other) => string.Equals(other, name, StringComparison.OrdinalIgnoreCase);
+            var candidates = target.Where(column => IsName(targetName(column))).ToList();
+            return candidates.Count == 1 && source.Count(column => IsName(sourceName(column))) == 1 ? candidates[0] : null;
         }
 
         // Whether every value of one column goes into the other unchanged, or is refused with an error (a text that is too long,

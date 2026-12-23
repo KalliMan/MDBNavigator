@@ -30,9 +30,11 @@ namespace MDBNavigator.Providers.SqlServer
         // The type of a new decimal column follows the values, so this can change with every Read.
         internal SqlServerEditColumn Target { get; private set; }
 
-        // The type in the temporary table. Numbers, dates and the like have at most 41 characters (Read).
+        // The type in the temporary table. Numbers, dates and the like have at most 41 characters (Read). Read has also checked
+        // the length of a text for a column with a limit, and such a type takes half the time of nvarchar(max) or less.
         internal string StagedType
-            => Target.Kind is SqlServerEditKind.UnicodeText or SqlServerEditKind.AnsiText or SqlServerEditKind.Xml or SqlServerEditKind.Bytes ? "nvarchar(max)" : "nvarchar(60)";
+            => Target is { Kind: SqlServerEditKind.UnicodeText, BaseType: not "ntext", MaxBytes: > 0 } ? string.Create(CultureInfo.InvariantCulture, $"nvarchar({Target.MaxBytes / 2})")
+                : Target.Kind is SqlServerEditKind.UnicodeText or SqlServerEditKind.AnsiText or SqlServerEditKind.Xml or SqlServerEditKind.Bytes ? "nvarchar(max)" : "nvarchar(60)";
 
         // The expression that stores the text in the column.
         internal string Stored(string text)
@@ -131,6 +133,9 @@ namespace MDBNavigator.Providers.SqlServer
         }
 
         // ---- Decimal numbers ----
+
+        // The number in plain digits, without zeros around them; null when it isn't one (NaN).
+        internal static string? PlainDigits(string value) => Digits(value)?.Text;
 
         private sealed record Number(string Sign, string Whole, string Fraction)
         {

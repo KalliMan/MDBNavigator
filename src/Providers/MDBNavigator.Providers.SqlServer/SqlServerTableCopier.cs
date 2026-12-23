@@ -18,15 +18,10 @@ namespace MDBNavigator.Providers.SqlServer
     //   the rows the target says it inserted.
     internal sealed class SqlServerTableCopier : ITableCopier
     {
-        // How long a stopped or failed copy may take to end and roll back before the user gets the answer. SqlBulkCopy
-        // doesn't stop inside a long value or while the target waits for a lock, and nothing stops a rollback. The rest then
-        // goes on without the user: what is left can only roll back.
-        private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
-
-        // How much longer, after Patience, a stopped copy whose target has triggers may take to end. A trigger may have saved the
-        // rows, so only the copy's end says what became of it; but another session's lock could hold the copy for ever, and
-        // with it one of the two copy slots. After this the user is told that it isn't known. A field, so that a test can
-        // shorten it.
+        // How much longer, after SqlServerCopyState.Patience, a stopped copy whose target has triggers may take to end. A trigger
+        // may have saved the rows, so only the copy's end says what became of it; but another session's lock could hold the copy
+        // for ever, and with it one of the two copy slots. After this the user is told that it isn't known. A field, so that a
+        // test can shorten it.
         internal static TimeSpan TriggerPatience = TimeSpan.FromSeconds(30);
 
         // How often onProgress is called; the caller thins it out (TableCopyLimits.ProgressIntervalMs).
@@ -39,11 +34,6 @@ namespace MDBNavigator.Providers.SqlServer
         // insert is no statement to wrap. Nor is the marker raised for each step as there: SqlBulkCopy refuses a transaction
         // that a trigger has put in the place of the copy's, so a step after such a trigger never gets through.
         private const int Transactions = 32;
-
-        // What a copy is doing, for Stop (Copy._state).
-        private const int Copying = 0;
-        private const int Saving = 1;
-        private const int GivenUp = 2;
 
         private readonly SqlServerClient _client;
         private readonly SqlConnection _connection;
@@ -68,35 +58,7 @@ namespace MDBNavigator.Providers.SqlServer
 
             var copy = new Copy(_client, _connection, sqlSource.Connection, spec, onStarted, onProgress, ct);
             var work = Task.Run(copy.RunAsync, CancellationToken.None);
-            if (await Task.WhenAny(work, PatienceEndsAsync(ct)) != work)
-            {
-                if (copy.TryGiveUp())
-                {
-                    // Stopped, and the copy doesn't react. Both connections stay with it until it ends.
-                    _client.DisposeAfter(work);
-                    sqlSource.DisposeAfter(work);
-                    throw new OperationCanceledException(ct);
-                }
-                // A trigger could have saved the rows: the end of the copy says, so it is waited for, but not for ever. Not when
-                // the copy is being saved (TryLeave is false then): that has no reason to take long.
-                if (await Task.WhenAny(work, Task.Delay(TriggerPatience)) != work && copy.TryLeave() && !work.IsCompleted)
-                {
-                    // Left to end by itself, with both connections: they are disposed only after it has rolled back (and cleared
-                    // the target's pool), so neither goes back to the pool with the transaction open.
-                    _client.DisposeAfter(work);
-                    sqlSource.DisposeAfter(work);
-                    throw new ChangesKeptException("The copy was stopped, but SQL Server hasn't ended it yet, so it isn't known whether a trigger saved the rows. Check the table before you copy again.",
-                        new OperationCanceledException(ct));
-                }
-            }
-            return await work;
-        }
-
-        // Ends some time after Stop; never without one.
-        private static async Task PatienceEndsAsync(CancellationToken ct)
-        {
-            await Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => { }, TaskScheduler.Default);
-            await Task.Delay(Patience, CancellationToken.None);
+            return await copy.State.WaitAsync(work, [_client, sqlSource], ct);
         }
 
         // One copy and its state.
@@ -111,9 +73,6 @@ namespace MDBNavigator.Providers.SqlServer
             private readonly Func<long, Task> _onProgress;
             private readonly CancellationToken _ct;
             private SqlTransaction? _targetTransaction;
-            private int _state = Copying;
-            // Triggers that may run during the copy: the target table's, or for a new table the target database's.
-            private volatile bool _hasTriggers;
             private long _rows;
 
             public Copy(SqlServerClient targetClient, SqlConnection target, SqlConnection source, TableCopySpec spec,
@@ -129,16 +88,11 @@ namespace MDBNavigator.Providers.SqlServer
                 _ct = ct;
             }
 
+            public SqlServerCopyState State { get; } = new();
+
             private string TargetName => $"{_spec.TargetSchema}.{_spec.TargetTable}";
             private string Trigger => _spec.Mode == TableCopyMode.Create ? $"trigger of the database {_target.Database}" : $"trigger of {TargetName}";
             private string Written => _spec.Mode == TableCopyMode.Create ? "the table" : "the rows";
-
-            // Whether the copy can be left alone, because all it can still do is roll back. Not while it is being saved, and not
-            // when a trigger could save it (EndTargetAsync): then only its end says what became of it.
-            public bool TryGiveUp() => !_hasTriggers && TryLeave();
-
-            // The same, also with triggers, for the caller who has waited long enough for them (TriggerPatience).
-            public bool TryLeave() => Interlocked.CompareExchange(ref _state, GivenUp, Copying) == Copying;
 
             public async Task<TableCopyResult> RunAsync()
             {
@@ -154,7 +108,7 @@ namespace MDBNavigator.Providers.SqlServer
                     var failure = Explained(ex);
                     await EndSourceAsync();
                     var rollback = EndTargetAsync(ex);
-                    if (!_hasTriggers && await Task.WhenAny(rollback, Task.Delay(Patience)) != rollback)
+                    if (!State.HasTriggers && await Task.WhenAny(rollback, Task.Delay(SqlServerCopyState.Patience)) != rollback)
                     {
                         // A long rollback: nothing can stop it or change what it leaves.
                         _targetClient.DisposeAfter(rollback);
@@ -250,7 +204,7 @@ namespace MDBNavigator.Providers.SqlServer
                 if (_spec.Mode == TableCopyMode.Create)
                 {
                     // A CREATE or ALTER TABLE fires the database's own triggers.
-                    _hasTriggers = await _target.ExecuteScalarAsync<int>(Command("SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 0 AND is_disabled = 0", null, _targetTransaction)) > 0;
+                    State.HasTriggers = await _target.ExecuteScalarAsync<int>(Command("SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 0 AND is_disabled = 0", null, _targetTransaction)) > 0;
                     // Any kind of object blocks the name.
                     return await _target.ExecuteScalarAsync<int?>(Command(ObjectIdSql, new { schema = _spec.TargetSchema, table = _spec.TargetTable }, _targetTransaction)) is null
                         ? await CreatePlanAsync(source, sameDatabase)
@@ -265,7 +219,7 @@ namespace MDBNavigator.Providers.SqlServer
                     return SqlServerCopyPlan.Refused("A table can't be copied into itself.");
                 }
                 var parts = await ReadAsync(_target, _spec.TargetSchema, _spec.TargetTable, _targetTransaction);
-                _hasTriggers = parts.InsertTriggers.Count > 0;
+                State.HasTriggers = parts.InsertTriggers.Count > 0;
                 return SqlServerTableCopySql.Append(source, parts, sameDatabase);
             }
 
@@ -369,7 +323,7 @@ namespace MDBNavigator.Providers.SqlServer
             private async Task SaveAsync()
             {
                 _ct.ThrowIfCancellationRequested();
-                if (Interlocked.CompareExchange(ref _state, Saving, Copying) != Copying)
+                if (!State.TrySave())
                 {
                     throw new OperationCanceledException(_ct);
                 }
@@ -404,7 +358,7 @@ namespace MDBNavigator.Providers.SqlServer
                     if (Broken(failure) == _target)
                     {
                         // The server ends a broken session itself, and rolls back what no trigger has committed.
-                        return _hasTriggers ? NotKnown("The connection to the target server broke") : null;
+                        return State.HasTriggers ? NotKnown("The connection to the target server broke") : null;
                     }
                     try
                     {
@@ -430,7 +384,7 @@ namespace MDBNavigator.Providers.SqlServer
                 {
                     // Without a trigger nothing can have been committed, and this connection is never used again (below).
                     return endedInTrigger ? NotKnown("The copy's transaction ended")
-                        : _hasTriggers ? NotKnown("The connection to the target server broke")
+                        : State.HasTriggers ? NotKnown("The connection to the target server broke")
                         : null;
                 }
                 finally

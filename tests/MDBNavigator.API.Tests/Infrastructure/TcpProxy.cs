@@ -5,6 +5,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
 {
     // Stands between the app and a server, and breaks every connection at a chosen moment: at the n-th piece of data the app
     // sends after Arm. With deliver the server still gets that piece and answers it, but the app never sees the answer.
+    // Or, after Stall, it keeps every connection open and passes nothing on any more.
     internal sealed class TcpProxy : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -14,6 +15,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
         private readonly Task _accepting;
         private int _piecesLeft = int.MaxValue;
         private bool _deliver;
+        private volatile bool _isStalled;
 
         public TcpProxy(string host, int port)
         {
@@ -33,6 +35,11 @@ namespace MDBNavigator.API.Tests.Infrastructure
             _deliver = deliver;
             Volatile.Write(ref _piecesLeft, pieces);
         }
+
+        public void Stall() => _isStalled = true;
+
+        // How long a new connection waits before it gets through.
+        public TimeSpan WaitBeforeConnecting { get; set; }
 
         public async ValueTask DisposeAsync()
         {
@@ -65,6 +72,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
                 try
                 {
                     app.NoDelay = true;
+                    await Task.Delay(WaitBeforeConnecting, _end.Token);
                     await server.ConnectAsync(_host, _port, _end.Token);
                     using var broken = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
                     var answers = AnswersAsync(server.GetStream(), app.GetStream(), broken);
@@ -87,6 +95,10 @@ namespace MDBNavigator.API.Tests.Infrastructure
             var buffer = new byte[64 * 1024];
             while (await app.ReadAsync(buffer, broken.Token) is > 0 and var count)
             {
+                if (_isStalled)
+                {
+                    await Task.Delay(Timeout.Infinite, broken.Token);
+                }
                 if (Interlocked.Decrement(ref _piecesLeft) <= 0)
                 {
                     HasBroken = true;

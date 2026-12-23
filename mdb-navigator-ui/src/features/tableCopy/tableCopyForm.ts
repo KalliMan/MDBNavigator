@@ -1,7 +1,9 @@
 import type { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
-import type { TableCopyMode, TableRef } from '../../models/tableCopy/tableCopy';
+import type { TableCopyMode, TableCopyRequest, TableRef } from '../../models/tableCopy/tableCopy';
 import { TABLE_NAME_MAX_LENGTH } from '../../models/tableCopy/tableCopyLimits';
+import { serverTypeText } from '../../types/serverTypeOptions';
+import { connectionAddress } from '../../utils/connectionColor';
 import { featuresOf, serverTypeOf } from '../connect/connectionFeatures';
 
 // What the Copy Table dialog's form holds. Pure helpers, so the rules have unit tests.
@@ -16,18 +18,45 @@ export interface CopyForm {
   existingTable: string;
 }
 
-// The connections a table can be copied into: connected, able to copy tables (CopyTable), and of the source's server
-// type. Copying across server types is a roadmap item of its own; the API refuses it. The source's own connection
-// counts (another database, or another table in the same one).
-export function copyTargetConnections(connections: DatabaseServerConnection[], sourceConnectionId: string): DatabaseServerConnection[] {
+// The connections a table can be copied into: connected, and of the source's server type and able to copy tables (CopyTable), or
+// of another type when the source's tables can be read for such a copy (CopyToOtherTypes) and this server can take them
+// (CopyFromOtherTypes). MySQL and MariaDB are one type. The source's own connection counts (another database, or another table
+// in the same one). A demo guest gets only the other types: they may review a copy, which one within a type doesn't have.
+export function copyTargetConnections(
+  connections: DatabaseServerConnection[], sourceConnectionId: string, isGuest = false,
+): DatabaseServerConnection[] {
   const sourceType = serverTypeOf(connections, sourceConnectionId);
   if (!sourceType) {
     return [];
   }
+  const isReadable = featuresOf(connections, sourceConnectionId)?.has('CopyToOtherTypes') === true;
   // A target is always a known connection, so featuresOf's "unknown" (null) is no target: no features, no target.
-  return connections.filter(c => c.connectedResult
-    && c.connectedResult.serverType === sourceType
-    && featuresOf(connections, c.connectedResult.connectionId)?.has('CopyTable') === true);
+  return connections.filter(c => {
+    if (!c.connectedResult) {
+      return false;
+    }
+    const features = featuresOf(connections, c.connectedResult.connectionId);
+    return c.connectedResult.serverType === sourceType
+      ? !isGuest && features?.has('CopyTable') === true
+      : isReadable && features?.has('CopyFromOtherTypes') === true;
+  });
+}
+
+// Whether the copy goes to another database type: then the dialog shows a review first.
+export function isAcrossTypes(connections: DatabaseServerConnection[], sourceConnectionId: string, targetConnectionId: string): boolean {
+  const source = serverTypeOf(connections, sourceConnectionId);
+  const target = serverTypeOf(connections, targetConnectionId);
+  return source !== null && target !== null && source !== target;
+}
+
+// The choices of the Server field. The type is named only when there is more than one: names and addresses rarely tell it.
+export function serverChoices(targets: DatabaseServerConnection[]): { value: string; text: string }[] {
+  const connected = targets.flatMap(c => (c.connectedResult ? [{ name: c.name, result: c.connectedResult }] : []));
+  const hasTypes = new Set(connected.map(c => c.result.serverType)).size > 1;
+  return connected.map(({ name, result }) => ({
+    value: result.connectionId,
+    text: `${name}${hasTypes ? ` · ${serverTypeText(result.serverType)}` : ''} (${connectionAddress(result)})`,
+  }));
 }
 
 // Schemas a table can be copied into: not the system ones.
@@ -57,13 +86,34 @@ export function defaultCopyName(table: string, maxLength = TABLE_NAME_MAX_LENGTH
   return `${table}_copy`.slice(0, maxLength);
 }
 
+// The new table's name after another server was picked. Only a name that is still the offered one is offered again, for the
+// other server type's limit.
+export function nameForServer(name: string, table: string, oldMaxLength: number, newMaxLength: number): string {
+  return name === defaultCopyName(table, oldMaxLength) ? defaultCopyName(table, newMaxLength) : name;
+}
+
 // The table name the form will copy into, for the mode picked. Edge spaces of a typed name are dropped: they are nearly
 // always a slip. A picked table's name stays as it is: " film" is another table than "film".
 export function targetTableName(form: CopyForm): string {
   return form.mode === 'Create' ? form.newTable.trim() : form.existingTable;
 }
 
-// Why Copy is disabled, or null when it can start. existingTables: the tables of the picked schema, null while unknown
+// Which table goes where, for the review and for the copy itself.
+export function copyRequest(source: TableRef, form: CopyForm): TableCopyRequest {
+  return {
+    sourceConnectionId: source.connectionId,
+    sourceDatabase: source.databaseName,
+    sourceSchema: source.schema,
+    sourceTable: source.table,
+    targetConnectionId: form.connectionId,
+    targetDatabase: form.databaseName,
+    targetSchema: form.schema,
+    targetTable: targetTableName(form),
+    mode: form.mode,
+  };
+}
+
+// Why Copy (or Review, to another database type) is disabled, or null when it can start. existingTables: the tables of the picked schema, null while unknown
 // (the server checks again when the copy starts).
 export function cannotStartReason(form: CopyForm, source: TableRef, existingTables: string[] | null, maxLength = TABLE_NAME_MAX_LENGTH): string | null {
   if (!form.connectionId || !form.databaseName) {

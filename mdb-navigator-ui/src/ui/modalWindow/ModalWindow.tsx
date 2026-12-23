@@ -54,12 +54,19 @@ export default function ModalWindow({ children, name, title, canClose = true, on
           dialog?.focus();
           return;
         }
-        const index = cycle.indexOf(document.activeElement as HTMLElement);
-        if (index === -1) {
+        const active = document.activeElement;
+        const index = cycle.indexOf(active as HTMLElement);
+        if (index !== -1) {
+          cycle[(index + (e.shiftKey ? -1 : 1) + cycle.length) % cycle.length].focus();
+        } else if (dialog && active && active !== dialog && dialog.contains(active)) {
+          // The focus is in the dialog on something Tab doesn't stop at (a heading that took the focus to be read): go
+          // on from there, not from an end.
+          const next = cycle.findIndex(el => dialog.contains(el) && (active.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+          const to = e.shiftKey ? (next === -1 ? cycle.length - 1 : (next - 1 + cycle.length) % cycle.length) : (next === -1 ? 0 : next);
+          cycle[to].focus();
+        } else {
           // The focus is outside the cycle (on the page behind, or on the dialog itself): enter it at an end.
           cycle[e.shiftKey ? cycle.length - 1 : 0].focus();
-        } else {
-          cycle[(index + (e.shiftKey ? -1 : 1) + cycle.length) % cycle.length].focus();
         }
       }
     };

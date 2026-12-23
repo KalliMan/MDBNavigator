@@ -5,16 +5,19 @@ import agent from '../../services/apiAgent';
 import { getHubConnection, subscribeHubStatus, waitUntilConnected } from '../../services/commandResultHub';
 import { getErrorMessage } from '../../utils/errorMessage';
 import type { TableCopyFinished, TableCopyProgress, TableRef } from '../../models/tableCopy/tableCopy';
-import { targetTableName, type CopyForm } from './tableCopyForm';
+import { copyRequest, type CopyForm } from './tableCopyForm';
+import { reviewErrorText } from './tableCopyReview';
 import { copyReducer } from './tableCopyState';
 
-// One table copy of the dialog: starts it, follows its hub messages, stops it. The copy runs on the server whatever
+// One table copy of the dialog: reviews it (to another database type), starts it, follows its hub messages, stops it. The copy runs on the server whatever
 // this tab does, so the hook only mirrors what the hub says.
 export default function useTableCopy(source: TableRef) {
   const [phase, dispatch] = useReducer(copyReducer, { kind: 'form' });
   // True from the moment the start request is sent: a hub connection that drops before that is the start's own
   // problem (waitUntilConnected rejects and the start fails), not a copy whose outcome is lost.
   const postedRef = useRef(false);
+  // The review on its way.
+  const reviewRef = useRef<AbortController | null>(null);
 
   // Registered before a copy is posted (as for queries), so no message of it can arrive unheard. dispatch is stable,
   // so the handlers never go stale.
@@ -36,6 +39,28 @@ export default function useTableCopy(source: TableRef) {
     };
   }, []);
 
+  // A closed dialog has no use for the answer; the server stops reading the catalogs.
+  useEffect(() => () => reviewRef.current?.abort(), []);
+
+  const review = useCallback(async (form: CopyForm) => {
+    const reviewId = uuidv4();
+    const controller = new AbortController();
+    reviewRef.current = controller;
+    dispatch({ type: 'review', reviewId });
+    try {
+      const answer = await agent.tableCopyApi.review(copyRequest(source, form), controller.signal);
+      dispatch({ type: 'reviewed', reviewId, reviewed: { form, review: answer } });
+    } catch (error) {
+      // The reducer ignores it when the review was cancelled: no phase has this id any more.
+      dispatch({ type: 'reviewFailed', reviewId, message: reviewErrorText(error) });
+    }
+  }, [source]);
+
+  const edited = useCallback(() => {
+    reviewRef.current?.abort();
+    dispatch({ type: 'edited' });
+  }, []);
+
   const start = useCallback(async (form: CopyForm) => {
     const copyId = uuidv4();
     postedRef.current = false;
@@ -52,15 +77,7 @@ export default function useTableCopy(source: TableRef) {
       postedRef.current = true;
       await agent.tableCopyApi.start({
         copyId,
-        sourceConnectionId: source.connectionId,
-        sourceDatabase: source.databaseName,
-        sourceSchema: source.schema,
-        sourceTable: source.table,
-        targetConnectionId: form.connectionId,
-        targetDatabase: form.databaseName,
-        targetSchema: form.schema,
-        targetTable: targetTableName(form),
-        mode: form.mode,
+        ...copyRequest(source, form),
       });
       // Progress and the outcome follow as hub messages.
     } catch {
@@ -81,5 +98,5 @@ export default function useTableCopy(source: TableRef) {
 
   const back = useCallback(() => dispatch({ type: 'back' }), []);
 
-  return { phase, start, stop, back };
+  return { phase, review, edited, start, stop, back };
 }

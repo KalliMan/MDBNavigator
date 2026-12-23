@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions;
+using System.Collections.Frozen;
 using System.Net;
 
 namespace MDBNavigator.Providers.PostgreSQL
@@ -7,7 +8,14 @@ namespace MDBNavigator.Providers.PostgreSQL
     {
         public ServerType ServerType => ServerType.PostgreSQL;
 
-        public IReadOnlySet<DatabaseFeature> Features => DatabaseFeatures.All;
+        // Named one by one, so that a new feature isn't declared before it is built.
+        public IReadOnlySet<DatabaseFeature> Features { get; } = new[]
+        {
+            DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant,
+            DatabaseFeature.Diagram, DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery,
+            DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv, DatabaseFeature.CopyToOtherTypes,
+            DatabaseFeature.CopyFromOtherTypes
+        }.ToFrozenSet();
 
         public async Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)
             => await PostgresClient.OpenAsync(settings, addresses, databaseName, ct);

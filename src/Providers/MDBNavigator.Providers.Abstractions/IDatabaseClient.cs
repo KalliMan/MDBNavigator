@@ -17,5 +17,8 @@ namespace MDBNavigator.Providers.Abstractions
         ITableEditor TableData { get; }
         ITableCopier TableCopy { get; }
         ITableImporter TableImport { get; }
+        // The two halves of a copy between database types. Not to be mixed up with TableCopy, which copies within one type.
+        ITableTransferReader TransferReader { get; }
+        ITableTransferWriter TransferWriter { get; }
     }
 }

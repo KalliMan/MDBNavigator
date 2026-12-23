@@ -1,4 +1,4 @@
-// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K7). See README.md.
+// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K10). See README.md.
 // Exit code 1 when a scan has a violation or a check fails, 0 otherwise. Results and screenshots of failed steps go
 // into out/ (git-ignored).
 import fs from 'node:fs';
@@ -21,6 +21,8 @@ const DB = {
   password: env('A11Y_DB_PASSWORD', 'demo-reader'),
 };
 const CONNECTION_NAME = 'Accessibility scan';
+// The first table of the sample database, copied to a server of another type.
+const COPY_TABLE = 'public.actor';
 const BROWSER_CHANNEL = env('A11Y_BROWSER_CHANNEL', 'msedge');
 const QUERY = 'select film_id, title, rating, length from film order by title limit 40';
 
@@ -119,6 +121,79 @@ async function walkTreeTo(page, label, pathLabels) {
     await sleep(key === 'ArrowRight' ? 1200 : 150);
   }
   return (await activeNodeLabel(page)) === label;
+}
+
+// --- a server of another type --------------------------------------------------------------------------------------
+
+// The review step of Copy Table needs a connected server of another type. The scan is about the screen, so it answers for one
+// itself instead of starting a second database: these are the API's answers (docs/api.md), with every kind of remark in them.
+const OTHER = { id: 'a11y-other-server', name: 'Other type', database: 'shop' };
+const REVIEW = {
+  columns: [
+    { name: 'actor_id', sourceType: 'integer', targetName: 'actor_id', targetType: 'int', canStop: null,
+      remarks: [{ weight: 'Loss', text: "The source numbers this column in steps of 10, which isn't copied." }] },
+    { name: 'first_name', sourceType: 'text', targetName: 'first_name', targetType: 'nvarchar(max)', canStop: null, remarks: [] },
+    { name: 'rating', sourceType: 'numeric', targetName: 'rating', targetType: 'decimal(38,10)', canStop: 'The copy stops if a number is NaN or Infinity.',
+      remarks: [{ weight: 'Fact', text: 'The source sets no limit to the digits. SQL Server needs one: 28 before the point and 10 after it.' }] },
+    { name: 'last_name', sourceType: 'text', targetName: 'last_name', targetType: 'nvarchar(max)', canStop: null,
+      remarks: [{ weight: 'Blocks', text: "The name is longer than SQL Server's 128 characters." }] },
+    { name: 'secret', sourceType: 'text', targetName: null, targetType: null, canStop: null,
+      remarks: [{ weight: 'Loss', text: "Not copied: you aren't allowed to read it." }] },
+  ],
+  remarks: [{ weight: 'Fact', text: 'The primary key is nonclustered.' }],
+  notInNewTable: "The new table doesn't get the source's defaults, indexes and foreign keys.",
+  blocker: "Column last_name: The name is longer than SQL Server's 128 characters.",
+  script: 'CREATE TABLE [dbo].[actor_copy] ([actor_id] int);',
+};
+
+async function connectOtherServer(page) {
+  const json = body => route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/databaseConnection/connect', json({
+    connectionId: OTHER.id, connectionName: OTHER.name, serverName: 'other', port: 1433, serverType: 'MS SQL Server', userName: 'sa',
+    databaseName: OTHER.database, savedConnectionId: null, features: ['CopyTable', 'CopyFromOtherTypes'],
+    encryption: 'mandatory', trustServerCertificate: true, hostNameInCertificate: null,
+  }));
+  await page.route(`**/api/databaseSchema/databases/${OTHER.id}`, json({
+    connectionId: OTHER.id, dataSource: 'other', databases: [{ internalId: '5', name: OTHER.database }],
+  }));
+  await page.route(`**/api/databaseSchema/completion/${OTHER.id}*`, json({
+    connectionId: OTHER.id, dataSource: 'other', databaseName: OTHER.database, searchPath: ['dbo'], schemas: ['dbo'], relations: [],
+    functions: [], caseSensitive: false, truncated: false,
+  }));
+  await page.route('**/api/tableCopy/review', json(REVIEW));
+
+  await page.getByRole('button', { name: 'New connection', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  // With saved connections the dialog starts on one of them; its first button is the empty form.
+  const empty = dialog.getByRole('button', { name: 'New connection', exact: true });
+  await dialog.getByLabel('Host', { exact: true }).waitFor();
+  await sleep(500);
+  if (await empty.isVisible()) await empty.click();
+  await dialog.getByLabel('Server type').selectOption('MS SQL Server');
+  await dialog.getByLabel('Name', { exact: true }).fill(OTHER.name);
+  await dialog.getByLabel('Host', { exact: true }).fill('other');
+  await dialog.getByLabel('User', { exact: true }).fill('sa');
+  await dialog.getByLabel('Password', { exact: true }).fill('not-used');
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.unroute('**/api/databaseConnection/connect');
+}
+
+// From the tree to the review, by keyboard but for the server's list (a native select opens the system's own window).
+async function openCopyReview(page) {
+  await page.locator('[role=tree][aria-label="Connections"]').focus();
+  if (!(await walkTreeTo(page, COPY_TABLE, [CONNECTION_NAME, 'Databases', DB.name, 'Tables']))) throw new Error(`Could not reach ${COPY_TABLE} by keyboard`);
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Copy Table…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Server', { exact: true }).selectOption(OTHER.id);
+  // A database list the app couldn't read would leave the field on "Loading…", a state no real server leaves it in.
+  await dialog.getByLabel('Database', { exact: true }).and(dialog.locator('select:not([disabled])')).waitFor({ timeout: 10000 });
+  const name = dialog.getByLabel('New table name');
+  await name.focus();
+  await dialog.locator('[data-actions] button[type=submit]:not([disabled])', { hasText: 'Review' }).waitFor({ timeout: 10000 });
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('heading', { name: 'Review the copy into a new table' }).waitFor({ timeout: 10000 });
 }
 
 // --- the walk ------------------------------------------------------------------------------------------------------
@@ -257,7 +332,22 @@ try {
   await sleep(3000);
   await scan(page, 'diagram');
 
-  // 9. The dark theme.
+  // 9. The review of a copy to another database type.
+  step = 'copy-review';
+  await connectOtherServer(page);
+  await openCopyReview(page);
+  record('K8 the focus is on the heading of the review',
+    await eventually(page, () => document.activeElement?.tagName === 'H2' && !!document.activeElement.closest('[role=dialog]')), await describeFocus(page));
+  await page.keyboard.press('Tab');
+  record('K10 Tab from the heading goes to the table of columns',
+    await eventually(page, () => document.activeElement?.getAttribute('role') === 'region'
+      && document.activeElement.getAttribute('aria-label') === 'Columns of the copy'), await describeFocus(page));
+  await scan(page, 'copy-review');
+  await page.keyboard.press('Escape');
+  record('K9 Escape closes the review and the focus is on the tree again',
+    await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
+
+  // 10. The dark theme.
   step = 'dark';
   await page.getByRole('button', { name: 'Switch to dark theme' }).click();
   await sleep(600);
@@ -265,6 +355,9 @@ try {
   await page.getByRole('tab').first().click();
   await sleep(600);
   await scan(page, 'workspace-dark');
+  step = 'copy-review-dark';
+  await openCopyReview(page);
+  await scan(page, 'copy-review-dark');
 } catch (error) {
   // A step that can't go on (an element never showed up) fails the run; the screenshot shows where it stood.
   failed = true;

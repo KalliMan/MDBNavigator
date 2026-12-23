@@ -30,7 +30,7 @@ Status: written and approved by the owner 2026-12-19. 2.10a (connect and tree), 
 - MariaDB's Oracle mode (`sql_mode=ORACLE`), with its PL/SQL-like syntax.
 - The `mysql` client's own commands (`\G`, `source`, `\.`), except `DELIMITER`.
 - Events, triggers, users and replication in the tree.
-- Copying between MySQL and the other server types: roadmap step 2.11.
+- Copying between MySQL and the other server types: roadmap step 2.11, with its own spec ([as the source](copy-across-types.md#mysql-and-mariadb-as-the-source), [as the target](copy-across-types.md#mysql-and-mariadb-as-the-target)).
 
 ## Decisions
 

@@ -49,18 +49,17 @@ namespace MDBNavigator.API.Tests
 
         private async Task<string> ScalarAsync(string sql) => (await RunAsync(sql)).Batches[0].GetProperty("rows")[0][0].ToString();
 
-        private Task<HttpResponseMessage> PostCopyAsync(string copyId, string sourceTable, string targetTable, string mode = "Create", string? targetConnectionId = null,
-            string? sourceConnectionId = null, string? sourceDatabase = null, string sourceSchema = "dbo", string? targetDatabase = null, string targetSchema = "dbo")
+        private Task<HttpResponseMessage> PostCopyAsync(string copyId, string sourceTable, string targetTable, string mode = "Create", string? targetConnectionId = null)
             => _session.Client.PostAsJsonAsync("/api/tableCopy", new
             {
                 copyId,
-                sourceConnectionId = sourceConnectionId ?? _connectionId,
-                sourceDatabase = sourceDatabase ?? _database,
-                sourceSchema,
+                sourceConnectionId = _connectionId,
+                sourceDatabase = _database,
+                sourceSchema = "dbo",
                 sourceTable,
                 targetConnectionId = targetConnectionId ?? _connectionId,
-                targetDatabase = targetDatabase ?? _database,
-                targetSchema,
+                targetDatabase = _database,
+                targetSchema = "dbo",
                 targetTable,
                 mode
             });
@@ -121,25 +120,6 @@ namespace MDBNavigator.API.Tests
             copyId = Guid.NewGuid().ToString();
             finished = await FinishedAsync(copyId, PostCopyAsync(copyId, "missing", new string('x', 128), targetConnectionId: Guid.NewGuid().ToString()));
             Assert.Equal("NotConnected", Text(finished, "errorCode"));
-        }
-
-        [Fact]
-        public async Task Between_two_server_types_a_copy_is_refused()
-        {
-            var postgres = await _session.ConnectAsync();
-            await RunAsync("CREATE TABLE dbo.t (id int);");
-
-            var copyId = Guid.NewGuid().ToString();
-            var toPostgres = await FinishedAsync(copyId, PostCopyAsync(copyId, "t", "t", targetConnectionId: postgres, targetDatabase: AppFixture.Database, targetSchema: "public"));
-            copyId = Guid.NewGuid().ToString();
-            var fromPostgres = await FinishedAsync(copyId, PostCopyAsync(copyId, "smoke_items", "t2", sourceConnectionId: postgres, sourceDatabase: AppFixture.Database, sourceSchema: "public"));
-
-            foreach (var finished in new[] { toPostgres, fromPostgres })
-            {
-                Assert.Equal("Failed", Text(finished, "status"));
-                Assert.Equal("Copying between different database types is not supported yet.", Text(finished, "error"));
-            }
-            Assert.Equal("1", await ScalarAsync("SELECT COUNT(*) FROM sys.tables"));
         }
 
         [Fact]

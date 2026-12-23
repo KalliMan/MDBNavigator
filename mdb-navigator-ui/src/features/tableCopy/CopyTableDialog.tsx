@@ -1,11 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import useAuth from '../../contexts/auth/useAuth';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
+import useOpenQueryText from '../../common/sharedHooks/useOpenQueryText';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import type { TableCopyMode, TableCopyFinished, TableRef } from '../../models/tableCopy/tableCopy';
-import { hasSchemas } from '../../models/connect/sqlDialect';
+import { hasSchemas, sqlDialect } from '../../models/connect/sqlDialect';
 import { TABLE_NAME_MAX_LENGTH } from '../../models/tableCopy/tableCopyLimits';
-import { connectionAddress } from '../../utils/connectionColor';
+import { serverTypeText } from '../../types/serverTypeOptions';
 import { getErrorMessage } from '../../utils/errorMessage';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
@@ -14,14 +16,17 @@ import Notice from '../../ui/common/Notice';
 import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
-import { dialectOf } from '../connect/connectionFeatures';
+import { dialectOf, serverTypeOf } from '../connect/connectionFeatures';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
 import { databaseForServer, databaseList, queryTargetFor } from '../databaseCommand/queryTargets';
 import { objectText } from '../databaseTreeView/objectText';
+import CopyTableReview from './CopyTableReview';
+import TablePlace from './TablePlace';
 import {
-  cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, targetTableName, type CopyForm,
+  cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, isAcrossTypes, nameForServer, serverChoices, tablesIn,
+  targetSchemas, targetTableName, type CopyForm,
 } from './tableCopyForm';
-import { failureText, formatElapsed, progressFraction, progressText, type CopyPhase } from './tableCopyState';
+import { failureText, formatElapsed, progressFraction, progressText, shownView, type CopyPhase, type ReviewedCopy } from './tableCopyState';
 import useTableCopy from './useTableCopy';
 
 interface Props {
@@ -37,6 +42,8 @@ interface CopyTarget {
   schema: string;
   table: string;
   mode: TableCopyMode;
+  showSchema: boolean;
+  acrossTypes: boolean;
 }
 
 type SchemaState =
@@ -46,11 +53,15 @@ type SchemaState =
 
 const LOADING = [{ text: 'Loading…', value: '' }];
 
-function Square({ color }: { color: string }) {
-  return <span className="size-2.5 flex-none rounded-[2px]" style={{ backgroundColor: color }} aria-hidden="true" />;
-}
+// How long clicks do nothing after the form and the review changed places.
+const VIEW_SETTLE_MS = 500;
 
-function finishedNotices(result: TableCopyFinished) {
+// "A new table": what it gets, and what it doesn't.
+const CREATE_HINT = 'Columns, types, NOT NULL, defaults, identity and generated columns, and the primary key. Indexes, foreign keys, other constraints and triggers are not copied.';
+const CREATE_HINT_ACROSS_TYPES = 'Columns with types of the other database, NOT NULL, the primary key and automatic numbering. The review shows them, and what is not copied, before anything is written.';
+
+// acrossTypes: a copy to another database type has a note for every remark of its review, so they go into one box.
+function finishedNotices(result: TableCopyFinished, acrossTypes: boolean) {
   if (result.status === 'Completed') {
     return (
       <>
@@ -62,7 +73,23 @@ function finishedNotices(result: TableCopyFinished) {
             Not copied, no column of that name in the target: {result.skippedColumns.join(', ')}.
           </Notice>
         )}
-        {result.notes?.map(note => <Notice key={note} tone="info">{note}</Notice>)}
+        {!acrossTypes && result.notes?.map(note => <Notice key={note} tone="info">{note}</Notice>)}
+        {acrossTypes && result.notes && result.notes.length > 0 && (
+          <Notice tone="info">
+            <p>Good to know about the copy:</p>
+            <div
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable list: focusable so the keyboard can scroll it
+              tabIndex={0}
+              role="region"
+              aria-label="Remarks"
+              className="mt-1 max-h-[40vh] overflow-y-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+            >
+              <ul className="flex list-disc flex-col gap-1 pl-5 text-sm [overflow-wrap:anywhere]">
+                {result.notes.map((note, i) => <li key={i}>{note}</li>)}
+              </ul>
+            </div>
+          </Notice>
+        )}
       </>
     );
   }
@@ -74,6 +101,8 @@ function finishedNotices(result: TableCopyFinished) {
 
 interface BodyProps extends Props {
   phase: CopyPhase;
+  onReview: (form: CopyForm) => Promise<void>;
+  onEdited: () => void;
   onStart: (form: CopyForm) => Promise<void>;
   onStop: () => void;
   onBack: () => void;
@@ -81,32 +110,73 @@ interface BodyProps extends Props {
   onCloseModal?: () => void;
 }
 
-function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: BodyProps) {
+function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, onStop, onBack }: BodyProps) {
   const ids = useId();
+  // In the public demo: only servers of another type, and the review is where it ends (the API answers 403 to a copy).
+  const { user } = useAuth();
+  const isGuest = !!user?.guest;
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   const { databaseSchemas, fetchDatabases, fetchTables, resetTables } = useDatabaseSchemaContext();
+  const { openQueryText } = useOpenQueryText();
   const rootRef = useRef<HTMLDivElement>(null);
-  // Every target is of the source's server type (copyTargetConnections).
-  const dialect = dialectOf(databaseServerConnections, source.connectionId);
-  const nameMaxLength = dialect.tableNameMaxLength ?? TABLE_NAME_MAX_LENGTH;
-  // MySQL and MariaDB: the schema is the database, which has its own field. The form holds it, but doesn't show it.
-  const showSchema = hasSchemas(dialect);
+
+  const targets = copyTargetConnections(databaseServerConnections, source.connectionId, isGuest);
+  const connected = targets
+    .flatMap(c => (c.connectedResult ? [{ connection: c, result: c.connectedResult }] : []));
 
   // Changed only from the latest form (f => …): the default schema arrives by itself, and a key typed at that moment
   // must not put the old, empty one back.
-  const [form, setForm] = useState<CopyForm>({
-    connectionId: source.connectionId,
-    databaseName: source.databaseName,
-    schema: '',
-    mode: 'Create',
-    newTable: defaultCopyName(source.table, nameMaxLength),
-    existingTable: '',
+  const [form, setForm] = useState<CopyForm>(() => {
+    const own: CopyForm = {
+      connectionId: source.connectionId,
+      databaseName: source.databaseName,
+      schema: '',
+      mode: 'Create',
+      newTable: defaultCopyName(source.table, nameMaxLengthOf(source.connectionId)),
+      existingTable: '',
+    };
+    // The source's own server is not in a guest's list.
+    return isGuest && connected.length > 0 ? onServer(own, connected[0].result.connectionId) : own;
   });
   const [schemaState, setSchemaState] = useState<SchemaState>({ state: 'loading' });
   const [target, setTarget] = useState<CopyTarget | null>(null);
 
-  const connected = copyTargetConnections(databaseServerConnections, source.connectionId)
-    .flatMap(c => (c.connectedResult ? [{ connection: c, result: c.connectedResult }] : []));
+  // A click meant for the view that was on screen must not act on the one that replaced it: the review often
+  // arrives between the two clicks of a double click on Review, and the second would land on Copy, on Open as
+  // script or outside the dialog, before anything was read. So for a moment after the form and the review change
+  // places, clicks do nothing. Keyboard "clicks" (Enter or Space on a button) have detail 0 and are let through:
+  // the focus rules below cover those.
+  const view = shownView(phase);
+  const previousView = useRef(view);
+  const viewChangedAt = useRef(Number.NEGATIVE_INFINITY);
+  // A layout effect: the time is set before the new view can be painted and clicked.
+  useLayoutEffect(() => {
+    if (previousView.current !== view) {
+      if (previousView.current !== null && view !== null) {
+        viewChangedAt.current = performance.now();
+      }
+      previousView.current = view;
+    }
+  }, [view]);
+  useEffect(() => {
+    const swallow = (e: MouseEvent) => {
+      if (e.detail > 0 && performance.now() - viewChangedAt.current < VIEW_SETTLE_MS) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    };
+    // On the window and capturing, so it comes before ModalWindow's outside click, which listens on the document.
+    window.addEventListener('click', swallow, true);
+    return () => window.removeEventListener('click', swallow, true);
+  }, []);
+
+  // Of the picked server, which can be of another type than the source.
+  const nameMaxLength = nameMaxLengthOf(form.connectionId);
+  // MySQL and MariaDB: the schema is the database, which has its own field. The form holds it, but doesn't show it.
+  const showSchema = hasSchemas(dialectOf(databaseServerConnections, form.connectionId));
+  // Always for a guest, who has nothing but the review.
+  const acrossTypes = isGuest || isAcrossTypes(databaseServerConnections, source.connectionId, form.connectionId);
+
   const sourceTarget = queryTargetFor(source.connectionId, source.databaseName, databaseServerConnections);
 
   // The database: the one picked, unless the server's list is loaded and doesn't have it (after the server changed
@@ -149,34 +219,59 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
   const effective: CopyForm = { ...form, databaseName, existingTable };
   const reason = cannotStartReason(effective, source, loaded ? tables : null, nameMaxLength);
   const starting = phase.kind === 'starting';
+  const reviewing = phase.kind === 'reviewing';
 
-  function handleServerChange(connectionId: string) {
+  function nameMaxLengthOf(connectionId: string): number {
+    return dialectOf(databaseServerConnections, connectionId).tableNameMaxLength ?? TABLE_NAME_MAX_LENGTH;
+  }
+
+  // The form after another server was picked.
+  function onServer(f: CopyForm, connectionId: string): CopyForm {
     const entry = connected.find(e => e.result.connectionId === connectionId);
     if (!entry) {
-      return;
+      return f;
     }
     const list = databaseList(databaseSchemas?.find(s => s.connectionId === connectionId));
     const choice = databaseForServer(source.databaseName, entry.connection.name, list, entry.result.databaseName);
-    setForm(f => ({ ...f, connectionId, databaseName: choice.databaseName, schema: '' }));
+    return {
+      ...f, connectionId, databaseName: choice.databaseName, schema: '',
+      newTable: nameForServer(f.newTable, source.table, nameMaxLengthOf(f.connectionId), nameMaxLengthOf(connectionId)),
+    };
+  }
+
+  function handleServerChange(connectionId: string) {
+    setForm(f => onServer(f, connectionId));
   }
 
   function handleDatabaseChange(name: string) {
     setForm(f => ({ ...f, databaseName: name, schema: '' }));
   }
 
-  function start() {
-    if (reason !== null || starting) {
+  // The form's button: a copy to another database type is reviewed first.
+  function submit() {
+    if (reason !== null || phase.kind !== 'form') {
       return;
     }
+    if (acrossTypes) {
+      void onReview(effective);
+    } else {
+      start(effective);
+    }
+  }
+
+  // copied: the form as it is, or as it was reviewed.
+  function start(copied: CopyForm) {
     setTarget({
-      connectionId: effective.connectionId,
-      serverName: targetEntry?.connection.name ?? 'Unknown server',
-      databaseName: effective.databaseName,
-      schema: effective.schema,
-      table: targetTableName(effective),
-      mode: effective.mode,
+      connectionId: copied.connectionId,
+      serverName: queryTargetFor(copied.connectionId, copied.databaseName, databaseServerConnections).serverName,
+      databaseName: copied.databaseName,
+      schema: copied.schema,
+      table: targetTableName(copied),
+      mode: copied.mode,
+      showSchema: hasSchemas(dialectOf(databaseServerConnections, copied.connectionId)),
+      acrossTypes: isAcrossTypes(databaseServerConnections, source.connectionId, copied.connectionId),
     });
-    void onStart(effective);
+    void onStart(copied);
   }
 
   // After a table was created, or may have been, the target database's table list in the tree and the editor's names are out of date.
@@ -200,28 +295,72 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
 
   // The control that had the focus is gone when the view changes (the Copy button after a click), so the focus goes
   // to the new view's first action, or to the first field when the form comes back. Not on the first render
-  // (ModalWindow places the focus then) and not while starting (the Copy button is still there, disabled).
+  // (ModalWindow places the focus then) and not while starting or reviewing (the button is still there, disabled). The
+  // review's heading takes it instead of a button: it is there to be read.
   const previousKind = useRef(phase.kind);
   useEffect(() => {
     if (previousKind.current === phase.kind) {
       return;
     }
+    const wasReviewing = previousKind.current === 'reviewing';
     previousKind.current = phase.kind;
-    if (phase.kind === 'starting') {
+    if (phase.kind === 'starting' || phase.kind === 'reviewing') {
       return;
     }
-    const selector = phase.kind === 'form' ? 'select:not([disabled]), input:not([disabled])' : '[data-actions] button:not([disabled])';
+    if (phase.kind === 'form' && wasReviewing) {
+      // The form was on screen all the time: whoever changed a field, or pressed Enter in one, is still there. Only the
+      // Review button lost the focus while it was disabled, and it is the way to try again.
+      if (!rootRef.current?.contains(document.activeElement)) {
+        rootRef.current?.querySelector<HTMLElement>('[data-actions] button[type="submit"]')?.focus();
+      }
+      return;
+    }
+    const selector = phase.kind === 'form' ? 'select:not([disabled]), input:not([disabled])'
+      : phase.kind === 'review' ? '[data-review-heading]' : '[data-actions] button:not([disabled])';
     rootRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [phase.kind]);
 
-  const sourceText = objectText(source.schema, source.table, showSchema);
-  const targetText = target ? objectText(target.schema, target.table, showSchema) : '';
+  const sourceText = objectText(source.schema, source.table, hasSchemas(dialectOf(databaseServerConnections, source.connectionId)));
 
-  if (phase.kind === 'form' || phase.kind === 'starting') {
-    const serverValues = connected.map(({ connection, result }) => ({
-      value: result.connectionId,
-      text: `${connection.name} (${connectionAddress(result)})`,
-    }));
+  function renderReview({ form: copied, review }: ReviewedCopy) {
+    const table = targetTableName(copied);
+    const targetType = serverTypeOf(databaseServerConnections, copied.connectionId);
+    const sourceType = serverTypeOf(databaseServerConnections, source.connectionId);
+    return (
+      <div ref={rootRef}>
+        <CopyTableReview
+          review={review}
+          mode={copied.mode}
+          source={sourceTarget}
+          sourceTable={sourceText}
+          sourceType={sourceType ? serverTypeText(sourceType) : 'Source'}
+          target={queryTargetFor(copied.connectionId, copied.databaseName, databaseServerConnections)}
+          targetTable={objectText(copied.schema, table, hasSchemas(sqlDialect(targetType)))}
+          targetType={targetType ? serverTypeText(targetType) : 'Target'}
+          starting={starting}
+          isGuest={isGuest}
+          onOpenAsScript={script => {
+            // Closed as after Import CSV's: the tab is behind the dialog.
+            if (openQueryText(script, `Create ${table}`, { connectionId: copied.connectionId, databaseName: copied.databaseName })) {
+              onClose();
+            }
+          }}
+          onBack={onBack}
+          onCopy={() => start(copied)}
+        />
+      </div>
+    );
+  }
+
+  if (phase.kind === 'review') {
+    return renderReview(phase.reviewed);
+  }
+  // Copy was clicked in the review: it stays until the copy runs.
+  if (phase.kind === 'starting' && phase.reviewed) {
+    return renderReview(phase.reviewed);
+  }
+
+  if (phase.kind === 'form' || phase.kind === 'reviewing' || phase.kind === 'starting') {
     const databaseValues = dbList.state === 'loaded' ? dbList.names.map(n => ({ text: n, value: n })) : LOADING;
     const schemaValues = loaded ? loaded.schemas.map(s => ({ text: s, value: s })) : LOADING;
     const tableValues = loaded ? tables.map(t => ({ text: t, value: t })) : LOADING;
@@ -232,8 +371,10 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
         className="flex w-[min(560px,calc(100vw-4rem))] flex-col"
         onSubmit={e => {
           e.preventDefault();
-          start();
+          submit();
         }}
+        // Any field of it: a review that is on its way, or the last one's error, is about the old choices.
+        onChange={onEdited}
       >
         <div ref={rootRef} className="flex flex-col">
           {/* A disabled fieldset disables every control in it: nothing can change once Copy was clicked. */}
@@ -241,15 +382,12 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
             disabled={starting}
             className="m-0 grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-2 border-0 px-4 py-3"
           >
-            <p className="col-span-2 mb-1 flex min-w-0 flex-wrap items-center gap-x-2 text-sm">
-              <span className="text-fg-muted">From</span>
-              <Square color={sourceTarget.color} />
-              <span className="font-medium">{sourceTarget.serverName}</span>
-              <span className="min-w-0 break-all font-mono text-xs text-fg-muted">{source.databaseName} · {sourceText}</span>
-            </p>
+            <div className="col-span-2 mb-1">
+              <TablePlace label="From" place={sourceTarget} table={sourceText} />
+            </div>
 
             <FormField label="Server" htmlFor={`${ids}-server`} layout="side">
-              <Select id={`${ids}-server`} value={form.connectionId} values={serverValues} onChange={handleServerChange} />
+              <Select id={`${ids}-server`} value={form.connectionId} values={serverChoices(targets)} onChange={handleServerChange} />
             </FormField>
             <FormField label="Database" htmlFor={`${ids}-database`} layout="side">
               <Select
@@ -291,8 +429,7 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
             <fieldset className="col-span-2 m-0 my-1 flex min-w-0 flex-col gap-2 border-0 p-0">
               <legend className="mb-1 p-0">What to copy into</legend>
               {([
-                ['Create', 'A new table',
-                  'Columns, types, NOT NULL, defaults, identity and generated columns, and the primary key. Indexes, foreign keys, other constraints and triggers are not copied.'],
+                ['Create', 'A new table', acrossTypes ? CREATE_HINT_ACROSS_TYPES : CREATE_HINT],
                 ['Append', 'An existing table',
                   'Rows are added; columns are matched by name, and source columns without a match are left out.'],
               ] as [TableCopyMode, string, string][]).map(([mode, text, hint]) => (
@@ -341,22 +478,28 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
               </FormField>
             )}
           </fieldset>
-        </div>
-        {reason !== null && schemaState.state !== 'loading' && !starting && (showSchema || form.schema !== '') && (
-          <p className="px-4 pb-2 text-xs text-fg-muted">{reason}</p>
-        )}
-        <div data-actions className="flex justify-end gap-2 border-t border-line px-4 py-3">
-          <Button type={ButtonType.secondary} disabled={starting} onClick={onClose}>Cancel</Button>
-          {/* No onClick: it is the form's submit button, so Enter in the name field starts the copy too. */}
-          <Button type={ButtonType.primary} disabled={reason !== null || starting}>
-            {starting ? 'Starting…' : 'Copy'}
-          </Button>
+          {reason !== null && schemaState.state !== 'loading' && !starting && (showSchema || form.schema !== '') && (
+            <p className="px-4 pb-2 text-xs text-fg-muted">{reason}</p>
+          )}
+          {phase.kind === 'form' && phase.reviewError !== undefined && (
+            <div className="px-4 pb-3">
+              {/* PostgreSQL's DETAIL and HINT come on lines of their own. */}
+              <Notice tone="error"><span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{phase.reviewError}</span></Notice>
+            </div>
+          )}
+          <div data-actions className="flex justify-end gap-2 border-t border-line px-4 py-3">
+            <Button type={ButtonType.secondary} disabled={starting} onClick={onClose}>Cancel</Button>
+            {/* No onClick: it is the form's submit button, so Enter in the name field starts the copy (or the review) too. */}
+            <Button type={ButtonType.primary} disabled={reason !== null || starting || reviewing}>
+              {starting ? 'Starting…' : reviewing ? 'Reviewing…' : acrossTypes ? 'Review' : 'Copy'}
+            </Button>
+          </div>
         </div>
       </form>
     );
   }
 
-  const where = target ? `${target.serverName} · ${target.databaseName} · ${targetText}` : '';
+  const where = target ? `${target.serverName} · ${target.databaseName} · ${objectText(target.schema, target.table, target.showSchema)}` : '';
 
   if (phase.kind === 'running') {
     const fraction = progressFraction(phase.rowsCopied, phase.estimatedRows);
@@ -411,7 +554,7 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
   const result = phase.result;
   return (
     <div ref={rootRef} className="flex w-[min(560px,calc(100vw-4rem))] flex-col">
-      <div className="flex flex-col gap-2 px-4 py-3">{finishedNotices(result)}</div>
+      <div className="flex flex-col gap-2 px-4 py-3">{finishedNotices(result, target?.acrossTypes === true)}</div>
       <div data-actions className="flex justify-end gap-2 border-t border-line px-4 py-3">
         {result.status === 'Completed' ? (
           <Button type={ButtonType.primary} onClick={onClose}>Close</Button>
@@ -426,14 +569,18 @@ function CopyTableBody({ source, onClose, phase, onStart, onStop, onBack }: Body
   );
 }
 
-// Copies one table to another database, on the same server or on another connected one. While the copy runs the dialog
-// can't be closed (Stop is the way out): closing it would leave a copy nobody can stop or see the end of.
+// Copies one table to another database, on the same server or on another connected one, which can be of another type: then the
+// form is followed by a review. While the copy runs the dialog can't be closed (Stop is the way out): closing it would leave a
+// copy nobody can stop or see the end of. A review only reads, so closing the dialog just cancels it.
 export default function CopyTableDialog({ source, onClose }: Props) {
-  const { phase, start, stop, back } = useTableCopy(source);
-  const canClose = phase.kind === 'form' || phase.kind === 'finished' || phase.kind === 'lost';
+  const { phase, review, edited, start, stop, back } = useTableCopy(source);
+  const canClose = phase.kind !== 'starting' && phase.kind !== 'running';
   return (
     <ModalWindow name="copyTable" title="Copy table" canClose={canClose} onClose={onClose}>
-      <CopyTableBody source={source} onClose={onClose} phase={phase} onStart={start} onStop={stop} onBack={back} />
+      <CopyTableBody
+        source={source} onClose={onClose} phase={phase}
+        onReview={review} onEdited={edited} onStart={start} onStop={stop} onBack={back}
+      />
     </ModalWindow>
   );
 }

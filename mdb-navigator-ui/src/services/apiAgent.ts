@@ -20,7 +20,7 @@ import { NOT_CONNECTED_CODE, reportNotConnected } from './connectionExpiry';
 import { CompletionSchema } from '../models/schema/completion/completionSchema';
 import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } from '../models/activity/serverActivity';
 import type { ApplyResult, TableChange, TableData } from '../models/tableData/tableData';
-import type { StartTableCopyRequest } from '../models/tableCopy/tableCopy';
+import type { StartTableCopyRequest, TableCopyRequest, TableCopyReview } from '../models/tableCopy/tableCopy';
 import type { AssistantAnswer, AssistantRequest } from '../models/assistant/assistant';
 import type { CsvImportRequest, CsvImportResult, CsvImportScript, CsvPreview, CsvPreviewRequest } from '../models/csvImport/csvImport';
 
@@ -254,6 +254,10 @@ const tableDataApi = {
 // Copy Table (2.5): starts a copy in the background (202 at once; progress and the outcome come over the hub) and stops
 // it. Not for demo guests: the API answers 403.
 const tableCopyApi = {
+  // What a copy to another database type would do (2.11). Quiet: the dialog shows the error itself. signal: the dialog was
+  // closed, or its form changed.
+  review: (request: TableCopyRequest, signal: AbortSignal): Promise<TableCopyReview> =>
+    axios.post<TableCopyReview>('/tableCopy/review', request, { quiet: true, signal }).then(responseBody),
   start: (request: StartTableCopyRequest): Promise<{ id: string }> =>
     requests.post<{ id: string }>('/tableCopy', request),
   // The outcome arrives as TableCopyFinished (Cancelled).

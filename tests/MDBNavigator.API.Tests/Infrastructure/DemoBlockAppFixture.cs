@@ -12,11 +12,14 @@ namespace MDBNavigator.API.Tests.Infrastructure
     {
         public const int ViolationsBeforeBlock = 3;
         public const int BlockHours = 24;
+        // Per user; more than any other test's guest runs.
+        public const int QueriesPerMinute = 10;
 
         protected override IReadOnlyDictionary<string, string> AppSettings() => new Dictionary<string, string>(base.AppSettings())
         {
             ["Demo:ViolationsBeforeBlock"] = ViolationsBeforeBlock.ToString(),
             ["Demo:BlockHours"] = BlockHours.ToString(),
+            ["RateLimiting:QueriesPerMinute"] = QueriesPerMinute.ToString(),
         };
     }
 }

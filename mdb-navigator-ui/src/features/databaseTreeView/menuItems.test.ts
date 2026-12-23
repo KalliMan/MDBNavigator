@@ -36,6 +36,21 @@ describe('treeMenuItems', () => {
     ])
   })
 
+  it('offers a guest Copy Table when there is a review to see', () => {
+    expect(treeMenuItems(NodeType.Table, ALL, true, true)).toEqual([
+      'SelectTop100', 'SelectAll', 'CopyTable', 'ImportCsv',
+      'Separator', 'CreateTableScript', 'DropTableScript',
+      'Separator', 'InsertRowsScript',
+    ])
+    // Whatever the server type can do within itself.
+    expect(treeMenuItems(NodeType.Table, NO_COPY, true, true)).toContain('CopyTable')
+  })
+
+  it("does not ask for a review target when the user isn't a guest", () => {
+    expect(treeMenuItems(NodeType.Table, ALL, false, false)).toContain('CopyTable')
+    expect(treeMenuItems(NodeType.Table, NO_COPY, false, true)).not.toContain('CopyTable')
+  })
+
   it('offers a server type without features only browsing', () => {
     expect(treeMenuItems(NodeType.Server, NONE, false)).toEqual(['Disconnect', 'Reconnect'])
     expect(treeMenuItems(NodeType.Database, NONE, false)).toEqual(['NewQuery'])

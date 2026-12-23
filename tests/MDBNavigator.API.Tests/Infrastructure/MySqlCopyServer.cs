@@ -122,7 +122,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             return text.AppendJoin('\n', await RowsAsync(database, $"SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = '{database}'")).ToString();
         }
 
-        private async Task<IDatabaseClient> ConnectAsync(Place place)
+        public async Task<IDatabaseClient> ConnectAsync(Place place)
         {
             if (place.IsPlain)
             {

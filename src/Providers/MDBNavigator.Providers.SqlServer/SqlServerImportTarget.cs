@@ -5,8 +5,9 @@ using static MDBNavigator.Providers.SqlServer.SqlServerIdentifier;
 
 namespace MDBNavigator.Providers.SqlServer
 {
-    // Where the rows of a file go, and the SQL text for it: the temporary tables, the new table, the INSERT, the script.
-    // Pure. The script and the import share how a value is written (SqlServerImportColumn), so both store the same.
+    // Where the rows of a file, or of a table of another database type (SqlServerTransferSql), go, and the SQL text for it:
+    // the temporary tables, the new table, the INSERT, the script. Pure. The script and the import share how a value is
+    // written (SqlServerImportColumn), so both store the same.
     internal sealed class SqlServerImportTarget
     {
         // SQL Server's limit for one table.
@@ -41,6 +42,13 @@ namespace MDBNavigator.Providers.SqlServer
         internal bool IsNew => _existing is null;
         // Any that can run during the import, and end its transaction.
         internal bool HasTriggers => _existing?.HasTriggers ?? _hasDatabaseTriggers;
+
+        // What the user does, for a message: "import" or "copy", as a noun and as a verb.
+        internal string Action { get; init; } = "import";
+        // A copy's new table: its CREATE TABLE, in place of the import's own (below), and what adds its primary key after the
+        // rows. The second is null without a key; an import never has one.
+        internal string? NewTable { get; init; }
+        internal string? AddPrimaryKey { get; init; }
 
         private string QualifiedName => Qualified(Schema, Table);
 
@@ -85,9 +93,9 @@ namespace MDBNavigator.Providers.SqlServer
 
         // ---- The table and its rows ----
 
-        // All columns take NULL, no key and no defaults: the file only says what the values look like.
+        // An import's: all columns take NULL, no key and no defaults: the file only says what the values look like.
         internal string CreateTable()
-            => $"CREATE TABLE {QualifiedName} (\n    {string.Join(",\n    ", Columns.Select(column => $"{column.Target.Quoted} {column.Target.Type} NULL"))}\n);";
+            => NewTable ?? $"CREATE TABLE {QualifiedName} (\n    {string.Join(",\n    ", Columns.Select(column => $"{column.Target.Quoted} {column.Target.Type} NULL"))}\n);";
 
         // In the file's order, so that an identity column that isn't in the file numbers the rows in that order.
         internal string InsertStaged()

@@ -52,7 +52,7 @@ namespace MDBNavigator.Providers.MySql
         }
 
         // The schema is the connection's database, as for scripts and Edit Data.
-        private static void CheckSchema(MySqlClient client, string schema)
+        internal static void CheckSchema(MySqlClient client, string schema)
         {
             if (!string.Equals(schema, client.Connection.Database, StringComparison.OrdinalIgnoreCase))
             {

@@ -33,7 +33,7 @@ namespace MDBNavigator.Providers.PostgreSQL
         // and the script generator's (private there).
         internal static string QuoteIdentifier(string identifier)
         {
-            if (string.IsNullOrWhiteSpace(identifier) || identifier.Contains('\0'))
+            if (string.IsNullOrEmpty(identifier) || identifier.Contains('\0'))
             {
                 throw new ArgumentException("Invalid identifier value.", nameof(identifier));
             }

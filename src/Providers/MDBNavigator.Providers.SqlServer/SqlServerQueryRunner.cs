@@ -118,7 +118,7 @@ namespace MDBNavigator.Providers.SqlServer
                     {
                         command.CommandTimeout = commandTimeoutSeconds.Value;
                     }
-                    await using var stop = new StopOnCancel(command, ct);
+                    await using var stop = new SqlServerStopOnCancel(command, ct);
 
                     var batchClock = Stopwatch.StartNew();
                     long batchRows = 0;
@@ -414,7 +414,7 @@ namespace MDBNavigator.Providers.SqlServer
             try
             {
                 await using var command = NewCommand(batch.Text, commandTimeoutSeconds);
-                await using var stop = new StopOnCancel(command, ct);
+                await using var stop = new SqlServerStopOnCancel(command, ct);
                 SqlDataReader? reader = null;
                 var readToEnd = false;
                 try
@@ -652,50 +652,6 @@ namespace MDBNavigator.Providers.SqlServer
                 return;
             }
             notice?.Invoke(message.Message);
-        }
-
-        // Stop and the run limits: cancels the command as long as the batch runs. The synchronous calls don't know the token.
-        // Again and again, because a cancel that comes before SqlClient has sent the batch does nothing, and the batch would
-        // then run without an end. On a task, so that whoever cancels the token (a Stop request) never waits for SqlClient.
-        private sealed class StopOnCancel : IAsyncDisposable
-        {
-            private static readonly TimeSpan Again = TimeSpan.FromMilliseconds(100);
-
-            private readonly SqlCommand _command;
-            private readonly CancellationTokenSource _batchOver = new();
-            private readonly CancellationTokenRegistration _registration;
-            private Task _cancelling = Task.CompletedTask;
-
-            public StopOnCancel(SqlCommand command, CancellationToken ct)
-            {
-                _command = command;
-                _registration = ct.Register(() => _cancelling = Task.Run(CancelUntilOverAsync));
-            }
-
-            private async Task CancelUntilOverAsync()
-            {
-                while (!_batchOver.IsCancellationRequested)
-                {
-                    try
-                    {
-                        _command.Cancel();
-                    }
-                    catch (Exception)
-                    {
-                        // The batch is over or the connection is gone.
-                    }
-                    await Task.Delay(Again, _batchOver.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                }
-            }
-
-            // Returns when no cancel can come any more: what runs next on the connection (the rollback) must not get one.
-            public async ValueTask DisposeAsync()
-            {
-                await _registration.DisposeAsync();
-                await _batchOver.CancelAsync();
-                await _cancelling;
-                _batchOver.Dispose();
-            }
         }
 
         private static async Task StopReaderAsync(SqlCommand command, SqlDataReader reader)

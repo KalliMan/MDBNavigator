@@ -51,7 +51,7 @@ namespace MDBNavigator.Providers.MySql
             {
                 texts.Add(row);
             }
-            return MySqlTableImportSql.Script(spec.Table, columns, texts, moreRows, session.SqlMode, await IsUtf8Async(ct), filled);
+            return MySqlTableImportSql.Script(spec.Table, columns, texts, moreRows, session.SqlMode, await IsUtf8Async(_connection, ct), filled);
         }
 
         public async Task<long> Import(TableImportSpec spec, IAsyncEnumerable<string?[]> rows, CancellationToken ct = default)
@@ -71,7 +71,7 @@ namespace MDBNavigator.Providers.MySql
                     var (session, table) = await fill.OpenNewAsync(MySqlTableImportSql.NewTableSqlMode);
                     temporaryName = table.TemporaryName;
                     maxPacket = session.MaxAllowedPacket;
-                    await fill.MakeAsync(table, MySqlTableImportSql.CreateTable(temporaryName, columns, await IsUtf8Async(ct)));
+                    await fill.MakeAsync(table, MySqlTableImportSql.CreateTable(temporaryName, columns, await IsUtf8Async(_connection, ct)));
                     writer = await fill.OpenWriterAsync(columns.Select(column => column.Edit.Name), maxPacket, null, false);
                 }
                 else
@@ -273,8 +273,8 @@ namespace MDBNavigator.Providers.MySql
 
         // Whether a new table of this database gets utf8mb4 by itself. Not @@character_set_database: when the pool resets a connection,
         // MySQL gives that the server's value, whatever the database has.
-        private async Task<bool> IsUtf8Async(CancellationToken ct)
-            => await _connection.ExecuteScalarAsync<string>(new CommandDefinition("SELECT DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()", commandTimeout: 0, cancellationToken: ct)) == "utf8mb4";
+        internal static async Task<bool> IsUtf8Async(MySqlConnection connection, CancellationToken ct)
+            => await connection.ExecuteScalarAsync<string>(new CommandDefinition("SELECT DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()", commandTimeout: 0, cancellationToken: ct)) == "utf8mb4";
 
         // The schema is the connection's database, as for scripts and Edit Data.
         private void CheckSchema(TableImportSpec spec)

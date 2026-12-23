@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- What a database provider must offer, and the types that cross between the app and a provider. Also the few
        classes the app resolves over all the registered providers (DatabaseErrorDescribers: one error describer that
-       asks each provider's). No dependencies. -->
+       asks each provider's). And the types and value forms of a copy between database types
+       (TableTransfer), which are pure code. No dependencies. -->
 </Project>
