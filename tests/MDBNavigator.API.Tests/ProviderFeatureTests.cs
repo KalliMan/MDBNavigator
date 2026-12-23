@@ -4,11 +4,11 @@ using System.Net.Http.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // The features the connect results list, in the enum's order (DatabaseFeature).
+    // The features the connect results of PostgreSQL list, in the enum's order (DatabaseFeature).
     internal static class ProviderFeatureNames
     {
         public static readonly string[] All =
-            ["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable", "ImportCsv"];
+            ["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable", "ImportCsv", "CopyToOtherTypes"];
     }
 
     [Collection(ApiCollection.Name)]

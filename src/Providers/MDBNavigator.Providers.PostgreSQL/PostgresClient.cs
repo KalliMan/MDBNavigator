@@ -23,7 +23,7 @@ namespace MDBNavigator.Providers.PostgreSQL
             TableData = new PostgresTableEditor(connection);
             TableCopy = new PostgresTableCopier(connection);
             TableImport = new PostgresTableImporter(connection);
-            TransferReader = new PostgresTransferReader();
+            TransferReader = new PostgresTransferReader(connection);
             TransferWriter = new PostgresTransferWriter();
         }
 
