@@ -1,6 +1,6 @@
 # MDBNavigator: notes for Claude Code
 
-What the project is, its layout and settings: [README.md](README.md). Endpoints and the streaming contract: [docs/api.md](docs/api.md). Guardrails, rate limits, CAPTCHA, headers, remembered passwords: [docs/security.md](docs/security.md). What's planned: [docs/ROADMAP.md](docs/ROADMAP.md). Running the public demo on a server: [docs/hosting.md](docs/hosting.md). Sign-in design: [docs/specs/authentication.md](docs/specs/authentication.md). MS SQL Server support (2.8): [docs/specs/sql-server.md](docs/specs/sql-server.md). MySQL and MariaDB support (2.10): [docs/specs/mysql.md](docs/specs/mysql.md). Copying a table across database types (2.11): [docs/specs/copy-across-types.md](docs/specs/copy-across-types.md).
+What the project is, its layout and settings: [README.md](README.md). Endpoints and the streaming contract: [docs/api.md](docs/api.md). Guardrails, rate limits, CAPTCHA, headers, remembered passwords: [docs/security.md](docs/security.md). What's planned: [docs/ROADMAP.md](docs/ROADMAP.md). Running the public demo on a server: [docs/hosting.md](docs/hosting.md). Sign-in design: [docs/specs/authentication.md](docs/specs/authentication.md). MS SQL Server support (2.8): [docs/specs/sql-server.md](docs/specs/sql-server.md). MySQL and MariaDB support (2.10): [docs/specs/mysql.md](docs/specs/mysql.md). Copying a table across database types (2.11): [docs/specs/copy-across-types.md](docs/specs/copy-across-types.md). SQLite support (2.13): [docs/specs/sqlite.md](docs/specs/sqlite.md).
 
 ## Working rules
 
@@ -8,6 +8,7 @@ What the project is, its layout and settings: [README.md](README.md). Endpoints 
   One exception, decided 2026-12-14: the steps of 2.8 (MS SQL Server) are committed by the agents that build them, one commit per step, on the branch `2.8-sql-server` only (see the spec's "How the steps are built"). Never on `master`, never pushed; the owner reviews and merges.
   A second one, decided 2026-12-19: the steps of 2.10 (MySQL and MariaDB), in the same way, on the branch `2.10-mysql` only.
   A third one, decided 2026-12-23: the steps of 2.11 (copying a table across database types), in the same way, on the branch `2.11-copy-across-types` only.
+  A fourth one, decided 2026-12-23: the steps of 2.13 (SQLite), in the same way, on the branch `2.13-sqlite` only.
 - **Discuss bigger changes first:** options, a recommendation, a short plan. That includes anything that changes how the app is deployed or configured. Small fixes can go straight in.
 - Explain the *why* of non-obvious changes, in code comments and in the summary.
 - Keep README.md, `docs/api.md`, `docs/security.md` and the spec in step with behavior changes, in the same change.
