@@ -14,7 +14,7 @@ namespace MDBNavigator.Providers.SqlServer.Tests
             Assert.Equal(
                 [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
                     DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv,
-                    DatabaseFeature.CopyFromOtherTypes],
+                    DatabaseFeature.CopyToOtherTypes, DatabaseFeature.CopyFromOtherTypes],
                 provider.Features.Order());
         }
     }

@@ -2,7 +2,7 @@
 
 How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a, 2.11b, 2.11c, 2.11d, 2.11e.
+Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a, 2.11b, 2.11c, 2.11d, 2.11e, 2.11f.
 
 **How sure the facts are.** They come from the three servers' manuals and from this project's own copy and import code (2.5, 2.7, 2.8l, 2.8m, 2.10k, 2.10l). Nothing here was run against a server for this spec. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on real servers before it decides, and corrects this spec if needed.
 
@@ -82,7 +82,7 @@ All of 2026-12-23.
 
 11. **The review is a request of its own, and the copy doesn't trust it.** `POST tableCopy/review` reads both catalogs and writes nothing. The dialog shows its answer; Copy is enabled after it. The copy then works everything out again from the catalogs: no type, name or SQL text ever comes from the browser's copy of a review. If the source table changed in between, the copy is of the table as it is then.
 
-12. **The source is only read,** in one consistent picture where its server gives one, by the means the copy within its type uses (a snapshot transaction on PostgreSQL and MySQL; `SNAPSHOT` on SQL Server when the database allows it, and a note in the result when not). On PostgreSQL the table is locked first, as every query locks it: otherwise a table that is truncated or rewritten at that moment would look empty.
+12. **The source is only read,** in one consistent picture where its server gives one, by the means the copy within its type uses (a snapshot transaction on PostgreSQL and MySQL; `SNAPSHOT` on SQL Server when the database allows it; when not, the review and the result say so). On PostgreSQL the table is locked first, as every query locks it: otherwise a table that is truncated or rewritten at that moment would look empty. On SQL Server the snapshot begins with a statement that touches the table, for the same reason.
 
 13. **The target is written all or nothing, by the means it already has:** one transaction on PostgreSQL and SQL Server; on MySQL and MariaDB a new table under a temporary name that is renamed at the end, or one transaction for an existing table ([MySQL spec](mysql.md), decision 13). The writing halves reuse the code of Import CSV and of the copy within one type; there is no second way of being all or nothing. `OutcomeUnknown` means what it means today.
 
@@ -140,16 +140,16 @@ Each value has one text, so two texts can be compared: zeros at the end of a sec
 | `Date`, `Time`, `DateTime` | `date`, `time`, `timestamp` | `date`, `time`, `datetime2`, `datetime`, `smalldatetime` | `date`, `time`, `datetime` |
 | `Instant` | `timestamptz` | `datetimeoffset` | `timestamp` |
 | `Uuid` | `uuid` | `uniqueidentifier` | MariaDB's `uuid` |
-| `Json` | `json`, `jsonb` | `json` (SQL Server 2025) **(check)** | `json` (MariaDB's is a text with a check; **(check)** how it is told apart) |
-| as text | enums, arrays, ranges, `interval`, `timetz`, `money`, `xml`, `inet`, `cidr`, `macaddr`, `bit`, geometric types, `tsvector`, composite types | `xml`, `hierarchyid`, `sql_variant` **(check)** | `enum`, `set`, `inet4`, `inet6` |
-| not copied | – (every type has a text form) | `geography`, `geometry` **(check)**: as their text if that reads back | spatial types **(check)**, `vector` |
+| `Json` | `json`, `jsonb` | `json` (SQL Server 2025; by its name, not tried) | `json` (MariaDB's is a text with a check; **(check)** how it is told apart) |
+| as text | enums, arrays, ranges, `interval`, `timetz`, `money`, `xml`, `inet`, `cidr`, `macaddr`, `bit`, geometric types, `tsvector`, composite types | `xml`, `hierarchyid` (4,000), `sql_variant`, `geography`, `geometry`, `vector` (SQL Server 2025; by its name, not tried) | `enum`, `set`, `inet4`, `inet6` |
+| not copied | – (every type has a text form) | encrypted columns, column sets, CLR types of the database's own | spatial types **(check)**, `vector` |
 
 - A PostgreSQL domain counts as its base type, also a domain over a domain. Its `NOT NULL` is kept; its checks are not, and the review says so.
 - A PostgreSQL enum goes as text of at most 63 characters, the longest a label can be, so that its column can be a key.
 - A column that the login may not read isn't copied, and the review says so. Where PostgreSQL's row-level security hides rows from the login, the review says that only the visible ones are copied.
-- A row travels as one piece of text in the app's memory. PostgreSQL's reading half takes at most 33,554,432 characters in a row (binary data has two a byte) and stops the copy at a longer one.
-- The first rows must come within the connection's command timeout (30 seconds) once the copy asks for them; before that the copy waits, without a limit, for the first row the login can see. A row-level security policy that is slow for every row can still run into it; the copy then says so.
-- SQL Server values that the login sees only masked are never copied, as in 2.8l.
+- A row travels as one piece of text in the app's memory. The reading halves of PostgreSQL and SQL Server take at most 33,554,432 characters in a row (binary data has two a byte) and stop the copy at a longer one.
+- On PostgreSQL the first rows must come within the connection's command timeout (30 seconds) once the copy asks for them; before that the copy waits, without a limit, for the first row the login can see. A row-level security policy that is slow for every row can still run into it; the copy then says so. SQL Server has no such limit.
+- SQL Server values that the login sees only masked are never copied, nor computed columns of a table that has such values, as in 2.8l.
 
 **What a new table's column becomes.**
 
@@ -202,6 +202,18 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 - Every value is checked against the target's own column by the rules Import CSV uses for it. Columns the target computes are never written.
 - An `Instant` into a column that keeps no offset is stored as its time in UTC, and the review says so.
 - Into a table with automatic numbering the copied numbers are kept, and the next number moves past them, as in a copy within one type.
+
+### SQL Server as the source
+
+- The rows come from one `SELECT`: numbers, dates and bytes as they are, every text as its bytes, which the app turns into characters. So nothing depends on the login's language, and nothing is replaced silently. Half of a character in `nvarchar`, and bytes that are no character of a `varchar`'s code page, stop the copy.
+- `xml`, `hierarchyid`, `sql_variant`, `geometry` and `geography` go as SQL Server's own text for them. The review says what the text doesn't have: the type of each `sql_variant` value, the number of the coordinate system (SRID).
+- Where the database allows snapshots, the copy sees the rows of one moment, and nobody who writes waits for it. Without them it reads as any `SELECT` does, and the review says that rows changed meanwhile may be missing, doubled or half old.
+- A table that somebody changes (`ALTER`, `TRUNCATE`, `DROP`, a right or a mask) between the start and the last row stops the copy: "Someone changed the definition of table dbo.x during the copy. Try again."
+- Not copied, each with its reason in the review: columns the login may not read or sees only masked, computed columns of a table with such masked columns, encrypted columns, column sets, CLR types of the database's own. Graph tables and external tables can't be copied at all.
+- Computed, period and `rowversion` columns are ordinary columns with their values. A computed column that can't be computed for a row, or whose function reads a table that is gone, stops the copy with SQL Server's own error. Of a system-versioned table the current rows are copied, not their history.
+- A row-level security policy that hides rows is said in the review when the login may see the policy. When the app sees none, the result says when fewer rows came than the catalog counts, and that a policy can be the reason: a right to the table alone doesn't show its policy. The catalog's count can also be a little ahead while others write.
+- An identity, or a default that is the next number of a sequence, counts as automatic numbering (decision 19) for whole numbers.
+- Reading the catalog has a time limit of 30 seconds, reading the rows none. Stop ends a wait within moments; a server that doesn't answer to it is left after 3 seconds.
 
 ### SQL Server as the target
 

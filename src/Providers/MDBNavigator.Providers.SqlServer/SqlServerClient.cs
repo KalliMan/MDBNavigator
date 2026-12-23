@@ -40,7 +40,7 @@ namespace MDBNavigator.Providers.SqlServer
             TableData = new SqlServerTableEditor(connection);
             TableCopy = new SqlServerTableCopier(this, connection);
             TableImport = new SqlServerTableImporter(connection);
-            TransferReader = new SqlServerTransferReader();
+            TransferReader = new SqlServerTransferReader(connection, DisposeAfter);
             TransferWriter = new SqlServerTransferWriter(this, connection);
         }
 
