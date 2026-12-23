@@ -105,11 +105,6 @@ namespace MDBNavigator.API.Tests
         public async Task What_makes_no_sense_is_refused()
         {
             await _server.ExecAsync(_database, "CREATE TABLE t (id int); INSERT INTO t VALUES (1)");
-            var postgres = await _session.ConnectAsync();
-            var toPostgres = await CopyAsync("t", "t", targetConnectionId: postgres, targetDatabase: AppFixture.Database, targetSchema: "public");
-            Assert.Equal("Failed", Text(toPostgres, "status"));
-            Assert.Equal("Copying a table from MySQL to PostgreSQL is not supported yet.", Text(toPostgres, "error"));
-
             const string schema = "For MySQL and MariaDB the schema is the database: the two must be the same.";
             Assert.Equal(schema, Text(await CopyAsync("t", "u", targetSchema: "other"), "error"));
             Assert.Equal(schema, Text(await CopyAsync("t", "u", sourceSchema: "other"), "error"));

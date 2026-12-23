@@ -4,7 +4,7 @@ using MDBNavigator.Providers.Abstractions.TableTransfer;
 
 namespace MDBNavigator.Providers.MySql.Tests
 {
-    // The halves of a copy between database types that aren't built yet. The step that builds one removes its lines.
+    // The half of a copy between database types that isn't built yet. The step that builds it removes this class.
     public class MySqlTransferPartsTests
     {
         private static readonly TableCopySpec Spec = new()
@@ -13,17 +13,6 @@ namespace MDBNavigator.Providers.MySql.Tests
         };
 
         private static readonly SharedTable Table = new() { Schema = "s", Name = "t", Columns = [] };
-
-        [Fact]
-        public async Task The_reading_half_is_not_available()
-        {
-            var reader = new MySqlTransferReader();
-
-            AssertNotAvailable(DatabaseFeature.CopyToOtherTypes,
-                await Assert.ThrowsAsync<FeatureNotAvailableException>(() => reader.Describe("s", "t")));
-            AssertNotAvailable(DatabaseFeature.CopyToOtherTypes,
-                await Assert.ThrowsAsync<FeatureNotAvailableException>(() => reader.Open("s", "t")));
-        }
 
         [Fact]
         public async Task The_writing_half_is_not_available()

@@ -105,6 +105,8 @@ namespace MDBNavigator.Providers.MySql.Tests
         [Fact]
         public void An_unknown_word_is_kept_and_a_broken_text_is_an_error()
         {
+            Assert.Equal(["int unsigned zerofill", "enum('a)','b')", "text"],
+                MySqlTableDefinition.Parse("CREATE TABLE `t` (`a` int unsigned zerofill NOT NULL, `b` enum('a)','b') DEFAULT NULL, `c` text)").Columns.Select(column => column.Type));
             Assert.Equal("SPARKLING", MySqlTableDefinition.Parse("CREATE TABLE `t` (`a` int NOT NULL SPARKLING)").Columns.Single().Unknown);
             Assert.Throws<FormatException>(() => MySqlTableDefinition.Parse("CREATE TABLE `t` (`a` int DEFAULT 'x)"));
             Assert.Throws<FormatException>(() => MySqlTableDefinition.Parse("CREATE VIEW `v`"));

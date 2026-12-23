@@ -13,7 +13,8 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(ServerType.MySQL, provider.ServerType);
             Assert.Equal(
                 [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
-                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv],
+                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv,
+                    DatabaseFeature.CopyToOtherTypes],
                 provider.Features.Order());
         }
     }

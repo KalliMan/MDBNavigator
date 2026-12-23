@@ -29,7 +29,7 @@ jobs:
         run: dotnet build MDBNavigator.slnx -c Release --no-restore
       # The API smoke tests start PostgreSQL, SQL Server, MySQL and MariaDB in containers; the runner has Docker. SQL Server's
       # needs about 2 GB of memory and up to a minute to start (one container for all its tests); MySQL and MariaDB about
-      # 500 MB together.
+      # 700 MB a pair, and up to 1.7 GB while long rows are tested; there are up to three pairs.
       - name: Test
         run: dotnet test MDBNavigator.slnx -c Release --no-build --logger "trx" --results-directory test-results
       - name: Keep the test results

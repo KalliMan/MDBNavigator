@@ -43,7 +43,7 @@ namespace MDBNavigator.Providers.MySql
             TableData = new MySqlTableEditor(connection, _server);
             TableCopy = new MySqlTableCopier(this);
             TableImport = new MySqlTableImporter(this);
-            TransferReader = new MySqlTransferReader();
+            TransferReader = new MySqlTransferReader(this);
             TransferWriter = new MySqlTransferWriter();
         }
 

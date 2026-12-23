@@ -7,6 +7,8 @@ namespace MDBNavigator.Providers.MySql
     internal sealed class MySqlColumnDefinition
     {
         internal string Name { get; init; } = "";
+        // With its limits: varchar(20), int unsigned, enum('a','b').
+        internal string Type { get; init; } = "";
         // What follows DEFAULT: 'x', 5, NULL, CURRENT_TIMESTAMP(3), (uuid()), on MariaDB also uuid() or nextval(`db`.`seq`).
         internal string? Default { get; set; }
         // The expression with its brackets.
@@ -109,20 +111,19 @@ namespace MDBNavigator.Providers.MySql
 
         private static MySqlColumnDefinition Column(List<Token> tokens, string text)
         {
-            var column = new MySqlColumnDefinition { Name = tokens[0].Text };
-            // The type, which COLUMN_TYPE gives as a whole.
             var i = 2;
-            if (i < tokens.Count && tokens[i].Kind == Kind.Group)
+            while (i < tokens.Count && (tokens[i].Kind == Kind.Group || tokens[i].Is("UNSIGNED") || tokens[i].Is("ZEROFILL")))
             {
                 i++;
             }
+            var column = new MySqlColumnDefinition { Name = tokens[0].Text, Type = text[tokens[1].Start..tokens[i - 1].End] };
             while (i < tokens.Count)
             {
                 var token = tokens[i++];
                 Token? Next() => i < tokens.Count ? tokens[i] : null;
                 switch (token.Kind == Kind.Word ? token.Text.ToUpperInvariant() : "")
                 {
-                    case "UNSIGNED" or "ZEROFILL" or "NULL" or "VISIBLE" or "VIRTUAL" or "AUTO_INCREMENT" or "COMPRESSED":
+                    case "NULL" or "VISIBLE" or "VIRTUAL" or "AUTO_INCREMENT" or "COMPRESSED":
                         break;
                     case "CHARACTER":
                         // CHARACTER SET x
