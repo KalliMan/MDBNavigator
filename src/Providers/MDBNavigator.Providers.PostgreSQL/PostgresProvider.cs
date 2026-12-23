@@ -13,7 +13,8 @@ namespace MDBNavigator.Providers.PostgreSQL
         {
             DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant,
             DatabaseFeature.Diagram, DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery,
-            DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv, DatabaseFeature.CopyToOtherTypes
+            DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv, DatabaseFeature.CopyToOtherTypes,
+            DatabaseFeature.CopyFromOtherTypes
         }.ToFrozenSet();
 
         public async Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)

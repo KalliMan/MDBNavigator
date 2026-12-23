@@ -482,28 +482,33 @@ namespace MDBNavigator.API.Tests
             Assert.StartsWith("Msg 4060", Text(await RefusedAsync(Body(null, "t", "t", targetDatabase: "no_such_database")), "message"));
         }
 
+        // There and back again: SQL Server's table has the values as its own types or as text, and PostgreSQL gets the same back.
         [Fact]
-        public async Task A_direction_whose_half_is_missing_says_so()
+        public async Task A_table_with_every_type_comes_back_from_SQL_Server_as_it_was()
         {
-            await SqlServerAsync("CREATE TABLE dbo.t (id int);");
-            var copyId = Guid.NewGuid().ToString();
+            await MakeAllTypesAsync();
+            await CompletedAsync("all_types", "copied");
             object Reversed(string? id)
             {
-                var body = (Dictionary<string, object?>)Body(id, "t", "t", targetSchema: _schema, targetDatabase: AppFixture.Database, source: _sqlServer, target: _postgres);
+                var body = (Dictionary<string, object?>)Body(id, "copied", "back", targetSchema: _schema, targetDatabase: AppFixture.Database, source: _sqlServer, target: _postgres);
                 body["sourceDatabase"] = _database;
                 body["sourceSchema"] = "dbo";
                 return body;
             }
-            const string message = "Copying a table from MS SQL Server to PostgreSQL is not supported yet.";
 
+            var review = await (await _session.Client.PostAsJsonAsync("/api/tableCopy/review", Reversed(null)).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            var copyId = Guid.NewGuid().ToString();
             await _session.Client.PostAsJsonAsync("/api/tableCopy", Reversed(copyId)).ShouldBeAsync(HttpStatusCode.Accepted);
             var finished = await _hub.WaitForCopyFinishedAsync(copyId, CopyTimeout);
-            var review = await _session.Client.PostAsJsonAsync("/api/tableCopy/review", Reversed(null)).ShouldBeAsync(HttpStatusCode.BadRequest);
 
-            Assert.Equal(("Failed", message), (Text(finished, "status"), Text(finished, "error")));
-            Assert.Equal(message, await review.ErrorMessageAsync());
-            // Nothing was made: the name is still free.
-            await PostgresAsync("create table t ();");
+            Assert.True(Text(finished, "status") == "Completed", $"Copy failed: {Text(finished, "error")}");
+            Assert.Equal(await SourceAsync("all_types"), await SourceAsync("back"));
+            Assert.Null(Text(review, "blocker"));
+            Assert.Equal(NotesOf(review), Texts(finished.GetProperty("notes")));
+            Assert.Equal("timestamp(3) with time zone", Text(Column(review, "tz"), "targetType"));
+            Assert.Contains("Loss: PostgreSQL keeps the moment, not the offset it was written in.", Remarks(Column(review, "tz")));
+            // The script makes the table too, once the name is free.
+            await PostgresAsync($"drop table back; {Text(review, "script")}");
         }
 
         [Fact]

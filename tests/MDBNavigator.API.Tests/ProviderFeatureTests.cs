@@ -8,7 +8,7 @@ namespace MDBNavigator.API.Tests
     internal static class ProviderFeatureNames
     {
         public static readonly string[] All =
-            ["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable", "ImportCsv", "CopyToOtherTypes"];
+            ["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable", "ImportCsv", "CopyToOtherTypes", "CopyFromOtherTypes"];
     }
 
     [Collection(ApiCollection.Name)]

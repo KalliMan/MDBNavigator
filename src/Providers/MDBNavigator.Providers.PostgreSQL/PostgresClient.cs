@@ -13,6 +13,9 @@ namespace MDBNavigator.Providers.PostgreSQL
 
         private readonly NpgsqlConnection _connection;
 
+        // Work that goes on although its caller has its answer: a stopped copy whose server doesn't answer.
+        private Task? _lastWork;
+
         private PostgresClient(NpgsqlConnection connection)
         {
             _connection = connection;
@@ -24,7 +27,7 @@ namespace MDBNavigator.Providers.PostgreSQL
             TableCopy = new PostgresTableCopier(connection);
             TableImport = new PostgresTableImporter(connection);
             TransferReader = new PostgresTransferReader(connection);
-            TransferWriter = new PostgresTransferWriter();
+            TransferWriter = new PostgresTransferWriter(this, connection);
         }
 
         public string DataSource => _connection.DataSource;
@@ -100,6 +103,31 @@ namespace MDBNavigator.Providers.PostgreSQL
             throw new InvalidOperationException("No address to connect to.");
         }
 
-        public ValueTask DisposeAsync() => _connection.DisposeAsync();
+        // The connection stays open until this work ends. Its error is seen here.
+        internal void DisposeAfter(Task work) => _lastWork = work;
+
+        // Npgsql refuses to close a connection that is in the middle of a COPY, so that happens later, without the caller.
+        public ValueTask DisposeAsync()
+        {
+            if (_lastWork is null)
+            {
+                return _connection.DisposeAsync();
+            }
+            _ = DisposeLaterAsync(_lastWork);
+            return ValueTask.CompletedTask;
+        }
+
+        private async Task DisposeLaterAsync(Task work)
+        {
+            try
+            {
+                await work;
+            }
+            catch (Exception)
+            {
+                // A stopped copy ends with an error, which its user has been told about.
+            }
+            await _connection.DisposeAsync();
+        }
     }
 }

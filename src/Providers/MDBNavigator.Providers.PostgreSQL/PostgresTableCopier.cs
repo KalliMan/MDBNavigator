@@ -173,27 +173,34 @@ where m.maxval is not null and ps.seqincrement > 0;";
                 }
             }
 
-            // The last moment to stop. A commit that was sent can't be taken back, so it runs without the token.
+            // The last moment to stop.
             ct.ThrowIfCancellationRequested();
+            await CommitAsync(_connection, targetTx, spec, rows);
+            // Read only: nothing to save. Not cancellable, so a stop that arrives now can't turn a finished copy into an error.
+            await sourceTx.CommitAsync(CancellationToken.None);
+
+            return new TableCopyResult { RowsCopied = rows, SkippedColumns = skipped };
+        }
+
+        // Saves the copy; also that from another database type (PostgresTransferWriter). A commit that was sent can't be taken back,
+        // so it runs without a token.
+        internal static async Task CommitAsync(NpgsqlConnection target, NpgsqlTransaction transaction, TableCopySpec spec, long rows)
+        {
             try
             {
-                // Not targetTx.CommitAsync: its command has Npgsql's 30 seconds, and a commit that runs deferred constraint
+                // Not transaction.CommitAsync: its command has Npgsql's 30 seconds, and a commit that runs deferred constraint
                 // triggers can take longer. Cut off, it would be reported as a lost connection although the server goes on.
-                // Npgsql sees the transaction end by itself, so disposing targetTx afterwards has nothing left to undo.
-                await using var commit = new NpgsqlCommand("commit", _connection, targetTx) { CommandTimeout = 0 };
+                // Npgsql sees the transaction end by itself, so disposing it afterwards has nothing left to undo.
+                await using var commit = new NpgsqlCommand("commit", target, transaction) { CommandTimeout = 0 };
                 await commit.ExecuteNonQueryAsync(CancellationToken.None);
             }
             // With severity ERROR (a deferred constraint) the server has rolled everything back. Otherwise the connection was
             // lost, or the server ended it (FATAL, PANIC): the commit may have been done before that.
             catch (Exception ex) when (ex is not PostgresException { InvariantSeverity: PostgresErrorSeverity })
             {
-                throw new ChangesKeptException($"The connection to the target server broke while the copy was being saved, so it isn't known whether it was. Look at {spec.TargetSchema}.{spec.TargetTable} in {_connection.Database}: "
+                throw new ChangesKeptException($"The connection to the target server broke while the copy was being saved, so it isn't known whether it was. Look at {spec.TargetSchema}.{spec.TargetTable} in {target.Database}: "
                     + (spec.Mode == TableCopyMode.Create ? "if the table is there, it is complete." : $"either all {rows} rows were added, or none."), ex);
             }
-            // Read only: nothing to save. Not cancellable, so a stop that arrives now can't turn a finished copy into an error.
-            await sourceTx.CommitAsync(CancellationToken.None);
-
-            return new TableCopyResult { RowsCopied = rows, SkippedColumns = skipped };
         }
 
         // Pipes COPY (select ...) TO STDOUT on the source into COPY ... FROM STDIN on the target and counts the rows.

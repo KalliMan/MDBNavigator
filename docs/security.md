@@ -178,6 +178,8 @@ Between two database types every value passes through the API as text: one row a
 
 A table of another database type goes into MS SQL Server the way a CSV file does: its rows wait as text in temporary tables of the target's connection, which only that connection sees and which are gone with it, and one `INSERT` in one transaction moves them. So until then they take space in the target server's `tempdb`. The source's texts are data in a bulk insert, never part of a statement, and a refused value is told to the user and not logged.
 
+Into PostgreSQL such rows go as they come, as the data of one `COPY` in the transaction that also makes the new table and its key, and never as part of a statement. An existing target can't be altered or dropped until the copy ends, as in a copy within PostgreSQL. To end a `COPY` that the server is still busy with, after Stop or an error, the app opens a second connection for a moment, as the same user, and calls `pg_cancel_backend` for its own session, and only while the copy's own transaction runs there. When PostgreSQL itself refuses a value (one that an enum lacks, a domain's check), its sentence can quote the value: the user sees it, the log doesn't.
+
 A table of MS SQL Server on its way to another database type is read with `SELECT`s only, in a `SNAPSHOT` transaction when the database allows it, so that nobody who writes waits for them. Left out are the columns that the login may not read or sees only masked, computed columns of a table that has such masked values, and encrypted columns; the review says so for each. The rights are compared again after the last row, so a copy during which `UNMASK` was taken away fails. A mask isn't copied: who may read the new table sees the values.
 
 ## Importing CSV files

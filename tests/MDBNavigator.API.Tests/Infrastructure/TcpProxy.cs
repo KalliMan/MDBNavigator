@@ -38,6 +38,9 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
         public void Stall() => _isStalled = true;
 
+        // How long a new connection waits before it gets through.
+        public TimeSpan WaitBeforeConnecting { get; set; }
+
         public async ValueTask DisposeAsync()
         {
             await _end.CancelAsync();
@@ -69,6 +72,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
                 try
                 {
                     app.NoDelay = true;
+                    await Task.Delay(WaitBeforeConnecting, _end.Token);
                     await server.ConnectAsync(_host, _port, _end.Token);
                     using var broken = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
                     var answers = AnswersAsync(server.GetStream(), app.GetStream(), broken);
