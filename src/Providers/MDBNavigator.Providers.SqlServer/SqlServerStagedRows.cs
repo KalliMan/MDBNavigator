@@ -145,7 +145,13 @@ namespace MDBNavigator.Providers.SqlServer
             var isSaving = false;
             try
             {
-                await SetLockTimeoutAsync(_lockTimeoutMilliseconds, ct);
+                // Without a limit there is nothing to set: it is the server's default, and the pool resets it. Setting it would also hide
+                // a connection that has just broken (SetLockTimeoutAsync), and the next command would then fail in words that don't
+                // say so.
+                if (_lockTimeoutMilliseconds >= 0)
+                {
+                    await SetLockTimeoutAsync(_lockTimeoutMilliseconds, ct);
+                }
                 await transaction.BeginAsync(ct);
                 hasBegun = true;
                 if (_target.IsNew)

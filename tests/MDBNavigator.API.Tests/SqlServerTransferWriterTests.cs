@@ -911,7 +911,9 @@ namespace MDBNavigator.API.Tests
 
                 var error = await Record.ExceptionAsync(() => client.TransferWriter.Write(new FakeTransferSource(Table(Column("id", SharedType.Int32, key: 1)), NumbersAsync(100)), Spec("broken", mode), _ => Task.CompletedTask, _ => Task.CompletedTask));
 
-                var rows = await ScalarAsync("SELECT SUM(p.rows) FROM sys.partitions p WHERE p.object_id = OBJECT_ID('dbo.broken') AND p.index_id < 2");
+                // Counts the rows, and so waits until the server has noticed the break and rolled back or committed. The count in
+                // sys.partitions doesn't wait: it has the rows of a transaction that is still open.
+                var rows = await ScalarAsync("IF OBJECT_ID('dbo.broken') IS NULL SELECT NULL ELSE EXEC ('SELECT COUNT(*) FROM dbo.broken')");
                 var nothing = mode == TableCopyMode.Create ? "<null>" : "0";
                 if (!proxy.HasBroken)
                 {
@@ -936,6 +938,8 @@ namespace MDBNavigator.API.Tests
                     failed++;
                     Assert.StartsWith("The connection to the target server broke during the copy. ", Assert.IsType<InvalidScriptException>(error).Message);
                     Assert.DoesNotContain("destination table", error.Message);
+                    // What the command after a break says that nobody noticed.
+                    Assert.DoesNotContain("requires an open", error.Message);
                     Assert.Equal(nothing, rows);
                 }
                 else
