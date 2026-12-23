@@ -4,10 +4,15 @@ using System.Text.Json.Serialization;
 namespace MDBNavigator.API.DTOs
 {
     // One table copy: where from, where to, and how. The two connections may be the same.
-    public record TableCopyRequest
+    public record TableCopyRequest : TableCopyReviewRequest
     {
         // Unique per copy; identifies it for cancel and in the hub messages.
         public required string CopyId { get; init; }
+    }
+
+    // The same without an id: what a copy to another database type would do.
+    public record TableCopyReviewRequest
+    {
         public required string SourceConnectionId { get; init; }
         public required string SourceDatabase { get; init; }
         public required string SourceSchema { get; init; }

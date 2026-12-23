@@ -339,7 +339,7 @@ The categories come from the shared `DbTypeCategories` mapper, corrected where S
 ### Copy a table (2.8l)
 
 - **SQL Server to SQL Server**, between any two databases on connected SQL Servers.
-- **The target list shows only servers of the source's type that declare `CopyTable`**, for PostgreSQL sources too (built in 2.8a). Copying across types stays its own roadmap item, and the API keeps answering with "Copying between different database types is not supported yet."
+- **The target list shows only servers of the source's type that declare `CopyTable`**, for PostgreSQL sources too (built in 2.8a). Copying across types was left to its own roadmap step, 2.11 ([spec](copy-across-types.md)).
 - **Reading the source:**
   - The rows are read with one `SELECT`, at `SNAPSHOT` when the source database allows that, so the copy is a consistent picture. (Corrected in 2.8l: a `SNAPSHOT` transaction around the catalog and the rows was planned, but SQL Server's catalog has no snapshots. Both definitions are read again after the rows instead.)
   - Otherwise rows that change during the copy may be missing, doubled or half old, and the result says so. Locking the whole source table to avoid that would block its users.

@@ -5,13 +5,16 @@ using MDBNavigator.API.RateLimiting;
 using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.Queries;
 using MDBNavigator.Workbench.Application.Queries.CancelQuery;
+using MDBNavigator.Workbench.Application.TableCopy;
+using MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopy;
 using MDBNavigator.Workbench.Application.TableCopy.StartTableCopy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace MDBNavigator.API.Controllers
 {
-    // Copy Table: starts a background copy of one table into another database, as the two connections' own database users.
+    // Copy Table: starts a background copy of one table into another database, as the two connections' own database users, and
+    // says beforehand what a copy to another database type would do.
     // Off for demo guests: the demo's database user can't create tables, and each refused write would count against the
     // guest.
     [RefuseGuests]
@@ -24,6 +27,16 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> Start([FromBody] TableCopyRequest value,
             [FromServices] ICommandHandler<StartTableCopyCommand, CommandAcknowledgedDto> handler, CancellationToken cancellationToken)
             => Accepted(await handler.Handle(new StartTableCopyCommand(SessionId, value.CopyId,
+                value.SourceConnectionId, value.SourceDatabase, value.SourceSchema, value.SourceTable,
+                value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.TargetTable, value.Mode), cancellationToken));
+
+        // What a copy to another database type would do: read from both catalogs, and nothing is written. 200 also when something blocks
+        // the copy, which is part of the answer. The copy never takes a review back: it works everything out again.
+        [HttpPost("review")]
+        [EnableRateLimiting(RateLimitPolicies.Query)]
+        public async Task<IActionResult> Review([FromBody] TableCopyReviewRequest value,
+            [FromServices] IQueryHandler<ReviewTableCopyQuery, TableCopyReviewDto> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new ReviewTableCopyQuery(SessionId,
                 value.SourceConnectionId, value.SourceDatabase, value.SourceSchema, value.SourceTable,
                 value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.TargetTable, value.Mode), cancellationToken));
 

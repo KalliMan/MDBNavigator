@@ -584,6 +584,36 @@ alter table slow_rows enable row level security; create policy slow on slow_rows
             await AssertAsBeforeAsync(client);
         }
 
+        // For the review, which nobody can stop but by closing the page. With no time limit for the catalog's queries this never ended,
+        // not even when the token was cancelled. Now 2 seconds here, and 30 that Npgsql gives its own request to cancel. The reader has a
+        // connection of the test's own, as in the test below.
+        [Fact]
+        public async Task A_server_that_goes_silent_does_not_hold_the_description_for_ever()
+        {
+            await ExecAsync("create table silent (id int);");
+            var proxy = new TcpProxy(_fixture.PgHost, _fixture.PgPort);
+            await using var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder
+            {
+                Host = "127.0.0.1", Port = proxy.Port, Username = _user, Password = Password, Database = AppFixture.Database, CommandTimeout = 2, Pooling = false
+            }.ConnectionString);
+            try
+            {
+                await connection.OpenAsync();
+                var type = typeof(PostgresProvider).Assembly.GetType("MDBNavigator.Providers.PostgreSQL.PostgresTransferReader", throwOnError: true)!;
+                var reader = (ITableTransferReader)Activator.CreateInstance(type, connection)!;
+                await reader.Describe(_schema, "silent");
+
+                proxy.Stall();
+
+                await Assert.ThrowsAnyAsync<NpgsqlException>(() => reader.Describe(_schema, "silent").WaitAsync(TimeSpan.FromSeconds(45)));
+            }
+            finally
+            {
+                // Before the connection: to close one with a command that never ends would never end either.
+                await proxy.DisposeAsync();
+            }
+        }
+
         // The policy takes 3 seconds for the one row. The query that waits for the first row has no time limit; the start of the
         // COPY has the connection's, here 2 seconds. The app's connections have no setting for it, so the reader, which is internal,
         // gets a connection of the test's own.

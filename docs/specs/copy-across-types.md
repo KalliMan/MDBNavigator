@@ -2,7 +2,7 @@
 
 How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a, 2.11b, 2.11c.
+Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a, 2.11b, 2.11c, 2.11d.
 
 **How sure the facts are.** They come from the three servers' manuals and from this project's own copy and import code (2.5, 2.7, 2.8l, 2.8m, 2.10k, 2.10l). Nothing here was run against a server for this spec. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on real servers before it decides, and corrects this spec if needed.
 
@@ -102,6 +102,7 @@ All of 2026-12-23.
 
 21. **Speed is measured, not promised.** Each writing step copies the million rows of `demo.measurements` from a server of another type and writes the time into its plan and into this spec. Text in the middle costs time; if a direction takes more than about a minute on the owner's PC, its plan says why and what was tried.
     - Into SQL Server (2.11c, rows made by the test itself, the key included): a million rows like `demo.measurements` in 15 to 16 seconds, 200,000 rows with 13 texts of about 60 characters each in about 9.
+    - PostgreSQL to SQL Server (2.11d, through the API, a new table with its key): a million rows with the columns of `demo.measurements` in 14 to 18 seconds.
 
 ## The shared types
 
@@ -225,8 +226,8 @@ All are additive.
 | `Providers.Abstractions` | The shared types, the shared column and table, the text form of each type with its reader and writer (pure code) | 2.11a |
 | `IDatabaseClient` | Two new parts: the reading half (`TransferReader`: describe a table, open it for reading) and the writing half (`TransferWriter`: review, write). A provider that doesn't declare the feature throws `FeatureNotAvailableException` | 2.11a |
 | `DatabaseFeature`, `databaseFeature.ts` | New `CopyToOtherTypes`, `CopyFromOtherTypes` | 2.11a |
-| `POST tableCopy` | Takes two connections of different types when both features are there. Otherwise the answer stays a failed copy; its message names the two types | 2.11d |
-| `POST tableCopy/review` | New. The same body without `copyId`. `200` with the columns (source type, target type, remarks with their weight), what stops Copy, and the `CREATE TABLE` statement | 2.11d |
+| `POST tableCopy` | Takes two connections of different types when both features are there. Otherwise the answer stays a failed copy; its message names the two types ("Copying a table from MySQL to PostgreSQL is not supported yet.") | 2.11d |
+| `POST tableCopy/review` | New. The same body without `copyId`. `200` with the columns (source type, target type, remarks with their weight, which values can stop the copy), the table's remarks, what no new table gets, what blocks Copy, and the `CREATE TABLE` statement with the remarks as comments; also when something blocks Copy. `400` for two connections of one type, `404` for a table that isn't there | 2.11d |
 | `TableCopyFinished.notes` | Carries the review's remarks for a copy across types. No new field | 2.11d |
 | `tableCopyForm.ts` | `copyTargetConnections` offers other types by the two features | 2.11e |
 | `POST tableCopy/review` | Open to demo guests | 2.11k |
@@ -238,7 +239,7 @@ Nothing changes in the app's own database, in the hub's messages or in the limit
 - **The shared values** get unit tests of their own, without a database: every form, its limits, and what is refused. A new project, `tests/MDBNavigator.Providers.Abstractions.Tests`.
 - **Each provider's two translations** (its types to shared ones, shared ones to its types) are pure functions with unit tests in the provider's test project.
 - **One table with every type per server** ("all types"), with the values that hurt: the smallest and largest, NULLs, empty texts, an emoji, a line break, the last digit of a second.
-- **The round trip is the main API test:** copy the all-types table from A to B, then read both through their reading halves. The two must give the same shared values, except where the review announced a difference. It runs for all six directions.
+- **The round trip is the main API test:** copy the all-types table from A to B, then read both through their reading halves. The two must give the same shared values, except where the review announced a difference. It runs for all six directions. Until a target has its reading half, the test reads it with the server's own driver.
 - **Refusals:** for each direction, the values that must stop the copy, and that nothing is left on the target.
 - **Stop, a lost connection, all or nothing** are tested once per writing half; the machinery under them is already tested by 2.5, 2.8l and 2.10k.
 - **Memory:** the API tests already start PostgreSQL, SQL Server, MySQL and MariaDB; the new tests use those containers, no new ones.

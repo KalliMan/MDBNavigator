@@ -108,7 +108,7 @@ namespace MDBNavigator.API.Tests
             var postgres = await _session.ConnectAsync();
             var toPostgres = await CopyAsync("t", "t", targetConnectionId: postgres, targetDatabase: AppFixture.Database, targetSchema: "public");
             Assert.Equal("Failed", Text(toPostgres, "status"));
-            Assert.Equal("Copying between different database types is not supported yet.", Text(toPostgres, "error"));
+            Assert.Equal("Copying a table from MySQL to PostgreSQL is not supported yet.", Text(toPostgres, "error"));
 
             const string schema = "For MySQL and MariaDB the schema is the database: the two must be the same.";
             Assert.Equal(schema, Text(await CopyAsync("t", "u", targetSchema: "other"), "error"));
@@ -117,6 +117,30 @@ namespace MDBNavigator.API.Tests
             var second = await _fixture.ConnectAsync(_session);
             Assert.Equal("A table can't be copied into itself.", Text(await CopyAsync("t", "t", "Append", second), "error"));
             Assert.Equal("t", await TablesAsync());
+        }
+
+        // PostgreSQL can be read, so this is found out only when the table is open there.
+        [Fact]
+        public async Task From_PostgreSQL_only_the_writing_half_is_missing()
+        {
+            var postgres = await _session.ConnectAsync();
+            var copyId = Guid.NewGuid().ToString();
+            var body = new Dictionary<string, object?>
+            {
+                ["sourceConnectionId"] = postgres, ["sourceDatabase"] = AppFixture.Database, ["sourceSchema"] = "public", ["sourceTable"] = "smoke_items",
+                ["targetConnectionId"] = _connectionId, ["targetDatabase"] = _database, ["targetSchema"] = _database, ["targetTable"] = "t",
+                ["mode"] = "Create"
+            };
+            const string message = "Copying a table from PostgreSQL to MySQL is not supported yet.";
+
+            var review = await _session.Client.PostAsJsonAsync("/api/tableCopy/review", body).ShouldBeAsync(HttpStatusCode.BadRequest);
+            body["copyId"] = copyId;
+            var finished = await FinishedAsync(copyId, _session.Client.PostAsJsonAsync("/api/tableCopy", body));
+
+            Assert.Equal(message, await review.ErrorMessageAsync());
+            Assert.Equal("Failed", Text(finished, "status"));
+            Assert.Equal(message, Text(finished, "error"));
+            Assert.Equal("", await TablesAsync());
         }
 
         // The message may quote a value, which the user sees and the log doesn't get.

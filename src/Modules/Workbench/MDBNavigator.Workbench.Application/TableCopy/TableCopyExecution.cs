@@ -1,6 +1,7 @@
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.TableCopy;
+using MDBNavigator.Providers.Abstractions.TableTransfer;
 using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Workbench.Application.Queries;
 using MDBNavigator.Workbench.Application.TableCopy.StartTableCopy;
@@ -68,26 +69,10 @@ namespace MDBNavigator.Workbench.Application.TableCopy
                     Mode = command.Mode
                 };
 
-                var result = await target.TableCopy.CopyFrom(source, spec,
-                    onStarted: async started =>
-                    {
-                        estimatedRows = started.EstimatedRows;
-                        skipped = started.SkippedColumns;
-                        // The first progress, with no rows yet, so the dialog can switch from "starting" to "running".
-                        lastProgressMs = stopwatch.ElapsedMilliseconds;
-                        await SendProgressSafelyAsync(command, 0, estimatedRows, lastProgressMs);
-                    },
-                    onProgress: async copied =>
-                    {
-                        rows = copied;
-                        var elapsed = stopwatch.ElapsedMilliseconds;
-                        if (elapsed - lastProgressMs >= TableCopyLimits.ProgressIntervalMs)
-                        {
-                            lastProgressMs = elapsed;
-                            await SendProgressSafelyAsync(command, copied, estimatedRows, elapsed);
-                        }
-                    },
-                    token);
+                // Within one server type its own copy, which keeps more than the types that all of them share.
+                var result = source.ServerType == target.ServerType
+                    ? await target.TableCopy.CopyFrom(source, spec, OnStartedAsync, OnProgressAsync, token)
+                    : await TableCopyAcrossTypes.CopyAsync(source, target, spec, OnStartedAsync, OnProgressAsync, token);
 
                 rows = result.RowsCopied;
                 skipped = result.SkippedColumns;
@@ -113,10 +98,11 @@ namespace MDBNavigator.Workbench.Application.TableCopy
             {
                 // A mistake in the request (no such table, no common column), a database that refused (a type that is
                 // missing, a value that doesn't fit, rights), a connection that is gone, a host the guard now refuses or
-                // a feature the server type doesn't have (the UI doesn't offer it): expected, not a server fault.
+                // a feature or a pair of server types that isn't there (the UI doesn't offer it): expected, not a server fault.
                 _logger.LogWarning("Table copy {CopyId} failed: {Error}", command.CopyId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
-                error = _errorDescriber?.Describe(ex) ?? ex.Message;
+                // The value is for the user, not for the log above.
+                error = ex is TransferValueException value ? value.MessageWithValue : _errorDescriber?.Describe(ex) ?? ex.Message;
                 // The browser says so, instead of only showing the message.
                 if (ex is NotConnectedException)
                 {
@@ -146,6 +132,26 @@ namespace MDBNavigator.Workbench.Application.TableCopy
                 Error = error,
                 ErrorCode = errorCode
             }, command.SessionId);
+
+            async Task OnStartedAsync(TableCopyStarted started)
+            {
+                estimatedRows = started.EstimatedRows;
+                skipped = started.SkippedColumns;
+                // The first progress, with no rows yet, so the dialog can switch from "starting" to "running".
+                lastProgressMs = stopwatch.ElapsedMilliseconds;
+                await SendProgressSafelyAsync(command, 0, estimatedRows, lastProgressMs);
+            }
+
+            async Task OnProgressAsync(long copied)
+            {
+                rows = copied;
+                var elapsed = stopwatch.ElapsedMilliseconds;
+                if (elapsed - lastProgressMs >= TableCopyLimits.ProgressIntervalMs)
+                {
+                    lastProgressMs = elapsed;
+                    await SendProgressSafelyAsync(command, copied, estimatedRows, elapsed);
+                }
+            }
         }
 
         // A progress message that can't be sent (the browser is gone) must not fail the copy.

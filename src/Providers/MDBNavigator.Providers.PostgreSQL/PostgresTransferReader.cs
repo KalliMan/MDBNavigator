@@ -132,7 +132,8 @@ order by a.attnum;";
             }
             try
             {
-                await ExecuteAsync(sql, transaction, ct);
+                // No time limit: it waits for who changes the table, and the user has Stop.
+                await ExecuteAsync(sql, transaction, ct, timeout: 0);
             }
             catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.InvalidSchemaName)
             {
@@ -179,15 +180,20 @@ order by a.attnum;";
             return (described, rows.Where(row => row.TypeId == PostgresTransferColumns.Bpchar).Select(row => row.Name).ToHashSet(StringComparer.Ordinal));
         }
 
-        private async Task ExecuteAsync(string sql, NpgsqlTransaction transaction, CancellationToken ct)
+        // timeout in seconds; null: the connection's own. With none, the first command of a transaction never ended when the server had
+        // gone silent, not even when ct was cancelled.
+        private async Task ExecuteAsync(string sql, NpgsqlTransaction transaction, CancellationToken ct, int? timeout = null)
         {
-            await using var command = new NpgsqlCommand(sql, _connection, transaction) { CommandTimeout = 0 };
+            await using var command = new NpgsqlCommand(sql, _connection, transaction);
+            if (timeout is { } seconds)
+            {
+                command.CommandTimeout = seconds;
+            }
             await command.ExecuteNonQueryAsync(ct);
         }
 
-        // No timeout: LOCK waits for who changes the table, and the user has Stop.
         private static CommandDefinition Command(string sql, object parameters, NpgsqlTransaction? transaction, CancellationToken ct)
-            => new(sql, parameters, transaction, commandTimeout: 0, cancellationToken: ct);
+            => new(sql, parameters, transaction, cancellationToken: ct);
 
         // Nothing to save. A connection that broke has ended its transaction itself, and that mustn't hide the first error.
         internal static async Task EndAsync(NpgsqlTransaction transaction)
