@@ -297,6 +297,29 @@ namespace MDBNavigator.API.Tests
             Assert.All(values, value => Assert.Empty(log.With(value)));
         }
 
+        // As the public demo's user of MariaDB.
+        [Fact]
+        public async Task A_review_needs_no_right_to_write()
+        {
+            var reader = $"reader_{Guid.NewGuid():N}"[..32];
+            await PostgresAsync("create table t (id int primary key, v text)");
+            await _server.ExecAsync("", $"CREATE USER '{reader}'@'%' IDENTIFIED BY 'Read-only-1'; GRANT SELECT ON {_name}.* TO '{reader}'@'%'");
+            try
+            {
+                var body = Body("t", "Create");
+                body["targetConnectionId"] = await _fixture.ConnectAsync(_session, _fixture.ConnectBody(reader, "Read-only-1", _name));
+
+                var review = await (await _session.Client.PostAsJsonAsync("/api/tableCopy/review", body).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+                Assert.Null(Text(review, "blocker"));
+                Assert.Contains("CREATE TABLE", Text(review, "script"));
+            }
+            finally
+            {
+                await _server.ExecAsync("", $"DROP USER '{reader}'@'%'");
+            }
+        }
+
         [Fact]
         public async Task Stop_ends_a_running_copy_and_leaves_no_table()
         {

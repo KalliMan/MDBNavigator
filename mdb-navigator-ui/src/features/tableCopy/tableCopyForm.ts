@@ -21,8 +21,10 @@ export interface CopyForm {
 // The connections a table can be copied into: connected, and of the source's server type and able to copy tables (CopyTable), or
 // of another type when the source's tables can be read for such a copy (CopyToOtherTypes) and this server can take them
 // (CopyFromOtherTypes). MySQL and MariaDB are one type. The source's own connection counts (another database, or another table
-// in the same one).
-export function copyTargetConnections(connections: DatabaseServerConnection[], sourceConnectionId: string): DatabaseServerConnection[] {
+// in the same one). A demo guest gets only the other types: they may review a copy, which one within a type doesn't have.
+export function copyTargetConnections(
+  connections: DatabaseServerConnection[], sourceConnectionId: string, isGuest = false,
+): DatabaseServerConnection[] {
   const sourceType = serverTypeOf(connections, sourceConnectionId);
   if (!sourceType) {
     return [];
@@ -35,7 +37,7 @@ export function copyTargetConnections(connections: DatabaseServerConnection[], s
     }
     const features = featuresOf(connections, c.connectedResult.connectionId);
     return c.connectedResult.serverType === sourceType
-      ? features?.has('CopyTable') === true
+      ? !isGuest && features?.has('CopyTable') === true
       : isReadable && features?.has('CopyFromOtherTypes') === true;
   });
 }

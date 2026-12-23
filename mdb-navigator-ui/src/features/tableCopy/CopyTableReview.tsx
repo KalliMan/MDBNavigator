@@ -6,7 +6,7 @@ import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Notice from '../../ui/common/Notice';
 import TablePlace from './TablePlace';
-import { reviewRows, summaryText, tableLines, type ReviewLine, type ReviewLineKind } from './tableCopyReview';
+import { reviewEnd, reviewRows, summaryText, tableLines, type ReviewLine, type ReviewLineKind } from './tableCopyReview';
 
 // Each kind has its own word and shape, not only its color. Most columns have a note or a check, so only what needs a decision
 // has a color.
@@ -48,6 +48,8 @@ interface Props {
   targetType: string;
   // The copy is being started: nothing can be clicked.
   starting: boolean;
+  // A demo guest gets no Copy, and is told why.
+  isGuest: boolean;
   onOpenAsScript: (script: string) => void;
   onBack: () => void;
   onCopy: () => void;
@@ -59,11 +61,12 @@ const CELL = 'px-2 py-1.5 align-top [overflow-wrap:anywhere]';
 
 // The step between the form and a copy to another database type: what becomes of each column, and what is lost.
 export default function CopyTableReview({
-  review, mode, source, sourceTable, sourceType, target, targetTable, targetType, starting, onOpenAsScript, onBack, onCopy,
+  review, mode, source, sourceTable, sourceType, target, targetTable, targetType, starting, isGuest, onOpenAsScript, onBack, onCopy,
 }: Props) {
   const rows = reviewRows(review);
   const remarks = tableLines(review);
   const { script } = review;
+  const { canCopy, notice } = reviewEnd(isGuest, script);
   const isNew = mode === 'Create';
 
   return (
@@ -124,14 +127,20 @@ export default function CopyTableReview({
           </table>
         </div>
       </div>
-      <div data-actions className="flex flex-none flex-wrap justify-end gap-2 border-t border-line px-4 py-3">
+      <div data-actions className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3">
+        {/* Shrinks to two lines beside the buttons, and gets a line of its own in a narrow window. */}
+        {notice !== null && (
+          <div className="min-w-0 flex-1 basis-64 text-xs"><Notice tone="info">{notice}</Notice></div>
+        )}
         {script !== null && (
           <Button type={ButtonType.secondary} disabled={starting} onClick={() => onOpenAsScript(script)}>Open as script</Button>
         )}
         <Button type={ButtonType.secondary} disabled={starting} onClick={onBack}>Back</Button>
-        <Button type={ButtonType.primary} disabled={starting || review.blocker !== null} onClick={onCopy}>
-          {starting ? 'Starting…' : 'Copy'}
-        </Button>
+        {canCopy && (
+          <Button type={ButtonType.primary} disabled={starting || review.blocker !== null} onClick={onCopy}>
+            {starting ? 'Starting…' : 'Copy'}
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import useAuth from '../../contexts/auth/useAuth';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
 import useOpenQueryText from '../../common/sharedHooks/useOpenQueryText';
@@ -111,20 +112,31 @@ interface BodyProps extends Props {
 
 function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, onStop, onBack }: BodyProps) {
   const ids = useId();
+  // In the public demo: only servers of another type, and the review is where it ends (the API answers 403 to a copy).
+  const { user } = useAuth();
+  const isGuest = !!user?.guest;
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   const { databaseSchemas, fetchDatabases, fetchTables, resetTables } = useDatabaseSchemaContext();
   const { openQueryText } = useOpenQueryText();
   const rootRef = useRef<HTMLDivElement>(null);
 
+  const targets = copyTargetConnections(databaseServerConnections, source.connectionId, isGuest);
+  const connected = targets
+    .flatMap(c => (c.connectedResult ? [{ connection: c, result: c.connectedResult }] : []));
+
   // Changed only from the latest form (f => …): the default schema arrives by itself, and a key typed at that moment
   // must not put the old, empty one back.
-  const [form, setForm] = useState<CopyForm>({
-    connectionId: source.connectionId,
-    databaseName: source.databaseName,
-    schema: '',
-    mode: 'Create',
-    newTable: defaultCopyName(source.table, nameMaxLengthOf(source.connectionId)),
-    existingTable: '',
+  const [form, setForm] = useState<CopyForm>(() => {
+    const own: CopyForm = {
+      connectionId: source.connectionId,
+      databaseName: source.databaseName,
+      schema: '',
+      mode: 'Create',
+      newTable: defaultCopyName(source.table, nameMaxLengthOf(source.connectionId)),
+      existingTable: '',
+    };
+    // The source's own server is not in a guest's list.
+    return isGuest && connected.length > 0 ? onServer(own, connected[0].result.connectionId) : own;
   });
   const [schemaState, setSchemaState] = useState<SchemaState>({ state: 'loading' });
   const [target, setTarget] = useState<CopyTarget | null>(null);
@@ -162,11 +174,9 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
   const nameMaxLength = nameMaxLengthOf(form.connectionId);
   // MySQL and MariaDB: the schema is the database, which has its own field. The form holds it, but doesn't show it.
   const showSchema = hasSchemas(dialectOf(databaseServerConnections, form.connectionId));
-  const acrossTypes = isAcrossTypes(databaseServerConnections, source.connectionId, form.connectionId);
+  // Always for a guest, who has nothing but the review.
+  const acrossTypes = isGuest || isAcrossTypes(databaseServerConnections, source.connectionId, form.connectionId);
 
-  const targets = copyTargetConnections(databaseServerConnections, source.connectionId);
-  const connected = targets
-    .flatMap(c => (c.connectedResult ? [{ connection: c, result: c.connectedResult }] : []));
   const sourceTarget = queryTargetFor(source.connectionId, source.databaseName, databaseServerConnections);
 
   // The database: the one picked, unless the server's list is loaded and doesn't have it (after the server changed
@@ -215,18 +225,22 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
     return dialectOf(databaseServerConnections, connectionId).tableNameMaxLength ?? TABLE_NAME_MAX_LENGTH;
   }
 
-  function handleServerChange(connectionId: string) {
+  // The form after another server was picked.
+  function onServer(f: CopyForm, connectionId: string): CopyForm {
     const entry = connected.find(e => e.result.connectionId === connectionId);
     if (!entry) {
-      return;
+      return f;
     }
     const list = databaseList(databaseSchemas?.find(s => s.connectionId === connectionId));
     const choice = databaseForServer(source.databaseName, entry.connection.name, list, entry.result.databaseName);
-    const maxLength = nameMaxLengthOf(connectionId);
-    setForm(f => ({
+    return {
       ...f, connectionId, databaseName: choice.databaseName, schema: '',
-      newTable: nameForServer(f.newTable, source.table, nameMaxLength, maxLength),
-    }));
+      newTable: nameForServer(f.newTable, source.table, nameMaxLengthOf(f.connectionId), nameMaxLengthOf(connectionId)),
+    };
+  }
+
+  function handleServerChange(connectionId: string) {
+    setForm(f => onServer(f, connectionId));
   }
 
   function handleDatabaseChange(name: string) {
@@ -324,6 +338,7 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
           targetTable={objectText(copied.schema, table, hasSchemas(sqlDialect(targetType)))}
           targetType={targetType ? serverTypeText(targetType) : 'Target'}
           starting={starting}
+          isGuest={isGuest}
           onOpenAsScript={script => {
             // Closed as after Import CSV's: the tab is behind the dialog.
             if (openQueryText(script, `Create ${table}`, { connectionId: copied.connectionId, databaseName: copied.databaseName })) {

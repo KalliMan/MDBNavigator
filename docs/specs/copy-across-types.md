@@ -2,7 +2,7 @@
 
 How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a, 2.11b, 2.11c, 2.11d, 2.11e, 2.11f, 2.11g, 2.11h, 2.11i, 2.11j.
+Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a–2.11k, 2026-12-23 and 2026-12-24.
 
 **How sure the facts are.** They come from the three servers' manuals and from this project's own copy and import code (2.5, 2.7, 2.8l, 2.8m, 2.10k, 2.10l). Nothing here was run against a server for this spec. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on real servers before it decides, and corrects this spec if needed.
 
@@ -15,6 +15,7 @@ Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the pla
 - [Testing](#testing)
 - [Steps](#steps)
 - [How the steps are built](#how-the-steps-are-built)
+- [Known limits](#known-limits) and [what was found in existing features](#found-in-existing-features-not-changed)
 - [Risks](#risks)
 - [Later](#later)
 
@@ -279,6 +280,8 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 
 - `POST tableCopy/review` is open to guests; `POST tableCopy` stays `403`.
 - The tree offers Copy Table… to a guest who is connected to servers of two types. The dialog ends at the review: no Copy button, a sentence that the demo's databases are read-only, and Open as script.
+- The list of servers has only those of another type: a copy within one type has no review, so there is nothing a guest could see.
+- The review doesn't look at the login's rights to write, so on the demo's read-only logins it is the same as for everyone. An existing table can be picked too; that review has no script, as for everyone.
 - A review reads catalogs only, and counts as one request against the limits a guest already has.
 
 ## Contract changes
@@ -354,6 +357,44 @@ Docker must run on the owner's machine: every step from 2.11b on tests against r
 | The review and the copy disagree, because the table changed in between. | The copy never uses the review (decision 11); its result carries its own remarks. |
 | The reading and writing halves duplicate the copy within one type. | The writing halves reuse its code and Import CSV's (decision 13). The reading halves are new, and small: a catalog query and one `SELECT`. |
 | Six directions make the API tests slower. | One all-types table per server, and the existing containers. |
+
+## Known limits
+
+What the steps found out about this feature and left as it is. In brackets the step whose plan says more.
+
+- **A waiting source on SQL Server.** In a database with thousands of tables, reading a table's definition waits for another session's uncommitted `CREATE TABLE` or `ALTER TABLE`, also of another table. After 30 seconds the review or the copy ends with the server's timeout. (2.11j)
+- **A waiting review.** The same happens when another session is just changing the table in question, on any server: the review answers with the server's error after at most 30 seconds. (2.11d)
+- **A waiting copy.** Into SQL Server and PostgreSQL there is no time limit for another session's lock. The copy keeps its place among the user's running queries until the lock is gone or Stop is pressed. (2.11c, 2.11g)
+- **Others wait behind a MySQL or MariaDB source.** While a copy reads a table there, an `ALTER TABLE` of another session waits, and every reader that comes after the `ALTER TABLE` waits with it. (2.11h)
+- **A table can stay behind on MySQL and MariaDB** under its temporary name (`_mdbnavigator_…`) when the server can't be reached at the moment the copy fails. The message names it. (2.11i)
+- **The first rows from PostgreSQL** must arrive within 30 seconds after the copy asks for them. A row-level security policy that is slow for every row can take longer; then the copy ends and says so. (2.11b)
+- **After Stop, a server that doesn't answer** costs one connection until the network gives up. (2.11f, 2.11h)
+- **A row that is too big for the server** (SQL Server 8,060 bytes, PostgreSQL 8,160, InnoDB's old row formats) is refused only by the server, late in the copy. Nothing is written then. (2.11c, 2.11g, 2.11i)
+- **A database trigger of SQL Server that commits while the key is added:** the message says that the table may be there without its rows, although it has them. (2.11c)
+- **`char(n)` of SQL Server made with `ANSI_PADDING OFF`** isn't filled up with blanks, although the review says so. Read in the manual, not tried. (2.11c)
+- **MariaDB's `enum` with `CHARACTER SET binary`** and a member that isn't plain ASCII is refused, although MariaDB would store it. (2.11h)
+- **MySQL's `sql_generate_invisible_primary_key`** gives a new table without a key a hidden column that the review doesn't mention. (2.11i)
+- **SQL Server's `json` and `vector` columns** (2025) are recognised by name; no test runs on that version. (2.11f)
+- **A login that may only `SELECT` on a SQL Server source** doesn't see the defaults, so a column that a sequence numbers isn't recognised as numbered. (2.11f)
+- **When the session ends while the dialog is open,** or the account page is opened, the form starts afresh. The message of a failed review can then stand over a form for a copy within one type, and a result shows each remark in a box of its own. (2.11e)
+
+### Found in existing features, not changed
+
+Faults that the steps found in the copy within one type, in Import CSV and in Edit Data. They were there before and were left alone, because no test of these features may change here. They are the owner's to decide.
+
+- **Copy within PostgreSQL:** the snapshot begins before the table is locked, so a change of the table between the two isn't noticed. (2.11b)
+- **Copy within PostgreSQL:** the read doesn't hear Stop; only the write does. (2.11b)
+- **Copy within PostgreSQL:** the columns that a primary key only `INCLUDE`s become part of the new table's key. (2.11b)
+- **Copy within PostgreSQL and Import CSV:** moving the sequence at the end can move it back, and fails when all numbers are negative. (2.11g)
+- **Copy within SQL Server:** a login that may see the table's definition but not its row-level security policy copies fewer rows, and the result doesn't say so. (2.11f)
+- **Server activity on Azure SQL Database:** `SqlServerActivityReader` gives `DB_NAME()` to `HAS_PERMS_BY_NAME` without quoting it, so with a dot or a bracket in the database's name the permission seems to be missing. (2.11f)
+- **Copy within MySQL and MariaDB:** a server that stops answering keeps the copy's session until the network gives up. (2.11h)
+- **Copy within MySQL and MariaDB, and Import CSV:** a table name that is too long for the name of its file (51 letters like 漢) is refused only after all rows were sent. (2.11i)
+- **Import CSV on MySQL and MariaDB:** `A` is stored as `a` in an `enum('a','A')`. (2.11i)
+- **Import CSV on MySQL and MariaDB:** `-0.1` in a `double(10,3)` is stored as `-0.09999999999999998`. (2.11i)
+- **Copy within SQL Server, and Import CSV there:** when a sequence numbers a column, rows that bring their own numbers don't move the sequence, and nothing says so. Read in the code, not tried. (2.11j)
+- **Edit Data and Import CSV on SQL Server:** in a small database (up to about 150 tables) opening a table waits for another session's uncommitted `CREATE TABLE`. (2.11j)
+- **Two test classes of MySQL** (`MySqlTableCopyTests`, `MySqlCsvImportTests`) change a static time limit while the same tests run against MariaDB. Seen in the code; it has not failed yet. (2.11i)
 
 ## Later
 

@@ -15,13 +15,13 @@ namespace MDBNavigator.API.Controllers
 {
     // Copy Table: starts a background copy of one table into another database, as the two connections' own database users, and
     // says beforehand what a copy to another database type would do.
-    // Off for demo guests: the demo's database user can't create tables, and each refused write would count against the
-    // guest.
-    [RefuseGuests]
+    // A demo guest gets the review, which only reads, and not the copy: the demo's database user can't create tables, and each
+    // refused write would count against the guest. [RefuseGuests] is on every other action, so a new one needs it too.
     public class TableCopyController : BaseApiController
     {
         // 202 at once; progress and the outcome arrive as hub messages (TableCopyProgress, TableCopyFinished).
         [HttpPost]
+        [RefuseGuests]
         [RunOnce]
         [EnableRateLimiting(RateLimitPolicies.Query)]
         public async Task<IActionResult> Start([FromBody] TableCopyRequest value,
@@ -32,6 +32,7 @@ namespace MDBNavigator.API.Controllers
 
         // What a copy to another database type would do: read from both catalogs, and nothing is written. 200 also when something blocks
         // the copy, which is part of the answer. The copy never takes a review back: it works everything out again.
+        // Demo guests may use it, as they may use Import CSV's script.
         [HttpPost("review")]
         [EnableRateLimiting(RateLimitPolicies.Query)]
         public async Task<IActionResult> Review([FromBody] TableCopyReviewRequest value,
@@ -43,6 +44,7 @@ namespace MDBNavigator.API.Controllers
         // A copy is registered like a query run, so the same command stops it. The outcome is reported by the
         // TableCopyFinished hub message (status Cancelled).
         [HttpPost("cancel/{copyId}")]
+        [RefuseGuests]
         public async Task<IActionResult> Cancel(string copyId,
             [FromServices] ICommandHandler<CancelQueryCommand> handler, CancellationToken cancellationToken)
         {

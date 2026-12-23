@@ -12,6 +12,7 @@ import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
 import { featuresOf } from "../connect/connectionFeatures";
+import { copyTargetConnections } from "../tableCopy/tableCopyForm";
 import { treeMenuItems, TreeMenuItem } from "./menuItems";
 
 interface DatabaseContextMenuProps {
@@ -59,7 +60,8 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   // The server node's id is the connection's id.
   const connectionId = currentNode ? findFirstParentOfType(currentNode, NodeType.Server)?.id ?? '' : '';
   // Only what the connection's server type can do (features in the connect result) and the user may do.
-  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest);
+  const guestCanReview = isGuest && copyTargetConnections(databaseServerConnections, connectionId, isGuest).length > 0;
+  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, guestCanReview);
 
   // A node without any item has no menu. handleOnNodeClick already keeps no position for it; this covers the moment
   // the features change while a menu is open.

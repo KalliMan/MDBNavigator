@@ -78,3 +78,12 @@ function reasonOf(error: unknown): string {
   }
   return getErrorMessage(error);
 }
+
+// What the review ends with. A demo guest gets no Copy (the API answers 403 to one) and is told why, in the words of Import CSV.
+export function reviewEnd(isGuest: boolean, script: string | null): { canCopy: boolean; notice: string | null } {
+  if (!isGuest) {
+    return { canCopy: true, notice: null };
+  }
+  const off = 'Copying is off in the demo, whose databases are read-only.';
+  return { canCopy: false, notice: script === null ? off : `${off} Open as script shows the statement that would make the table.` };
+}

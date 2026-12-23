@@ -86,6 +86,32 @@ namespace MDBNavigator.API.Tests
             await guest.Client.GetAsync("/api/auth/me").ShouldBeAsync(HttpStatusCode.Unauthorized);
         }
 
+        // A review of a copy to another database type is limited like a query. It is the only part of copying a guest gets.
+        [Fact]
+        public async Task Too_many_reviews_of_a_copy_count_as_refused_actions()
+        {
+            using var guest = await _fixture.NewGuestAsync();
+            // Not connected: the answer is 400, which is a mistake and not counted, and no server is asked.
+            var body = new
+            {
+                sourceConnectionId = Guid.NewGuid().ToString(), sourceDatabase = "a", sourceSchema = "a", sourceTable = "t",
+                targetConnectionId = Guid.NewGuid().ToString(), targetDatabase = "b", targetSchema = "b", targetTable = "t", mode = "Create"
+            };
+            Task<HttpResponseMessage> ReviewAsync() => guest.Client.PostAsJsonAsync("/api/tableCopy/review", body);
+
+            for (var i = 0; i < DemoBlockAppFixture.QueriesPerMinute; i++)
+            {
+                await ReviewAsync().ShouldBeAsync(HttpStatusCode.BadRequest);
+            }
+            await guest.Client.GetAsync("/api/auth/me").ShouldBeAsync(HttpStatusCode.OK);
+            for (var i = 0; i < DemoBlockAppFixture.ViolationsBeforeBlock; i++)
+            {
+                await ReviewAsync().ShouldBeAsync(HttpStatusCode.TooManyRequests);
+            }
+
+            await guest.Client.GetAsync("/api/auth/me").ShouldBeAsync(HttpStatusCode.Unauthorized);
+        }
+
         [Fact]
         public async Task Mistakes_are_not_counted()
         {

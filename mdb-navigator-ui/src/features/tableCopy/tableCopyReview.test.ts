@@ -1,7 +1,7 @@
 import { AxiosError, AxiosHeaders, type AxiosResponse } from 'axios';
 import { describe, expect, it } from 'vitest';
 import type { TableCopyReview, TableCopyReviewColumn } from '../../models/tableCopy/tableCopy';
-import { reviewErrorText, reviewRows, summaryText, tableLines } from './tableCopyReview';
+import { reviewEnd, reviewErrorText, reviewRows, summaryText, tableLines } from './tableCopyReview';
 
 const column = (name: string, overrides: Partial<TableCopyReviewColumn> = {}): TableCopyReviewColumn => ({
   name, sourceType: 'integer', targetName: name, targetType: 'int', remarks: [], canStop: null, ...overrides,
@@ -104,5 +104,23 @@ describe('reviewErrorText', () => {
       .toBe("Couldn't review the copy. The server did not respond in time.");
     expect(reviewErrorText(new AxiosError('Network Error', AxiosError.ERR_NETWORK)))
       .toBe("Couldn't review the copy. Network error: cannot connect to the server.");
+  });
+});
+
+describe('reviewEnd', () => {
+  it('ends with Copy for a signed-in user, without a word about the demo', () => {
+    expect(reviewEnd(false, 'create table')).toEqual({ canCopy: true, notice: null });
+    expect(reviewEnd(false, null)).toEqual({ canCopy: true, notice: null });
+  });
+
+  it('has no Copy for a demo guest, and says why', () => {
+    expect(reviewEnd(true, 'create table')).toEqual({
+      canCopy: false,
+      notice: 'Copying is off in the demo, whose databases are read-only. Open as script shows the statement that would make the table.',
+    });
+  });
+
+  it('does not name a script that is not there', () => {
+    expect(reviewEnd(true, null)).toEqual({ canCopy: false, notice: 'Copying is off in the demo, whose databases are read-only.' });
   });
 });

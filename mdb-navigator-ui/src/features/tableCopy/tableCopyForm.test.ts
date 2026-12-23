@@ -190,6 +190,14 @@ describe('copyTargetConnections', () => {
     expect(copyTargetConnections([c1, c2, sqlServer], 'sql')).toEqual([sqlServer]);
   });
 
+  it('gives a demo guest only the servers of another type', () => {
+    const sqlServer = connection('sql', ServerType.MSSQLServer, ['CopyTable', 'CopyFromOtherTypes']);
+    const mySql = connection('my', ServerType.MySQL, ['CopyTable', 'CopyFromOtherTypes']);
+    expect(copyTargetConnections([c1, c2, sqlServer, mySql], 'c1', true)).toEqual([sqlServer, mySql]);
+    // One type only: nothing to review.
+    expect(copyTargetConnections([c1, c2], 'c1', true)).toEqual([]);
+  });
+
   it('does not take CopyFromOtherTypes for the right to copy within one type', () => {
     const other = connection('c6', ServerType.PostgreSQL, ['CopyFromOtherTypes']);
     expect(copyTargetConnections([c1, other], 'c1')).toEqual([c1]);

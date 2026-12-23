@@ -542,13 +542,67 @@ namespace MDBNavigator.API.Tests
             Assert.Equal([Steps, "Fact: PostgreSQL numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands."], Remarks(Column(review, "id")));
         }
 
+        // The public demo's guests: their databases' users can only read, and the review is what they get.
         [Fact]
-        public async Task A_demo_guest_gets_neither_the_copy_nor_the_review()
+        public async Task A_review_needs_no_right_to_write()
         {
-            using var guest = await _fixture.Demo.NewGuestAsync();
+            var reader = $"reader_{Guid.NewGuid():N}";
+            const string password = "Read-only-1";
+            await PostgresAsync($"create table t (id int primary key, v text); create role {reader} login password '{password}'; grant usage on schema {_schema} to {reader}; grant select on t to {reader}");
+            await SqlServerAsync($"CREATE TABLE copied (id int PRIMARY KEY, v nvarchar(20)); CREATE LOGIN {reader} WITH PASSWORD = '{password}'; CREATE USER {reader} FOR LOGIN {reader}; ALTER ROLE db_datareader ADD MEMBER {reader}");
+            try
+            {
+                var postgres = await _fixture.ConnectAsync(_session, new
+                {
+                    serverType = "PostgreSQL", serverName = _fixture.App.PgHost, port = _fixture.App.PgPort, userName = reader, password, databaseName = AppFixture.Database
+                });
+                var sqlServer = await _fixture.ConnectAsync(_session, _fixture.ConnectBody(reader, password, _database));
+                var back = (Dictionary<string, object?>)Reversed(null);
+                back["sourceConnectionId"] = sqlServer;
+                back["targetConnectionId"] = postgres;
 
-            await guest.Client.PostAsJsonAsync("/api/tableCopy", Body(Guid.NewGuid().ToString(), "t", "t")).ShouldBeAsync(HttpStatusCode.Forbidden);
-            await guest.Client.PostAsJsonAsync("/api/tableCopy/review", Body(null, "t", "t")).ShouldBeAsync(HttpStatusCode.Forbidden);
+                foreach (var body in new[] { Body(null, "t", "t_copy", source: postgres, target: sqlServer), back })
+                {
+                    var review = await (await _session.Client.PostAsJsonAsync("/api/tableCopy/review", body).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+                    Assert.Null(Text(review, "blocker"));
+                    Assert.Contains("CREATE TABLE", Text(review, "script"));
+                }
+            }
+            finally
+            {
+                // SQL Server's login stays: the app's connections use it, and it can do nothing once the test's database is gone.
+                await PostgresAsync($"drop owned by {reader}; drop role {reader}");
+            }
+        }
+
+        [Fact]
+        public async Task A_demo_guest_gets_the_review_and_not_the_copy()
+        {
+            var demo = _fixture.Demo;
+            using var guest = await demo.NewGuestAsync();
+            async Task<string> ConnectAsync(string query)
+                => Text(await (await guest.Client.PostAsync($"/api/demo/connect{query}", null).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync(), "connectionId")!;
+            var postgres = await ConnectAsync("");
+            var sqlServer = await ConnectAsync("?serverType=MS%20SQL%20Server");
+            var table = $"guest_{Guid.NewGuid():N}";
+            await using (var hub = await guest.ListenAsync())
+            {
+                // The tests' guest may write, so a copy that isn't refused would make the table.
+                Assert.Equal("Completed", Text((await guest.RunAsync(postgres, $"create table {table} (id int primary key, v text)", hub)).Finished, "status"));
+            }
+            object Copy(string? copyId)
+            {
+                var body = (Dictionary<string, object?>)Body(copyId, table, table, targetDatabase: SqlServerAppFixture.Database, source: postgres, target: sqlServer);
+                body["sourceSchema"] = "public";
+                return body;
+            }
+
+            var review = await (await guest.Client.PostAsJsonAsync("/api/tableCopy/review", Copy(null)).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.Null(Text(review, "blocker"));
+            Assert.Contains($"CREATE TABLE [dbo].[{table}]", Text(review, "script"));
+            var refused = await guest.Client.PostAsJsonAsync("/api/tableCopy", Copy(Guid.NewGuid().ToString())).ShouldBeAsync(HttpStatusCode.Forbidden);
+            Assert.Equal("Not available in the demo.", await refused.ErrorMessageAsync());
         }
     }
 }
