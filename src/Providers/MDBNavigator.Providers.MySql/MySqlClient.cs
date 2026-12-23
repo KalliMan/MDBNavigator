@@ -44,7 +44,7 @@ namespace MDBNavigator.Providers.MySql
             TableCopy = new MySqlTableCopier(this);
             TableImport = new MySqlTableImporter(this);
             TransferReader = new MySqlTransferReader(this);
-            TransferWriter = new MySqlTransferWriter();
+            TransferWriter = new MySqlTransferWriter(this);
         }
 
         // For MySqlTableCopier, which works with two clients, and for what fills a table (MySqlTableFill).

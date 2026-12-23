@@ -235,7 +235,8 @@ namespace MDBNavigator.Providers.MySql
         // The most levels of arrays and objects in one another that the servers take (measured). MariaDB has no limit since 12.2.
         private int JsonLevels => _takesDeepJson ? int.MaxValue : _isMariaDb ? 31 : 100;
 
-        private string? JsonProblem(string text)
+        // Also for a copy from another database type (MySqlTransferColumn).
+        internal string? JsonProblem(string text)
         {
             try
             {

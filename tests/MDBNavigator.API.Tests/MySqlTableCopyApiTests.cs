@@ -114,30 +114,6 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("t", await TablesAsync());
         }
 
-        // PostgreSQL can be read, so this is found out only when the table is open there.
-        [Fact]
-        public async Task From_PostgreSQL_only_the_writing_half_is_missing()
-        {
-            var postgres = await _session.ConnectAsync();
-            var copyId = Guid.NewGuid().ToString();
-            var body = new Dictionary<string, object?>
-            {
-                ["sourceConnectionId"] = postgres, ["sourceDatabase"] = AppFixture.Database, ["sourceSchema"] = "public", ["sourceTable"] = "smoke_items",
-                ["targetConnectionId"] = _connectionId, ["targetDatabase"] = _database, ["targetSchema"] = _database, ["targetTable"] = "t",
-                ["mode"] = "Create"
-            };
-            const string message = "Copying a table from PostgreSQL to MySQL is not supported yet.";
-
-            var review = await _session.Client.PostAsJsonAsync("/api/tableCopy/review", body).ShouldBeAsync(HttpStatusCode.BadRequest);
-            body["copyId"] = copyId;
-            var finished = await FinishedAsync(copyId, _session.Client.PostAsJsonAsync("/api/tableCopy", body));
-
-            Assert.Equal(message, await review.ErrorMessageAsync());
-            Assert.Equal("Failed", Text(finished, "status"));
-            Assert.Equal(message, Text(finished, "error"));
-            Assert.Equal("", await TablesAsync());
-        }
-
         // The message may quote a value, which the user sees and the log doesn't get.
         [Fact]
         public async Task A_refused_row_is_told_without_its_value_in_the_log()

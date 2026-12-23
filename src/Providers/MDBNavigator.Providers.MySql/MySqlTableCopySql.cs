@@ -588,18 +588,22 @@ namespace MDBNavigator.Providers.MySql
 
             var written = writes.Select(write => write.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var filled = Filled(target, written);
-            if (filled.InUtc)
+            if (filled.InUtc && UsesTheTimeZone(target, written) is { } what)
             {
-                var others = target.Columns.Where(column => !written.Contains(column.Name)).Where(column => column.Kind != MySqlEditKind.Timestamp && column.Definition.Default is { } value && !IsNow(value) && value.Contains('(')
-                        || column.Definition is { IsStored: true, Generated: not null })
-                    .Select(column => Quote(column.Name)).ToList();
-                if (target.Triggers.Count > 0 || others.Count > 0)
-                {
-                    var what = others.Count == 0 ? "the triggers" : (target.Triggers.Count == 0 ? "" : "the triggers and ") + "the columns that the server fills (" + string.Join(", ", others) + ")";
-                    notes.Add($"The copy ran in UTC, because it writes timestamps. If {what} use the current time or a timestamp, they have it in UTC.");
-                }
+                notes.Add($"The copy ran in UTC, because it writes timestamps. If {what} use the current time or a timestamp, they have it in UTC.");
             }
             return new MySqlCopyPlan(writes, skipped, notes, filled.InUtc, filled.Fills, null, filled.Computed, filled.AreShortNamesSure);
+        }
+
+        // What of an existing table may get another time when rows with these columns are written in UTC: "the triggers and the columns
+        // that the server fills (`a`, `b`)". Null: nothing.
+        internal static string? UsesTheTimeZone(MySqlCopyTable target, IReadOnlySet<string> written)
+        {
+            var others = target.Columns.Where(column => !written.Contains(column.Name)).Where(column => column.Kind != MySqlEditKind.Timestamp && column.Definition.Default is { } value && !IsNow(value) && value.Contains('(')
+                    || column.Definition is { IsStored: true, Generated: not null })
+                .Select(column => Quote(column.Name)).ToList();
+            return others.Count == 0 ? (target.Triggers.Count == 0 ? null : "the triggers")
+                : (target.Triggers.Count == 0 ? "" : "the triggers and ") + "the columns that the server fills (" + string.Join(", ", others) + ")";
         }
 
         // What an existing table fills itself when a copy or an import adds rows with these columns.

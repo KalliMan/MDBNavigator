@@ -10,8 +10,9 @@ using static MDBNavigator.API.Tests.Infrastructure.MySqlCopyServer;
 
 namespace MDBNavigator.API.Tests
 {
-    // A table copied from MySQL and from MariaDB to SQL Server, and its review, through the endpoints and the hub. What the reading half
-    // does by itself is in MySqlTransferReaderTests, and what every direction has in common in PostgresToSqlServerCopyTests.
+    // A table copied from MySQL and from MariaDB to SQL Server, and its review, through the endpoints and the hub, and one copied the
+    // other way round. What the halves of MySQL do by themselves is in MySqlTransferReaderTests and MySqlTransferWriterTests, and what
+    // every direction has in common in PostgresToSqlServerCopyTests.
     // The name leaves MySQL out on purpose: CLAUDE.md's two parts of the tests are told apart by it, and this class needs SQL
     // Server's container, which only the other part has.
     [Collection(SqlServerCollection.Name)]
@@ -190,6 +191,65 @@ namespace MDBNavigator.API.Tests
             await CompletedAsync(source, "t", "Append");
 
             Assert.Equal([["0", "z", "0", "0"], ["1", "a", "1", "3"], ["2", null, "0", "3"]], await StoredAsync("dbo.t"));
+        }
+
+        // ---- The other way round ----
+
+        // Name, SQL Server's type, the new column's in MySQL and in MariaDB when that differs, then the ordinary, the smallest and the
+        // largest value, and what is stored of them where that isn't the same.
+        private static readonly (string Name, string Type, string Becomes, string? InMariaDb, string[] Values, string?[]? Stored)[] SqlServerTypes =
+        [
+            ("bi", "bit", "tinyint(1)", null, ["1", "0", "1"], ["1", "0", "1"]),
+            ("t1", "tinyint", "smallint", null, ["7", "0", "255"], null),
+            ("i8", "bigint", "bigint", null, ["0", "-9223372036854775808", "9223372036854775807"], null),
+            ("de", "decimal(38,10)", "decimal(38,10)", null, ["1.5", "-9999999999999999999999999999.9999999999", "9999999999999999999999999999.9999999999"], null),
+            ("mo", "money", "decimal(19,4)", null, ["1.5", "-922337203685477.5808", "922337203685477.5807"], null),
+            ("re", "real", "float", null, ["0.1", "-3.4028235E38", "3.4028235E38"], null),
+            ("fl", "float", "double", null, ["0.1E0 + 0.2E0", "-1.7976931348623157E308", "1.7976931348623157E308"], null),
+            ("da", "date", "date", null, ["'2024-02-29'", "'0001-01-01'", "'9999-12-31'"], null),
+            ("t7", "time(7)", "time(6)", null, ["'13:45:07.5'", "'00:00'", "'23:59:59.9999999'"], ["13:45:07.5", "00:00:00", "23:59:59.999999"]),
+            ("d7", "datetime2(7)", "datetime(6)", null, ["'2026-12-23T13:45:07.12'", "'0001-01-01'", "'9999-12-31T23:59:59.9999999'"], ["2026-12-23 13:45:07.12", "0001-01-01 00:00:00", "9999-12-31 23:59:59.999999"]),
+            ("o3", "datetimeoffset(3)", "datetime(3)", null, ["'2026-12-23T13:45:07.125+05:30'", "'0001-01-01T00:00:00+00:00'", "'9999-12-31T23:59:59.999+00:00'"], ["2026-12-23 08:15:07.125", "0001-01-01 00:00:00", "9999-12-31 23:59:59.999"]),
+            ("n5", "nvarchar(5)", "varchar(5)", null, ["N'a  '", "N''", "N'漢漢漢漢漢'"], null),
+            ("nm", "nvarchar(max)", "longtext", null, ["N'tab' + NCHAR(9) + N' \\ '' \" 😀'", "N''", "REPLICATE(CAST(N'ü' AS nvarchar(max)), 5000)"], null),
+            ("vb", "varbinary(max)", "longblob", null, ["0x00FF0A275C", "0x", "CAST(REPLICATE(CAST('x' AS varchar(max)), 9000) AS varbinary(max))"], null),
+            ("ui", "uniqueidentifier", "char(36)", "uuid", ["'6F9619FF-8B86-D011-B42D-00C04FC964FF'", "'00000000-0000-0000-0000-000000000000'", "'ffffffff-ffff-ffff-ffff-ffffffffffff'"], null)
+        ];
+
+        [Theory]
+        [InlineData(MySql)]
+        [InlineData(MariaDb)]
+        public async Task A_table_of_SQL_Server_arrives_as_it_was_and_as_the_review_said(string product)
+        {
+            await SqlServerAsync($"""
+                CREATE TABLE dbo.typed (id int PRIMARY KEY, {string.Join(", ", SqlServerTypes.Select(type => $"{type.Name} {type.Type}"))});
+                {string.Concat(Enumerable.Range(0, 3).Select(row => $"INSERT dbo.typed VALUES ({row + 1}, {string.Join(", ", SqlServerTypes.Select(type => type.Values[row]))});\n"))}
+                INSERT dbo.typed (id) VALUES (4);
+                """);
+            var expected = await StoredAsync("dbo.typed");
+            foreach (var (stored, column) in SqlServerTypes.Select((type, i) => (type.Stored, i + 1)).Where(type => type.Stored is not null))
+            {
+                Enumerable.Range(0, 3).ToList().ForEach(row => expected[row][column] = stored![row]);
+            }
+            var target = await MakeAsync(product, "DO 0");
+            var body = new Dictionary<string, object?>
+            {
+                ["sourceConnectionId"] = _sqlServer, ["sourceDatabase"] = _database, ["sourceSchema"] = "dbo", ["sourceTable"] = "typed",
+                ["targetConnectionId"] = target, ["targetDatabase"] = _database, ["targetSchema"] = _database, ["targetTable"] = "typed", ["mode"] = "Create"
+            };
+
+            var review = await (await _session.Client.PostAsJsonAsync("/api/tableCopy/review", body).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            var copyId = Guid.NewGuid().ToString();
+            await _session.Client.PostAsJsonAsync("/api/tableCopy", new Dictionary<string, object?>(body) { ["copyId"] = copyId }).ShouldBeAsync(HttpStatusCode.Accepted);
+            var finished = await _hub.WaitForCopyFinishedAsync(copyId, CopyTimeout);
+
+            Assert.True(Text(finished, "status") == "Completed", $"Copy failed: {Text(finished, "error")}");
+            Assert.Equal(4, expected.Count);
+            Assert.Equal(expected, await SourceAsync(product, "typed"));
+            Assert.Null(Text(review, "blocker"));
+            Assert.Equal(["int", .. SqlServerTypes.Select(type => product == MariaDb ? type.InMariaDb ?? type.Becomes : type.Becomes)], review.GetProperty("columns").Strings("targetType"));
+            Assert.Equal([$"Loss: {product} keeps 6 digits of a second; a seventh is cut."], Remarks(Column(review, "d7")));
+            Assert.Equal(["Loss: The target's column keeps no offset: the times are stored in UTC."], Remarks(Column(review, "o3")));
         }
 
         // ---- What stops a copy ----

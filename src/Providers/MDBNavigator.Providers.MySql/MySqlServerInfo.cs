@@ -16,10 +16,12 @@ namespace MDBNavigator.Providers.MySql
         {
             get
             {
-                var name = IsMariaDb ? "MariaDB" : "MySQL";
-                return Version.Major == 0 ? name : $"{name} {Version.Major}.{Version.Minor}";
+                return Version.Major == 0 ? Name : $"{Name} {Version.Major}.{Version.Minor}";
             }
         }
+
+        // Without the version.
+        internal string Name => IsMariaDb ? "MariaDB" : "MySQL";
 
         // Whether EXPLAIN writes the JSON the plan viewer reads: MySQL from 8.3 on (explain_json_format_version 2), MariaDB its own
         // in every supported version. A version that couldn't be read (0) is let through, and the server answers for itself.
