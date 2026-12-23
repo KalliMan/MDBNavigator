@@ -41,7 +41,7 @@ namespace MDBNavigator.Providers.SqlServer
             TableCopy = new SqlServerTableCopier(this, connection);
             TableImport = new SqlServerTableImporter(connection);
             TransferReader = new SqlServerTransferReader();
-            TransferWriter = new SqlServerTransferWriter();
+            TransferWriter = new SqlServerTransferWriter(this, connection);
         }
 
         public string DataSource => _connection.DataSource;

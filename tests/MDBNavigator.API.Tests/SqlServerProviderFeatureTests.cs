@@ -5,9 +5,9 @@ using System.Net.Http.Json;
 namespace MDBNavigator.API.Tests
 {
     // MS SQL Server declares RunQueries from 2.8c, Scripts from 2.8f, Autocomplete and Assistant from 2.8g, Diagram from
-    // 2.8h, Plan from 2.8i, ServerActivity from 2.8j, EditData from 2.8k, CopyTable from 2.8l, and ImportCsv from 2.8m: all
-    // but CancelQuery, which SQL Server doesn't have, so its endpoint refuses. ProviderFeatureNames.All (ProviderFeatureTests.cs)
-    // is PostgreSQL's list.
+    // 2.8h, Plan from 2.8i, ServerActivity from 2.8j, EditData from 2.8k, CopyTable from 2.8l, ImportCsv from 2.8m, and
+    // CopyFromOtherTypes from 2.11c: all but CancelQuery, which SQL Server doesn't have, so its endpoint refuses, and
+    // CopyToOtherTypes, which comes in 2.11f. ProviderFeatureNames.All (ProviderFeatureTests.cs) is PostgreSQL's list.
     [Collection(SqlServerCollection.Name)]
     public class SqlServerProviderFeatureTests
     {
@@ -26,7 +26,7 @@ namespace MDBNavigator.API.Tests
             var connected = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv", "CopyFromOtherTypes"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -40,7 +40,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(connectionId, reconnected.GetProperty("connectionId").GetString());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv", "CopyFromOtherTypes"], reconnected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -68,7 +68,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "EditData", "CopyTable", "ImportCsv", "CopyFromOtherTypes"], mssql.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

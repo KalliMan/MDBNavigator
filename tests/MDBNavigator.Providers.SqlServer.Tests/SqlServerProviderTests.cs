@@ -13,7 +13,8 @@ namespace MDBNavigator.Providers.SqlServer.Tests
             Assert.Equal(ServerType.MSSQLServer, provider.ServerType);
             Assert.Equal(
                 [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
-                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv],
+                    DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv,
+                    DatabaseFeature.CopyFromOtherTypes],
                 provider.Features.Order());
         }
     }
