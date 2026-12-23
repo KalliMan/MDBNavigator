@@ -1,0 +1,282 @@
+# Copy a table across database types
+
+How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
+
+Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. No step is built yet.
+
+**How sure the facts are.** They come from the three servers' manuals and from this project's own copy and import code (2.5, 2.7, 2.8l, 2.8m, 2.10k, 2.10l). Nothing here was run against a server for this spec. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on real servers before it decides, and corrects this spec if needed.
+
+- [Goals](#goals) and [non-goals](#non-goals)
+- [Options](#options)
+- [Decisions](#decisions)
+- [The shared types](#the-shared-types)
+- [Behaviour](#behaviour)
+- [Contract changes](#contract-changes)
+- [Testing](#testing)
+- [Steps](#steps)
+- [How the steps are built](#how-the-steps-are-built)
+- [Risks](#risks)
+- [Later](#later)
+
+## Goals
+
+- **A table goes from any connected server to any other,** whatever their types: as a new table, or as rows added to an existing one.
+- **The user sees what will happen before anything is written:** every column's type on the target, and everything that has no exact match there.
+- **No value changes silently.** A difference is either named in the review, by type, before the copy starts, or it stops the copy and names the column.
+- **Nothing is written unless everything is,** as for a copy within one type.
+- **A later database type costs one translation, not one per pair:** SQLite (2.13) and MongoDB (2.16) add their own two halves and can then copy to and from all the others.
+- **Copies within one type do not change.** Their tests pass unchanged after every step.
+
+## Non-goals
+
+- Defaults, computed and generated columns as such (their values are copied, as plain columns), indexes, unique constraints, foreign keys, checks, triggers, collations, comments, partitions. All but the last three are expressions in the source's own SQL dialect, or depend on other tables.
+- Views, procedures and functions: roadmap 2.12, with the AI assistant.
+- Several tables at once: roadmap 2.14.
+- Choosing another target type for a column in the review. The script of the review can be changed and run by hand, and the rows then added to that table.
+- Keeping two tables in step (replication, change capture).
+- MySQL to MariaDB and back: they are one server type here, and their copy is 2.10k's.
+
+## Options
+
+How a table gets from one type to another:
+
+| Option | What it means | Why (not) |
+|---|---|---|
+| **A. A shared set of types in the middle** | Each provider gets two halves: one reads a table as shared column types and values, one writes a table from them. | **Chosen.** Three types need six halves; a fourth adds two. Each half is tested by itself. |
+| B. One translation per pair | The PostgreSQL copier learns to read SQL Server and MySQL, and so on. | Six directed pairs today, twelve with SQLite, twenty with MongoDB. What the roadmap rules out. |
+| C. A script | Generate `CREATE TABLE` and `INSERT` statements for the target, and let the user run them. | No transaction around a big table, no progress, slow, and the browser would hold the rows. The review offers the `CREATE TABLE` part as a script; the rows don't go that way. |
+
+## Decisions
+
+### The owner's
+
+All of 2026-12-23.
+
+1. **2.11 is part of the open-source project.** It is not held back for a separate edition.
+2. **Demo guests get the review and the script, not the copy.** The demo's databases are read-only. A guest can pick a server of another type, see what the table would become there, and open its `CREATE TABLE` statement as a script; as with Import CSV, nothing is written.
+3. **A new table gets** its columns with translated types, `NOT NULL`, the primary key, and automatic numbering (identity, auto-increment) where the source has it. Nothing else ([non-goals](#non-goals)).
+4. **Built by agents, committed on a branch.** Each finished step is committed on `2.11-copy-across-types`, one commit per step, never on `master` and never pushed. The owner reviews and merges.
+5. **The steps run one after another without a question in between,** except where [How the steps are built](#how-the-steps-are-built) says a step stops.
+
+### The planner's
+
+6. **Two halves per provider, around one shared set of types** (option A).
+   - **The reading half** describes a table as shared columns and gives its rows as shared values. It knows nothing of where they go.
+   - **The writing half** says what a table of shared columns becomes on its server, makes it or takes an existing one, and writes the rows. It knows nothing of where they come from.
+   - The Workbench module joins a reading half to a writing half. No provider references another.
+
+7. **The shared types are few and exact** ([the table](#the-shared-types)). A type is in the set when at least two of the three servers have it with the same meaning. Everything else travels **as text**, in the form its own server writes it, into a text column, and the review says so.
+
+8. **Values travel as text, one fixed form per shared type.** Not as .NET values: a `decimal` there has 28 digits where PostgreSQL's has no limit, a `DateTime` knows no year 0 or `infinity`, and each driver has its own idea of the rest. The writing halves already take text: it is how Import CSV fills a table on all three servers, with checks that refuse what a column can't hold exactly.
+
+9. **Announced or refused, never silent.** Every way a copy can differ from its source is one of two kinds:
+
+   | Kind | What happens | Examples |
+   |---|---|---|
+   | **Known from the types** | The review names it. Copy accepts it. The result repeats it. | A column stored as text. A seventh digit of a second that the target doesn't keep. An offset the target doesn't keep (the moment stays the same). JSON kept by its value, not character by character. A `char(n)` that becomes a `varchar(n)`. A column that can't be copied at all. |
+   | **Depends on the values** | The copy stops at the first such value, names the column, and nothing is written. | A number too big for the target's type. A date the target's calendar doesn't have. `NaN` or `Infinity` where the target has none. A text with a character the target can't store. A text longer than the target's column (append). |
+
+   The review also says which columns *can* stop the copy this way, so a stop is no surprise.
+
+10. **Within one type nothing changes.** Two connections of the same type keep the copy of 2.5, 2.8l and 2.10k, which keeps more (defaults, generated columns, the exact types). The path across types is taken only when the types differ. MySQL and MariaDB count as one.
+
+11. **The review is a request of its own, and the copy doesn't trust it.** `POST tableCopy/review` reads both catalogs and writes nothing. The dialog shows its answer; Copy is enabled after it. The copy then works everything out again from the catalogs: no type, name or SQL text ever comes from the browser's copy of a review. If the source table changed in between, the copy is of the table as it is then.
+
+12. **The source is only read,** in one consistent picture where its server gives one, by the means the copy within its type uses (a snapshot transaction on PostgreSQL and MySQL; `SNAPSHOT` on SQL Server when the database allows it, and a note in the result when not).
+
+13. **The target is written all or nothing, by the means it already has:** one transaction on PostgreSQL and SQL Server; on MySQL and MariaDB a new table under a temporary name that is renamed at the end, or one transaction for an existing table ([MySQL spec](mysql.md), decision 13). The writing halves reuse the code of Import CSV and of the copy within one type; there is no second way of being all or nothing. `OutcomeUnknown` means what it means today.
+
+14. **It runs like every copy:** the same `POST tableCopy`, the same two workers, the same progress and finish messages, Stop, `Idempotency-Key`, and the limit of running queries per user.
+
+15. **Two features, because a provider can have one half without the other.** `CopyToOtherTypes`: its tables can be read as shared types. `CopyFromOtherTypes`: it can write them. The dialog offers a server of another type only when the source's provider declares the first and the target's the second. SQLite, read-only by default, may one day declare only the first.
+
+16. **Names are kept as they are,** letter case included, and always quoted. A table or column name that the target can't hold (too long, or with a character it refuses) is named in the review, and Copy stays disabled. Appending matches columns by name: the same one, or else the only one that differs only in case, as SQL Server's copy does.
+
+17. **Texts of a new table are Unicode** (`nvarchar` on SQL Server, `utf8mb4` on MySQL and MariaDB), with the target's default collation. The length of a `varchar(n)` stays `n`. The servers count it differently (PostgreSQL and MySQL in characters, SQL Server's `nvarchar` in pairs of bytes, so an emoji counts twice there); a value that doesn't fit for that reason stops the copy, which is rare, instead of every column being made twice as wide.
+
+18. **The primary key is made after the rows,** as today. Where the target can't make it (a text without a length as a key on MySQL, a key wider than SQL Server's 900 bytes **(check)**), the review says that the table gets no key, and why. The target compares texts by its own rules: two keys that differ only in case or accents on the source can be one key on the target, and then the copy fails with the target's own error, and nothing is written.
+
+19. **Automatic numbering** (decision 3) is one flag of a shared column: "the server numbers this column". A new table gets `GENERATED BY DEFAULT AS IDENTITY`, `IDENTITY` or `AUTO_INCREMENT`. The copied rows keep their numbers, and the next number is the highest plus one. The source's start and step are not carried over; the review says so when the step isn't 1. On MySQL such a column must be a key; when it isn't, the column is a plain number and the review says so. It is the last step before the demo, so everything else works without it.
+
+20. **Row errors name the column, and the row by its primary key** when the table has one, else by its number in the copy **(check)**. The value itself is shown to the user and never logged, as everywhere.
+
+21. **Speed is measured, not promised.** Each writing step copies the million rows of `demo.measurements` from a server of another type and writes the time into its plan and into this spec. Text in the middle costs time; if a direction takes more than about a minute on the owner's PC, its plan says why and what was tried.
+
+## The shared types
+
+A shared column has a name, one of these types, whether it takes NULL, its place in the primary key if any, and the numbering flag. It also carries the source's own type name, for the review.
+
+| Shared type | Holds | Value as text |
+|---|---|---|
+| `Boolean` | true or false | `true`, `false` |
+| `Int16`, `Int32`, `Int64` | whole numbers of 16, 32 and 64 bits | digits, `-` first when negative |
+| `Decimal(p, s)` | exact numbers of `p` digits, `s` of them after the point; without `p` and `s` when the source sets no limit (PostgreSQL's plain `numeric`) | digits with a `.`; no exponent |
+| `Float32`, `Float64` | floating-point numbers | the shortest text that reads back as the same number; `NaN`, `Infinity`, `-Infinity` |
+| `Text(n)` | characters, at most `n`; without `n` when unlimited | the characters |
+| `Binary(n)` | bytes, at most `n`; without `n` when unlimited | hexadecimal digits |
+| `Date` | a day, years 0001 to 9999 | `2026-12-23` |
+| `Time(p)` | a time of day with `p` digits of a second (0 to 7) | `13:45:07.1234567` |
+| `DateTime(p)` | a day and a time, no time zone | `2026-12-23 13:45:07.1234567` |
+| `Instant(p)` | a moment in time, with the offset it was written in when the source keeps one | `2026-12-23 13:45:07.1234567+02:00`; `+00:00` when the source keeps none |
+| `Uuid` | a UUID | 36 characters, small letters |
+| `Json` | a JSON value | its JSON text |
+
+NULL is no text at all. A value that its shared type can't say (a date `infinity` or before year 1, a `numeric` `NaN`, MySQL's `0000-00-00`, a time of 30 hours) stops the copy at the source ([decision 9](#the-planners)).
+
+**What each source type becomes.** Anything not listed goes as text.
+
+| Shared type | PostgreSQL | MS SQL Server | MySQL and MariaDB |
+|---|---|---|---|
+| `Boolean` | `boolean` | `bit` | – (`tinyint(1)` holds any small number) |
+| `Int16` | `smallint` | `tinyint`, `smallint` | `tinyint`, `smallint`, `tinyint unsigned`, `year` |
+| `Int32` | `integer` | `int` | `mediumint`, `int`, `smallint unsigned`, `mediumint unsigned` |
+| `Int64` | `bigint` | `bigint` | `bigint`, `int unsigned` |
+| `Decimal` | `numeric` | `decimal`, `numeric`, `money` (19,4), `smallmoney` (10,4) | `decimal`, `bigint unsigned` (20,0), `bit(n)` as its number (20,0) **(check)** |
+| `Float32`, `Float64` | `real`, `double precision` | `real`, `float` | `float`, `double` |
+| `Text` | `varchar`, `char`, `text` | `varchar`, `nvarchar`, `char`, `nchar`, `text`, `ntext` | `varchar`, `char`, `tinytext` to `longtext` |
+| `Binary` | `bytea` | `binary`, `varbinary`, `image`, `rowversion` | `binary`, `varbinary`, `tinyblob` to `longblob` |
+| `Date`, `Time`, `DateTime` | `date`, `time`, `timestamp` | `date`, `time`, `datetime2`, `datetime`, `smalldatetime` | `date`, `time`, `datetime` |
+| `Instant` | `timestamptz` | `datetimeoffset` | `timestamp` |
+| `Uuid` | `uuid` | `uniqueidentifier` | MariaDB's `uuid` |
+| `Json` | `json`, `jsonb` | `json` (SQL Server 2025) **(check)** | `json` (MariaDB's is a text with a check; **(check)** how it is told apart) |
+| as text | enums, arrays, ranges, `interval`, `timetz`, `money`, `xml`, `inet`, `cidr`, `macaddr`, `bit`, geometric types, `tsvector`, composite types | `xml`, `hierarchyid`, `sql_variant` **(check)** | `enum`, `set`, `inet4`, `inet6` |
+| not copied | – (every type has a text form) | `geography`, `geometry` **(check)**: as their text if that reads back | spatial types **(check)**, `vector` |
+
+- A PostgreSQL domain counts as its base type **(check)**.
+- SQL Server values that the login sees only masked are never copied, as in 2.8l.
+
+**What a new table's column becomes.**
+
+| Shared type | PostgreSQL | MS SQL Server | MySQL and MariaDB |
+|---|---|---|---|
+| `Boolean` | `boolean` | `bit` | `tinyint(1)` |
+| `Int16`, `Int32`, `Int64` | `smallint`, `integer`, `bigint` | `smallint`, `int`, `bigint` | `smallint`, `int`, `bigint` |
+| `Decimal(p, s)` | `numeric(p, s)` | `decimal(p, s)`; over 38 digits `decimal(38, s)` | `decimal(p, s)`; over 65 digits or 30 places the most it has |
+| `Decimal` without limits | `numeric` | `decimal(38, 10)` | `decimal(65, 30)` |
+| `Float32`, `Float64` | `real`, `double precision` | `real`, `float` | `float`, `double` |
+| `Text(n)` | `varchar(n)` | `nvarchar(n)`; over 4,000 `nvarchar(max)` | `varchar(n)` while the row has room **(check)**, else `longtext` |
+| `Text` | `text` | `nvarchar(max)` | `longtext` |
+| `Binary(n)`, `Binary` | `bytea` | `varbinary(n)`; over 8,000 or without `n` `varbinary(max)` | `varbinary(n)` while the row has room, else `longblob` |
+| `Date` | `date` | `date` | `date` |
+| `Time(p)` | `time(p)`, at most 6 | `time(p)` | `time(p)`, at most 6 |
+| `DateTime(p)` | `timestamp(p)`, at most 6 | `datetime2(p)` | `datetime(p)`, at most 6 |
+| `Instant(p)` | `timestamptz(p)`: the moment, not the offset | `datetimeoffset(p)` | `datetime(p)` in UTC, as Import CSV does: `timestamp` ends in 2038 |
+| `Uuid` | `uuid` | `uniqueidentifier` | MariaDB `uuid`, MySQL `char(36)` |
+| `Json` | `jsonb` | `nvarchar(max)`; `json` from SQL Server 2025 **(check)** | `json` |
+
+- A `char(n)` becomes a `varchar(n)`, and its values lose the blanks that only filled them up. The three servers pad and compare such values differently.
+- Where a row of the table says "at most" or "not the offset", the review says so for the column ([decision 9](#the-planners)).
+
+## Behaviour
+
+Where nothing is said, a copy across types behaves as `POST tableCopy` does in `docs/api.md`.
+
+### The dialog
+
+- **Copy Table…** lists every connected server that can take the table: of the source's type as today, and of another type when both features are there (decision 15).
+- With a target of another type, the dialog gets a step between the form and the copy: **Review**.
+- The review is a table of the columns: name, the source's type, the target's type, and a remark where there is something to say. Above it: what the new table does not get (non-goals), in one sentence. Below it: **Open as script**, **Back**, **Copy**.
+- Remarks have three weights: a plain fact ("stored as text"), a loss the user accepts with Copy ("PostgreSQL keeps 6 digits of a second; a seventh is cut"), and a reason why Copy is disabled ("the name is longer than PostgreSQL's 63 bytes").
+- **Open as script** opens the target's `CREATE TABLE` statement in a new query tab on the target, with the remarks as comments. Nothing runs by itself.
+- The result shows the rows copied, the time, and the remarks again.
+
+### Create
+
+- The table must not exist. It gets the columns, `NOT NULL`, the primary key (after the rows) and automatic numbering (decision 19).
+- A column that can't be copied is left out, and the review names it. If it is part of the primary key, the table gets no key.
+- A column that the source computes (generated, computed, `rowversion`) is an ordinary column of the new table, with the values it had.
+
+### Append
+
+- Columns are matched by name (decision 16). A source column without a partner is skipped and named, as today. A target column without one is the target's to fill; if it takes no NULL and has no default, the review says that the copy will fail.
+- Each pair is checked by type: a pair that can never work (bytes into a number) disables Copy; a pair that works for some values (a `bigint` into an `int`) is allowed, and marked as one that can stop the copy.
+- Every value is checked against the target's own column by the rules Import CSV uses for it. Columns the target computes are never written.
+- Into a table with automatic numbering the copied numbers are kept, and the next number moves past them, as in a copy within one type.
+
+### Guests of the demo
+
+- `POST tableCopy/review` is open to guests; `POST tableCopy` stays `403`.
+- The tree offers Copy Table… to a guest who is connected to servers of two types. The dialog ends at the review: no Copy button, a sentence that the demo's databases are read-only, and Open as script.
+- A review reads catalogs only, and counts as one request against the limits a guest already has.
+
+## Contract changes
+
+All are additive.
+
+| Where | Change | Step |
+|---|---|---|
+| `Providers.Abstractions` | The shared types, the shared column and table, the text form of each type with its reader and writer (pure code) | 2.11a |
+| `IDatabaseClient` | Two new parts: the reading half and the writing half. A provider that doesn't declare the feature throws `FeatureNotAvailableException` | 2.11a |
+| `DatabaseFeature`, `databaseFeature.ts` | New `CopyToOtherTypes`, `CopyFromOtherTypes` | 2.11a |
+| `POST tableCopy` | Takes two connections of different types when both features are there. Otherwise the answer stays a failed copy; its message names the two types | 2.11d |
+| `POST tableCopy/review` | New. The same body without `copyId`. `200` with the columns (source type, target type, remarks with their weight), what stops Copy, and the `CREATE TABLE` statement | 2.11d |
+| `TableCopyFinished.notes` | Carries the review's remarks for a copy across types. No new field | 2.11d |
+| `tableCopyForm.ts` | `copyTargetConnections` offers other types by the two features | 2.11e |
+| `POST tableCopy/review` | Open to demo guests | 2.11k |
+
+Nothing changes in the app's own database, in the hub's messages or in the limits (`TableCopyLimits`).
+
+## Testing
+
+- **The shared values** get unit tests of their own, without a database: every form, its limits, and what is refused. A new project, `tests/MDBNavigator.Providers.Abstractions.Tests`, added to the architecture tests' table.
+- **Each provider's two translations** (its types to shared ones, shared ones to its types) are pure functions with unit tests in the provider's test project.
+- **One table with every type per server** ("all types"), with the values that hurt: the smallest and largest, NULLs, empty texts, an emoji, a line break, the last digit of a second.
+- **The round trip is the main API test:** copy the all-types table from A to B, then read both through their reading halves. The two must give the same shared values, except where the review announced a difference. It runs for all six directions.
+- **Refusals:** for each direction, the values that must stop the copy, and that nothing is left on the target.
+- **Stop, a lost connection, all or nothing** are tested once per writing half; the machinery under them is already tested by 2.5, 2.8l and 2.10k.
+- **Memory:** the API tests already start PostgreSQL, SQL Server, MySQL and MariaDB; the new tests use those containers, no new ones.
+- **UI:** unit tests for the form's and the review's rules; the accessibility scan covers the new step.
+- **Existing copy tests pass unchanged** after every step.
+
+## Steps
+
+Each step ends with a working app, green tests and its docs updated. One commit per step on `2.11-copy-across-types`.
+
+| Step | Contents | Needs |
+|---|---|---|
+| **2.11a** Groundwork | The shared types and value forms with their tests; the two client parts and the two features, which no provider declares yet. No visible change. | – |
+| **2.11b** PostgreSQL reads | PostgreSQL's reading half: columns as shared types, rows as shared values, in a snapshot. | a |
+| **2.11c** SQL Server writes | SQL Server's writing half: what a shared table becomes, create or append, all or nothing. | a |
+| **2.11d** Review and run | `POST tableCopy/review`; `POST tableCopy` across types in the Workbench. The first direction works through the API: PostgreSQL to SQL Server. | b, c |
+| **2.11e** The dialog | Other types among the targets, the review step, Open as script, the remarks in the result. | d |
+| **2.11f** SQL Server reads | Its reading half. | a |
+| **2.11g** PostgreSQL writes | Its writing half. All four directions between the two. | a |
+| **2.11h** MySQL and MariaDB read | Their reading half, on both servers. | a |
+| **2.11i** MySQL and MariaDB write | Their writing half, on both servers. All six directions. | a |
+| **2.11j** Automatic numbering | Decision 19, in all three writing halves. | g, i |
+| **2.11k** Demo and docs | Guests get the review and the script. README, the roadmap, the start page's text. | all |
+
+Steps b, c, f, g, h and i need only a, so their order can change if one turns out harder than thought.
+
+## How the steps are built
+
+As in 2.8 ([how](sql-server.md#how-the-steps-are-built)): an Opus agent writes the plan, a second agent reviews it, a Sonnet agent writes the code, an agent runs the checks, a fresh agent reviews the code, and the step is committed on `2.11-copy-across-types`.
+
+A step stops and waits for the owner when:
+
+- a question touches decisions 1–5;
+- a check still fails after two rounds of fixes;
+- a test of the copy within one type, or of Import CSV, would have to change;
+- the step is 2.11k.
+
+Docker must run on the owner's machine: every step from 2.11b on tests against real servers.
+
+## Risks
+
+| Risk | What we do |
+|---|---|
+| A value changes on the way and nobody notices. | The round-trip tests compare every type in all six directions; a writing half refuses what its column can't hold exactly, by the rules Import CSV already has. |
+| Text in the middle makes big tables slow. | Measured in every writing step (decision 21). If it is too slow, a shared type can get a faster form later without changing the halves' contract. |
+| The target compares texts differently (case, accents, blanks at the end), so a primary key that was unique no longer is. | The copy fails with the target's own error and writes nothing; the review warns of it for text keys (decision 18). |
+| A type's text form differs between versions of a server. | The all-types tables run on the versions the project supports; a type that goes "as text" is a text on the target, so nothing has to read it back. |
+| The review and the copy disagree, because the table changed in between. | The copy never uses the review (decision 11); its result carries its own remarks. |
+| The reading and writing halves duplicate the copy within one type. | The writing halves reuse its code and Import CSV's (decision 13). The reading halves are new, and small: a catalog query and one `SELECT`. |
+| Six directions make the API tests slower. | One all-types table per server, and the existing containers. |
+
+## Later
+
+- Choosing a column's target type in the review.
+- Plain indexes, unique constraints and foreign keys to tables that are already on the target.
+- Defaults that are plain constants.
+- Several tables in one go: the two-pane view (2.14).
+- SQLite (2.13) and MongoDB (2.16) as new halves.
