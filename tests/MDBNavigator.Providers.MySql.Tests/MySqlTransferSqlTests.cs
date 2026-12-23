@@ -159,13 +159,44 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(["The server takes at most 67,108,864 bytes in one statement (max_allowed_packet). A row that is longer stops the copy."], plan.Review.Notes());
         }
 
-        [Fact]
-        public void A_numbered_column_is_a_plain_number_for_now()
+        [Theory]
+        [InlineData("Int16", "smallint")]
+        [InlineData("Int32", "int")]
+        [InlineData("Int64", "bigint")]
+        public void A_numbered_column_that_begins_the_key_becomes_an_auto_increment_one(string shared, string expected)
         {
-            var column = Create(Table(Column("id", SharedType.Int32, key: 1, numbered: true))).Review.Columns[0];
+            var plan = Create(Table(Column("a", SharedType.Int32, key: 2), Column("id", Shared(shared), key: 1, numbered: true)), MariaDb);
 
-            Assert.Equal("int", column.TargetType);
-            Assert.Equal(["Loss: The new column is a plain number: MySQL won't number new rows by itself."], Texts(column.Remarks));
+            Assert.Equal($"CREATE TABLE `t` (\n    `a` int NOT NULL,\n    `id` {expected} NOT NULL AUTO_INCREMENT,\n    PRIMARY KEY (`id`, `a`)\n) ENGINE=InnoDB;", plan.Review.CreateTable);
+            Assert.Equal(expected, plan.Review.Columns[1].TargetType);
+            Assert.Equal(["Fact: MariaDB numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands."], Texts(plan.Review.Columns[1].Remarks));
+        }
+
+        // Second in the key; not in it; no key; a key that the server can't make; a type that it doesn't number.
+        [Theory]
+        [InlineData("Int32", 2, "Int32", 1, "it numbers only a column that comes first in a key")]
+        [InlineData("Int32", null, "Int32", 1, "it numbers only a column that comes first in a key")]
+        [InlineData("Int32", null, "Int32", null, "it numbers only a column that comes first in a key")]
+        [InlineData("Int32", 1, "Text", 2, "it numbers only a column that comes first in a key")]
+        [InlineData("Decimal(20,0)", 1, "Int32", null, "it doesn't number columns of type decimal(20,0)")]
+        public void A_column_that_cannot_be_an_auto_increment_one_is_a_plain_number(string shared, int? key, string other, int? otherKey, string why)
+        {
+            var plan = Create(Table(Column("id", Shared(shared), key: key, numbered: true), Column("o", Shared(other), key: otherKey)));
+
+            Assert.DoesNotContain("AUTO_INCREMENT", plan.Review.CreateTable!, StringComparison.Ordinal);
+            Assert.Equal([$"Loss: The new column is a plain number, and MySQL won't number new rows by itself: {why}."], Texts(plan.Review.Columns[0].Remarks));
+        }
+
+        // MariaDB's; an auto-increment column moves by itself.
+        [Theory]
+        [InlineData("`c` bigint(20) NOT NULL DEFAULT nextval(`shop`.`s`)", "", "Loss: The target numbers this column, and the copy can't move its next number past the copied ones: new rows can get a number that is taken.")]
+        [InlineData("`c` bigint(20) NOT NULL DEFAULT (nextval(`shop`.`s`) + 1)", "")]
+        [InlineData("`c` bigint(20) NOT NULL AUTO_INCREMENT", "auto_increment")]
+        public void A_sequence_that_numbers_the_target_is_said(string line, string extra, params string[] expected)
+        {
+            var review = Append(Table(Column("c", SharedType.Int64, nullable: false)), MariaDb, Target("bigint(20)", nullable: false, server: MariaDb, line: line, hasDefault: extra == "", extra: extra)).Review;
+
+            Assert.Equal(expected, Texts(review.Columns[0].Remarks));
         }
 
         [Theory]

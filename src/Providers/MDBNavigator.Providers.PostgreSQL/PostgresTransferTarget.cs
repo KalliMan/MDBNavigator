@@ -43,6 +43,8 @@ namespace MDBNavigator.Providers.PostgreSQL
         // Its schema and name, quoted.
         public string? SequenceName { get; set; }
         public bool CanMoveSequence { get; set; }
+        // Of a table to be made: an identity. Its sequence is known only when the table is there.
+        public bool IsNewIdentity { get; set; }
 
         internal PostgresTransferKind Kind => TypeId switch
         {

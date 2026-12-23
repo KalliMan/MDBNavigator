@@ -345,10 +345,75 @@ namespace MDBNavigator.API.Tests
             var outcome = await CopyAsync(new FakeTransferSource(table, [["1", "{}"], ["2", null]]), Spec("t"));
 
             Assert.Equal([.. review.Notes(), "Said by the rows."], outcome.Completed.Notes);
-            Assert.Equal(["Said by the source.", "Column id: The new column is a plain number: SQL Server won't number new rows by itself.",
+            Assert.Equal(["Said by the source.", "Column id: SQL Server numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands.",
                 "Column v: JSON is stored as text, character by character. SQL Server doesn't check later values.", "Column shape: Not copied: it has no text form.", "Said by the rows."], outcome.Completed.Notes);
             Assert.Equal(7, outcome.Started!.EstimatedRows);
             Assert.Empty(outcome.Completed.SkippedColumns);
+        }
+
+        // ---- Automatic numbering ----
+
+        // The copied rows, and the number of the next one. Without a key a number can come twice.
+        [Theory]
+        [InlineData("smallint", "71", "5", "70", "3")]
+        [InlineData("int", "1", "-5", "-50")]
+        [InlineData("int", "1", "0")]
+        [InlineData("int", "1")]
+        [InlineData("bigint", "9223372036854775807", "9223372036854775806", "9223372036854775806")]
+        [InlineData("decimal(20,0)", "18446744073709551616", "18446744073709551615")]
+        public async Task A_new_table_goes_on_numbering_after_the_copied_rows(string type, string next, params string[] copied)
+        {
+            var shared = type switch { "smallint" => SharedType.Int16, "int" => SharedType.Int32, "bigint" => SharedType.Int64, _ => SharedType.Decimal(20, 0) };
+            var hasTwins = copied.Distinct().Count() < copied.Length;
+            var table = Table(Column("id", shared, key: hasTwins ? null : 1, nullable: false, numbered: true), Column("v", SharedType.Int32));
+
+            var outcome = await CopyAsync(new FakeTransferSource(table, [.. copied.Select(number => new[] { number, "0" })]), Spec("numbered"));
+
+            Assert.Equal(copied.Length, outcome.Completed.RowsCopied);
+            Assert.Equal(copied.OrderBy(number => decimal.Parse(number, CultureInfo.InvariantCulture)), await RowsAsync("SELECT id FROM dbo.numbered ORDER BY id"));
+            await RunAsync("INSERT dbo.numbered (v) VALUES (1)");
+            Assert.Equal(next, await ScalarAsync("SELECT id FROM dbo.numbered WHERE v = 1"));
+            Assert.Equal(type, (await ReviewAsync(table, Spec("other"))).Columns[0].TargetType);
+        }
+
+        // Two numbered columns, and one that can be NULL. An error in the last row leaves nothing (CopyAsync looks).
+        [Fact]
+        public async Task What_cannot_be_an_identity_is_a_plain_number_with_its_values()
+        {
+            var table = Table(Column("a", SharedType.Int32, nullable: false, numbered: true), Column("n", SharedType.Int32, numbered: true), Column("id", SharedType.Int32, key: 1, numbered: true));
+
+            Assert.Equal(2, (await CopyAsync(new FakeTransferSource(table, [["7", null, "1"], ["7", "8", "2"]]), Spec("several"))).Completed.RowsCopied);
+            Assert.Equal(["7|<null>|1", "7|8|2"], await RowsAsync("SELECT a, n, id FROM dbo.several ORDER BY id"));
+            Assert.Equal(["a|False", "n|False", "id|True"], await RowsAsync("SELECT name, is_identity FROM sys.columns WHERE object_id = OBJECT_ID('dbo.several') ORDER BY column_id"));
+
+            Assert.Equal(1505, (await CopyAsync(new FakeTransferSource(table, [["7", null, "1"], ["7", "8", "1"]]), Spec("twice"))).ServerError);
+        }
+
+        // The way of Open as script: the table by hand, and then the rows added to it.
+        [Fact]
+        public async Task The_reviews_table_goes_on_numbering_after_rows_that_are_added()
+        {
+            var table = Table(Column("id", SharedType.Int32, key: 1, numbered: true), Column("v", SharedType.Int32));
+            await RunAsync((await ReviewAsync(table, Spec("scripted"))).CreateTable!);
+
+            Assert.Equal(1, (await CopyAsync(new FakeTransferSource(table, [["41", "0"]]), Spec("scripted", TableCopyMode.Append))).Completed.RowsCopied);
+
+            await RunAsync("INSERT dbo.scripted (v) VALUES (1)");
+            Assert.Equal("42", await ScalarAsync("SELECT id FROM dbo.scripted WHERE v = 1"));
+        }
+
+        // Written numbers move an identity, but no sequence.
+        [Fact]
+        public async Task A_sequence_that_numbers_an_existing_table_is_said()
+        {
+            await RunAsync("CREATE SEQUENCE dbo.[Its numbers] AS int START WITH 1;\nGO\nCREATE TABLE dbo.target (id int DEFAULT (NEXT VALUE FOR dbo.[Its numbers]), twice int DEFAULT (NEXT VALUE FOR dbo.[Its numbers] * 2), v int);");
+            var table = Table(Column("id", SharedType.Int32), Column("twice", SharedType.Int32), Column("v", SharedType.Int32));
+
+            var outcome = await CopyAsync(new FakeTransferSource(table, [["1", "1", "0"]]), Spec("target", TableCopyMode.Append));
+
+            Assert.Equal(["Column id: The target numbers this column, and the copy can't move its next number past the copied ones: new rows can get a number that is taken.", "Said by the rows."], outcome.Completed.Notes);
+            await RunAsync("INSERT dbo.target (v) VALUES (1)");
+            Assert.Equal(["1|0", "1|1"], await RowsAsync("SELECT id, v FROM dbo.target ORDER BY v"));
         }
 
         // ---- The primary key ----
@@ -833,7 +898,7 @@ namespace MDBNavigator.API.Tests
         {
             await RunAsync("CREATE TABLE dbo.target (id int);\nGO\nCREATE TRIGGER dbo.after_insert ON dbo.target AFTER INSERT AS RETURN;");
             await using var client = await ConnectAsync();
-            var plan = SqlServerTransferSql.Append(OneNumber, await SqlServerTableEditor.ReadTableAsync(client.Connection, "dbo", "target", CancellationToken.None));
+            var plan = SqlServerTransferSql.Append(OneNumber, await SqlServerTableEditor.ReadTableAsync(client.Connection, "dbo", "target", CancellationToken.None), new Dictionary<string, string>());
             Assert.True(plan.Target.HasTriggers);
             var staged = new SqlServerStagedRows(client.Connection, plan.Target, -1, message => new InvalidScriptException(message));
             Assert.Equal(1, await staged.StageAsync(NumbersAsync(1), (_, _, problem, _) => new InvalidScriptException(problem), null, CancellationToken.None));

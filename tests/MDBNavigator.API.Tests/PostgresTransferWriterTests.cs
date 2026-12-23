@@ -113,11 +113,14 @@ namespace MDBNavigator.API.Tests
             return rows;
         }
 
-        // Every relation and type but the target's own, the neighbour's rows, and where its sequence is.
+        // Every relation and type but the target's own (with its key and the sequences of its columns), the neighbour's rows, and where
+        // its sequence is.
         private Task<List<string>> StateAsync(TableCopySpec spec) => RowsAsync($"""
             select c.oid::text || c.relname || c.relfilenode from pg_class c join pg_namespace n on n.oid = c.relnamespace
             where n.nspname not in ('pg_catalog', 'pg_toast', 'information_schema') and c.relname <> '{spec.TargetTable.Replace("'", "''")}'
               and not exists (select 1 from pg_index i join pg_class t on t.oid = i.indrelid where i.indexrelid = c.oid and t.relname = '{spec.TargetTable.Replace("'", "''")}')
+              and not exists (select 1 from pg_depend d join pg_class t on t.oid = d.refobjid
+                              where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.refclassid = 'pg_class'::regclass and d.deptype = 'i' and t.relname = '{spec.TargetTable.Replace("'", "''")}')
             union all select n::text from neighbour n union all select last_value::text from neighbour_id_seq order by 1
             """);
 
@@ -430,10 +433,63 @@ namespace MDBNavigator.API.Tests
             var outcome = await CopyAsync(new FakeTransferSource(table, [["1", "FF"], ["2", null]]), Spec("t"));
 
             Assert.Equal([.. review.Notes(), "Said by the rows."], outcome.Completed.Notes);
-            Assert.Equal(["Said by the source.", "Column id: The new column is a plain number: PostgreSQL won't number new rows by itself.",
+            Assert.Equal(["Said by the source.", "Column id: PostgreSQL numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands.",
                 "Column v: The limit of 4 bytes is not kept: bytea has none.", "Column shape: Not copied: it has no text form.", "Said by the rows."], outcome.Completed.Notes);
             Assert.Equal(7, outcome.Started!.EstimatedRows);
             Assert.Empty(outcome.Completed.SkippedColumns);
+        }
+
+        // ---- Automatic numbering ----
+
+        // The copied rows, and the number of the next one. Without a key a number can come twice.
+        [Theory]
+        [InlineData("smallint", "71", "5", "70", "3")]
+        [InlineData("integer", "1", "-5", "-50")]
+        [InlineData("integer", "1", "0")]
+        [InlineData("integer", "1")]
+        [InlineData("bigint", "9223372036854775807", "9223372036854775806", "9223372036854775806")]
+        public async Task A_new_table_goes_on_numbering_after_the_copied_rows(string type, string next, params string[] copied)
+        {
+            var shared = type switch { "smallint" => SharedType.Int16, "integer" => SharedType.Int32, _ => SharedType.Int64 };
+            var hasTwins = copied.Distinct().Count() < copied.Length;
+            var table = Table(Column("It's \"id\"", shared, key: hasTwins ? null : 1, nullable: false, numbered: true), Column("v", SharedType.Int32));
+
+            var outcome = await CopyAsync(new FakeTransferSource(table, [.. copied.Select(number => new[] { number, "0" })]), Spec("Numbered 'x'"));
+
+            Assert.Equal(copied.Length, outcome.Completed.RowsCopied);
+            Assert.Equal(copied.OrderBy(number => long.Parse(number, CultureInfo.InvariantCulture)), await RowsAsync("select \"It's \"\"id\"\"\" from \"Numbered 'x'\" order by 1"));
+            await RunAsync("insert into \"Numbered 'x'\" (v) values (1)");
+            Assert.Equal(next, await ScalarAsync("select \"It's \"\"id\"\"\" from \"Numbered 'x'\" where v = 1"));
+            Assert.Equal(type, (await ReviewAsync(table, Spec("other"))).Columns[0].TargetType);
+        }
+
+        // Two numbered columns, each with a sequence of its own; one that can be NULL, and one whose type can't be numbered. An error
+        // at the end leaves nothing, the sequences neither (CopyAsync looks).
+        [Fact]
+        public async Task Several_columns_are_numbered_and_what_cannot_be_is_a_plain_number()
+        {
+            var table = Table(Column("a", SharedType.Int16, nullable: false, numbered: true), Column("n", SharedType.Int32, numbered: true), Column("d", SharedType.Decimal(20, 0), nullable: false, numbered: true),
+                Column("id", SharedType.Int32, key: 1, numbered: true), Column("v", SharedType.Int32));
+
+            Assert.Equal(2, (await CopyAsync(new FakeTransferSource(table, [["70", null, "18446744073709551615", "1", "0"], ["7", "8", "9", "2", "0"]]), Spec("several"))).Completed.RowsCopied);
+            await RunAsync("insert into several (d, v) values (0, 1)");
+            Assert.Equal(["70|<null>|18446744073709551615|1|0", "7|8|9|2|0", "71|<null>|0|3|1"], await RowsAsync("select * from several order by id"));
+            Assert.Equal(["a|d", "n|", "d|", "id|d", "v|"], await RowsAsync("select attname, attidentity::text from pg_attribute where attrelid = 'several'::regclass and attnum > 0 order by attnum"));
+
+            Assert.Equal(PostgresErrorCodes.UniqueViolation, (await CopyAsync(new FakeTransferSource(table, [["1", null, "1", "1", "0"], ["2", null, "1", "1", "0"]]), Spec("twice"))).ServerError);
+        }
+
+        // The way of Open as script: the table by hand, and then the rows added to it.
+        [Fact]
+        public async Task The_reviews_table_goes_on_numbering_after_rows_that_are_added()
+        {
+            var table = Table(Column("id", SharedType.Int32, key: 1, numbered: true), Column("v", SharedType.Int32));
+            await RunAsync((await ReviewAsync(table, Spec("target"))).CreateTable!);
+
+            Assert.Equal(1, (await CopyAsync(new FakeTransferSource(table, [["41", "0"]]), Append)).Completed.RowsCopied);
+
+            await RunAsync("insert into target (v) values (1)");
+            Assert.Equal("42", await ScalarAsync("select id from target where v = 1"));
         }
 
         // Too long for an index, and not to be compressed; and two keys that are one when their seventh digit is cut.
@@ -1107,7 +1163,7 @@ namespace MDBNavigator.API.Tests
                 await using var client = await ConnectAsync(port: proxy.Port);
                 proxy.Arm(moment, deliver);
 
-                var error = await Record.ExceptionAsync(() => client.TransferWriter.Write(new FakeTransferSource(Table(Column("id", SharedType.Int32, key: 1)), NumbersAsync(100)), spec, _ => Task.CompletedTask, _ => Task.CompletedTask));
+                var error = await Record.ExceptionAsync(() => client.TransferWriter.Write(new FakeTransferSource(Table(Column("id", SharedType.Int32, key: 1, numbered: true)), NumbersAsync(100)), spec, _ => Task.CompletedTask, _ => Task.CompletedTask));
 
                 var rows = await TargetAsync(spec);
                 var nothing = mode == TableCopyMode.Create ? null : "";

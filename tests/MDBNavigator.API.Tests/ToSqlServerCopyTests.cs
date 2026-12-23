@@ -121,6 +121,13 @@ namespace MDBNavigator.API.Tests
             ["targetConnectionId"] = _sqlServer, ["targetDatabase"] = _database, ["targetSchema"] = "dbo", ["targetTable"] = table, ["mode"] = mode
         };
 
+        // From SQL Server to a new table of the same name.
+        private Dictionary<string, object?> Reversed(string target, string table) => new()
+        {
+            ["sourceConnectionId"] = _sqlServer, ["sourceDatabase"] = _database, ["sourceSchema"] = "dbo", ["sourceTable"] = table,
+            ["targetConnectionId"] = target, ["targetDatabase"] = _database, ["targetSchema"] = _database, ["targetTable"] = table, ["mode"] = "Create"
+        };
+
         private async Task<JsonElement> ReviewAsync(string source, string table, string mode = "Create")
             => await (await _session.Client.PostAsJsonAsync("/api/tableCopy/review", Body(source, table, mode)).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
@@ -162,7 +169,7 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(["bigint", .. MySqlAllTypes.Of(product == MariaDb).Select(type => type.SqlServer), "int"], review.GetProperty("columns").Strings("targetType"));
             Assert.Null(Text(review, "blocker"));
             Assert.Empty(Remarks(review));
-            Assert.Equal(["Loss: The new column is a plain number: SQL Server won't number new rows by itself."], Remarks(Column(review, "id")));
+            Assert.Equal(["Fact: SQL Server numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands."], Remarks(Column(review, "id")));
             Assert.Equal("The copy stops if a date is 0000-00-00 00:00:00.", Text(Column(review, "ts"), "canStop"));
             Assert.Equal("The copy stops if a time is negative, or 24 hours or more.", Text(Column(review, "ti"), "canStop"));
             Assert.Null(Text(Column(review, "te"), "canStop"));
@@ -191,6 +198,24 @@ namespace MDBNavigator.API.Tests
             await CompletedAsync(source, "t", "Append");
 
             Assert.Equal([["0", "z", "0", "0"], ["1", "a", "1", "3"], ["2", null, "0", "3"]], await StoredAsync("dbo.t"));
+        }
+
+        // The source is a deleted row ahead. The new table goes on after the highest row it has. SQL Server numbers a decimal too, which
+        // is where a bigint unsigned finds room.
+        [Theory]
+        [InlineData(MySql)]
+        [InlineData(MariaDb)]
+        public async Task A_table_goes_on_numbering(string product)
+        {
+            var source = await MakeAsync(product, "CREATE TABLE t (id bigint unsigned AUTO_INCREMENT PRIMARY KEY, v int) AUTO_INCREMENT = 100; INSERT INTO t (v) VALUES (1), (2), (3); DELETE FROM t WHERE v = 3");
+
+            var column = Column(await ReviewAsync(source, "t"), "id");
+            await CompletedAsync(source, "t");
+            await SqlServerAsync("INSERT dbo.t (v) VALUES (4)");
+
+            Assert.Equal([["100", "1"], ["101", "2"], ["102", "4"]], await StoredAsync("dbo.t"));
+            Assert.Equal("decimal(20,0)", Text(column, "targetType"));
+            Assert.Equal(["Fact: SQL Server numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands."], Remarks(column));
         }
 
         // ---- The other way round ----
@@ -232,11 +257,7 @@ namespace MDBNavigator.API.Tests
                 Enumerable.Range(0, 3).ToList().ForEach(row => expected[row][column] = stored![row]);
             }
             var target = await MakeAsync(product, "DO 0");
-            var body = new Dictionary<string, object?>
-            {
-                ["sourceConnectionId"] = _sqlServer, ["sourceDatabase"] = _database, ["sourceSchema"] = "dbo", ["sourceTable"] = "typed",
-                ["targetConnectionId"] = target, ["targetDatabase"] = _database, ["targetSchema"] = _database, ["targetTable"] = "typed", ["mode"] = "Create"
-            };
+            var body = Reversed(target, "typed");
 
             var review = await (await _session.Client.PostAsJsonAsync("/api/tableCopy/review", body).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
             var copyId = Guid.NewGuid().ToString();
@@ -250,6 +271,24 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(["int", .. SqlServerTypes.Select(type => product == MariaDb ? type.InMariaDb ?? type.Becomes : type.Becomes)], review.GetProperty("columns").Strings("targetType"));
             Assert.Equal([$"Loss: {product} keeps 6 digits of a second; a seventh is cut."], Remarks(Column(review, "d7")));
             Assert.Equal(["Loss: The target's column keeps no offset: the times are stored in UTC."], Remarks(Column(review, "o3")));
+        }
+
+        [Theory]
+        [InlineData(MySql)]
+        [InlineData(MariaDb)]
+        public async Task A_table_of_SQL_Server_goes_on_numbering(string product)
+        {
+            await SqlServerAsync("CREATE TABLE dbo.t (id int IDENTITY(100, 10) PRIMARY KEY, v int); INSERT dbo.t (v) VALUES (1), (2), (3); DELETE dbo.t WHERE v = 3;");
+            var target = await MakeAsync(product, "DO 0");
+
+            var review = await (await _session.Client.PostAsJsonAsync("/api/tableCopy/review", Reversed(target, "t")).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            var copyId = Guid.NewGuid().ToString();
+            await _session.Client.PostAsJsonAsync("/api/tableCopy", new Dictionary<string, object?>(Reversed(target, "t")) { ["copyId"] = copyId }).ShouldBeAsync(HttpStatusCode.Accepted);
+            Assert.Equal("Completed", Text(await _hub.WaitForCopyFinishedAsync(copyId, CopyTimeout), "status"));
+            await Server(product).ExecAsync(_database, "INSERT INTO t (v) VALUES (4)");
+
+            Assert.Equal([["100", "1"], ["110", "2"], ["111", "4"]], await SourceAsync(product, "t"));
+            Assert.Equal(["Loss: The source numbers this column in steps of 10, which isn't copied.", $"Fact: {product} numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands."], Remarks(Column(review, "id")));
         }
 
         // ---- What stops a copy ----

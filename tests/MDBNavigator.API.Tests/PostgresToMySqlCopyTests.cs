@@ -206,6 +206,23 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(definition, await _server.DefinitionAsync(_name, "all_types"));
         }
 
+        // The source's sequence is far ahead. The new table goes on after the highest row it has. A second column that numbers itself
+        // would need an index, which a new table doesn't get.
+        [Fact]
+        public async Task A_table_goes_on_numbering()
+        {
+            await PostgresAsync("create table t (id serial primary key, ticket bigint generated always as identity, v int); insert into t (v) values (1), (2); select setval('t_id_seq', 1000);");
+            var product = IsMariaDb ? "MariaDB" : "MySQL";
+
+            var review = await ReviewAsync("t");
+            await CompletedAsync("t");
+            await _server.ExecAsync(_name, "INSERT INTO t (ticket, v) VALUES (9, 3)");
+
+            Assert.Equal([["1", "1", "1"], ["2", "2", "2"], ["3", "9", "3"]], await RowsAsync(isTarget: true, "t"));
+            Assert.Equal([$"Fact: {product} numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands."], Remarks(Column(review, "id")));
+            Assert.Equal([$"Loss: The new column is a plain number, and {product} won't number new rows by itself: it numbers only a column that comes first in a key."], Remarks(Column(review, "ticket")));
+        }
+
         // ---- An existing table ----
 
         [Fact]

@@ -473,10 +473,78 @@ namespace MDBNavigator.API.Tests
             var outcome = await CopyAsync(new FakeTransferSource(table, [["1", "1.5"], ["2", null]]), Spec("t"));
 
             Assert.Equal([.. review.Notes(), "Said by the rows."], outcome.Completed.Notes);
-            Assert.Equal(["Said by the source.", $"Column id: The new column is a plain number: {Product} won't number new rows by itself.",
+            Assert.Equal(["Said by the source.", $"Column id: {Product} numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands.",
                 $"Column v: The source sets no limit to the digits. {Product} needs one: 35 before the point and 30 after it.", "Column shape: Not copied: it has no text form.", "Said by the rows."], outcome.Completed.Notes);
             Assert.Equal(7, outcome.Started!.EstimatedRows);
             Assert.Empty(outcome.Completed.SkippedColumns);
+        }
+
+        // ---- Automatic numbering ----
+
+        // The copied rows, and the number of the next one. A 0 stays a 0.
+        [Theory]
+        [InlineData("smallint", "71", "5", "70", "3")]
+        [InlineData("int", "1", "-5", "-50")]
+        [InlineData("int", "1", "0")]
+        [InlineData("int", "1")]
+        [InlineData("bigint", "9223372036854775806", "9223372036854775805")]
+        public async Task A_new_table_goes_on_numbering_after_the_copied_rows(string type, string next, params string[] copied)
+        {
+            var shared = type switch { "smallint" => SharedType.Int16, "int" => SharedType.Int32, _ => SharedType.Int64 };
+            var table = Table(Column("v", SharedType.Int32), Column("id", shared, key: 1, numbered: true));
+
+            Assert.Equal(copied.Length, await CopiedAsync(table, Spec("numbered"), [.. copied.Select(number => new[] { "0", number })]));
+
+            Assert.Equal(copied.OrderBy(number => long.Parse(number, CultureInfo.InvariantCulture)), await RowsAsync("SELECT id FROM numbered ORDER BY id"));
+            await ExecAsync("INSERT INTO numbered (v) VALUES (1)");
+            Assert.Equal([next], await RowsAsync("SELECT id FROM numbered WHERE v = 1"));
+            Assert.Equal(type, (await ReviewAsync(table, Spec("other"))).Columns[1].TargetType);
+        }
+
+        // Second in the key, not in it, NULL, and more digits than the servers number: each is copied as it is. An error in the last row
+        // leaves nothing (CopyAsync looks).
+        [Fact]
+        public async Task What_cannot_be_an_auto_increment_column_is_a_plain_number_with_its_values()
+        {
+            var table = Table(Column("k", SharedType.Int32, key: 1), Column("id", SharedType.Int32, key: 2, numbered: true), Column("n", SharedType.Int32, numbered: true),
+                Column("d", SharedType.Decimal(20, 0), nullable: false, numbered: true));
+
+            Assert.Equal(2, await CopiedAsync(table, Spec("plain"), ["1", "0", null, "18446744073709551615"], ["1", "7", "8", "9"]));
+
+            Assert.Equal([["1", "0", null, "18446744073709551615"], ["1", "7", "8", "9"]], await StoredAsync("plain"));
+            Assert.Equal("0", await _server.TextAsync(_database, "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plain' AND EXTRA <> ''"));
+
+            Assert.Contains("Duplicate entry", (await CopyAsync(new FakeTransferSource(Table(Column("id", SharedType.Int32, key: 1, numbered: true)), [["1"], ["1"]]), Spec("twice"))).Refusal);
+        }
+
+        // The way of Open as script: the table by hand, and then the rows added to it.
+        [Fact]
+        public async Task The_reviews_table_goes_on_numbering_after_rows_that_are_added()
+        {
+            var table = Table(Column("id", SharedType.Int32, key: 1, numbered: true), Column("v", SharedType.Int32));
+            await ExecAsync((await ReviewAsync(table, Spec("target"))).CreateTable!);
+
+            Assert.Equal(1, await CopiedAsync(table, Append, ["41", "0"]));
+
+            await ExecAsync("INSERT INTO target (v) VALUES (1)");
+            Assert.Equal(["42"], await RowsAsync("SELECT id FROM target WHERE v = 1"));
+        }
+
+        // Written numbers move an auto-increment column, but no sequence.
+        [Fact]
+        public async Task A_sequence_that_numbers_an_existing_table_is_said()
+        {
+            if (!IsMariaDb)
+            {
+                return;
+            }
+            await ExecAsync("CREATE SEQUENCE `its ``numbers`; CREATE TABLE target (id bigint DEFAULT nextval(`its ``numbers`), v int)");
+
+            var outcome = await CopyAsync(new FakeTransferSource(Table(Column("id", SharedType.Int64), Column("v", SharedType.Int32)), [["1", "0"]]), Append);
+
+            Assert.Equal(["Column id: The target numbers this column, and the copy can't move its next number past the copied ones: new rows can get a number that is taken.", "Said by the rows."], outcome.Completed.Notes);
+            await ExecAsync("INSERT INTO target (v) VALUES (1)");
+            Assert.Equal(["1|0", "1|1"], await RowsAsync("SELECT id, v FROM target ORDER BY v"));
         }
 
         // ---- Values that stop the copy ----

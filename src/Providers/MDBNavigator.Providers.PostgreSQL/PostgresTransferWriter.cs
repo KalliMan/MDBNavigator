@@ -199,9 +199,16 @@ namespace MDBNavigator.Providers.PostgreSQL
                     {
                         await ExecuteAsync(addKey, transaction, ct, NoTimeout);
                     }
-                    foreach (var column in plan.Columns.Where(column => _rows > 0 && column.Target.MovesSequence))
+                    // COPY doesn't move a sequence. A new table's are known only now that it is there; read by this transaction, which
+                    // alone can see them.
+                    var numbered = plan.Columns.Select(column => column.Target).ToList();
+                    if (numbered.Any(column => column.IsNewIdentity))
                     {
-                        await ExecuteAsync(PostgresTransferSql.MoveSequence(_spec.TargetSchema, _spec.TargetTable, column.Target), transaction, ct, NoTimeout);
+                        numbered = [.. (await PostgresTransferTarget.ReadAsync(_connection, _spec.TargetSchema, _spec.TargetTable, transaction, ct))!.Columns];
+                    }
+                    foreach (var column in numbered.Where(column => _rows > 0 && column.MovesSequence))
+                    {
+                        await ExecuteAsync(PostgresTransferSql.MoveSequence(_spec.TargetSchema, _spec.TargetTable, column), transaction, ct, NoTimeout);
                     }
 
                     // The last moment to stop.

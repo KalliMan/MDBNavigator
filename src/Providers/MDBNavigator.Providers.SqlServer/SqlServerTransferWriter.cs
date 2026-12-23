@@ -1,3 +1,4 @@
+using Dapper;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.TableCopy;
 using MDBNavigator.Providers.Abstractions.TableTransfer;
@@ -20,6 +21,15 @@ namespace MDBNavigator.Providers.SqlServer
 
         // As SQL Server's copy: whoever waits for another session's lock has Stop.
         private const int NoLockTimeout = -1;
+
+        // A query of its own, so that the one that Edit Data and Import CSV share stays as it is. Without sys.sequences: for
+        // that the server reads the list of all objects, and waits there for everyone who is making or changing a table (tried).
+        private const string DefaultsSql = @"
+SELECT c.name, f.definition
+FROM sys.columns c
+JOIN sys.default_constraints f ON f.object_id = c.default_object_id
+WHERE c.object_id = (SELECT o.object_id FROM sys.tables o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = @schema AND o.name = @table)
+  AND f.definition IS NOT NULL;";
 
         private readonly SqlServerClient _client;
         private readonly SqlConnection _connection;
@@ -46,7 +56,10 @@ namespace MDBNavigator.Providers.SqlServer
         {
             if (spec.Mode == TableCopyMode.Append)
             {
-                return SqlServerTransferSql.Append(table, await SqlServerTableEditor.ReadTableAsync(connection, spec.TargetSchema, spec.TargetTable, ct));
+                var target = await SqlServerTableEditor.ReadTableAsync(connection, spec.TargetSchema, spec.TargetTable, ct);
+                // A login that may not see a default gets NULL for it, and so no remark about it.
+                var defaults = await connection.QueryAsync<(string Column, string Default)>(SqlServerCommands.Command(DefaultsSql, new { schema = spec.TargetSchema, table = spec.TargetTable }, ct));
+                return SqlServerTransferSql.Append(table, target, defaults.ToDictionary(column => column.Column, column => column.Default, StringComparer.Ordinal));
             }
             var place = await SqlServerNewTable.ReadAsync(connection, spec.TargetSchema, spec.TargetTable, ct);
             // More columns than a table can have are refused without asking: each name is a parameter, and a command takes 2,100.

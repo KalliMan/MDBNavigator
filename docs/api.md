@@ -276,7 +276,7 @@ The two count as one server type, so a table can go from one to the other. The s
 `POST tableCopy` also takes two connections of different server types. That works in every direction between PostgreSQL, MS SQL Server and MySQL. MySQL and MariaDB count as one type.
 
 - **Every value travels as text of a shared type,** and arrives exactly, or as the review says, or not at all. Which type becomes which: [the shared types](specs/copy-across-types.md#the-shared-types), and below them what a new table's column becomes.
-- **A new table** gets the columns with their types and `NOT NULL`, and the primary key where the target can make it. It gets nothing else; `notInNewTable` says so.
+- **A new table** gets the columns with their types and `NOT NULL`, and the primary key and automatic numbering (identity, `AUTO_INCREMENT`) where the target can make them. The rows keep their numbers, and the next row gets the highest plus one, at least 1 (on a MySQL or MariaDB server with `auto_increment_increment`, the next number of its series). It gets nothing else; `notInNewTable` says so.
 - **Rows for an existing table** go into the columns of the same name, or else the only one that differs in upper and lower case. A column that never fits its partner blocks the copy.
 - **A value that the target can't hold** stops the copy. `error` then names the row, by its primary key when there is one, the column, and the value; nothing is written.
 - Progress, Stop and the outcome are those of every table copy. Into MySQL and MariaDB they are those of [a copy within MySQL](#copying-a-mysql-or-mariadb-table): a new table is filled under another name, and the notes about triggers and tables that can't roll back hold too.

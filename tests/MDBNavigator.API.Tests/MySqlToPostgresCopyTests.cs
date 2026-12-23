@@ -106,6 +106,9 @@ namespace MDBNavigator.API.Tests
 
         private static JsonElement Column(JsonElement review, string name) => review.GetProperty("columns").EnumerateArray().Single(column => Text(column, "name") == name);
 
+        // "Loss: The sentence."
+        private static string[] Remarks(JsonElement element) => [.. element.GetProperty("remarks").EnumerateArray().Select(remark => $"{Text(remark, "weight")}: {Text(remark, "text")}")];
+
         // ---- Tests ----
 
         [Fact]
@@ -123,6 +126,32 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(["bigint", .. MySqlAllTypes.Of(_server.IsMariaDb).Select(type => type.Postgres), "integer"], review.GetProperty("columns").Strings("targetType"));
             // The script makes the same table.
             await PostgresAsync($"drop table all_types; {Text(review, "script")}");
+        }
+
+        // The source is a deleted row ahead. The new table goes on after the highest row it has. Only numeric has room for a
+        // bigint unsigned, and PostgreSQL doesn't number that.
+        [Fact]
+        public async Task A_table_goes_on_numbering_where_its_type_can()
+        {
+            await _server.ExecAsync(_name, """
+                CREATE TABLE t (id int unsigned AUTO_INCREMENT PRIMARY KEY, v int) AUTO_INCREMENT = 100;
+                INSERT INTO t (v) VALUES (1), (2), (3);
+                DELETE FROM t WHERE v = 3;
+                CREATE TABLE wide (id bigint unsigned AUTO_INCREMENT PRIMARY KEY);
+                INSERT INTO wide VALUES (7);
+                """);
+
+            var column = Column(await ReviewAsync("t"), "id");
+            var wide = Column(await ReviewAsync("wide"), "id");
+            await CompletedAsync("t");
+            await CompletedAsync("wide");
+            await PostgresAsync("insert into t (v) values (4)");
+
+            Assert.Equal([["100", "1"], ["101", "2"], ["102", "4"]], await RowsAsync(isTarget: true, "t"));
+            Assert.Equal(["Fact: PostgreSQL numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands."], Remarks(column));
+            Assert.Equal([["7"]], await RowsAsync(isTarget: true, "wide"));
+            Assert.Equal("numeric(20,0)", Text(wide, "targetType"));
+            Assert.Equal(["Loss: The new column is a plain number, and PostgreSQL won't number new rows by itself: it doesn't number columns of type numeric(20,0)."], Remarks(wide));
         }
 
         // What applications of the two servers mean by tinyint(1) finds its place in a table that has it as a boolean.

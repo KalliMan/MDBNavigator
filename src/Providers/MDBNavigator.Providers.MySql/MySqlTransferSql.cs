@@ -79,7 +79,7 @@ namespace MDBNavigator.Providers.MySql
                 remarks.Add(Blocks(string.Create(CultureInfo.InvariantCulture, $"The columns are too many for one table of {server.Name}: with all of them a row can need {bytes:N0} bytes in its page, and there is room for {MaxPageBytes:N0}.")));
             }
 
-            var columns = source.Columns.Select((column, i) => new MySqlTransferColumn(column, NewColumn(column, types[i], server), server)).ToList();
+            var columns = source.Columns.Select((column, i) => new MySqlTransferColumn(column, NewColumn(column, types[i], server, column.IsNumbered && WhyNoAutoIncrement(i, types, key) is null), server)).ToList();
             if (key.Any(i => columns[i].CutsSeventhDigit))
             {
                 remarks.Add(Fact("When two keys of the source differ only in the seventh digit of a second, the copy fails."));
@@ -97,10 +97,11 @@ namespace MDBNavigator.Providers.MySql
             {
                 var (_, stopsIf, remarksOfPair) = Pair(column.Source, column.Target, server);
                 IEnumerable<TransferRemark> name = InvalidName("column", column.Source.Name, server) is { } problem ? [Blocks(problem)] : [];
-                return TransferColumnReview.Of(column.Source, column.Source.Name, types[i].Text, [.. name, .. NewColumnRemarks(column.Source, types[i], server), .. remarksOfPair], stopsIf);
+                return TransferColumnReview.Of(column.Source, column.Source.Name, types[i].Text, [.. name, .. NewColumnRemarks(column.Source, types[i], server),
+                    .. column.Source.IsNumbered ? [Numbering(WhyNoAutoIncrement(i, types, key), server)] : Array.Empty<TransferRemark>(), .. remarksOfPair], stopsIf);
             }).ToList();
 
-            var lines = columns.Select((column, i) => $"{Quote(column.Source.Name)} {types[i].Text}{(column.Target.IsNullable ? "" : " NOT NULL")}").ToList();
+            var lines = columns.Select((column, i) => $"{Quote(column.Source.Name)} {types[i].Text}{(column.Target.IsNullable ? "" : " NOT NULL")}{(column.Target.Edit.IsAutoIncrement ? " AUTO_INCREMENT" : "")}").ToList();
             if (key.Count > 0)
             {
                 lines.Add($"PRIMARY KEY ({string.Join(", ", key.Select(i => Quote(source.Columns[i].Name)))})");
@@ -224,8 +225,21 @@ namespace MDBNavigator.Providers.MySql
         private static long PageBytes(SharedTable source, IReadOnlyList<ColumnType> types, bool hasKey, Func<ColumnType, long> cost)
             => 5 + (source.Columns.Count(column => column.IsNullable) + 7) / 8 + (hasKey ? 13 : 19) + types.Sum(cost);
 
-        // As the catalog would have it after CREATE TABLE. 2.11j makes a numbered column an auto-increment one here.
-        private static MySqlCopyColumn NewColumn(SharedColumn column, ColumnType type, MySqlServerInfo server)
+        // Why these servers can't number a new column, as the end of a sentence; null when they can. InnoDB wants a key that begins with
+        // it, and a new table has only the primary key. So at most one column can be it, which is their other rule, and one that takes
+        // no NULL. The server moves the next number past the copied ones by itself; a 0 stays a 0 by the session's sql_mode.
+        private static string? WhyNoAutoIncrement(int column, IReadOnlyList<ColumnType> types, IReadOnlyList<int> key)
+            => types[column].Name is not ("smallint" or "int" or "bigint") ? $"it doesn't number columns of type {types[column].Text}"
+                : key.Count == 0 || key[0] != column ? "it numbers only a column that comes first in a key"
+                : null;
+
+        // whyNot: of WhyNoAutoIncrement.
+        private static TransferRemark Numbering(string? whyNot, MySqlServerInfo server)
+            => whyNot is null ? Fact($"{server.Name} numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands.")
+                : Loss($"The new column is a plain number, and {server.Name} won't number new rows by itself: {whyNot}.");
+
+        // As the catalog would have it after CREATE TABLE.
+        private static MySqlCopyColumn NewColumn(SharedColumn column, ColumnType type, MySqlServerInfo server, bool isAutoIncrement)
         {
             // MariaDB's json is a longtext with a check.
             var isJsonText = server.IsMariaDb && type.Is("json");
@@ -237,6 +251,7 @@ namespace MDBNavigator.Providers.MySql
                 ColumnType = type.Text,
                 CharacterSet = isText ? "utf8mb4" : null,
                 IsNullable = column.IsNullable && column.KeyPosition is null,
+                Extra = isAutoIncrement ? "auto_increment" : "",
                 NumericScale = type.Is("decimal") ? Math.Min(column.Type.Scale ?? MaxScale, MaxScale) : null,
                 DateTimePrecision = column.Type.FractionDigits is { } digits ? Math.Min(digits, MySqlTransferColumn.MostFractionDigits) : null,
                 MaxLength = type.Name is "varchar" or "char" ? type.Bytes / 4 : type.Bytes,
@@ -261,10 +276,6 @@ namespace MDBNavigator.Providers.MySql
                 var (unit, name, most) = type.Kind == SharedTypeKind.Text ? ("characters", "varchar", MaxCharacters) : ("bytes", "varbinary", MaxBytes);
                 yield return Loss(string.Create(CultureInfo.InvariantCulture, $"The limit of {length} {unit} is not kept: ")
                     + (length > most ? string.Create(CultureInfo.InvariantCulture, $"{name} has none above {most}.") : $"with it as {name} the table's rows would be longer than {server.Name} takes."));
-            }
-            if (column.IsNumbered)
-            {
-                yield return Loss($"The new column is a plain number: {server.Name} won't number new rows by itself.");
             }
         }
 
@@ -302,6 +313,10 @@ namespace MDBNavigator.Providers.MySql
                 else
                 {
                     var (never, stopsIf, remarksOfPair) = Pair(column, match, server);
+                    if (match.Definition.Default is { } value && MySqlSourceColumns.NextValue().IsMatch(value))
+                    {
+                        remarksOfPair = [.. remarksOfPair, Loss("The target numbers this column, and the copy can't move its next number past the copied ones: new rows can get a number that is taken.")];
+                    }
                     reviews.Add(TransferColumnReview.Of(column, match.Name, Named(match), never is null ? remarksOfPair : [Blocks(never)], stopsIf));
                     if (never is null)
                     {

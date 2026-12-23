@@ -128,14 +128,57 @@ namespace MDBNavigator.Providers.SqlServer.Tests
             Assert.Empty(plan.Review.Notes());
         }
 
-        [Fact]
-        public void A_numbered_column_is_a_plain_number_for_now()
-        {
-            var column = Create(Table(Column("id", SharedType.Int32, key: 1, numbered: true))).Review.Columns[0];
+        private const string Numbers = "Fact: SQL Server numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands.";
+        private const string PlainNumber = "Loss: The new column is a plain number, and SQL Server won't number new rows by itself: ";
 
-            Assert.Equal("int", column.TargetType);
-            Assert.Equal(new TransferRemark(TransferRemarkWeight.Loss, "The new column is a plain number: SQL Server won't number new rows by itself."), Assert.Single(column.Remarks));
+        [Theory]
+        [InlineData("Int16", "smallint")]
+        [InlineData("Int32", "int")]
+        [InlineData("Int64", "bigint")]
+        [InlineData("Decimal(20,0)", "decimal(20,0)")]
+        public void A_numbered_column_becomes_an_identity(string shared, string expected)
+        {
+            var plan = Create(Table(Column("id", Shared(shared), key: 1, numbered: true), Column("v", SharedType.Int32)));
+
+            const string table = "CREATE TABLE [dbo].[t]\n(\n    [id] {0} IDENTITY(1,1) NOT NULL,\n    [v] int NULL";
+            Assert.Equal(string.Format(CultureInfo.InvariantCulture, table, expected) + ",\n    PRIMARY KEY CLUSTERED ([id])\n);", plan.Review.CreateTable);
+            Assert.Equal(string.Format(CultureInfo.InvariantCulture, table, expected) + "\n);", plan.Target.CreateTable());
+            Assert.StartsWith("SET IDENTITY_INSERT [dbo].[t] ON;\nINSERT INTO [dbo].[t] WITH (TABLOCK) ([id], [v])", plan.Target.InsertStaged());
+            Assert.Equal(expected, plan.Review.Columns[0].TargetType);
+            Assert.Equal([Numbers], Texts(plan.Review.Columns[0]));
+            Assert.Null(plan.Review.Columns[0].StopsIf);
         }
+
+        [Theory]
+        [InlineData("Int32", true, "it numbers only columns that take no NULL")]
+        [InlineData("Decimal(5,2)", false, "it doesn't number columns of type decimal(5,2)")]
+        [InlineData("Decimal", false, "it doesn't number columns of type decimal(38,10)")]
+        public void A_column_that_cannot_be_an_identity_is_a_plain_number(string shared, bool nullable, string why)
+        {
+            var plan = Create(Table(Column("id", Shared(shared), nullable: nullable, numbered: true)));
+
+            Assert.DoesNotContain("IDENTITY", plan.Review.CreateTable!, StringComparison.Ordinal);
+            Assert.DoesNotContain("IDENTITY", plan.Target.InsertStaged(), StringComparison.Ordinal);
+            Assert.Equal(PlainNumber + why + ".", Texts(plan.Review.Columns[0]).Last());
+        }
+
+        [Fact]
+        public void Of_several_numbered_columns_the_keys_becomes_the_identity()
+        {
+            var first = Column("a", SharedType.Int32, nullable: false, numbered: true);
+            var second = Column("b", SharedType.Int32, nullable: false, numbered: true);
+
+            var keyed = Create(Table(Column("n", SharedType.Int32, numbered: true), first, Column("id", SharedType.Int64, key: 1, numbered: true))).Review.Columns;
+            Assert.Equal([PlainNumber + "it numbers only columns that take no NULL."], Texts(keyed[0]));
+            Assert.Equal([PlainNumber + "it numbers only one column of a table, and that is id."], Texts(keyed[1]));
+            Assert.Equal([Numbers], Texts(keyed[2]));
+
+            var without = Create(Table(first, second));
+            Assert.Contains("[a] int IDENTITY(1,1) NOT NULL,\n    [b] int NOT NULL", without.Review.CreateTable!, StringComparison.Ordinal);
+            Assert.Equal([PlainNumber + "it numbers only one column of a table, and that is a."], Texts(without.Review.Columns[1]));
+        }
+
+        private static IEnumerable<string> Texts(TransferColumnReview column) => column.Remarks.Select(remark => $"{remark.Weight}: {remark.Text}");
 
         private const string TextKey = "Fact: In a key SQL Server compares texts by the database's collation and without the blanks at the end. When two keys of the source are the same there, as \"a\" and \"A\" often are, the copy fails.";
         private const string BytesKey = "Fact: In a key SQL Server compares bytes without the zero bytes at the end. When two keys of the source are the same there, the copy fails.";
@@ -388,7 +431,7 @@ namespace MDBNavigator.Providers.SqlServer.Tests
                 [Row("id", "int", nullable: false, identity: true), Row("NAME", "nvarchar(10)"), Row("total", "int", computed: true), Row("rv", "timestamp", nullable: false), Row("bad", "int"),
                     Row("needed", "int", nullable: false), Row("filled", "int", nullable: false, hasDefault: true)]);
 
-            var plan = SqlServerTransferSql.Append(source, target);
+            var plan = SqlServerTransferSql.Append(source, target, NoDefaults);
 
             Assert.Null(plan.Review.CreateTable);
             Assert.Equal([("ID", "id"), ("Name", null), ("name", null), ("total", null), ("rv", null), ("other", null), ("bad", "bad")], plan.Review.Columns.Select(column => (column.Name, column.TargetName)));
@@ -399,11 +442,32 @@ namespace MDBNavigator.Providers.SqlServer.Tests
             Assert.Equal(["ID", "bad"], plan.Columns.Select(column => column.Source.Name));
         }
 
+        private static readonly Dictionary<string, string> NoDefaults = [];
+        private const string SequenceStays = "Loss: The target numbers this column, and the copy can't move its next number past the copied ones: new rows can get a number that is taken.";
+
+        // The defaults are as SQL Server 2022 writes them. An identity moves by itself.
+        [Theory]
+        [InlineData("int", "(NEXT VALUE FOR [dbo].[sq])", SequenceStays)]
+        [InlineData("int", "(NEXT VALUE FOR [sq])", SequenceStays)]
+        [InlineData("int", "(NEXT VALUE FOR [dbo].[we]]ird.na'me])", SequenceStays)]
+        [InlineData("int", "(NEXT VALUE FOR [dbo].[sq]*(2))")]
+        [InlineData("int", "((1)+NEXT VALUE FOR [dbo].[sq])")]
+        [InlineData("int", "((5))")]
+        [InlineData("int", null)]
+        [InlineData("uniqueidentifier", "(NEXT VALUE FOR [sq])", "Blocks: Its values can't go into the target's column, which is uniqueidentifier.")]
+        public void A_sequence_that_numbers_the_target_is_said(string type, string? value, params string[] expected)
+        {
+            var target = new SqlServerEditTable("dbo", "t", [Row("Id", type, nullable: false, hasDefault: value is not null, identity: value is null)]);
+            var review = SqlServerTransferSql.Append(Table(Column("id", SharedType.Int32, nullable: false)), target, value is null ? NoDefaults : new() { ["Id"] = value }).Review;
+
+            Assert.Equal(expected, Texts(review.Columns[0]));
+        }
+
         [Fact]
         public void Triggers_of_an_existing_table_are_told()
         {
             TransferRemark Said(int triggers, int insteadOf) => Assert.Single(SqlServerTransferSql.Append(Table(Column("id", SharedType.Int32)),
-                new SqlServerEditTable("dbo", "t", [Row("id", "int", triggers: triggers, insteadOf: insteadOf)])).Review.Remarks);
+                new SqlServerEditTable("dbo", "t", [Row("id", "int", triggers: triggers, insteadOf: insteadOf)]), NoDefaults).Review.Remarks);
 
             Assert.Equal(new TransferRemark(TransferRemarkWeight.Fact, "The target has triggers. Those for new rows run, and may change or remove the copied rows or add others."), Said(1, 0));
             Assert.Equal(new TransferRemark(TransferRemarkWeight.Blocks, "The target has a trigger that runs instead of an INSERT and decides what is stored, so a copy couldn't say which rows are there."), Said(1, 1));

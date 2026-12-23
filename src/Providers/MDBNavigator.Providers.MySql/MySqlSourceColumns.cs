@@ -387,6 +387,6 @@ namespace MDBNavigator.Providers.MySql
 
         // Exactly the next number of a sequence, as MariaDB writes the default.
         [GeneratedRegex(@"^nextval\(`(?:[^`]|``)+`\.`(?:[^`]|``)+`\)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-        private static partial Regex NextValue();
+        internal static partial Regex NextValue();
     }
 }

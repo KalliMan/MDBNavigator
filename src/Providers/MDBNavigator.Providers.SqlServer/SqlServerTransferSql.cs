@@ -1,6 +1,7 @@
 using MDBNavigator.Providers.Abstractions.TableData;
 using MDBNavigator.Providers.Abstractions.TableTransfer;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using static MDBNavigator.Providers.SqlServer.SqlServerIdentifier;
 
 namespace MDBNavigator.Providers.SqlServer
@@ -14,7 +15,7 @@ namespace MDBNavigator.Providers.SqlServer
     // goes into which column of an existing table. Pure, so every rule has a unit test.
     // A value is what its shared text says: a pair is allowed when the target's column gives the same text back, or refuses the
     // value. Import CSV's rules (SqlServerImportColumn) decide that for each value; StopsIf here says the same beforehand.
-    internal static class SqlServerTransferSql
+    internal static partial class SqlServerTransferSql
     {
         // The longest nvarchar(n) and varbinary(n).
         private const int MaxCharacters = 4000;
@@ -55,15 +56,16 @@ namespace MDBNavigator.Providers.SqlServer
                 Block($"The column names {one} and {other} are the same name in {database}.");
             }
 
-            var columns = source.Columns.Select(column => new SqlServerTransferColumn(column, NewColumn(column))).ToList();
+            var numbered = NumberedColumn(source);
+            var columns = source.Columns.Select(column => new SqlServerTransferColumn(column, NewColumn(column, column == numbered))).ToList();
             var keyColumns = source.Key.Select(key => columns.First(column => column.Source == key)).ToList();
             var key = PrimaryKey(keyColumns, remarks);
 
-            var lines = columns.Select(column => $"{column.Target.Quoted} {column.Target.Type} {(column.Target.Column.IsNullable ? "NULL" : "NOT NULL")}").ToList();
+            var lines = columns.Select(column => $"{column.Target.Quoted} {column.Target.Type}{(column.Source == numbered ? " IDENTITY(1,1)" : "")} {(column.Target.Column.IsNullable ? "NULL" : "NOT NULL")}").ToList();
             var reviews = columns.Select(column =>
             {
                 var (_, stopsIf, _) = Pair(column.Source, column.Target);
-                return TransferColumnReview.Of(column.Source, column.Source.Name, column.Target.Type, NewColumnRemarks(column), stopsIf);
+                return TransferColumnReview.Of(column.Source, column.Source.Name, column.Target.Type, NewColumnRemarks(column, numbered), stopsIf);
             }).ToList();
 
             return new SqlServerTransferPlan(
@@ -80,14 +82,31 @@ namespace MDBNavigator.Providers.SqlServer
         private static string CreateTable(string schema, string table, IEnumerable<string> lines)
             => $"CREATE TABLE {Qualified(schema, table)}\n(\n    {string.Join(",\n    ", lines)}\n);";
 
-        // As the catalog would have it after CREATE TABLE. 2.11j sets IsIdentity here for a numbered column.
-        private static SqlServerEditColumn NewColumn(SharedColumn column)
+        // The column that becomes an identity: a table can have only one, so the primary key's before any other. Null: there is none.
+        // SQL Server moves its next number past the copied ones by itself.
+        private static SharedColumn? NumberedColumn(SharedTable source)
+        {
+            bool CanBe(SharedColumn column) => column.IsNumbered && WhyNoIdentity(column) is null;
+            return source.Key.FirstOrDefault(CanBe) ?? source.Columns.FirstOrDefault(CanBe);
+        }
+
+        // Why SQL Server can't number a new column of this kind, as the end of a sentence; null when it can.
+        private static string? WhyNoIdentity(SharedColumn column)
+        {
+            var type = NewColumn(column, false);
+            return type.Kind != SqlServerEditKind.Integer && type is not { Kind: SqlServerEditKind.Decimal, Scale: 0 } ? $"it doesn't number columns of type {type.Type}"
+                : type.Column.IsNullable ? "it numbers only columns that take no NULL"
+                : null;
+        }
+
+        // As the catalog would have it after CREATE TABLE.
+        private static SqlServerEditColumn NewColumn(SharedColumn column, bool isIdentity)
         {
             var (typeName, maxLength, precision, scale) = NewType(column.Type);
             return new SqlServerEditColumn(new SqlServerEditColumnRow
             {
                 Name = column.Name, TypeName = typeName, BaseTypeName = typeName, MaxLength = (short)maxLength, Precision = (byte)precision, Scale = (byte)scale,
-                IsAnsiPadded = true, IsNullable = column.IsNullable && column.KeyPosition is null
+                IsAnsiPadded = true, IsNullable = column.IsNullable && column.KeyPosition is null, IsIdentity = isIdentity
             });
         }
 
@@ -116,7 +135,8 @@ namespace MDBNavigator.Providers.SqlServer
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown shared type.")
         };
 
-        private static IEnumerable<TransferRemark> NewColumnRemarks(SqlServerTransferColumn column)
+        // numbered: the table's identity column.
+        private static IEnumerable<TransferRemark> NewColumnRemarks(SqlServerTransferColumn column, SharedColumn? numbered)
         {
             var type = column.Source.Type;
             if (InvalidName(column.Source.Name) is { } problem)
@@ -143,9 +163,13 @@ namespace MDBNavigator.Providers.SqlServer
             {
                 yield return Fact("JSON is stored as text, character by character. SQL Server doesn't check later values.");
             }
-            if (column.Source.IsNumbered)
+            if (column.Source == numbered)
             {
-                yield return Loss("The new column is a plain number: SQL Server won't number new rows by itself.");
+                yield return Fact("SQL Server numbers new rows by itself: the next one gets a number above the highest copied one, at least 1, wherever the source's numbering stands.");
+            }
+            else if (column.Source.IsNumbered)
+            {
+                yield return Loss($"The new column is a plain number, and SQL Server won't number new rows by itself: {WhyNoIdentity(column.Source) ?? $"it numbers only one column of a table, and that is {numbered!.Name}"}.");
             }
         }
 
@@ -196,7 +220,8 @@ namespace MDBNavigator.Providers.SqlServer
 
         // ---- An existing table ----
 
-        internal static SqlServerTransferPlan Append(SharedTable source, SqlServerEditTable target)
+        // defaults: the default of each column that has one, as the catalog writes it.
+        internal static SqlServerTransferPlan Append(SharedTable source, SqlServerEditTable target, IReadOnlyDictionary<string, string> defaults)
         {
             var remarks = new List<TransferRemark>();
             if (target.HasInsteadOfTriggers)
@@ -225,6 +250,11 @@ namespace MDBNavigator.Providers.SqlServer
                 else
                 {
                     var (never, stopsIf, remarksOfPair) = Pair(column, match);
+                    // Written numbers don't move a sequence, unlike an identity.
+                    if (defaults.TryGetValue(match.Name, out var value) && NextValue().IsMatch(value))
+                    {
+                        remarksOfPair = [.. remarksOfPair, Loss("The target numbers this column, and the copy can't move its next number past the copied ones: new rows can get a number that is taken.")];
+                    }
                     reviews.Add(TransferColumnReview.Of(column, match.Name, match.Column.DataTypeName,
                         never is null ? remarksOfPair : [new TransferRemark(TransferRemarkWeight.Blocks, never)], stopsIf));
                     columns.Add(new SqlServerTransferColumn(column, match));
@@ -238,6 +268,11 @@ namespace MDBNavigator.Providers.SqlServer
             return new SqlServerTransferPlan(TransferReview.Of(source, reviews, remarks, null), columns,
                 new SqlServerImportTarget(target.Schema, target.Name, columns.Select(column => column.Import).ToList(), target) { Action = "copy" });
         }
+
+        // Exactly the next number of a sequence, as SQL Server writes the default: (NEXT VALUE FOR [dbo].[s]). A sequence of another
+        // database can't be a default.
+        [GeneratedRegex(@"^\(NEXT VALUE FOR (?:\[(?:[^\]]|\]\])+\]\.)?\[(?:[^\]]|\]\])+\]\)\z")]
+        private static partial Regex NextValue();
 
         // ---- One column into another ----
 

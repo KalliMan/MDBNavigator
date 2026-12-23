@@ -57,7 +57,7 @@ const VIEW_SETTLE_MS = 500;
 
 // "A new table": what it gets, and what it doesn't.
 const CREATE_HINT = 'Columns, types, NOT NULL, defaults, identity and generated columns, and the primary key. Indexes, foreign keys, other constraints and triggers are not copied.';
-const CREATE_HINT_ACROSS_TYPES = 'Columns with types of the other database, NOT NULL and the primary key. The review shows them, and what is not copied, before anything is written.';
+const CREATE_HINT_ACROSS_TYPES = 'Columns with types of the other database, NOT NULL, the primary key and automatic numbering. The review shows them, and what is not copied, before anything is written.';
 
 // acrossTypes: a copy to another database type has a note for every remark of its review, so they go into one box.
 function finishedNotices(result: TableCopyFinished, acrossTypes: boolean) {

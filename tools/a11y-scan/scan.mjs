@@ -131,7 +131,7 @@ const OTHER = { id: 'a11y-other-server', name: 'Other type', database: 'shop' };
 const REVIEW = {
   columns: [
     { name: 'actor_id', sourceType: 'integer', targetName: 'actor_id', targetType: 'int', canStop: null,
-      remarks: [{ weight: 'Loss', text: "The new column is a plain number: SQL Server won't number new rows by itself." }] },
+      remarks: [{ weight: 'Loss', text: "The source numbers this column in steps of 10, which isn't copied." }] },
     { name: 'first_name', sourceType: 'text', targetName: 'first_name', targetType: 'nvarchar(max)', canStop: null, remarks: [] },
     { name: 'rating', sourceType: 'numeric', targetName: 'rating', targetType: 'decimal(38,10)', canStop: 'The copy stops if a number is NaN or Infinity.',
       remarks: [{ weight: 'Fact', text: 'The source sets no limit to the digits. SQL Server needs one: 28 before the point and 10 after it.' }] },
