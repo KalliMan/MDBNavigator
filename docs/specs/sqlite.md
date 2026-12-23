@@ -1,0 +1,316 @@
+# SQLite support
+
+What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
+
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Nothing is built, and building starts only after 2.11 is merged.
+
+**How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
+
+- [Goals](#goals) and [non-goals](#non-goals)
+- [Decisions](#decisions)
+- [Behaviour by feature](#behaviour-by-feature)
+- [Contract changes](#contract-changes)
+- [Testing](#testing)
+- [Steps](#steps)
+- [How the steps are built](#how-the-steps-are-built)
+- [Risks](#risks)
+- [Later](#later)
+- [Facts tried](#facts-tried)
+
+## Goals
+
+- **Everything MDBNavigator does for PostgreSQL also works for a SQLite file,** where SQLite has it: browse, scripts, runs with limits and Stop, errors, autocomplete, the assistant, the ER diagram, the plan, edit data, copy a table, import CSV.
+- **A query stays inside its file.** No statement reaches another file on the server, to read or to write.
+- **A query can't take the app down with it:** Stop and the limits work although the query runs inside the app's own process.
+- **An instance without a folder for SQLite is exactly as it is today.** PostgreSQL, SQL Server and MySQL behaviour does not change; their tests pass unchanged after every step.
+
+## Non-goals
+
+- Files anywhere but directly in the one folder: no typed paths, no sub-folders, no second folder.
+- Uploading, downloading, creating, renaming and deleting files from the app. Upload and download are a later roadmap step.
+- Encrypted files (SQLCipher and the like).
+- Loading extensions, and functions of the user's own.
+- `ATTACH`, and `VACUUM` in any form: the lock that keeps a query in its file refuses them all (decision 12).
+- Rights per user or per file: whoever may sign in may use every file in the folder.
+- Server activity: there is no server and there are no sessions.
+- Triggers and indexes as entries of the tree. A table's indexes are in its definition, and a trigger's script can be run as any other.
+
+## Decisions
+
+### The owner's
+
+All of 2026-12-23.
+
+1. **Files come from a folder on the server first; upload comes later.** The administrator names one folder, and users choose among the files in it. Uploading a file and working on a private copy is a later step of its own. Left out for good: a path typed by the user, which reaches any file the app can read, the app's own database included; and SQLite inside the browser, which would be a second implementation of everything the providers do.
+2. **The folder is the server, and each file is a database in it.** The connect dialog has nothing to fill in, the tree shows the files where another server shows its databases, and the query bar's database menu switches between them.
+3. **Everything PostgreSQL has, where SQLite has it.** What writes (Edit Data, Import CSV, copying into a file) is offered only where the administrator allows writing.
+4. **The folder:**
+   - off until it is set: without one, SQLite isn't offered at all;
+   - read-only unless a second setting allows writing, for the whole folder;
+   - only the files directly in it;
+   - no creating of new files;
+   - every user of the instance sees the same files.
+5. **SQLite joins the copy between database types (2.11) in this step,** as 2.13k. A SQLite file then copies to and from PostgreSQL, SQL Server and MySQL, and to another SQLite file.
+6. **Whether demo guests get SQLite is decided at the last step,** 2.13l, after the limits have been measured.
+7. **Built by agents, committed on a branch.** Each finished step is committed on `2.13-sqlite`, one commit per step, never on `master` and never pushed. The owner reviews and merges. The steps run one after another without a question in between, except where [How the steps are built](#how-the-steps-are-built) says a step stops.
+8. **After 2.11 is merged, and before MongoDB (2.15).**
+
+### The planner's
+
+9. **Driver: Microsoft.Data.Sqlite (MIT),** in the version of the EF Core package the app already has, which brings SQLite itself (public domain) and SQLitePCLRaw (Apache-2.0) for the calls the driver doesn't offer: interrupt, limits, the authorizer, the progress handler (all there, *tried*). No new licence exception.
+   - **The app's own database uses the same SQLite library in the same process.** So the provider changes only settings of its own connections, never one that applies to the whole process (SQLite's memory limit is such a setting, and is not used).
+
+10. **One `ServerType`, `SQLite`,** with the API name `SQLite`. A new project `MDBNavigator.Providers.Sqlite`, referencing only `Providers.Abstractions`, as the others do.
+
+11. **A connection without a network.**
+    - A connect request for SQLite sends host, user and password empty and the port 0. The guard isn't asked: the provider says that it uses no network, and the folder setting is the permission. This holds in every mode of `ConnectionGuard`.
+    - The connection is named "SQLite". It has no user and no encryption choice.
+    - It isn't saved: there is nothing to remember, and a saved connection requires a host and a user. The connect dialog always offers it. After a restart it reconnects by itself, as a connection with a remembered password does.
+    - Connecting succeeds when the folder exists and can be listed, also when it is empty.
+
+12. **The folder is the guard, and SQLite's own locks keep a query in its file.**
+    - **A name from the browser is never used as a path.** The provider lists the folder and takes the entry with exactly that name, so `..\other.db` finds nothing.
+    - **A file counts** when its name ends in `.db`, `.sqlite` or `.sqlite3` and it begins with SQLite's 16-byte header. Links that lead out of the folder are not followed **(check)**.
+    - **The app's own database is refused:** if it lies in the folder, the app doesn't start, and says why.
+    - A read-only connection is not enough: on one, `ATTACH` read another file anywhere on the disk, and `VACUUM INTO` wrote a new file (*tried*). So every connection the provider opens gets:
+
+      | Lock | What it stops |
+      |---|---|
+      | The limit of attached databases is 0 | `ATTACH`, `VACUUM INTO` and plain `VACUUM`: "too many attached databases - max 0" (*tried*). |
+      | An authorizer, which SQLite asks before each action of a statement | Attaching and detaching, a second time (*tried*). Every `PRAGMA` that is not on a list of harmless ones; the list is the 2.13a plan's **(check)**. |
+      | Defensive mode | Changing the file's inner tables by hand (`PRAGMA writable_schema`, *tried*). |
+      | The driver's default | Loading extensions: "not authorized" (*tried*). |
+
+    - The functions that read and write files (`readfile`, `writefile`) are not in this build of SQLite (*tried*).
+    - The SQL is not scanned for keywords, here as elsewhere in the app.
+
+13. **How a file is opened.** Read-only (`Mode=ReadOnly`) unless writing is allowed, then `ReadWrite`, never the mode that creates a file. No pool, so the app holds no file open between requests and the administrator can replace one. Foreign keys are checked, set explicitly: this build's default is on (*tried*), the `sqlite3` program's is off, and a later build must not change it under us.
+
+14. **Everything that runs a user's SQL, or reads a table's rows, runs on a thread of its own and is ended by an interrupt.**
+    - The driver's calls block, and neither its `Cancel()` nor a cancellation token did anything (*tried*). SQLite's `sqlite3_interrupt`, called from another thread, ended an endless query within 20 ms, and the connection was usable afterwards (*tried*).
+    - Stop, `MaxRunSeconds` and the row limits end a run with an interrupt. A progress handler, which SQLite calls every few thousand steps and which ended a query at a time limit by itself (*tried*), is the second lock, for the case that the first is never called.
+    - Not only runs: the filter of Edit Data, a plan, a copy and an import go the same way.
+
+15. **Limits of its own, because the query runs in the app's process.**
+
+    | What | Limit |
+    |---|---|
+    | CPU | `Sqlite:MaxConcurrentQueries` (2): how many SQLite runs work at once, below `QueryExecution:MaxConcurrentQueries`, so they can't take every core from the app. |
+    | One value | `Sqlite:MaxValueBytes`, set as SQLite's length limit on each connection, where the default is 1 GB. With 10 MB, a 50 MB value and a text that kept growing were refused, and 5 MB passed (*tried*). It also applies to reading a stored value, so it can't be very small; the default is the 2.13b plan's **(check)**. |
+    | Temporary tables | A cap on the temporary database's pages: filling one past it failed with "database or disk is full" and kept nothing (*tried*). |
+    | Sorting | **Not capped yet.** A sort of 200 MB went through with the cap above in place (*tried*), so only the time limit bounds what a sort writes to the disk. The 2.13b plan measures it and decides **(check)**. |
+    | A connection's cache | SQLite's default, 2 MB. |
+
+16. **Not a separate process.** It would isolate CPU, memory and crashes, but every part of the provider would need a protocol to it, streamed results included: several steps of work for a risk that is small while the files are the administrator's. The provider sits behind the same interfaces as the others, so it can move into a worker process later without changing the rest ([Later](#later)).
+
+17. **Scripts are cut by SQLite's own rule** for where a statement ends (`sqlite3_complete`), so a trigger's body with its semicolons stays whole (*tried*). Each statement commits on its own unless the script opens a transaction; one still open at the end is rolled back, as for the other types, so a forgotten `BEGIN` can't lock a file for everyone.
+
+18. **A value has a type, a column only suggests one.** SQLite stores any value in any column: in one column declared `date`, one row held a text and the next a number (*tried*).
+    - A result column carries its declared type (empty for an expression), and its category follows SQLite's own rule for that name. Each cell is shown as what it is: a number, a text, a blob, or NULL. No new cell forms are expected **(check, 2.13b)**.
+    - Dates and booleans are not types in SQLite: they are texts or numbers, and shown as stored.
+
+19. **Writing follows SQLite's own rules too.**
+    - A typed value is bound as text, and the column's declared type makes it a number where SQLite would: '7' became an integer in an `integer` column and stayed a text in a `text` column and in one without a type (*tried*).
+    - `CREATE TABLE` can be rolled back in SQLite, so "nothing is written unless everything is" is one transaction, for a new table too. It takes the file's write lock at its start.
+    - **One writer per file.** A second writer waits a few seconds and then gets "database is locked" (*tried*), with a hint that somebody else is writing. Readers go on reading (*tried*, in the default journal mode).
+    - The app never changes how a file keeps its journal.
+
+20. **Which features a connection has depends on the setting.** Without `Sqlite:AllowWrites`, the provider doesn't declare Edit Data, Import CSV, the copy within SQLite, and SQLite as the target of a copy from another type. So the UI never offers what would fail.
+
+21. **Each feature is declared in the step that builds it,** as for SQL Server and MySQL.
+
+## Behaviour by feature
+
+Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
+
+### Connect and tree (2.13a)
+
+- **Connect dialog:** a fourth entry, "SQLite", only when the instance has a folder. No host, port, user, password or encryption fields, and no Save.
+- **Databases:** the folder's files, by name, with their extension (`sakila.db`). A file whose name is longer than a database name may be is left out.
+- **Tree:** Tables and Views. No Procedures and Functions folders: SQLite has neither. No schemas, as for MySQL (`hasSchemas`).
+- **Table definition:** columns with the type as declared, primary key, foreign keys, unique and check constraints, indexes. SQLite's own tables (`sqlite_…`) come last.
+- **A file that is damaged, or not a database after its header,** shows SQLite's message when it is opened; the others are not affected.
+- **A file in WAL mode** needs to write next to itself even to read. In a folder mounted read-only that needs another way to open it **(check)**.
+
+### Running scripts (2.13b)
+
+- Decisions 14, 15, 17 and 18.
+- **Read-only folder:** a statement that writes fails with SQLite's message, "attempt to write a readonly database" (*tried*). Temporary tables work (*tried*).
+- **Several result sets,** one per statement that returns rows.
+- **A run over `Sqlite:MaxConcurrentQueries`** is treated as one over `QueryExecution:MaxConcurrentQueries` is today.
+
+### Errors, messages, editor (2.13c)
+
+- **Errors:** SQLite's message. SQLite knows the place of a syntax error, but the library the driver uses doesn't offer that call (*tried*); the plan tries to call it directly **(check)**. Without it, the Error tab names the statement's line, not the place inside it.
+- **Messages:** rows and times. SQLite sends no notices.
+- **Which errors are refusals** (for the demo's count): a write to a read-only file, a denied action, a value over the limit, a run ended by a limit.
+- **Editor:** a language for SQLite's keywords and its `"name"` quoting **(check)**.
+
+### Sample database (2.13d)
+
+- Sakila as a SQLite file, with `demo.measurements` and its million rows as a table of the same file or a second file **(check)**, made when the image is built. The source and its licence are the plan's **(check)**.
+- In Compose it is there without a profile, read-only: it costs no container and no memory.
+
+### Scripts from the tree (2.13e)
+
+- `CREATE` scripts are the text SQLite keeps for each object, exactly as it was written (*tried*).
+- The rest as for the other types, with `"name"` quoting and `LIMIT`. No templates for procedures and functions.
+
+### Autocomplete and the assistant (2.13f)
+
+- Tables, views and columns; SQLite's functions from its own list (168 in this build, *tried*).
+- The assistant is told "SQLite" and its version.
+
+### ER diagram (2.13g)
+
+- From the foreign keys, as for the other types.
+
+### Plan viewer (2.13h)
+
+- `EXPLAIN QUERY PLAN` gives a tree of steps ("SCAN child", "SEARCH t USING INTEGER PRIMARY KEY", *tried*) without costs, row counts or times. It doesn't run the statement.
+- Shown as a plain tree, with full table scans and sorts through a temporary structure marked.
+- **No Explain Analyze:** SQLite has nothing like it.
+
+### Edit data (2.13i)
+
+- Only with `Sqlite:AllowWrites`. This step adds the setting and everything decision 20 hangs on it.
+- Tables with a primary key, as for the other types. Whether a table without one is edited by SQLite's row number is the plan's **(check)**.
+- Decision 19.
+
+### Import CSV (2.13j)
+
+- Only with `Sqlite:AllowWrites`.
+- New columns get SQLite's few types. SQLite has no exact decimal type, and a number with many digits would lose some as a floating-point value; such a column is suggested as text **(check)**. No value changes silently, as in 2.7.
+
+### Copy (2.13k)
+
+- SQLite's two halves for 2.11: its reading half always, its writing half with `Sqlite:AllowWrites`.
+- **A column can hold values its declared type doesn't promise.** 2.11's rule covers it: a value that doesn't fit stops the copy and names the column. Whether the review looks at the values first and says so is the plan's **(check)**.
+- **SQLite to SQLite** keeps the declared types as written **(check)**.
+- Table names up to 128 characters. SQLite has no limit of its own; the dialogs need one.
+
+### Public demo (2.13l)
+
+- The owner decides then (decision 6), with the measurements of 2.13b.
+- If yes: a read-only sample for guests, opened by the server as the other samples are, and a log of the statements guests run, which the other samples' servers write themselves.
+
+## Contract changes
+
+All are additive.
+
+| Where | Change | Step |
+|---|---|---|
+| `ServerType`, the API's server type names | New `SQLite` | 2.13a |
+| `IDatabaseProvider` | Says whether it uses the network. `DatabaseConnector` then asks no guard and passes no addresses | 2.13a |
+| Connect request and its validator | For SQLite: host, user and password empty, port 0, no encryption choice | 2.13a |
+| `POST savedConnections`, `PUT savedConnections/{id}` | `400` for SQLite | 2.13a |
+| `GET auth/settings` | Says whether SQLite is offered | 2.13a |
+| `sqlDialect.ts` | Port and encryption become optional; SQLite has `hasSchemas: false`, and a new value says that it has no procedures and functions | 2.13a |
+| Settings | New `Sqlite:Folder` (empty: off), `Sqlite:MaxConcurrentQueries` (2), `Sqlite:MaxValueBytes` | 2.13a, 2.13b |
+| Plan column's `dataTypeName` | A new name for SQLite's plan | 2.13h |
+| `sqlDialect.ts` | A new value: no Explain Analyze | 2.13h |
+| Settings | New `Sqlite:AllowWrites` (`false`) | 2.13i |
+| `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for SQLite | 2.13j |
+
+Nothing changes in the app's own database. Docker and Compose get a folder to mount (2.13d).
+
+## Testing
+
+- **No Docker for SQLite.** A test makes its own files in a temporary folder.
+- **Unit tests:** a new project `tests/MDBNavigator.Providers.Sqlite.Tests`: the folder's list, the cutting of scripts, cell values, the error describer, quoting, the copy and import SQL.
+- **API tests** `Sqlite<Feature>Tests`, with a temporary folder as `Sqlite:Folder`.
+- **Every way out of the folder is a test** (2.13a, and again for each step that opens connections): `ATTACH` in its forms, `VACUUM INTO`, `load_extension`, names with `..`, absolute names, links, the app's own database.
+- **Stop and each limit** (2.13b): an endless query, a huge value, a temporary table that grows, more runs than the cap.
+- **Architecture tests:** the new projects; Microsoft.Data.Sqlite stays out of the pure projects.
+- **UI unit tests** for the dialect and the connect dialog without fields. The accessibility scan covers that dialog.
+- **CI** runs all of it; nothing new to start.
+- **The tests of the other types pass unchanged** after every step.
+
+## Steps
+
+Each step ends with a working app, green tests and its docs updated. One commit per step on `2.13-sqlite`.
+
+| Step | Contents | Needs |
+|---|---|---|
+| **2.13a** Connect and tree | Provider project, the settings, the folder's list, the locks of decision 12, a connection without a network; connect dialog, tree, table definition; test projects, CI | – |
+| **2.13b** Run scripts | A thread per run, Stop, the limits of decision 15, results with a type per cell | a |
+| **2.13c** Errors, messages, editor | Error describer, the place of an error, the editor's language | b |
+| **2.13d** Sample database | Sakila as a SQLite file, in Compose | a |
+| **2.13e** Scripts | Script generator and templates | b |
+| **2.13f** Autocomplete, assistant | Completion schema, quoting, prompts | c |
+| **2.13g** ER diagram | Tables and foreign keys | a |
+| **2.13h** Plan viewer | `EXPLAIN QUERY PLAN` as a tree | c |
+| **2.13i** Writing, and Edit Data | `Sqlite:AllowWrites`, the features by setting, rows, review script, apply | b |
+| **2.13j** Import CSV | Types, one transaction, the failing line | i |
+| **2.13k** Copy | SQLite's two halves for 2.11 | i, and 2.11 |
+| **2.13l** Demo and docs | Guests, if the owner says so; README, the roadmap, the start page's text | all |
+
+## How the steps are built
+
+As in 2.8 ([how](sql-server.md#how-the-steps-are-built)): an Opus agent writes the plan, a second agent reviews it, a Sonnet agent writes the code, an agent runs the checks, a fresh agent reviews the code, and the step is committed on `2.13-sqlite`.
+
+A step stops and waits for the owner when:
+
+- a question touches decisions 1–8;
+- a check still fails after two rounds of fixes;
+- a test of another database type would have to change;
+- the step is 2.13l.
+
+**Before 2.13a:** 2.11 is merged into `master`, and `2.13-sqlite` starts from there. This spec is on `master` already; the branch's first commit is `CLAUDE.md`, naming the branch as the next exception to "never commit" and linking this spec.
+
+## Risks
+
+| Risk | What we do |
+|---|---|
+| A heavy query slows the app for everyone: it runs in the app's process, which in the demo has one CPU. | The cap of decision 15 and `MaxRunSeconds`. Measured in 2.13b, and guests get SQLite only after that (decision 6). |
+| A sort fills the disk with temporary files. | Open (decision 15). Measured and decided in 2.13b, before any instance with strangers gets SQLite. |
+| A fault in SQLite on a damaged file ends the whole app. | The files are the administrator's. SQLite is among the best-tested libraries there are. Looked at again for upload. |
+| A way out of the folder that the tests didn't think of. | Two locks of SQLite's own for attaching, a list of allowed `PRAGMA`s instead of a list of forbidden ones, and no keyword scanning to get around. |
+| A file is replaced or deleted while a query reads it. | On Linux the query goes on with the old file; on Windows the replace fails. Documented. |
+| SQLite's loose types meet the exact shared types of 2.11. | 2.11's rule: announced, or the copy stops and names the column. It will come up more often here than with the other types. |
+| A script that never commits holds the file's write lock. | Rolled back at the end of the run (decision 17); `MaxRunSeconds` ends a run that doesn't end. |
+
+## Later
+
+- **Upload and download of a private copy** (decision 1). Then files come from strangers: SQLite's settings for untrusted files, a check of the file before use, storage and size limits per user, and the question of a worker process again.
+- **A worker process for SQLite,** if the demo shows that running inside the app is too costly.
+- **An Excel file as a database** (roadmap, Later ideas) loads its sheets into a temporary SQLite database, and builds on this step and on upload.
+- **Several folders,** each with its own name and its own switch for writing.
+- **Creating a new database file.**
+- **`VACUUM`,** as an action of its own that the provider runs itself.
+
+## Facts tried
+
+Run on 2026-12-23 with Microsoft.Data.Sqlite 10.0.16 (SQLite 3.54.0) on Windows, .NET 10, connections opened without a pool.
+
+| What | Result |
+|---|---|
+| `INSERT` on a connection opened read-only | Refused: "attempt to write a readonly database". |
+| `VACUUM INTO '<path>'` on a read-only connection | **Wrote the file.** |
+| `ATTACH '<another file>'` on a read-only connection | **Worked,** and read the other file's table. Attaching a file that doesn't exist failed, and made none. |
+| `CREATE TEMP TABLE` and an insert into it, read-only | Allowed. |
+| `load_extension()` | "not authorized". |
+| `readfile()`, `writefile()` | "no such function". |
+| Attached-databases limit set to 0, then `ATTACH`, `ATTACH 'file:…?mode=rw'`, `VACUUM INTO`, and plain `VACUUM` on a writable connection | All refused: "too many attached databases - max 0". No file was made. Temporary tables still worked. |
+| An authorizer that denies attach, then `ATTACH`, `VACUUM INTO` | Both refused. The authorizer was asked with the path. No file was made. |
+| An authorizer, then `PRAGMA query_only = 0` | The authorizer was asked, with the name and the value. |
+| `PRAGMA writable_schema = on` and an update of `sqlite_schema`, before and after defensive mode | Before: worked. After: "table sqlite_master may not be modified". |
+| `sqlite3_interrupt` from another thread, 1,000 ms into an endless query | Ended at 1,018 ms with "interrupted". The connection answered the next query. |
+| `SqliteCommand.Cancel()` 1,000 ms into the same query | **Nothing:** it ran until it was interrupted at 3,000 ms. |
+| `ExecuteScalarAsync` with a token cancelled at 1,000 ms | **Nothing,** the same. |
+| A progress handler that returns "stop" after 1,000 ms | Ended at 1,001 ms. |
+| The length limit at its default | 1,000,000,000 bytes. |
+| The length limit set to 10 MB, then `zeroblob(50000000)` and a `group_concat` that grows past it | Both refused: "string or blob too big". `zeroblob(5000000)` passed. |
+| `PRAGMA temp.max_page_count = 256`, then a temporary table filled with a million rows | "database or disk is full"; the table had no rows afterwards. |
+| The same cap, then a sort of 2,000,000 generated rows of 100 characters, without a temporary table | **Went through,** in 5 seconds. |
+| `sqlite3_complete` on a `CREATE TRIGGER` up to the first `;` of its body, and up to its `END;` | Not complete, and complete. A `;` inside a string doesn't end a statement. |
+| One command with a `CREATE TRIGGER` (two statements in its body) and two `SELECT`s, through the driver | The trigger was made, and two result sets came back. |
+| The raw library's calls | There: interrupt, limit, authorizer, progress handler, `sqlite3_complete`, database configuration, a column's declared type. **Missing:** `sqlite3_error_offset`. |
+| A column declared `date` with a text in one row and a number in the next | Came back as a text and as a number. The driver names the column's type as declared (`date`, `numeric`), or `INTEGER`, `TEXT`, `BLOB` for an expression. |
+| The texts '7', '5', '5' bound into an `integer` column, a `text` column and one without a type | Stored as an integer, a text and a text. |
+| `sqlite_schema.sql` of the trigger | The `CREATE` text as typed. |
+| `EXPLAIN QUERY PLAN` of a join with a sort | Rows of `id`, `parent`, `notused`, `detail`: "SCAN child", "SEARCH t USING INTEGER PRIMARY KEY (rowid=?)", "USE TEMP B-TREE FOR ORDER BY". |
+| `PRAGMA foreign_keys` on a new connection | 1: this build checks foreign keys by default. |
+| The functions in `pragma_function_list` | 168 names. |
+| A read while another connection has an open write transaction (journal mode `delete`) | Worked, and saw the rows from before it. |
+| A second writer meanwhile, with a timeout of 1 s | "database is locked" after 1.1 s. |
