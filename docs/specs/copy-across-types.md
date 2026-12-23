@@ -2,7 +2,7 @@
 
 How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a, 2.11b, 2.11c, 2.11d.
+Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a, 2.11b, 2.11c, 2.11d, 2.11e.
 
 **How sure the facts are.** They come from the three servers' manuals and from this project's own copy and import code (2.5, 2.7, 2.8l, 2.8m, 2.10k, 2.10l). Nothing here was run against a server for this spec. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on real servers before it decides, and corrects this spec if needed.
 
@@ -182,7 +182,9 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 
 - **Copy Table…** lists every connected server that can take the table: of the source's type as today, and of another type when both features are there (decision 15).
 - With a target of another type, the dialog gets a step between the form and the copy: **Review**.
-- The review is a table of the columns: name, the source's type, the target's type, and a remark where there is something to say. Above it: what the new table does not get (non-goals), in one sentence. Below it: **Open as script**, **Back**, **Copy**.
+- The review is a table of the columns: name, the source's type, the target's type, and a remark where there is something to say. Above it: what the new table does not get (non-goals), in one sentence. Below it: **Open as script** (for a new table), **Back**, **Copy**.
+- The review is asked for again each time: Back drops it, and a change in the form cancels one that is on its way.
+- Next to its remarks, a column says which of its values would stop the copy. When something disables Copy, the reason also stands above the table.
 - Remarks have three weights: a plain fact ("stored as text"), a loss the user accepts with Copy ("PostgreSQL keeps 6 digits of a second; a seventh is cut"), and a reason why Copy is disabled ("the name is longer than PostgreSQL's 63 bytes").
 - **Open as script** opens the target's `CREATE TABLE` statement in a new query tab on the target, with the remarks as comments. Nothing runs by itself.
 - The result shows the rows copied, the time, and the remarks again.

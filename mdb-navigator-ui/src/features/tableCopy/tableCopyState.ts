@@ -1,33 +1,71 @@
-import type { TableCopyFinished, TableCopyProgress } from '../../models/tableCopy/tableCopy';
+import type { TableCopyFinished, TableCopyProgress, TableCopyReview } from '../../models/tableCopy/tableCopy';
+import type { CopyForm } from './tableCopyForm';
+
+// A review together with what it was asked for: Copy sends exactly this form.
+export interface ReviewedCopy {
+  form: CopyForm;
+  review: TableCopyReview;
+}
 
 // Where the Copy Table dialog is. Pure, so the transitions have unit tests.
 export type CopyPhase =
-  | { kind: 'form' }
-  | { kind: 'starting'; copyId: string }
+  // reviewError: why the last review failed.
+  | { kind: 'form'; reviewError?: string }
+  // To another database type only: the review was asked for. The form is still on screen and can be changed, which cancels it.
+  | { kind: 'reviewing'; reviewId: string }
+  // The review is on screen instead of the form, so the form can't change under it. Back drops it: it is asked for again.
+  | { kind: 'review'; reviewed: ReviewedCopy }
+  // reviewed: the copy was started from its review, which stays on screen.
+  | { kind: 'starting'; copyId: string; reviewed?: ReviewedCopy }
   | { kind: 'running'; copyId: string; rowsCopied: number; estimatedRows: number | null; elapsedMs: number; stopping: boolean }
   | { kind: 'finished'; result: TableCopyFinished }
   // The hub connection dropped while the copy ran: its outcome can't be known here.
   | { kind: 'lost'; copyId: string };
 
 export type CopyEvent =
+  | { type: 'review'; reviewId: string }
+  | { type: 'reviewed'; reviewId: string; reviewed: ReviewedCopy }
+  | { type: 'reviewFailed'; reviewId: string; message: string }
+  // The form was changed: the review that is on its way, or the error of the last one, is not about it any more.
+  | { type: 'edited' }
   | { type: 'start'; copyId: string }
-  // The POST failed (the API layer's toast says why): back to the form.
+  // The POST failed (the API layer's toast says why): back to where the copy was started.
   | { type: 'startFailed' }
   | { type: 'progress'; message: TableCopyProgress }
   | { type: 'finished'; message: TableCopyFinished }
   // Stop was clicked.
   | { type: 'stop' }
   | { type: 'hubLost' }
-  // From finished to the form, with the same choices.
+  // From finished, or from the review, to the form, with the same choices.
   | { type: 'back' };
 
 export function copyReducer(phase: CopyPhase, event: CopyEvent): CopyPhase {
   switch (event.type) {
+    case 'review':
+      return phase.kind === 'form' ? { kind: 'reviewing', reviewId: event.reviewId } : phase;
+
+    case 'reviewed':
+      return phase.kind === 'reviewing' && phase.reviewId === event.reviewId ? { kind: 'review', reviewed: event.reviewed } : phase;
+
+    case 'reviewFailed':
+      return phase.kind === 'reviewing' && phase.reviewId === event.reviewId ? { kind: 'form', reviewError: event.message } : phase;
+
+    case 'edited':
+      return phase.kind === 'reviewing' || (phase.kind === 'form' && phase.reviewError !== undefined) ? { kind: 'form' } : phase;
+
     case 'start':
+      if (phase.kind === 'review') {
+        return phase.reviewed.review.blocker === null
+          ? { kind: 'starting', copyId: event.copyId, reviewed: phase.reviewed }
+          : phase;
+      }
       return phase.kind === 'form' ? { kind: 'starting', copyId: event.copyId } : phase;
 
     case 'startFailed':
-      return phase.kind === 'starting' ? { kind: 'form' } : phase;
+      if (phase.kind !== 'starting') {
+        return phase;
+      }
+      return phase.reviewed ? { kind: 'review', reviewed: phase.reviewed } : { kind: 'form' };
 
     case 'progress': {
       // A message of another copy (an earlier one, still finishing on the server) changes nothing.
@@ -60,7 +98,25 @@ export function copyReducer(phase: CopyPhase, event: CopyEvent): CopyPhase {
       return phase.kind === 'starting' || phase.kind === 'running' ? { kind: 'lost', copyId: phase.copyId } : phase;
 
     case 'back':
-      return phase.kind === 'finished' ? { kind: 'form' } : phase;
+      return phase.kind === 'finished' || phase.kind === 'review' ? { kind: 'form' } : phase;
+  }
+}
+
+// What the dialog shows, as far as a click meant for one view could land on the other: reviewing keeps the form
+// on screen, and starting keeps the view it began in. null for the running copy and its outcome.
+export function shownView(phase: CopyPhase): 'form' | 'review' | null {
+  switch (phase.kind) {
+    case 'form':
+    case 'reviewing':
+      return 'form';
+    case 'review':
+      return 'review';
+    case 'starting':
+      return phase.reviewed ? 'review' : 'form';
+    case 'running':
+    case 'finished':
+    case 'lost':
+      return null;
   }
 }
 

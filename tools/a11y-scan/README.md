@@ -19,7 +19,8 @@ The walk, in order (A = axe scan, K = keyboard check):
 | History | K6 the focus is inside the dialog; A `history-dialog`; Escape; K7 the focus is on the History button again |
 | Explain | A `plan` |
 | Show diagram (from the tree's menu, by keyboard) | A `diagram` |
-| Dark theme | A `diagram-dark`, A `workspace-dark` |
+| Copy Table… to a server of another type, up to its review | K8 the focus is on the review's heading; K10 Tab from the heading goes to the table of columns; A `copy-review`; K9 Escape closes it and the focus is on the tree again |
+| Dark theme | A `diagram-dark`, A `workspace-dark`, A `copy-review-dark` |
 
 Each scan and check prints one line (`ok`, or the rule ids with their counts). `out/results.json` has every violation with up to 6 elements each and every check; a screenshot `out/<name>.png` is saved for each failed step. `out/` is git-ignored.
 
@@ -67,6 +68,7 @@ axe-core is MPL-2.0. It is allowed here as a development tool only, never as a d
 ## Things to know
 
 - **Don't silence axe.** No disabled rules, and no excluded parts beyond the Monaco editor. A violation is fixed in the app.
+- **The server of another type isn't real.** The review of a copy between two database types needs one, and a SQL Server only for this screen would cost CI minutes and 2 GB. The script answers its requests itself (`connectOtherServer`: connect, the databases, their names, the review), with every kind of remark in the review. When one of those answers changes in the API, change it there too.
 - **What the script relies on:** if a step fails after a UI change, it is usually one of these:
   - a new query tab starts with template text (Ctrl+A, Delete first)
   - Monaco's suggestion list takes Enter (Escape first)

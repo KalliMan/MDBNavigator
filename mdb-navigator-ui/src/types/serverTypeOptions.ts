@@ -13,3 +13,8 @@ export const serverTypeOptions = [
   { text: 'MS SQL Server', value: ServerType.MSSQLServer },
   { text: 'MySQL / MariaDB', value: ServerType.MySQL },
 ];
+
+// A server type's name on screen, as the connect dialog has it.
+export function serverTypeText(serverType: ServerType): string {
+  return serverTypeOptions.find(o => o.value === serverType)?.text ?? serverType;
+}

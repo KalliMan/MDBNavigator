@@ -4,7 +4,10 @@ import type { TableRef } from '../../models/tableCopy/tableCopy';
 import type { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
 import { DATABASE_FEATURES, type DatabaseFeature } from '../../models/connect/databaseFeature';
 import { ServerType } from '../../types/serverTypeOptions';
-import { cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, tablesIn, targetSchemas, targetTableName, type CopyForm } from './tableCopyForm';
+import {
+  cannotStartReason, copyRequest, copyTargetConnections, defaultCopyName, defaultSchema, isAcrossTypes, nameForServer, serverChoices,
+  tablesIn, targetSchemas, targetTableName, type CopyForm,
+} from './tableCopyForm';
 
 const source: TableRef = { connectionId: 'c1', databaseName: 'pagila', schema: 'public', table: 'film' };
 
@@ -63,6 +66,29 @@ describe('defaultCopyName', () => {
   it("cuts at the server type's own limit", () => {
     expect(defaultCopyName('x'.repeat(128), 128)).toBe('x'.repeat(128));
     expect(defaultCopyName('x'.repeat(70), 128)).toBe(`${'x'.repeat(70)}_copy`);
+  });
+});
+
+describe('nameForServer', () => {
+  it('offers the name again for the limit of the other server type', () => {
+    expect(nameForServer('film_copy', 'film', 63, 128)).toBe('film_copy');
+    expect(nameForServer(`${'x'.repeat(100)}_copy`, 'x'.repeat(100), 128, 63)).toBe('x'.repeat(63));
+    expect(nameForServer('x'.repeat(63), 'x'.repeat(100), 63, 128)).toBe(`${'x'.repeat(100)}_copy`);
+  });
+
+  it('keeps a name that was typed', () => {
+    expect(nameForServer('movies', 'film', 63, 128)).toBe('movies');
+    expect(nameForServer('', 'film', 63, 128)).toBe('');
+  });
+});
+
+describe('copyRequest', () => {
+  it('names both tables, the target by the mode', () => {
+    expect(copyRequest(source, form({ connectionId: 'c4', databaseName: 'shop', schema: 'dbo', newTable: ' movies ' }))).toEqual({
+      sourceConnectionId: 'c1', sourceDatabase: 'pagila', sourceSchema: 'public', sourceTable: 'film',
+      targetConnectionId: 'c4', targetDatabase: 'shop', targetSchema: 'dbo', targetTable: 'movies', mode: 'Create',
+    });
+    expect(copyRequest(source, form({ mode: 'Append' })).targetTable).toBe('actor');
   });
 });
 
@@ -140,7 +166,7 @@ describe('copyTargetConnections', () => {
   const c1 = connection('c1', ServerType.PostgreSQL, all);
   const c2 = connection('c2', ServerType.PostgreSQL, all);
   const c3 = connection('c3', ServerType.PostgreSQL, all.filter(f => f !== 'CopyTable'));
-  const c4 = connection('c4', ServerType.MSSQLServer, all);
+  const c4 = connection('c4', ServerType.MSSQLServer, all.filter(f => f !== 'CopyFromOtherTypes'));
   const c5 = connection('c5', ServerType.PostgreSQL, null);
 
   it("keeps the connected servers of the source's type that can copy tables, the source's own included", () => {
@@ -149,5 +175,65 @@ describe('copyTargetConnections', () => {
 
   it('gives nothing for an unknown source', () => {
     expect(copyTargetConnections([c1, c2], 'other')).toEqual([]);
+  });
+
+  it('adds servers of another type that can take the table', () => {
+    const sqlServer = connection('sql', ServerType.MSSQLServer, ['CopyTable', 'CopyFromOtherTypes']);
+    const readOnly = connection('ro', ServerType.MSSQLServer, ['CopyFromOtherTypes']);
+    const mySql = connection('my', ServerType.MySQL, ['CopyTable']);
+    const gone = connection('gone', ServerType.MSSQLServer, null);
+    expect(copyTargetConnections([c1, sqlServer, readOnly, mySql, gone], 'c1')).toEqual([c1, sqlServer, readOnly]);
+  });
+
+  it("offers no other type when the source's tables can't be read for it", () => {
+    const sqlServer = connection('sql', ServerType.MSSQLServer, ['CopyTable', 'CopyFromOtherTypes']);
+    expect(copyTargetConnections([c1, c2, sqlServer], 'sql')).toEqual([sqlServer]);
+  });
+
+  it('does not take CopyFromOtherTypes for the right to copy within one type', () => {
+    const other = connection('c6', ServerType.PostgreSQL, ['CopyFromOtherTypes']);
+    expect(copyTargetConnections([c1, other], 'c1')).toEqual([c1]);
+  });
+});
+
+describe('isAcrossTypes', () => {
+  const pg = connection('pg', ServerType.PostgreSQL, []);
+  const pg2 = connection('pg2', ServerType.PostgreSQL, []);
+  const sql = connection('sql', ServerType.MSSQLServer, []);
+
+  it('compares the server types', () => {
+    expect(isAcrossTypes([pg, pg2, sql], 'pg', 'pg')).toBe(false);
+    expect(isAcrossTypes([pg, pg2, sql], 'pg', 'pg2')).toBe(false);
+    expect(isAcrossTypes([pg, pg2, sql], 'pg', 'sql')).toBe(true);
+  });
+
+  it('is false for an unknown connection', () => {
+    expect(isAcrossTypes([pg], 'pg', 'gone')).toBe(false);
+    expect(isAcrossTypes([pg], 'gone', 'pg')).toBe(false);
+  });
+});
+
+describe('serverChoices', () => {
+  const pg = connection('pg', ServerType.PostgreSQL, []);
+  const pg2 = connection('pg2', ServerType.PostgreSQL, []);
+  const sql = connection('sql', ServerType.MSSQLServer, []);
+  const mySql = connection('my', ServerType.MySQL, []);
+
+  it('gives the name and the address', () => {
+    expect(serverChoices([pg, pg2])).toEqual([
+      { value: 'pg', text: 'pg (user@localhost:5432)' }, { value: 'pg2', text: 'pg2 (user@localhost:5432)' },
+    ]);
+  });
+
+  it('adds the types when there are just two', () => {
+    expect(serverChoices([pg, sql]).map(c => c.text)).toEqual([
+      'pg · PostgreSQL (user@localhost:5432)', 'sql · MS SQL Server (user@localhost:5432)',
+    ]);
+  });
+
+  it('adds the types when there is more than one', () => {
+    expect(serverChoices([pg, sql, mySql]).map(c => c.text)).toEqual([
+      'pg · PostgreSQL (user@localhost:5432)', 'sql · MS SQL Server (user@localhost:5432)', 'my · MySQL / MariaDB (user@localhost:5432)',
+    ]);
   });
 });

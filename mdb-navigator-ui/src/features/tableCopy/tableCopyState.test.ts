@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TableCopyFinished, TableCopyProgress } from '../../models/tableCopy/tableCopy';
-import { copyReducer, failureText, formatElapsed, progressFraction, progressText, type CopyPhase } from './tableCopyState';
+import type { TableCopyFinished, TableCopyProgress, TableCopyReview } from '../../models/tableCopy/tableCopy';
+import { copyReducer, failureText, formatElapsed, progressFraction, progressText, shownView, type CopyPhase, type ReviewedCopy } from './tableCopyState';
 
 const progress = (copyId: string, rowsCopied: number, estimatedRows: number | null = null): TableCopyProgress =>
   ({ copyId, rowsCopied, estimatedRows, elapsedMs: 1200 });
@@ -80,6 +80,106 @@ describe('copyReducer', () => {
   it('goes back to the form from finished only', () => {
     expect(copyReducer({ kind: 'finished', result: finished('a') }, { type: 'back' })).toEqual({ kind: 'form' });
     expect(copyReducer(running(), { type: 'back' })).toEqual(running());
+  });
+});
+
+describe('copyReducer, to another database type', () => {
+  const review: TableCopyReview = { columns: [], remarks: [], notInNewTable: null, blocker: null, script: null };
+  const reviewed: ReviewedCopy = {
+    form: { connectionId: 'c2', databaseName: 'shop', schema: 'dbo', mode: 'Create', newTable: 'film', existingTable: '' }, review,
+  };
+  const reviewing: CopyPhase = { kind: 'reviewing', reviewId: 'r1' };
+  const shown: CopyPhase = { kind: 'review', reviewed };
+
+  it('asks for a review from the form only', () => {
+    expect(copyReducer({ kind: 'form', reviewError: 'x' }, { type: 'review', reviewId: 'r1' })).toEqual(reviewing);
+    expect(copyReducer(shown, { type: 'review', reviewId: 'r2' })).toBe(shown);
+    expect(copyReducer(reviewing, { type: 'review', reviewId: 'r2' })).toBe(reviewing);
+  });
+
+  it('shows the review it waits for, and no other', () => {
+    expect(copyReducer(reviewing, { type: 'reviewed', reviewId: 'r1', reviewed })).toEqual(shown);
+    expect(copyReducer(reviewing, { type: 'reviewed', reviewId: 'r0', reviewed })).toBe(reviewing);
+  });
+
+  it('goes back to the form with the error when the review failed', () => {
+    expect(copyReducer(reviewing, { type: 'reviewFailed', reviewId: 'r1', message: 'no' })).toEqual({ kind: 'form', reviewError: 'no' });
+    expect(copyReducer(reviewing, { type: 'reviewFailed', reviewId: 'r0', message: 'no' })).toBe(reviewing);
+  });
+
+  it('drops a review on its way, and the last error, when the form is changed', () => {
+    const form = copyReducer(reviewing, { type: 'edited' });
+    expect(form).toEqual({ kind: 'form' });
+    // Its answer, or the error of the cancelled request, comes too late.
+    expect(copyReducer(form, { type: 'reviewed', reviewId: 'r1', reviewed })).toBe(form);
+    expect(copyReducer(form, { type: 'reviewFailed', reviewId: 'r1', message: 'canceled' })).toBe(form);
+    expect(copyReducer({ kind: 'form', reviewError: 'no' }, { type: 'edited' })).toEqual({ kind: 'form' });
+    expect(copyReducer(form, { type: 'edited' })).toBe(form);
+    expect(copyReducer(shown, { type: 'edited' })).toBe(shown);
+  });
+
+  it('starts the copy from the review, which stays', () => {
+    expect(copyReducer(shown, { type: 'start', copyId: 'a' })).toEqual({ kind: 'starting', copyId: 'a', reviewed });
+    expect(copyReducer(reviewing, { type: 'start', copyId: 'a' })).toBe(reviewing);
+  });
+
+  it('does not start a copy that the review blocks', () => {
+    const blocked: CopyPhase = { kind: 'review', reviewed: { ...reviewed, review: { ...review, blocker: 'The name is too long.' } } };
+    expect(copyReducer(blocked, { type: 'start', copyId: 'a' })).toBe(blocked);
+  });
+
+  it('goes back to the review when the start request failed', () => {
+    expect(copyReducer({ kind: 'starting', copyId: 'a', reviewed }, { type: 'startFailed' })).toEqual(shown);
+  });
+
+  it('runs and finishes like any copy', () => {
+    const starting: CopyPhase = { kind: 'starting', copyId: 'a', reviewed };
+    expect(copyReducer(starting, { type: 'progress', message: progress('a', 0) })).toMatchObject({ kind: 'running', copyId: 'a' });
+    expect(copyReducer(starting, { type: 'finished', message: finished('a') })).toEqual({ kind: 'finished', result: finished('a') });
+    expect(copyReducer(starting, { type: 'hubLost' })).toEqual({ kind: 'lost', copyId: 'a' });
+  });
+
+  it('goes back from the review to the form', () => {
+    expect(copyReducer(shown, { type: 'back' })).toEqual({ kind: 'form' });
+  });
+});
+
+describe('shownView', () => {
+  const reviewed: ReviewedCopy = {
+    form: { connectionId: 'c2', databaseName: 'shop', schema: 'dbo', mode: 'Create', newTable: 'film', existingTable: '' },
+    review: { columns: [], remarks: [], notInNewTable: null, blocker: null, script: null },
+  };
+
+  it('is the form while it is filled in', () => {
+    expect(shownView({ kind: 'form' })).toBe('form');
+  });
+
+  it('is the form while the review is on its way', () => {
+    expect(shownView({ kind: 'reviewing', reviewId: 'r1' })).toBe('form');
+  });
+
+  it('is the review', () => {
+    expect(shownView({ kind: 'review', reviewed })).toBe('review');
+  });
+
+  it('stays the review while a copy starts from it', () => {
+    expect(shownView({ kind: 'starting', copyId: 'a', reviewed })).toBe('review');
+  });
+
+  it('stays the form while a copy starts from it', () => {
+    expect(shownView({ kind: 'starting', copyId: 'a' })).toBe('form');
+  });
+
+  it('is neither for a running copy', () => {
+    expect(shownView({ kind: 'running', copyId: 'a', rowsCopied: 0, estimatedRows: null, elapsedMs: 0, stopping: false })).toBeNull();
+  });
+
+  it('is neither for a finished copy', () => {
+    expect(shownView({ kind: 'finished', result: finished('a') })).toBeNull();
+  });
+
+  it('is neither for a copy whose outcome is lost', () => {
+    expect(shownView({ kind: 'lost', copyId: 'a' })).toBeNull();
   });
 });
 
