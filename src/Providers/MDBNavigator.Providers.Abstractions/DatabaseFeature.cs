@@ -30,6 +30,11 @@ namespace MDBNavigator.Providers.Abstractions
         // Copying a table into a connection of the same server type (POST tableCopy).
         CopyTable,
         // Importing a CSV file (csvImport/script and import; the preview needs no database).
-        ImportCsv
+        ImportCsv,
+        // Its tables can be read in shared types, so they can be copied to a server of another type that has CopyFromOtherTypes.
+        CopyToOtherTypes,
+        // It can make and fill tables from shared types, so it can be the target of such a copy. Apart from the one above, because a
+        // provider can have one half without the other (docs/specs/copy-across-types.md, decision 15).
+        CopyFromOtherTypes
     }
 }

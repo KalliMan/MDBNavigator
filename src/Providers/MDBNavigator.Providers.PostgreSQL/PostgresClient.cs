@@ -23,6 +23,8 @@ namespace MDBNavigator.Providers.PostgreSQL
             TableData = new PostgresTableEditor(connection);
             TableCopy = new PostgresTableCopier(connection);
             TableImport = new PostgresTableImporter(connection);
+            TransferReader = new PostgresTransferReader();
+            TransferWriter = new PostgresTransferWriter();
         }
 
         public string DataSource => _connection.DataSource;
@@ -35,6 +37,8 @@ namespace MDBNavigator.Providers.PostgreSQL
         public ITableEditor TableData { get; }
         public ITableCopier TableCopy { get; }
         public ITableImporter TableImport { get; }
+        public ITableTransferReader TransferReader { get; }
+        public ITableTransferWriter TransferWriter { get; }
 
         // For the table copier of another client, which reads from this connection.
         internal NpgsqlConnection Connection => _connection;

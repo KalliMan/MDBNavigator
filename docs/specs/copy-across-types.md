@@ -2,7 +2,7 @@
 
 How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. No step is built yet.
+Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a.
 
 **How sure the facts are.** They come from the three servers' manuals and from this project's own copy and import code (2.5, 2.7, 2.8l, 2.8m, 2.10k, 2.10l). Nothing here was run against a server for this spec. A point marked **(check)** is one the documents don't settle; the plan of its step tries it on real servers before it decides, and corrects this spec if needed.
 
@@ -110,18 +110,18 @@ A shared column has a name, one of these types, whether it takes NULL, its place
 |---|---|---|
 | `Boolean` | true or false | `true`, `false` |
 | `Int16`, `Int32`, `Int64` | whole numbers of 16, 32 and 64 bits | digits, `-` first when negative |
-| `Decimal(p, s)` | exact numbers of `p` digits, `s` of them after the point; without `p` and `s` when the source sets no limit (PostgreSQL's plain `numeric`) | digits with a `.`; no exponent |
-| `Float32`, `Float64` | floating-point numbers | the shortest text that reads back as the same number; `NaN`, `Infinity`, `-Infinity` |
-| `Text(n)` | characters, at most `n`; without `n` when unlimited | the characters |
-| `Binary(n)` | bytes, at most `n`; without `n` when unlimited | hexadecimal digits |
+| `Decimal(p, s)` | exact numbers of `p` digits, `s` of them after the point (`0 <= s <= p`); without `p` and `s` when the source sets no limit (PostgreSQL's plain `numeric`) | digits with a `.`; no exponent, no zeros at the end of the fraction |
+| `Float32`, `Float64` | floating-point numbers | the shortest text that reads back as the same number (`0.1`, `1E+20`, `-0`); `NaN`, `Infinity`, `-Infinity` |
+| `Text(n)` | characters (Unicode code points), at most `n`; without `n` when unlimited | the characters |
+| `Binary(n)` | bytes, at most `n`; without `n` when unlimited | hexadecimal digits in capitals, without `0x` |
 | `Date` | a day, years 0001 to 9999 | `2026-12-23` |
-| `Time(p)` | a time of day with `p` digits of a second (0 to 7) | `13:45:07.1234567` |
-| `DateTime(p)` | a day and a time, no time zone | `2026-12-23 13:45:07.1234567` |
-| `Instant(p)` | a moment in time, with the offset it was written in when the source keeps one | `2026-12-23 13:45:07.1234567+02:00`; `+00:00` when the source keeps none |
+| `Time(p)` | a time of day with `p` digits of a second (0 to 7), before `24:00:00` | `13:45:07.1234567` |
+| `DateTime(p)` | a day and a time, no time zone, years 0001 to 9999 | `2026-12-23 13:45:07.1234567` |
+| `Instant(p)` | a moment in time, with the offset it was written in when the source keeps one (at most 14 hours) | `2026-12-23 13:45:07.1234567+02:00`; `+00:00` when the source keeps none |
 | `Uuid` | a UUID | 36 characters, small letters |
 | `Json` | a JSON value | its JSON text |
 
-NULL is no text at all. A value that its shared type can't say (a date `infinity` or before year 1, a `numeric` `NaN`, MySQL's `0000-00-00`, a time of 30 hours) stops the copy at the source ([decision 9](#the-planners)).
+Each value has one text, so two texts can be compared: zeros at the end of a second's fraction are left out too (`13:45:07.5`). The exact rules are `SharedValue` in `Providers.Abstractions`. NULL is no text at all. A value that its shared type can't say (a date `infinity` or before year 1, a `numeric` `NaN`, MySQL's `0000-00-00`, a time of 30 hours, half of a surrogate pair in SQL Server's `nvarchar`) stops the copy at the source ([decision 9](#the-planners)).
 
 **What each source type becomes.** Anything not listed goes as text.
 
@@ -206,7 +206,7 @@ All are additive.
 | Where | Change | Step |
 |---|---|---|
 | `Providers.Abstractions` | The shared types, the shared column and table, the text form of each type with its reader and writer (pure code) | 2.11a |
-| `IDatabaseClient` | Two new parts: the reading half and the writing half. A provider that doesn't declare the feature throws `FeatureNotAvailableException` | 2.11a |
+| `IDatabaseClient` | Two new parts: the reading half (`TransferReader`: describe a table, open it for reading) and the writing half (`TransferWriter`: review, write). A provider that doesn't declare the feature throws `FeatureNotAvailableException` | 2.11a |
 | `DatabaseFeature`, `databaseFeature.ts` | New `CopyToOtherTypes`, `CopyFromOtherTypes` | 2.11a |
 | `POST tableCopy` | Takes two connections of different types when both features are there. Otherwise the answer stays a failed copy; its message names the two types | 2.11d |
 | `POST tableCopy/review` | New. The same body without `copyId`. `200` with the columns (source type, target type, remarks with their weight), what stops Copy, and the `CREATE TABLE` statement | 2.11d |
@@ -218,7 +218,7 @@ Nothing changes in the app's own database, in the hub's messages or in the limit
 
 ## Testing
 
-- **The shared values** get unit tests of their own, without a database: every form, its limits, and what is refused. A new project, `tests/MDBNavigator.Providers.Abstractions.Tests`, added to the architecture tests' table.
+- **The shared values** get unit tests of their own, without a database: every form, its limits, and what is refused. A new project, `tests/MDBNavigator.Providers.Abstractions.Tests`.
 - **Each provider's two translations** (its types to shared ones, shared ones to its types) are pure functions with unit tests in the provider's test project.
 - **One table with every type per server** ("all types"), with the values that hurt: the smallest and largest, NULLs, empty texts, an emoji, a line break, the last digit of a second.
 - **The round trip is the main API test:** copy the all-types table from A to B, then read both through their reading halves. The two must give the same shared values, except where the review announced a difference. It runs for all six directions.
