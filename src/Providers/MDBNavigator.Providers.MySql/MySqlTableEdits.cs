@@ -78,73 +78,40 @@ namespace MDBNavigator.Providers.MySql
     // from the same code and differ only in how a free text is written. Pure, so it has unit tests.
     internal static class MySqlTableEdits
     {
-        // ---- Validation: PostgresTableEditor's rules and words, and those for the values ----
+        // ---- Validation: TableChangeRules' rules and words, the same for every database type, and those for the values ----
 
         // Throws InvalidScriptException for a change that can't be made as asked.
         internal static void Validate(MySqlEditTable table, IReadOnlyList<TableChange> changes)
         {
-            if (!table.IsEditable)
-            {
-                throw new InvalidScriptException(table.ReadOnlyReason ?? "The table has no primary key, so its rows can't be changed here.");
-            }
+            TableChangeRules.CheckTable(table.KeyColumns.Count, table.ReadOnlyReason);
 
             for (var i = 0; i < changes.Count; i++)
             {
                 var change = changes[i];
-                var prefix = Prefix(i);
 
-                if (change.Kind == TableChangeKind.Insert)
+                TableChangeRules.CheckKey(i, change, table.KeyColumns.Count);
+                // An insert has none.
+                if (change.Key is not null)
                 {
-                    if (change.Key is not null)
-                    {
-                        throw new InvalidScriptException(prefix + "a key is only for updates and deletes.");
-                    }
-                }
-                else
-                {
-                    if (change.Key is null)
-                    {
-                        throw new InvalidScriptException(prefix + "an update or delete needs the row's key.");
-                    }
-                    if (change.Key.Count != table.KeyColumns.Count)
-                    {
-                        throw new InvalidScriptException(prefix + $"the key has {change.Key.Count} values, the table's key has {table.KeyColumns.Count}.");
-                    }
-                    // A primary key value is never NULL, so a missing one is a mistake in the request.
-                    if (change.Key.Any(v => v is null))
-                    {
-                        throw new InvalidScriptException(prefix + "a key value can't be missing.");
-                    }
                     for (var k = 0; k < change.Key.Count; k++)
                     {
                         _ = Loaded(i, table.KeyColumns[k], change.Key[k]);
                     }
                 }
 
-                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var named = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var cell in change.Cells)
                 {
-                    if (!table.ByName.TryGetValue(cell.Column, out var column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" does not exist.");
-                    }
-                    if (column.Column.ReadOnly is { } reason)
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" can't be changed ({ReasonInWords(reason)}).");
-                    }
-                    if (!seen.Add(cell.Column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" appears twice.");
-                    }
+                    var column = TableChangeRules.CheckColumn(i, cell, table.ByName, WhyReadOnly, named);
                     // Also in strict mode MariaDB takes a NULL for a timestamp as "now", and in an insert any server takes one for an
                     // auto-increment column as "the next number". A column the insert should fill is left out of it.
                     if (cell.Value is null && !column.Column.IsNullable)
                     {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" doesn't allow NULL.");
+                        throw new InvalidScriptException(TableChangeRules.Prefix(i) + $"the column \"{cell.Column}\" doesn't allow NULL.");
                     }
                     if (cell.Value is not null && MySqlEditValue.Read(column, cell.Value).Problem is { } problem)
                     {
-                        throw NotAsTyped(i, column, problem);
+                        throw TableChangeRules.NotAsTyped(i, column.Name, problem);
                     }
                     if (change.Kind == TableChangeKind.Update && cell.Original is not null)
                     {
@@ -152,28 +119,22 @@ namespace MDBNavigator.Providers.MySql
                     }
                 }
 
-                if (change.Kind == TableChangeKind.Update && change.Cells.Count == 0)
-                {
-                    throw new InvalidScriptException(prefix + "an update must change at least one column.");
-                }
+                TableChangeRules.CheckCellCount(i, change);
                 if (change.Kind == TableChangeKind.Update)
                 {
                     RefuseSkippedJson(table, change, i);
                 }
-                if (change.Kind == TableChangeKind.Delete && change.Cells.Count > 0)
-                {
-                    throw new InvalidScriptException(prefix + "a delete has no column values.");
-                }
             }
 
-            RefuseTakenKeys(table, changes);
+            // Keys are compared in the form Read gives (1 and 01 are one number); texts as they are, which is how the exact comparison finds
+            // them; a uuid or an address as KeyForm writes it, because MariaDB reads more than one spelling as the same one.
+            TableChangeRules.RefuseTakenKeys(changes, table.KeyColumns, column => column.Name,
+                loaded: (i, column, value) => KeyForm(column, Loaded(i, column, value)),
+                typed: (column, value) => KeyForm(column, MySqlEditValue.Read(column, value).Text!));
             RefuseTooLarge(table, Statements(table, changes, literals: false));
         }
 
-        private static string Prefix(int changeIndex) => string.Create(CultureInfo.InvariantCulture, $"Change {changeIndex + 1}: ");
-
-        private static InvalidScriptException NotAsTyped(int changeIndex, MySqlEditColumn column, string problem)
-            => new(Prefix(changeIndex) + $"the value for \"{column.Name}\" can't be saved as it was typed: {problem}.");
+        private static string? WhyReadOnly(MySqlEditColumn column) => column.Column.ReadOnly is { } reason ? ReasonInWords(reason) : null;
 
         private static string ReasonInWords(ColumnReadOnlyReason reason) => reason switch
         {
@@ -189,8 +150,7 @@ namespace MDBNavigator.Providers.MySql
             {
                 return value;
             }
-            return MySqlEditValue.Read(column, value).Text
-                ?? throw new InvalidScriptException(Prefix(changeIndex) + $"the loaded value of \"{column.Name}\" isn't one this column can have.");
+            return MySqlEditValue.Read(column, value).Text ?? throw TableChangeRules.NotLoaded(changeIndex, column.Name);
         }
 
         // A change that MySQL would not carry out, without an error (MySqlEditValue.IsSkippedJson). It does when another cell of the
@@ -212,48 +172,10 @@ namespace MDBNavigator.Providers.MySql
             }
             if (skipped is not null)
             {
-                throw new InvalidScriptException(Prefix(changeIndex) + $"MySQL would not save the new value for \"{skipped}\": to its JSON it is equal to the one that is there "
+                throw new InvalidScriptException(TableChangeRules.Prefix(changeIndex) + $"MySQL would not save the new value for \"{skipped}\": to its JSON it is equal to the one that is there "
                     + "(1 and 1.0 are the same number). Apply another value first, then this one.");
             }
         }
-
-        // An update that gives its row the key another updated row was loaded with. While both rows are there, the primary key
-        // refuses it. But when someone else has deleted the other row, it goes through, and the other update would then find
-        // this row under its key. So it is refused; one after the other they work. Keys are compared in the form Read gives
-        // (1 and 01 are one number); texts as they are, which is how the exact comparison finds them; a uuid or an address as KeyForm
-        // writes it, because MariaDB reads more than one spelling as the same one.
-        private static void RefuseTakenKeys(MySqlEditTable table, IReadOnlyList<TableChange> changes)
-        {
-            var loadedKeys = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (var i = 0; i < changes.Count; i++)
-            {
-                if (changes[i].Kind == TableChangeKind.Update)
-                {
-                    loadedKeys.TryAdd(KeyText(table.KeyColumns.Select((column, k) => (column, Loaded(i, column, changes[i].Key![k])))), i);
-                }
-            }
-            for (var i = 0; i < changes.Count; i++)
-            {
-                var change = changes[i];
-                if (change.Kind != TableChangeKind.Update || !change.Cells.Any(cell => table.ByName[cell.Column].Column.KeyPosition is not null))
-                {
-                    continue;
-                }
-                var newKey = KeyText(table.KeyColumns.Select((column, k) =>
-                    (column, change.Cells.FirstOrDefault(cell => cell.Column == column.Name) is { Value: { } value }
-                        ? MySqlEditValue.Read(column, value).Text! : Loaded(i, column, change.Key![k]))));
-                if (loadedKeys.TryGetValue(newKey, out var other) && other != i)
-                {
-                    throw new InvalidScriptException(Prefix(i) + string.Create(CultureInfo.InvariantCulture,
-                        $"it gives the row the key of the row in change {other + 1}. Apply one of the two first, then the other."));
-                }
-            }
-        }
-
-        // The values' lengths keep ("ab", "c") and ("a", "bc") apart.
-        private static string KeyText(IEnumerable<(MySqlEditColumn Column, string Text)> values)
-            => string.Concat(values.Select(value => KeyForm(value.Column, value.Text))
-                .Select(text => string.Create(CultureInfo.InvariantCulture, $"{text.Length}:{text}")));
 
         // A dotted IPv4 address, alone or at the end of an IPv6 one.
         private static readonly Regex DottedTail = new(@"[0-9]+(?:\.[0-9]+){3}\z", RegexOptions.CultureInvariant);
@@ -291,7 +213,7 @@ namespace MDBNavigator.Providers.MySql
                     + statement.Parameters.Sum(parameter => 2L * Encoding.UTF8.GetByteCount((string)parameter.Value!) + 2);
                 if (bytes > table.MaxAllowedPacket - 1024)
                 {
-                    throw new InvalidScriptException(Prefix(statement.ChangeIndex) + string.Create(CultureInfo.InvariantCulture,
+                    throw new InvalidScriptException(TableChangeRules.Prefix(statement.ChangeIndex) + string.Create(CultureInfo.InvariantCulture,
                         $"the statement would be larger than this server takes in one piece (max_allowed_packet, {table.MaxAllowedPacket:N0} bytes)."));
                 }
             }

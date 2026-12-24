@@ -221,7 +221,7 @@ ORDER BY c.column_id;";
                     var value = chunk[reader.GetInt32(0)];
                     if (SqlServerEditValue.CodePageProblem(value.Column, reader.GetInt32(1), reader.GetInt32(2) == 1) is { } problem)
                     {
-                        throw SqlServerTableEdits.NotAsTyped(value.ChangeIndex, value.Column, problem);
+                        throw TableChangeRules.NotAsTyped(value.ChangeIndex, value.Column.Name, problem);
                     }
                 }
             }

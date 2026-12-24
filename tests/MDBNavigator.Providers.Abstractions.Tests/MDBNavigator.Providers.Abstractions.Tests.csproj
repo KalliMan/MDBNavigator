@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Unit tests of what the providers share: the types and value forms of a copy between database types. No database, no Docker. -->
+  <!-- Unit tests of what the providers share: the types and value forms of a copy between database types, and Edit Data's rules. No database, no Docker. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
