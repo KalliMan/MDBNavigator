@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# Two releases at once could move "latest" in the wrong order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/kalliman/mdbnavigator
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Build and publish the image
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      stable: ${{ steps.version.outputs.stable }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history: the next step asks whether the tag is on master.
+          fetch-depth: 0
+      - name: Read the version from the tag
+        id: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "The tag $GITHUB_REF_NAME is not like v1.2.3 or v1.2.3-beta.1."; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "The tag is not on master."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [[ $version == *-* ]] && stable=false || stable=true
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+      - name: Sign in to the registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # A version never changes once it is out.
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE:$VERSION exists already. Make a new version."; exit 1
+          fi
+          # Only the last stage's few commands run under emulation (Dockerfile).
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker buildx create --use
+          source="https://github.com/$GITHUB_REPOSITORY"
+          about="Web-based database navigator for PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite."
+          docker buildx build --platform linux/amd64,linux/arm64 --pull --push -t "$IMAGE:$VERSION" \
+            --label "org.opencontainers.image.source=$source" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
+            --annotation "index:org.opencontainers.image.source=$source" \
+            --annotation "index:org.opencontainers.image.description=$about" \
+            --annotation "index:org.opencontainers.image.licenses=Apache-2.0" .
+
+  check:
+    name: Start the published image (${{ matrix.runner }})
+    needs: publish
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - run: bash tools/image-check/check.sh "$IMAGE:${{ needs.publish.outputs.version }}"
+
+  finish:
+    name: Make it the latest
+    needs: [publish, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.publish.outputs.version }}
+      STABLE: ${{ needs.publish.outputs.stable }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Move the other names
+        if: needs.publish.outputs.stable == 'true'
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Names the same image; nothing is built again.
+          docker buildx imagetools create -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" "$IMAGE:$VERSION"
+      - name: Make the release page
+        run: |
+          [ "$STABLE" = true ] && kind=--latest || kind=--prerelease
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "$kind"

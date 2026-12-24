@@ -11,6 +11,20 @@ An open-source database navigator and SQL client that runs in the browser: conne
 
 **[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to read-only sample databases: Pagila on PostgreSQL, and Sakila on MS SQL Server and on MariaDB, each with a table of a million rows. SQLite is not part of the demo. Give your name and email, and the sign-in link comes by email.
 
+## Run it with Docker
+
+One command, nothing to build. Change the email and the password in it first:
+
+```sh
+docker run -d --name mdbnavigator --restart unless-stopped -p 127.0.0.1:8080:8080 -v mdbnavigator-data:/app/data -e Auth__SignUp=Closed -e Auth__Admin__Email=you@example.com -e Auth__Admin__Password=change-this-password ghcr.io/kalliman/mdbnavigator
+```
+
+Then open http://localhost:8080 and sign in with them.
+
+- **Databases on the same machine** are at the host `host.docker.internal`, not `localhost`. On Linux add `--add-host=host.docker.internal:host-gateway` to the command.
+- **Free and open source** (Apache 2.0), for x86-64 and ARM, Macs with Apple chips included.
+- Updates, settings and HTTPS: see [Docker](#docker). With sample databases to look at: [With Compose](#with-compose).
+
 ## A short tour
 
 Two minutes, no sound, on three servers. PostgreSQL: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway. MS SQL Server: a query written by the AI assistant, and a CSV file imported into a new table. MariaDB: the ER diagram, a row edited, a table copied to another database. The same video is on the demo's start page.
@@ -196,15 +210,19 @@ The Docker image does these three steps for you: see [Docker](#docker).
 
 ## Docker
 
-One image holds the whole app: the API with the built UI in it.
+One image holds the whole app: the API with the built UI in it. It is published as `ghcr.io/kalliman/mdbnavigator`; [Run it with Docker](#run-it-with-docker) has the command. The command makes one admin account and closes sign-up. Leave `Auth__SignUp=Closed` out and anybody who reaches the page can create an account; the app then refuses databases on private addresses, your own machine's included (see [connection guardrails](docs/security.md#connection-guardrails)).
+
+To build it yourself, from the repository root:
 
 ```sh
 docker build -t mdbnavigator:local .
-docker run --rm -p 8080:8080 -v mdbnavigator-data:/app/data -e Auth__Admin__Email=you@example.com -e Auth__Admin__Password=change-this-password mdbnavigator:local
 ```
 
-Open http://localhost:8080 and sign in with that account.
+Then use the same command with `mdbnavigator:local` as the image.
 
+- **Versions:** `latest` is the newest release, `1.0` the newest `1.0.x`, and `1.0.0` never changes. All are on the [releases page](https://github.com/KalliMan/MDBNavigator/releases).
+- **Update:** `docker pull ghcr.io/kalliman/mdbnavigator`, `docker rm -f mdbnavigator`, then the same `docker run` command again. The data stays in the volume, and the app updates its database when it starts. Going back to an older version isn't supported, so copy the volume first if you may want to.
+- **Remembering database passwords** is off until you set a key: add `-e SavedConnections__PasswordKey=<key>`, made once with `openssl rand -base64 32`, and use the same key every time.
 - **Data:** the app's SQLite database is in `/app/data`. Keep it in a volume, or accounts, saved connections and saved queries are gone with the container.
 - **Settings** are environment variables, with `__` between section and key (see [Configuration](#configuration)). Secrets such as `SavedConnections__PasswordKey` and `Auth__Admin__Password` belong there, never in the image.
 - **HTTPS:** the container speaks plain HTTP on port 8080. Put a reverse proxy with TLS in front of it and set `ReverseProxy__TrustedNetworks__0` to the proxy's address or network. The sign-in cookie is `Secure`, so without HTTPS signing in works only on `http://localhost`.
@@ -427,8 +445,11 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 - Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server, MySQL and SQLite providers, unit tests of the value forms they share, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL and MariaDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together) and against a temporary folder of SQLite files (no container), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - TLS: `tools/tls-check` connects the image to PostgreSQL, SQL Server, MySQL and MariaDB servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
+- Image: `tools/image-check` starts an app image as [Run it with Docker](#run-it-with-docker) says, and signs in (needs Docker); see [its README](tools/image-check/README.md).
+- Licences: `tools/third-party-notices` writes `THIRD-PARTY-NOTICES.txt`, needed again after a package was added, removed or replaced; see [its README](tools/third-party-notices/README.md).
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
-- CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images.
+- CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images, the app's on ARM too.
+- Releases: a version tag publishes the app's image; see [docs/releasing.md](docs/releasing.md).
 - How this project is built with AI (Claude Code, one model planning and another building, and the checks every step passes): [docs/how-it-was-built.md](docs/how-it-was-built.md). The rules the AI works by are in [CLAUDE.md](CLAUDE.md), and the plans in [docs/plans](docs/plans).
 
 ## Repository layout
@@ -452,6 +473,8 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |
+| `tools/image-check` | Starts an app image as people do, and signs in. See [its README](tools/image-check/README.md). |
+| `tools/third-party-notices` | Writes `THIRD-PARTY-NOTICES.txt`, the licences of the packages in the image. See [its README](tools/third-party-notices/README.md). |
 | `Directory.Build.props`, `Directory.Packages.props`, `global.json` | Shared build settings, NuGet package versions, the .NET SDK version. |
 
 ## Contributing
@@ -461,3 +484,5 @@ Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md). Contr
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). Copyright 2025-2026 Kalin Penchev.
+
+The packages inside the app and their licences: [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

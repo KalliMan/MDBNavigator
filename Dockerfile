@@ -3,8 +3,9 @@
 # The whole app in one image: the API serves the built UI, so the browser talks to one origin.
 # Build from the repository root:  docker build -t mdbnavigator:local .
 
-# 1. The UI
-FROM node:22-alpine AS ui
+# 1. The UI. It and the published API are the same files for every processor, so both are built on the builder's own
+# (BUILDPLATFORM), not under emulation, which .NET doesn't support.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS ui
 WORKDIR /ui
 COPY mdb-navigator-ui/package.json mdb-navigator-ui/package-lock.json ./
 RUN npm ci
@@ -14,7 +15,7 @@ ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN npm run build
 
 # 2. The API, with the UI in wwwroot
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /repo
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
@@ -26,6 +27,8 @@ COPY --from=ui /ui/dist/ /app/publish/wwwroot/
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app/publish/ ./
+# Whoever passes the image on passes these on with it.
+COPY LICENSE THIRD-PARTY-NOTICES.txt ./
 # The app's SQLite database (ConnectionStrings:AppDb, data/mdbnavigator.db). Owned by the user the app runs as,
 # so a new volume mounted here is writable.
 RUN mkdir /app/data && chown $APP_UID /app/data
