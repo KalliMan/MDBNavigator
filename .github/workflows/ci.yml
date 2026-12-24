@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  # A release runs all of this first (release.yml).
+  workflow_call:
 
 permissions:
   contents: read
@@ -32,6 +34,19 @@ jobs:
       # 700 MB a pair, and up to 1.7 GB while long rows are tested; there are up to three pairs.
       - name: Test
         run: dotnet test MDBNavigator.slnx -c Release --no-build --logger "trx" --results-directory test-results
+      # The image is passed on to others, and with it the licences of what is inside.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mdb-navigator-ui/package-lock.json
+      - name: Check the third-party notices
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          (cd mdb-navigator-ui && npm ci --ignore-scripts)
+          dotnet publish src/MDBNavigator.API/MDBNavigator.API.csproj -c Release -o "$RUNNER_TEMP/publish" -p:UseAppHost=false
+          node tools/third-party-notices/make.mjs --check "$RUNNER_TEMP/publish"
       - name: Keep the test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -248,6 +263,8 @@ jobs:
           done
           docker logs app
           exit 1
+      - name: Start the image as the README says
+        run: bash tools/image-check/check.sh mdbnavigator:ci
       # Accessibility: the scan signs in to a second app container and connects to the sample database. Sign-up
       # closed, so the connection guard allows a private host such as sample-db.
       - name: Start the scan's app and sample database
@@ -292,3 +309,15 @@ jobs:
           name: a11y-scan
           path: tools/a11y-scan/out
           if-no-files-found: ignore
+
+  # The image is published for ARM too. A package that doesn't run there should show with the change that brings it, not at a
+  # release. On a real ARM machine: .NET doesn't support emulation.
+  image-arm:
+    name: Docker image on ARM
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app image
+        run: docker build -t mdbnavigator:ci .
+      - name: Start the image as the README says
+        run: bash tools/image-check/check.sh mdbnavigator:ci
