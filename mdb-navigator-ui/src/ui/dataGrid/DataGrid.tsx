@@ -32,6 +32,7 @@ import { endDrag, startDrag } from "../sidebar/dragSelection";
 export interface DataGridColumn {
   name: string;
   // The database's own type name; shown in the header tooltip.
+  // Empty when the database names none: an expression in SQLite.
   typeName: string;
   category: DbTypeCategory;
 }
@@ -464,7 +465,7 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
                 // numbers end.
                 className={`group absolute top-0 flex h-full cursor-pointer items-center gap-1 border-r border-line px-2 ${numeric ? 'flex-row-reverse' : ''} ${range && c >= range.left && c <= range.right ? 'bg-selected text-on-selected' : ''}`}
                 style={{ left: offsets[c], width: widths[c] }}
-                title={`${columns[c].name} (${columns[c].typeName})`}
+                title={columns[c].typeName ? `${columns[c].name} (${columns[c].typeName})` : columns[c].name}
                 onPointerDown={e => handleHeaderPointerDown(e, c)}
               >
                 <span className={`min-w-0 flex-1 truncate ${numeric ? 'text-right' : ''}`}>{columns[c].name}</span>

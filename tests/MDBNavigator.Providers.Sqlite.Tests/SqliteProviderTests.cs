@@ -14,13 +14,14 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         public async Task A_connection_to_a_file()
         {
             _files.Create("a.db", "create table t(x);");
-            var provider = new SqliteProvider(_files.Open());
+            var places = new SqliteWorkPlaces(new SqliteOptions());
+            var provider = new SqliteProvider(_files.Open(), places);
             var settings = new ConnectionSettings { ServerType = ServerType.SQLite, ServerName = "", UserName = "", Password = "" };
 
             await using var client = await provider.ConnectAsync(settings, [], "a.db");
 
             Assert.Equal(ServerType.SQLite, provider.ServerType);
-            Assert.Empty(provider.Features);
+            Assert.Equal([DatabaseFeature.RunQueries], provider.Features);
             Assert.Equal(ServerType.SQLite, client.ServerType);
             Assert.StartsWith("SQLite 3.", client.ProductName);
             Assert.Equal("a.db", client.DataSource);
@@ -49,6 +50,19 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             var folder = (SqliteFolder)registration.ImplementationFactory!(new OnlyTheFoldersLogger());
             Assert.Equal(["a.db"], folder.Databases());
             Assert.Single(services, service => service.ServiceType == typeof(IDatabaseProvider));
+        }
+
+        [Theory]
+        [InlineData(0, 10_000_000, 256 << 20, "Sqlite:MaxConcurrentQueries is 0; it must be from 1 to 1000.")]
+        [InlineData(2, 0, 256 << 20, "Sqlite:MaxValueBytes is 0; it must be from 1000 to 1000000000.")]
+        [InlineData(2, 10_000_000, 0, "Sqlite:MaxMemoryBytes is 0; it must be from 16777216 to 1099511627776.")]
+        public void A_limit_can_not_be_switched_off(int queries, int valueBytes, long memoryBytes, string message)
+        {
+            var options = new SqliteOptions { Folder = "data", MaxConcurrentQueries = queries, MaxValueBytes = valueBytes, MaxMemoryBytes = memoryBytes };
+
+            var error = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddSqliteProvider(options, _files.Folder, SqliteTestFiles.AppTables));
+
+            Assert.Equal(message, error.Message);
         }
 
         // All that the folder's registration asks for.

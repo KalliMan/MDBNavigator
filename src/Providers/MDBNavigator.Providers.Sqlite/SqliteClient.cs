@@ -10,13 +10,13 @@ namespace MDBNavigator.Providers.Sqlite
     {
         private readonly SqliteConnection? _connection;
 
-        private SqliteClient(SqliteFolder folder, string? databaseName, SqliteConnection? connection)
+        private SqliteClient(SqliteFolder folder, SqliteWorkPlaces places, string? databaseName, SqliteConnection? connection)
         {
             _connection = connection;
             DataSource = databaseName ?? ServerTypes.NameOf(ServerType.SQLite);
             Schema = new SqliteSchemaReader(folder, connection);
             Scripts = new SqliteScriptGenerator();
-            Queries = new SqliteQueryRunner();
+            Queries = new SqliteQueryRunner(folder, places, databaseName);
             Activity = new SqliteActivityReader();
             TableData = new SqliteTableEditor();
             TableCopy = new SqliteTableCopier();
@@ -40,15 +40,15 @@ namespace MDBNavigator.Providers.Sqlite
         public ITableTransferReader TransferReader { get; }
         public ITableTransferWriter TransferWriter { get; }
 
-        internal static SqliteClient Open(SqliteFolder folder, string? databaseName)
+        internal static SqliteClient Open(SqliteFolder folder, SqliteWorkPlaces places, string? databaseName)
         {
             if (string.IsNullOrEmpty(databaseName))
             {
                 folder.EnsureReadable();
-                return new SqliteClient(folder, null, null);
+                return new SqliteClient(folder, places, null, null);
             }
 
-            return new SqliteClient(folder, databaseName, folder.Open(databaseName));
+            return new SqliteClient(folder, places, databaseName, folder.Open(databaseName));
         }
 
         public ValueTask DisposeAsync() => _connection?.DisposeAsync() ?? ValueTask.CompletedTask;

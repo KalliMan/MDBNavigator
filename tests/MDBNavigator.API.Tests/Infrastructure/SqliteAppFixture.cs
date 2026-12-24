@@ -74,6 +74,35 @@ namespace MDBNavigator.API.Tests.Infrastructure
             return (await response.JsonAsync()).GetProperty("connectionId").GetString()!;
         }
 
+        // Listens for the client's tab.
+        public static Task<HubListener> ListenAsync(ApiFactory factory, HttpClient client)
+            => HubListener.StartAsync(factory, client.DefaultRequestHeaders.GetValues("id").Single(), client.DefaultRequestHeaders.GetValues("Cookie").Single());
+
+        // Starts a script and answers with its execution id.
+        public static async Task<string> StartAsync(HttpClient client, string connectionId, string sql, string database = Database)
+        {
+            var executionId = Guid.NewGuid().ToString();
+            await client.PostAsJsonAsync("/api/databaseCommand", new { connectionId, databaseName = database, cmdQuery = sql, executionId })
+                .ShouldBeAsync(HttpStatusCode.Accepted);
+            return executionId;
+        }
+
+        public static async Task<QueryRun> FinishAsync(HubListener hub, string executionId)
+        {
+            var finished = await hub.WaitForFinishedAsync(executionId, TimeSpan.FromSeconds(30));
+            return new QueryRun(executionId, hub.Statements(executionId), hub.Batches(executionId), finished,
+                hub.StatementResults(executionId), hub.Notices(executionId), hub.Arrival(executionId));
+        }
+
+        // One script of a new user, from start to end.
+        public static async Task<QueryRun> RunAsync(ApiFactory factory, string sql, string database = Database)
+        {
+            using var client = await NewUserAsync(factory);
+            var connectionId = await ConnectAsync(client);
+            await using var hub = await ListenAsync(factory, client);
+            return await FinishAsync(hub, await StartAsync(client, connectionId, sql, database));
+        }
+
         public static void CreateDatabase(string path, string sql)
         {
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ConnectionString);

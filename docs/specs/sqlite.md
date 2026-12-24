@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a is built ([plan](../plans/2.13a-connect-tree.md)); what it found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)) and 2.13b ([plan](../plans/2.13b-run-scripts.md)) are built; what they found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -58,7 +58,7 @@ All of 2026-12-23.
 ### The planner's
 
 9. **Driver: Microsoft.Data.Sqlite (MIT),** in the version of the EF Core package the app already has (two lines in `Directory.Packages.props`, kept alike), which brings SQLite itself (public domain) and SQLitePCLRaw (Apache-2.0) for the calls the driver doesn't offer: interrupt, limits, the authorizer, the progress handler (all there, *tried*). No new licence exception.
-   - **The app's own database uses the same SQLite library in the same process.** So the provider changes only settings of its own connections, never one that applies to the whole process (SQLite's memory limit is such a setting, and is not used).
+   - **The app's own database uses the same SQLite library in the same process.** So the provider changes only settings of its own connections, never one that applies to the whole process, with one exception: SQLite's memory limit (decision 15), set only while a SQLite query runs, and never without a folder.
 
 10. **One `ServerType`, `SQLite`,** with the API name `SQLite`. A new project `MDBNavigator.Providers.Sqlite`, referencing only `Providers.Abstractions`, as the others do.
 
@@ -77,7 +77,7 @@ All of 2026-12-23.
       | Lock | What it stops |
       |---|---|
       | The limit of attached databases is 0 | `ATTACH`, `VACUUM INTO` and plain `VACUUM`: "not authorized" or "authorization denied", since the authorizer answers first (*tried*). |
-      | An authorizer, which SQLite asks before each action of a statement | Attaching and detaching, a second time (*tried*). Every `PRAGMA` that is not on a list of harmless ones. The list is in `SqliteFileConnection`. Left out on purpose: `temp_store_directory` and the like, which act on the whole process and even under `EXPLAIN`, and `database_list`, which tells the file's path (*tried*). |
+      | An authorizer, which SQLite asks before each action of a statement | Attaching and detaching, a second time (*tried*). Every `PRAGMA` that is not on a list of harmless ones. The list is in `SqliteFileConnection`. Left out on purpose: `temp_store_directory` and the like, which act on the whole process and even under `EXPLAIN`, and `database_list`, which tells the file's path (*tried*). `CREATE VIRTUAL TABLE`, whose functions can't be stopped (2.13b; 2.13i decides again for files that may be written). |
       | Defensive mode | Changing the file's inner tables by hand (`PRAGMA writable_schema`, *tried*). |
       | The driver's default | Loading extensions: "not authorized" (*tried*). |
 
@@ -90,27 +90,32 @@ All of 2026-12-23.
 
 14. **Everything that runs a user's SQL, or reads a table's rows, runs on a thread of its own and is ended by an interrupt.**
     - The driver's calls block, and neither its `Cancel()` nor a cancellation token did anything (*tried*). SQLite's `sqlite3_interrupt`, called from another thread, ended an endless query within 20 ms, and the connection was usable afterwards (*tried*).
-    - Stop, `MaxRunSeconds` and the row limits end a run with an interrupt. A progress handler, which SQLite calls every few thousand steps and which ended a query at a time limit by itself (*tried*), is the second lock, for the case that the first is never called.
+    - Stop, `MaxRunSeconds` and the run's row limit end a run with a flag and an interrupt. SQLite forgets an interrupt that arrives between two statements, so a progress handler, which SQLite calls every 100 steps, looks at the flag too (*tried*). It also watches the memory and the statement's time.
+    - **Neither reaches into a single call of a function,** nor into the work for one row, nor into a statement's preparation. `trim(x, y)` with 100 KB took 21 seconds (*tried*), so the app has its own `instr`, `replace`, `trim`, `ltrim`, `rtrim` and `unhex` that can be stopped, and slow functions get shorter values. The longest single step left took about 9 seconds: several `LIKE` or `GLOB` in one row, each counted as 10 or 25 values. After 10 seconds the run is given up, as for MySQL, and says so. The thread keeps its place until the call is over.
     - Not only runs: the filter of Edit Data, a plan, a copy and an import go the same way.
     - Reading the catalog for the tree is exempt: it never looks into a view or reads rows, 10,000 tables took under 0.2 seconds (*tried*), and an abandoned request interrupts it.
-    - A file read with `immutable=1` can change during a long query without SQLite noticing; the 2.13b plan decides what the user is told **(check)**.
+    - A file read with `immutable=1` can change during a long query without SQLite noticing. The run compares the file's length and last write before and after, and fails with a message when they differ (*tried*).
 
 15. **Limits of its own, because the query runs in the app's process.**
 
     | What | Limit |
     |---|---|
-    | CPU | `Sqlite:MaxConcurrentQueries` (2): how many SQLite runs work at once, below `QueryExecution:MaxConcurrentQueries`, so they can't take every core from the app. |
-    | One value | `Sqlite:MaxValueBytes`, set as SQLite's length limit on each connection, where the default is 1 GB. With 10 MB, a 50 MB value and a text that kept growing were refused, and 5 MB passed (*tried*). It also applies to reading a stored value, so it can't be very small; the default is the 2.13b plan's **(check)**. |
-    | Temporary tables | A cap on the temporary database's pages: filling one past it failed with "database or disk is full" and kept nothing (*tried*). |
-    | Sorting | **Not capped yet.** A sort of 200 MB went through with the cap above in place (*tried*), so only the time limit bounds what a sort writes to the disk. The 2.13b plan measures it and decides **(check)**. |
+    | CPU | `Sqlite:MaxConcurrentQueries` (2): how many SQLite runs work at once, below `QueryExecution:MaxConcurrentQueries`. As many more wait and say so, and one beyond that is refused, because a waiting run holds a worker of all server types. With two endless queries on one core, the app's other answers kept their median time (*tried*). |
+    | One value | `Sqlite:MaxValueBytes` (10,000,000), set as SQLite's length limit, also for stored values. For a statement that can hold very many values at once it is lower: 2,000 columns of 9 MB took 18 GB in one row before anything could stop them (*tried*). `EXPLAIN` tells how many there can be. A row that is sorted or grouped counts as one value. It is lower in a statement that can hold many values at once: with the default settings from 27 columns, from 12 columns that are sorted or grouped (a whole row counts as one value then), and from 3 `LIKE` or 2 `GLOB`. |
+    | Sorting, grouping, temporary tables | Never on the disk: with SQLite's temporary files one query wrote 5.6 GB in 24 seconds, another 13.8 GB in under 100 (*tried*). `temp_store = MEMORY` on every connection, and `Sqlite:MaxMemoryBytes` (256 MB) for all SQLite queries together. It is read from SQLite's own count. The query that started last is stopped. |
+    | Preparing a statement | SQLite's own memory limit, `(MaxConcurrentQueries + 1) × MaxMemoryBytes`, while a SQLite query runs. 26 nested subqueries need any amount of memory before anything is asked, and no setting of a connection stops them (*tried*). It also applies to the app's own database: during such a statement its calls can fail with "out of memory", 266 of 3,140 in a trial; nothing was half-written, and it recovered by itself (*tried*). |
+    | A `LIKE` or `GLOB` pattern | 250 bytes: a long one on a long text can't be interrupted (*tried*). |
     | A connection's cache | SQLite's default, 2 MB. |
 
 16. **Not a separate process.** It would isolate CPU, memory and crashes, but every part of the provider would need a protocol to it, streamed results included: several steps of work for a risk that is small while the files are the administrator's. The provider sits behind the same interfaces as the others, so it can move into a worker process later without changing the rest ([Later](#later)).
 
-17. **Scripts are cut by SQLite's own rule** for where a statement ends (`sqlite3_complete`), so a trigger's body with its semicolons stays whole (*tried*). Each statement commits on its own unless the script opens a transaction; one still open at the end is rolled back, as for the other types, so a forgotten `BEGIN` can't lock a file for everyone.
+17. **Scripts are cut by SQLite's own rule** for where a statement ends (that of `sqlite3_complete`, written again so that a long statement is read once), so a trigger's body with its semicolons stays whole (*tried*). Each statement commits on its own unless the script opens a transaction; one still open at the end is rolled back, as for the other types, so a forgotten `BEGIN` can't lock a file for everyone.
+    - **The driver never gets more than one statement of a user's text.** When its reader is closed, and in `ExecuteNonQuery` and `ExecuteScalar`, it runs all that is left of the text and loses the errors; after an interrupt too (*tried*). So the runner uses the library's own calls, one statement each, and fails if SQLite finds an end the splitter didn't.
+    - **For every later step** (2.13i, 2.13j, 2.13k above all): no `ExecuteNonQuery`, `ExecuteScalar` or Dapper `Execute` with more than one statement, and SQL that a user wrote or can influence runs on a `SqliteWork`.
+    - **2.13i must also look at what `sqlite3_finalize` answers.** The runner closes a statement with `using`, which drops the answer. With writable files, a commit that fails when a statement is closed at the row limit would be reported as success.
 
 18. **A value has a type, a column only suggests one.** SQLite stores any value in any column: in one column declared `date`, one row held a text and the next a number (*tried*).
-    - A result column carries its declared type (empty for an expression), and its category follows SQLite's own rule for that name. Each cell is shown as what it is: a number, a text, a blob, or NULL. No new cell forms are expected **(check, 2.13b)**.
+    - A result column carries its declared type (empty for an expression). Its category is that of its values in the first batch; mixed or without a value, SQLite's own rule for the declared type decides. The declared type alone would be wrong: `count(*)` has none, and a column declared `date` counts as numeric (*tried*). Each cell is shown as what it is: a number, a text, a blob, or NULL. No new cell forms were needed.
     - Dates and booleans are not types in SQLite: they are texts or numbers, and shown as stored.
 
 19. **Writing follows SQLite's own rules too.**
@@ -141,7 +146,8 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 - Decisions 14, 15, 17 and 18.
 - **Read-only folder:** a statement that writes fails with SQLite's message, "attempt to write a readonly database" (*tried*). Temporary tables work (*tried*).
 - **Several result sets,** one per statement that returns rows.
-- **A run over `Sqlite:MaxConcurrentQueries`** is treated as one over `QueryExecution:MaxConcurrentQueries` is today.
+- **A run over `Sqlite:MaxConcurrentQueries`** waits, and a notice says so. When as many wait as may run, the next is refused.
+- **A file that isn't in WAL mode** can't be written by its own program while a statement reads it (*tried*). Documented, with `MaxRunSeconds` as the remedy.
 
 ### Errors, messages, editor (2.13c)
 
@@ -179,6 +185,8 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 - Only with `Sqlite:AllowWrites`. This step adds the setting and everything decision 20 hangs on it.
 - Tables with a primary key, as for the other types. Whether a table without one is edited by SQLite's row number is the plan's **(check)**.
+- A write may still use a temporary file for its own undo (the statement journal) although `temp_store` is `MEMORY` **(check)**.
+- Whether `CREATE VIRTUAL TABLE` is allowed in a file that may be written (2.13b refuses it) **(check)**.
 - Decision 19.
 
 ### Import CSV (2.13j)
@@ -197,6 +205,7 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 - The owner decides then (decision 6), with the measurements of 2.13b.
 - If yes: a read-only sample for guests, opened by the server as the other samples are, and a log of the statements guests run, which the other samples' servers write themselves.
+- The measurements: [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed). A guest could make the app's own database fail for some seconds, again and again, with a statement written to use memory (decision 15). Only a worker process would rule that out; the owner decides with that in mind. In any case `Sqlite:MaxConcurrentQueries` 1, since the demo has four workers, and a `Sqlite:MaxValueBytes` of 1 MB or less.
 
 ## Contract changes
 
@@ -212,7 +221,8 @@ All are additive.
 | Connect result | `encryption` is null for SQLite | 2.13a |
 | Connect and reconnect as a demo guest | `403` for SQLite | 2.13a |
 | `sqlDialect.ts` | New `usesNetwork: false` and `hasRoutines: false`; port and encryption stay, without a meaning for SQLite | 2.13a |
-| Settings | New `Sqlite:Folder` (empty: off), `Sqlite:MaxConcurrentQueries` (2), `Sqlite:MaxValueBytes` | 2.13a, 2.13b |
+| Settings | New `Sqlite:Folder` (empty: off; 2.13a), `Sqlite:MaxConcurrentQueries` (2), `Sqlite:MaxValueBytes` (10,000,000), `Sqlite:MaxMemoryBytes` (268,435,456) | 2.13a, 2.13b |
+| `Notice` | Can come before the first `StatementStarted`: waiting for a free place | 2.13b |
 | Plan column's `dataTypeName` | A new name for SQLite's plan | 2.13h |
 | `sqlDialect.ts` | A new value: no Explain Analyze | 2.13h |
 | Settings | New `Sqlite:AllowWrites` (`false`) | 2.13i |
@@ -268,8 +278,9 @@ A step stops and waits for the owner when:
 
 | Risk | What we do |
 |---|---|
-| A heavy query slows the app for everyone: it runs in the app's process, which in the demo has one CPU. | The cap of decision 15 and `MaxRunSeconds`. Measured in 2.13b, and guests get SQLite only after that (decision 6). |
-| A sort fills the disk with temporary files. | Open (decision 15). Measured and decided in 2.13b, before any instance with strangers gets SQLite. |
+| A heavy query slows the app for everyone: it runs in the app's process, which in the demo has one CPU. | The limits of decision 15 and `MaxRunSeconds`. Measured in 2.13b: the app keeps answering with one core. Left: a single step of some seconds that Stop doesn't reach (about 9 at worst, as far as found). Guests get SQLite only after the owner has decided (decision 6). |
+| A sort fills the disk with temporary files. | Nothing temporary is written to the disk (decision 15). |
+| A statement written to use memory makes the app's own database fail for some seconds. | SQLite's memory limit keeps the app alive, and nothing is half-written (decision 15). It can be repeated, so an instance with strangers shouldn't offer SQLite before there is a worker process. |
 | A fault in SQLite on a damaged file ends the whole app. | The files are the administrator's. SQLite is among the best-tested libraries there are. Looked at again for upload. |
 | A way out of the folder that the tests didn't think of. | Two locks of SQLite's own for attaching, a list of allowed `PRAGMA`s instead of a list of forbidden ones, and no keyword scanning to get around. Tried in 2.13a: see its plan's table. |
 | A file is replaced or deleted while a query reads it. | On Linux the query goes on with the old file; on Windows the replace fails. Documented. |
@@ -287,7 +298,7 @@ A step stops and waits for the owner when:
 
 ## Facts tried
 
-More, for opening files, links, WAL mode and `PRAGMA`s, on Windows and Linux: [the 2.13a plan](../plans/2.13a-connect-tree.md#what-was-observed).
+More, for opening files, links, WAL mode and `PRAGMA`s, on Windows and Linux: [the 2.13a plan](../plans/2.13a-connect-tree.md#what-was-observed) and, for running scripts, [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed).
 
 Run on 2026-12-23 with Microsoft.Data.Sqlite 10.0.16 (SQLite 3.54.0) on Windows, .NET 10, connections opened without a pool.
 

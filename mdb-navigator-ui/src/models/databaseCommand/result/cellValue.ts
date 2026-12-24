@@ -1,13 +1,15 @@
 // One cell of a streamed result, exactly as the server sends it.
 // Keep in sync with the providers' converters, which produce these shapes:
 // src/Providers/MDBNavigator.Providers.PostgreSQL/JsonCellValue.cs,
-// src/Providers/MDBNavigator.Providers.SqlServer/SqlServerCellValue.cs and
-// src/Providers/MDBNavigator.Providers.MySql/MySqlCellValue.cs.
+// src/Providers/MDBNavigator.Providers.SqlServer/SqlServerCellValue.cs,
+// src/Providers/MDBNavigator.Providers.MySql/MySqlCellValue.cs and
+// src/Providers/MDBNavigator.Providers.Sqlite/SqliteCellValue.cs.
 // - string: text, and values JSON can't carry exactly or has no form for (numeric, bigint, NaN/Infinity,
 //   dates and times, uuid, bytea as \x hex, interval, inet, ranges, ...; SQL Server: bigint, decimal, money,
 //   dates and times, uniqueidentifier, binary as 0x hex;
 //   MySQL and MariaDB: bigint (unsigned too) and decimal, dates and times (time goes from -838:59:59 to 838:59:59),
-//   binary, geometry and MariaDB's vector as 0x hex, MySQL's vector as a JSON array)
+//   binary, geometry and MariaDB's vector as 0x hex, MySQL's vector as a JSON array;
+//   SQLite: integers beyond 2^53 - 1, infinity, blobs as 0x hex)
 // - number: integers and finite floats
 // - boolean
 // - null: SQL NULL

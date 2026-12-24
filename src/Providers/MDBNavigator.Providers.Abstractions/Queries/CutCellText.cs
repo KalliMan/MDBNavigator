@@ -3,7 +3,7 @@ using System.Globalization;
 namespace MDBNavigator.Providers.Abstractions.Queries
 {
     // What a value too large for QueryExecution:MaxRowBytes becomes. A plain string, so the cell value contract
-    // (JsonCellValue, SqlServerCellValue, MySqlCellValue, cellValue.ts) doesn't change: text keeps its beginning, anything else shows
+    // (JsonCellValue, SqlServerCellValue, MySqlCellValue, SqliteCellValue, cellValue.ts) doesn't change: text keeps its beginning, anything else shows
     // only its size. Shared by the providers, so a cut value reads the same whatever the server type.
     public static class CutCellText
     {

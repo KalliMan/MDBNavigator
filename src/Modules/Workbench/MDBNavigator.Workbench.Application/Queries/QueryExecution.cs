@@ -167,8 +167,8 @@ namespace MDBNavigator.Workbench.Application.Queries
             catch (ChangesKeptException ex)
             {
                 // Explain Analyze may have left changes behind. Before the next catch, which would only say "Cancelled": the
-                // user must learn it also after Stop or the time limit. Two cases: Explain Analyze, and a MySQL statement that the server
-                // didn't stop (the run was given up). The second also ends at the run's row limit, so the reason names the limit that did it.
+                // user must learn it also after Stop or the time limit. Two cases: Explain Analyze, and a statement of MySQL, MariaDB or
+                // SQLite that didn't stop (the run was given up). The second also ends at the run's row limit, so the reason names the limit that did it.
                 _logger.LogWarning("Query execution {ExecutionId} may have kept changes: {Error}", command.ExecutionId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
                 string? reason;

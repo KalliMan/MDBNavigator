@@ -48,8 +48,13 @@ namespace MDBNavigator.Providers.Sqlite
         // database. refusedTables: a file with all of these tables is the app's own database, or a copy or an older one of it, and
         // the answer is the one for a name that isn't there. Looked for in the open file itself, so no link, second name or file
         // swapped in after the folder was listed gets past it.
-        internal static SqliteConnection Open(string path, IReadOnlyCollection<string> refusedTables)
+        internal static SqliteConnection Open(string path, IReadOnlyCollection<string> refusedTables) => Open(path, refusedTables, out _);
+
+        // readWithoutLock: how the file looked before, when it is read as one that doesn't change, or null. Whoever reads for longer than a
+        // moment asks it at the end whether that was true.
+        internal static SqliteConnection Open(string path, IReadOnlyCollection<string> refusedTables, out SqliteFileState? readWithoutLock)
         {
+            readWithoutLock = null;
             // What is next to the file is looked at before it is opened. A program that closes the file in between takes its -wal
             // and -shm files with it, and SQLite then makes both again. A folder mounted read-only rules that out.
             if (File.Exists(path + "-wal"))
@@ -61,7 +66,13 @@ namespace MDBNavigator.Providers.Sqlite
             }
             // With no -wal file, a file in WAL mode is closed and complete. Opened in the normal way, SQLite would make both files
             // and, being read-only, leave them there (the same trouble), or fail in a folder where it can't make them.
-            return OpenAndCheck(path, IsInWalMode(path) ? Immutable : null, refusedTables);
+            var before = SqliteFileState.Of(path);
+            if (!IsInWalMode(path))
+            {
+                return OpenAndCheck(path, null, refusedTables);
+            }
+            readWithoutLock = before;
+            return OpenAndCheck(path, Immutable, refusedTables);
         }
 
         internal const string MissingShmMessage =
@@ -70,6 +81,8 @@ namespace MDBNavigator.Providers.Sqlite
         // Whether the folder's list shows the file: SQLite takes it for one of its own, and it isn't the app's database. Any other
         // trouble (damaged further on, locked, not readable) counts as yes, so the user finds the file and gets SQLite's message when
         // they open it. Immutable: without waiting for a lock and without making the files of WAL mode.
+        // Except when SQLite has no memory, at the limit of SqliteWorkPlaces: then nothing was looked at, and a yes would show names
+        // that belong to no list, the app's own database among them.
         internal static bool IsOffered(string path, IReadOnlyCollection<string> refusedTables)
         {
             try
@@ -80,6 +93,11 @@ namespace MDBNavigator.Providers.Sqlite
             catch (DatabaseObjectNotFoundException)
             {
                 return false;
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == raw.SQLITE_NOMEM)
+            {
+                throw new SqliteException("The SQLite queries running on this server need all the memory they are allowed (Sqlite:MaxMemoryBytes), "
+                    + "so the folder's files can't be looked at. Try again in a moment.", raw.SQLITE_NOMEM);
             }
             catch (SqliteException ex)
             {
@@ -182,6 +200,9 @@ namespace MDBNavigator.Providers.Sqlite
             Must(raw.sqlite3_db_config(database, raw.SQLITE_DBCONFIG_DEFENSIVE, 1, out _));
             // Also the driver's default.
             Must(raw.sqlite3_enable_load_extension(database, 0));
+            // Sorting, grouping and temporary tables stay in memory, where SqliteWorkPlaces can limit them. SQLite has no limit for the
+            // temporary files it would write otherwise. Before the authorizer, which refuses this PRAGMA.
+            Must(raw.sqlite3_exec(database, "PRAGMA temp_store = MEMORY;"));
             Must(raw.sqlite3_set_authorizer(database, Authorizer, null));
 
             void Must(int result) => SqliteException.ThrowExceptionForRC(result, database);
@@ -191,6 +212,9 @@ namespace MDBNavigator.Providers.Sqlite
         private static int Authorize(object userData, int action, utf8z first, utf8z second, utf8z database, utf8z inner) => action switch
         {
             raw.SQLITE_ATTACH or raw.SQLITE_DETACH => raw.SQLITE_DENY,
+            // A full-text or geometry table of the user's own opens the way to functions that nothing can interrupt (SqliteFunctions). Those
+            // that are in the file can be read.
+            raw.SQLITE_CREATE_VTABLE => raw.SQLITE_DENY,
             raw.SQLITE_PRAGMA => IsHarmless(first.utf8_to_string(), second.utf8_to_string()) ? raw.SQLITE_OK : raw.SQLITE_DENY,
             _ => raw.SQLITE_OK
         };

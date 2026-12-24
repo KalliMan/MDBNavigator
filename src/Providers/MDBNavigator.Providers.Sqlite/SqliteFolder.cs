@@ -77,6 +77,10 @@ namespace MDBNavigator.Providers.Sqlite
         // The one way from a name to an open file: with every lock and check of SqliteFileConnection.
         internal SqliteConnection Open(string name) => SqliteFileConnection.Open((Find(name) ?? throw NotFound(name)).Path, _refusedTables);
 
+        // The same, for a query (SqliteWork). readWithoutLock: see SqliteFileConnection.
+        internal SqliteConnection Open(string name, out SqliteFileState? readWithoutLock)
+            => SqliteFileConnection.Open((Find(name) ?? throw NotFound(name)).Path, _refusedTables, out readWithoutLock);
+
         internal static DatabaseObjectNotFoundException NotFound(string name)
             => new($"There is no database \"{name}\" in the server's folder for SQLite files.");
 

@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // SQLite declares no feature yet (docs/specs/sqlite.md, "Steps"). Mirrors MySqlProviderFeatureTests.
+    // SQLite declares only what its steps have built so far (docs/specs/sqlite.md, "Steps"). Mirrors MySqlProviderFeatureTests.
     [Collection(SqliteCollection.Name)]
     public class SqliteProviderFeatureTests
     {
@@ -13,14 +13,14 @@ namespace MDBNavigator.API.Tests
         public SqliteProviderFeatureTests(SqliteAppFixture fixture) => _fixture = fixture;
 
         [Fact]
-        public async Task A_connect_lists_no_features()
+        public async Task A_connect_lists_what_is_built()
         {
             using var client = await _fixture.NewUserAsync();
 
             var connected = await (await client.PostAsJsonAsync("/api/databaseConnection/connect", SqliteAppFixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Empty(connected.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Theory]
