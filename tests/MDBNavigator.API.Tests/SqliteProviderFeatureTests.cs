@@ -20,13 +20,17 @@ namespace MDBNavigator.API.Tests
             var connected = await (await client.PostAsJsonAsync("/api/databaseConnection/connect", SqliteAppFixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Theory]
         [InlineData("databaseSchema/diagram/{0}?database=shop.db")]
         [InlineData("databaseSchema/completion/{0}?database=shop.db")]
-        [InlineData("databaseCommand/insertTableScript/{0}?database=shop.db&schema=main&table=customer")]
+        // SQLite has no procedures and functions, so these stay.
+        [InlineData("databaseCommand/createStoredProcedureScript/{0}?database=shop.db&schema=main")]
+        [InlineData("databaseCommand/createFunctionScript/{0}?database=shop.db&schema=main")]
+        [InlineData("databaseCommand/procedureDefinition/{0}?database=shop.db&schema=main&name=customer")]
+        [InlineData("databaseCommand/dropProcedureScript/{0}?database=shop.db&schema=main&name=customer")]
         public async Task What_is_not_built_is_refused(string route)
         {
             using var client = await _fixture.NewUserAsync();

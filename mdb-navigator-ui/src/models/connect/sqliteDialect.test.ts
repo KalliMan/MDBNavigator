@@ -4,7 +4,7 @@ import {
 } from '../../features/connect/savedConnectionForm'
 import { offeredServerTypes, ServerType, serverTypeText } from '../../types/serverTypeOptions'
 import { ConnectedResult } from './connectedResult'
-import { hasRoutines, sqlDialect, usesNetwork } from './sqlDialect'
+import { hasRoutines, newObjectSchema, sqlDialect, usesNetwork } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
   return {
@@ -30,7 +30,7 @@ describe('the SQLite dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.SQLite)).toEqual({
       usesNetwork: false, defaultPort: 0, encryption: { label: '', defaultMode: 'prefer', options: [] }, hasSchemas: false, hasRoutines: false,
-      defaultSchema: '', editorLanguage: 'sqlite',
+      defaultSchema: 'main', editorLanguage: 'sqlite',
     })
   })
 
@@ -43,6 +43,10 @@ describe('the SQLite dialect', () => {
       expect('usesNetwork' in sqlDialect(type)).toBe(false)
       expect('hasRoutines' in sqlDialect(type)).toBe(false)
     }
+  })
+
+  it("puts a new object into main, and not into the file's name", () => {
+    expect(newObjectSchema(sqlDialect(ServerType.SQLite), 'sakila.db')).toBe('main')
   })
 
   it('is offered only where the server has a folder, or where it is shown already', () => {

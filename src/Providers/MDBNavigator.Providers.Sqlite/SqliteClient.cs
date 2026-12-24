@@ -15,7 +15,7 @@ namespace MDBNavigator.Providers.Sqlite
             _connection = connection;
             DataSource = databaseName ?? ServerTypes.NameOf(ServerType.SQLite);
             Schema = new SqliteSchemaReader(folder, connection);
-            Scripts = new SqliteScriptGenerator();
+            Scripts = new SqliteScriptGenerator(connection);
             Queries = new SqliteQueryRunner(folder, places, databaseName);
             Activity = new SqliteActivityReader();
             TableData = new SqliteTableEditor();

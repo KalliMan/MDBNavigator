@@ -132,7 +132,8 @@ const SQLITE: SqlDialect = {
   encryption: { label: '', defaultMode: 'prefer', options: [] },
   hasSchemas: false,
   hasRoutines: false,
-  defaultSchema: '',
+  // SQLite's own name for the opened file (SqliteSchemaReader.MainSchema). The API wants it; the scripts don't show it.
+  defaultSchema: 'main',
   // Our own (monacoSetup.ts, sqliteLanguage.ts): neither Monaco nor monaco-sql-languages has one.
   editorLanguage: 'sqlite',
 };
@@ -151,10 +152,10 @@ export function hasSchemas(dialect: SqlDialect): boolean {
   return dialect.hasSchemas !== false;
 }
 
-// The schema a request for a new object's script names. Where the schema is the database, that is the database: the API
-// wants a schema, and refuses any other there.
+// The schema a request for a new object's script names. Where the schema is the database (MySQL and MariaDB, which have no
+// default schema), that is the database: the API wants a schema, and refuses any other there.
 export function newObjectSchema(dialect: SqlDialect, databaseName: string): string {
-  return hasSchemas(dialect) ? dialect.defaultSchema : databaseName;
+  return dialect.defaultSchema || databaseName;
 }
 
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before

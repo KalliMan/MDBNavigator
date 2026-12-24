@@ -148,7 +148,7 @@ namespace MDBNavigator.Providers.Sqlite
         }
 
         // SQLite's own: everything beyond ASCII is part of a word.
-        private static bool IsWordCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '$' || c >= 0x80;
+        internal static bool IsWordCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '$' || c >= 0x80;
 
         private static Token TokenOf(ReadOnlySpan<char> word)
             => Is(word, "explain") ? Token.Explain
