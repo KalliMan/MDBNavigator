@@ -20,11 +20,10 @@ namespace MDBNavigator.API.Tests
             var connected = await (await client.PostAsJsonAsync("/api/databaseConnection/connect", SqliteAppFixture.ConnectBody())
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
-            Assert.Equal(["RunQueries", "Scripts"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Diagram"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Theory]
-        [InlineData("databaseSchema/diagram/{0}?database=shop.db")]
         [InlineData("databaseSchema/completion/{0}?database=shop.db")]
         // SQLite has no procedures and functions, so these stay.
         [InlineData("databaseCommand/createStoredProcedureScript/{0}?database=shop.db&schema=main")]

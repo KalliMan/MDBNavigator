@@ -27,7 +27,7 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(JsonValueKind.Null, connected.GetProperty("encryption").ValueKind);
             Assert.True(connected.GetProperty("trustServerCertificate").GetBoolean());
             Assert.Equal(JsonValueKind.Null, connected.GetProperty("hostNameInCertificate").ValueKind);
-            Assert.Equal(["RunQueries", "Scripts"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Diagram"], connected.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]

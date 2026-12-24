@@ -25,6 +25,7 @@ export interface DiagramColumn {
 }
 
 export interface DiagramForeignKey {
+  // Empty for a SQLite key declared without a name.
   name: string;
   // The table that holds the key (the "many" side) ...
   fromSchema: string;

@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)) and 2.13e ([plan](../plans/2.13e-scripts.md)) are built; what they found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)) and 2.13g ([plan](../plans/2.13g-er-diagram.md)) are built; what they found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -93,7 +93,7 @@ All of 2026-12-23.
     - Stop, `MaxRunSeconds` and the run's row limit end a run with a flag and an interrupt. SQLite forgets an interrupt that arrives between two statements, so a progress handler, which SQLite calls every 100 steps, looks at the flag too (*tried*). It also watches the memory and the statement's time.
     - **Neither reaches into a single call of a function,** nor into the work for one row, nor into a statement's preparation. `trim(x, y)` with 100 KB took 21 seconds (*tried*), so the app has its own `instr`, `replace`, `trim`, `ltrim`, `rtrim` and `unhex` that can be stopped, and slow functions get shorter values. The longest single step left took about 9 seconds: several `LIKE` or `GLOB` in one row, each counted as 10 or 25 values. After 10 seconds the run is given up, as for MySQL, and says so. The thread keeps its place until the call is over.
     - Not only runs: the filter of Edit Data, a plan, a copy and an import go the same way.
-    - Reading the catalog, for the tree and the scripts, is exempt: it runs the app's own SQL, never looks into a view and reads no rows. It stays on the request's thread and ends after 5 seconds, or when the request is abandoned (`SqliteReads`). With 10,000 tables the tree took under 0.2 seconds, and a script 0.3 at most (*tried*). Opening the file isn't part of the 5 seconds.
+    - Reading the catalog, for the tree, the scripts and the diagram, is exempt: it runs the app's own SQL, never looks into a view and reads no rows. It stays on the request's thread and ends after 5 seconds, or when the request is abandoned (`SqliteReads`). With 10,000 tables the tree took under 0.2 seconds, a script 0.3 at most and the diagram 0.3; the slowest diagram of a file made to be slow that still came took 4.8 (*tried*). Opening the file isn't part of the 5 seconds.
     - A file read with `immutable=1` can change during a long query without SQLite noticing. The run compares the file's length and last write before and after, and fails with a message when they differ (*tried*).
 
 15. **Limits of its own, because the query runs in the app's process.**
@@ -182,7 +182,12 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 ### ER diagram (2.13g)
 
-- From the foreign keys, as for the other types.
+- From the foreign keys, as for the other types, with their limits: 200 tables, 20,000 columns.
+- **Virtual tables are not drawn,** nor the tables that full-text search (FTS3, FTS4, FTS5), R-tree and geopoly keep their data in. Those are told by their names, so a user's own table named like one is left out too. Virtual tables can't have foreign keys, and reading the columns of one whose module this build doesn't have is an error (*tried*).
+- **A table whose name isn't valid UTF-8** is in the tree, but not drawn: nothing can ask for it by that name.
+- **SQLite accepts a key to anything** (*tried*): one whose table or column doesn't exist is left out. A key that names no columns goes to the primary key.
+- A key's name is only in the `CREATE` text; many keys have none.
+- What was tried: [the 2.13g plan](../plans/2.13g-er-diagram.md#what-was-observed).
 
 ### Plan viewer (2.13h)
 

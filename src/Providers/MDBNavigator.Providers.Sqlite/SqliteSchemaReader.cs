@@ -2,6 +2,7 @@ using Dapper;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Schema;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 
 namespace MDBNavigator.Providers.Sqlite
 {
@@ -80,8 +81,60 @@ SELECT name AS IndexName, ""unique"" AS IsUnique,
 FROM pragma_index_list(@Table)
 ORDER BY origin <> 'pk', origin <> 'u', ""unique"" DESC, name;";
 
+        // The file's tables with their columns, and the foreign keys between them, in three reads. SqliteDiagram chooses the tables,
+        // keeps the limits and drops the keys that can't be drawn. The keys are read last, and only of the tables that are drawn.
         public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.SQLite, DatabaseFeature.Diagram);
+            => Read(connection =>
+            {
+                var chosen = SqliteDiagram.Choose(connection.Query<SqliteDiagramTableRow>(DiagramTablesQuery));
+                var columns = connection.Query<SqliteDiagramColumnRow>(DiagramColumnsQuery,
+                    new { Tables = Json(chosen.Select(table => table.Name)), Rows = SqliteDiagram.MaxColumnRows + 1 }).ToList();
+                var (tables, truncated) = SqliteDiagram.Tables(columns);
+                var keys = connection.Query<SqliteDiagramKeyRow>(DiagramKeysQuery, new { Tables = Json(tables.Select(table => table.Name)) });
+                return new DatabaseDiagram
+                {
+                    Tables = tables,
+                    ForeignKeys = SqliteDiagram.ForeignKeys(tables, chosen, keys),
+                    // Also by the chosen tables: one of them without column rows would hide that there are more.
+                    Truncated = truncated || chosen.Count > SqliteDiagram.MaxTables
+                };
+            }, ct);
+
+        // Names go into a query as one JSON text, which json_each makes a table of, in the same order.
+        private static string Json(IEnumerable<string> names) => JsonSerializer.Serialize(names);
+
+        // In the tree's order, without SQLite's own tables.
+        private const string DiagramTablesQuery = @"
+SELECT name AS Name, sql AS Sql
+FROM sqlite_schema
+WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
+ORDER BY name COLLATE NOCASE, name;";
+
+        // Type and IsNullable as in ColumnsQuery. pk: the column's place in the primary key, or 0.
+        private const string DiagramColumnsQuery = @"
+SELECT t.value AS TableName, c.name AS Name, c.type AS DataType,
+       c.""notnull"" = 0 AND (c.pk = 0 OR EXISTS (SELECT 1 FROM pragma_index_list(t.value) WHERE origin = 'pk')) AS IsNullable,
+       c.pk > 0 AS IsPrimaryKey
+FROM json_each(@Tables) AS t
+JOIN pragma_table_xinfo(t.value) AS c
+ORDER BY t.key, c.cid
+LIMIT @Rows;";
+
+        // A key keeps the other table's and its columns' names as they were typed; here they are looked up, so they come back as that
+        // table spells them. NOCASE is how SQLite compares names: A to Z only, so É and é are two tables. A key that names no
+        // columns means the primary key's, in the primary key's order (q). ORDER BY id DESC: as declared.
+        // c: the columns are read once. Joined to the keys directly, the PRAGMA lists all of a table's columns again for every key
+        // that points to it, and 20,000 keys to a table with 2,000 columns took 15 seconds.
+        private const string DiagramKeysQuery = @"
+WITH p AS MATERIALIZED (SELECT value COLLATE NOCASE AS name FROM json_each(@Tables)),
+     c AS MATERIALIZED (SELECT t.value AS tab, x.name COLLATE NOCASE AS name, x.pk AS pk FROM json_each(@Tables) AS t JOIN pragma_table_xinfo(t.value) AS x)
+SELECT t.value AS TableName, k.id AS Id, k.""from"" AS ColumnName, k.""to"" IS NULL AS ToPrimaryKey, p.name AS ToTable, coalesce(c.name, q.name) AS ToColumn
+FROM json_each(@Tables) AS t
+JOIN pragma_foreign_key_list(t.value) AS k
+LEFT JOIN p ON p.name = k.""table""
+LEFT JOIN c ON c.tab = p.name AND c.name = k.""to""
+LEFT JOIN c AS q ON k.""to"" IS NULL AND q.tab = p.name AND q.pk = k.seq + 1
+ORDER BY t.key, k.id DESC, k.seq;";
 
         public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
             => throw new FeatureNotAvailableException(ServerType.SQLite, DatabaseFeature.Autocomplete);

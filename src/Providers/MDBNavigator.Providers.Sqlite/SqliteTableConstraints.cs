@@ -15,9 +15,22 @@ namespace MDBNavigator.Providers.Sqlite
         // A constraint without a name gets what it is about instead: its columns in brackets, for a foreign key also the other table,
         // for a CHECK its condition.
         internal static IReadOnlyList<TableConstraint> Read(string createTable)
+            => Find(createTable)
+                .Select(constraint => new TableConstraint { ConstraintName = constraint.Name ?? Shortened(constraint.Description), ConstraintType = constraint.Type })
+                .OrderBy(constraint => Array.IndexOf(Order, constraint.ConstraintType))
+                .ThenBy(constraint => constraint.ConstraintName, StringComparer.OrdinalIgnoreCase)
+                .DistinctBy(constraint => (constraint.ConstraintType, constraint.ConstraintName))
+                .ToList();
+
+        // The names of all foreign keys in the order they are declared, null for one without a name.
+        internal static IReadOnlyList<string?> ForeignKeyNames(string createTable)
+            => Find(createTable).Where(constraint => constraint.Type == "FOREIGN KEY").Select(constraint => constraint.Name).ToList();
+
+        // Every constraint, in the order of the text.
+        private static List<Found> Find(string createTable)
         {
             var tokens = Tokens(createTable);
-            var found = new List<TableConstraint>();
+            var found = new List<Found>();
             // CREATE VIRTUAL TABLE has its module's own arguments in the brackets, and CREATE TABLE ... AS no constraints.
             if (tokens.Count < 2 || !tokens[1].Is("TABLE"))
             {
@@ -29,14 +42,11 @@ namespace MDBNavigator.Providers.Sqlite
             {
                 i = ReadElement(createTable, tokens, i, found) + 1;
             }
-            return found.OrderBy(constraint => Array.IndexOf(Order, constraint.ConstraintType))
-                .ThenBy(constraint => constraint.ConstraintName, StringComparer.OrdinalIgnoreCase)
-                .DistinctBy(constraint => (constraint.ConstraintType, constraint.ConstraintName))
-                .ToList();
+            return found;
         }
 
         // One column or one table constraint; returns the place of the comma or bracket after it.
-        private static int ReadElement(string text, List<Token> tokens, int start, List<TableConstraint> found)
+        private static int ReadElement(string text, List<Token> tokens, int start, List<Found> found)
         {
             // A column's own constraints are about that column.
             var column = $"({tokens[start].Name})";
@@ -83,10 +93,12 @@ namespace MDBNavigator.Providers.Sqlite
 
             void Add(string type, string description)
             {
-                found.Add(new TableConstraint { ConstraintName = name ?? Shortened(description), ConstraintType = type });
+                found.Add(new Found(type, name, description));
                 name = null;
             }
         }
+
+        private readonly record struct Found(string Type, string? Name, string Description);
 
         // The place of the bracket that closes the one at open.
         private static int Closing(List<Token> tokens, int open)
