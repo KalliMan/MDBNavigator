@@ -2,8 +2,10 @@
 // words around the cursor. It is not a parser and follows no syntax. What it doesn't know: the columns of CTEs, of queries in brackets, of
 // temporary tables and of a table that is being created (it knows their names), and which tables belong to which subquery (a statement's
 // tables count everywhere in it, as for the other database types).
+import { readAtCursor, type CursorRules, type TypedName } from '../textAtCursor';
+import { comparesValues } from '../tokens';
 import {
-  comparesValues, cteNames, isName, sameName, statementAt, tableReferences, verbOf, type SqliteTable, type Statement, type TableReference,
+  cteNames, isName, sameName, statementAt, tableReferences, verbOf, type SqliteTable, type Statement, type TableReference,
 } from './sqliteStatement';
 import { tokenize, type SqliteQuote, type SqliteToken } from './sqliteTokens';
 import {
@@ -21,7 +23,8 @@ export interface SqliteLocalName {
   detail: string;
 }
 
-export interface SqliteCursor {
+// With what has been typed of the name, and what a completion replaces.
+export interface SqliteCursor extends TypedName<SqliteQuote> {
   position: SqlitePosition;
   // A typed space may open the list here: the cursor directly follows a word that introduces a name.
   opensOnSpace: boolean;
@@ -39,18 +42,7 @@ export interface SqliteCursor {
   keywords: string[];
   // A type is the likeliest of them: after the name of a new column, and in CAST(x AS.
   typesFirst: boolean;
-  // What has been typed of the name, without the quote that opened it.
-  typed: string;
-  quote: SqliteQuote | null;
-  // What a completion replaces: this many characters before the cursor (from the quote on), and after it the rest of a quoted name.
-  typedLength: number;
-  restLength: number;
 }
-
-// How much text around the cursor is read, so a script of many megabytes doesn't hold up typing. Reading then starts at a line in the middle,
-// which is wrong if that line is inside a string, a comment or a trigger.
-const TEXT_BEFORE_CURSOR = 300_000;
-const TEXT_AFTER_CURSOR = 20_000;
 
 // The words that open a list, such as SELECT a, b. Not ON: after FROM a JOIN b ON a.x = b.x, comes a table.
 const LIST_WORDS: ReadonlySet<string> = new Set([
@@ -241,18 +233,17 @@ const OPENS_ON_SPACE: ReadonlySet<string> = new Set([
   'COLUMN', 'OF',
 ]);
 
-const REST_OF_WORD = /(?:[\w$]|\P{ASCII})*/uy;
-// The rest of a quoted name the cursor is in, up to its closing quote. Not over characters that say it is something else.
-const REST_OF_QUOTED: Record<SqliteQuote, RegExp> = {
-  '"': /[^"\r\n'(),;=]*"/y,
-  '`': /[^`\r\n'(),;=]*`/y,
-  '[': /[^[\]\r\n'(),;=]*\]/y,
+const AT_CURSOR: CursorRules<'parameter', SqliteQuote> = {
+  tokenize,
+  endsWithoutList: token => token.kind === 'number' || token.kind === 'parameter',
+  restOfWord: /(?:[\w$]|\P{ASCII})*/uy,
+  // The rest of a quoted name the cursor is in, up to its closing quote. Not over characters that say it is something else.
+  restOfQuoted: {
+    '"': /[^"\r\n'(),;=]*"/y,
+    '`': /[^`\r\n'(),;=]*`/y,
+    '[': /[^[\]\r\n'(),;=]*\]/y,
+  },
 };
-
-function lengthAt(pattern: RegExp, text: string, position: number): number {
-  pattern.lastIndex = position;
-  return pattern.exec(text)?.[0].length ?? 0;
-}
 
 // In lower case unless the typed word begins with a capital: then Enter after a whole word finds nothing to change and makes a line break
 // (acceptSuggestionOnEnter in DatabaseCommand.tsx).
@@ -333,23 +324,13 @@ function lastWord({ tokens, cursor }: Statement, words: string[]): number {
 
 // null: nothing is offered here (inside a comment or a string, in a number, for a new name).
 export function readSqlite(text: string, offset: number): SqliteCursor | null {
-  let from = 0;
-  if (offset > TEXT_BEFORE_CURSOR) {
-    const lineBreak = text.indexOf('\n', offset - TEXT_BEFORE_CURSOR);
-    from = lineBreak >= 0 && lineBreak < offset ? lineBreak + 1 : offset - TEXT_BEFORE_CURSOR;
-  }
-  const before = tokenize(text.slice(0, offset), from);
-  const last = before.tokens[before.tokens.length - 1] as SqliteToken | undefined;
-  if (before.endsInside || (last?.end === offset && (last.kind === 'number' || last.kind === 'parameter'))) {
+  const atCursor = readAtCursor(text, offset, AT_CURSOR);
+  if (!atCursor) {
     return null;
   }
-  const isTyping = last !== undefined && last.end === offset && (last.kind === 'word' || last.isOpen);
-  const typed = isTyping ? last.text : '';
-  const quote = isTyping && last.kind === 'name' ? (text[last.start] as SqliteQuote) : null;
-  const script = isTyping ? before.tokens.slice(0, -1) : before.tokens;
-  const restOfName = quote !== null ? lengthAt(REST_OF_QUOTED[quote], text, offset) : typed === '' ? 0 : lengthAt(REST_OF_WORD, text, offset);
+  const { before: script, after: rest, name } = atCursor;
+  const { typed, quote } = name;
 
-  const rest = tokenize(text.slice(0, offset + TEXT_AFTER_CURSOR), offset + restOfName).tokens;
   const statement = statementAt([...script, ...rest], script.length);
   const { tokens, trigger } = statement;
   const verb = verbOf(statement);
@@ -440,9 +421,6 @@ export function readSqlite(text: string, offset: number): SqliteCursor | null {
     rows: rows.map(({ name, detail }) => ({ name: inTypedCase(name), detail })),
     keywords: dotted.length > 0 || quote !== null ? [] : keywordsFor(position, typed, () => wordsAfterName(tokens, nameAt, references)),
     typesFirst: position === 'keyword' && fitsType(tokens, nameAt),
-    typed,
-    quote,
-    typedLength: isTyping ? offset - last.start : 0,
-    restLength: quote === null ? 0 : restOfName,
+    ...name,
   };
 }

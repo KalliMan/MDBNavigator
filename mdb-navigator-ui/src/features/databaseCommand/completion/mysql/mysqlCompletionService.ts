@@ -2,18 +2,18 @@
 // parser (with parserText as its preprocessCode) and hands over what fits at the cursor; this turns it into the list, with
 // MySQL's names. It knows Monaco and the parser's types; mysqlText.ts reads the text, completionItems.ts makes the list.
 import type { languages, editor, Position } from 'monaco-editor/esm/vs/editor/edcore.main';
-import type { CompletionService, EntityContext, ICompletionItem } from 'monaco-sql-languages';
+import type { CompletionService, ICompletionItem } from 'monaco-sql-languages';
 import type { CompletionFunction, CompletionSchema } from '../../../../models/schema/completion/completionSchema';
 import { buildSuggestions, columnsOf, findRelation, type CursorContext, type NameRules, type Suggestion } from '../completionItems';
 import { getCompletionSchema } from '../completionSchemaCache';
-import { ITEM_KIND } from '../completionService';
+import { ITEM_KIND, tablesFromEntities } from '../completionService';
 import { editorTargetOf } from '../editorTargets';
+import { mergeTables, statementAround, type StatementTable } from '../statementTables';
 import {
   dottedPrefix, followsChangedTable, inUsingList, insertTarget, namesProcedure, openBacktickRange, parserText, spaceOpensList, tableFromText,
   tablesInStatement,
 } from './mysqlText';
 import { quoteMySqlIdentifier, quoteMySqlRoutineName } from './mysqlWords';
-import { mergeTables, statementAround, type StatementTable } from '../statementTables';
 
 // Tables, views and databases compare by case only where the server keeps them apart (lower_case_table_names 0: Linux); the
 // completion schema says so. Columns and routines never do, but two names that differ only in case can't both exist there.
@@ -46,23 +46,6 @@ function toItem(suggestion: Suggestion, quote: { startColumn: number; endColumn:
     item.filterText = '`' + suggestion.label.replace(/`/g, '``');
   }
   return item;
-}
-
-// The tables of the statement that holds the cursor, as the parser found them (see tablesFromEntities in completionService.ts).
-function tablesFromEntities(entities: EntityContext[] | null): StatementTable[] {
-  const tables: StatementTable[] = [];
-  for (const entity of entities ?? []) {
-    const type: string = entity.entityContextType;
-    const statement = entity.belongStmt as EntityContext['belongStmt'] | undefined;
-    const holdsCursor = statement?.isContainCaret || statement?.rootStmt?.isContainCaret;
-    if ((type === 'table' || type === 'view') && holdsCursor) {
-      const table = tableFromText(entity.text, entity._alias?.text ?? null);
-      if (table) {
-        tables.push(table);
-      }
-    }
-  }
-  return tables;
 }
 
 const sameTable = (a: StatementTable, b: StatementTable) => a.name === b.name && (a.schema ?? '') === (b.schema ?? '');
@@ -144,7 +127,7 @@ export const mysqlCompletionService: CompletionService = async (
   // The parser gives a derived table's alias to the table inside it ("(select … from film) d" reads as film d), so the text's own
   // reading of the same film, without an alias, would list every column twice, once as d.film_id and once as film.film_id. A
   // table the parser found counts once.
-  const tables = withTextsAliases(tablesFromEntities(entities), tablesInStatement(statementAround(text, offset)));
+  const tables = withTextsAliases(tablesFromEntities(entities, tableFromText), tablesInStatement(statementAround(text, offset)));
   // After CALL and the like the parser reports nothing: there, only procedures.
   const context: CursorContext = namesProcedure(textBeforeCursor)
     ? {

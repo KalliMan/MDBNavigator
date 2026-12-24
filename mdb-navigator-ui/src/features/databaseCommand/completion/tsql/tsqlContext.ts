@@ -3,8 +3,10 @@
 // It is not a parser and follows no syntax. What it doesn't know: the columns of CTEs, derived tables, temporary tables and
 // table variables (it knows their names), which tables belong to which subquery (a statement's tables count everywhere in
 // it, as for PostgreSQL), procedure parameters, and CREATE INDEX and CREATE TRIGGER (no columns there).
+import { readAtCursor, type CursorRules, type TypedName } from '../textAtCursor';
+import { comparesValues } from '../tokens';
 import {
-  BEFORE_INNER_DATA_WORD, comparesValues, cteNames, DATA_WORDS, isName, OBJECT_WORDS, sameName, statementAt, tableReferences,
+  BEFORE_INNER_DATA_WORD, cteNames, DATA_WORDS, isName, OBJECT_WORDS, sameName, statementAt, tableReferences,
   type TableReference, type TsqlTable,
 } from './tsqlStatement';
 import { tokenize, type TsqlToken } from './tsqlTokens';
@@ -21,7 +23,10 @@ export interface TsqlLocalName {
   detail: string;
 }
 
-export interface TsqlCursor {
+type TsqlQuote = '[' | '"';
+
+// With what has been typed of the name, and what a completion replaces.
+export interface TsqlCursor extends TypedName<TsqlQuote> {
   position: TsqlPosition;
   // A typed space may open the list here: the cursor directly follows a word that introduces a name.
   opensOnSpace: boolean;
@@ -37,19 +42,7 @@ export interface TsqlCursor {
   keywords: string[];
   // The variables of the batch so far, with their @.
   variables: string[];
-  // What has been typed of the name, without the quote that opened it.
-  typed: string;
-  quote: '[' | '"' | null;
-  // What a completion replaces: this many characters before the cursor (from the quote on), and after it the rest of a
-  // quoted name.
-  typedLength: number;
-  restLength: number;
 }
-
-// How much text around the cursor is read, so a script of many megabytes doesn't hold up typing (300,000 characters take
-// about 20 ms). Reading then starts at a line in the middle, which is wrong if that line is inside a string or a comment.
-const TEXT_BEFORE_CURSOR = 300_000;
-const TEXT_AFTER_CURSOR = 20_000;
 
 const LIST_WORDS: ReadonlySet<string> = new Set([
   'SELECT', 'FROM', 'WHERE', 'BY', 'SET', 'HAVING', 'VALUES', 'OUTPUT', 'DECLARE', 'ADD', 'TABLE', 'VIEW', 'PROC',
@@ -224,15 +217,17 @@ const OPENS_ON_SPACE: ReadonlySet<string> = new Set([
   'REFERENCES', 'SELECT', 'WHERE', 'AND', 'OR', 'ON', 'BY', 'SET', 'HAVING',
 ]);
 
-const REST_OF_WORD = /[\p{L}\p{M}\p{N}_@#$]*/uy;
-// The rest of a quoted name the cursor is in, up to its closing quote. Not over characters that say it is something else.
-const REST_OF_BRACKET_NAME = /[^[\]\r\n'(),;=]*\]/y;
-const REST_OF_QUOTED_NAME = /[^"\r\n'(),;=]*"/y;
-
-function lengthAt(pattern: RegExp, text: string, position: number): number {
-  pattern.lastIndex = position;
-  return pattern.exec(text)?.[0].length ?? 0;
-}
+const AT_CURSOR: CursorRules<'go', TsqlQuote> = {
+  tokenize,
+  // Enter after GO makes a line break and doesn't insert a column such as goal.
+  endsWithoutList: token => token.kind === 'number' || token.kind === 'go' || token.text.startsWith('@@'),
+  restOfWord: /[\p{L}\p{M}\p{N}_@#$]*/uy,
+  // The rest of a quoted name the cursor is in, up to its closing quote. Not over characters that say it is something else.
+  restOfQuoted: {
+    '[': /[^[\]\r\n'(),;=]*\]/y,
+    '"': /[^"\r\n'(),;=]*"/y,
+  },
+};
 
 // Keeps the first of the names that differ only in case.
 function distinct(names: string[]): string[] {
@@ -256,38 +251,18 @@ function keywordsFor(position: TsqlPosition, introducer: string, typed: string):
 
 // null: nothing is offered here (inside a comment or a string, in a number, for a new name, after GO).
 export function readTsql(text: string, offset: number): TsqlCursor | null {
-  let from = 0;
-  if (offset > TEXT_BEFORE_CURSOR) {
-    const lineBreak = text.indexOf('\n', offset - TEXT_BEFORE_CURSOR);
-    from = lineBreak >= 0 && lineBreak < offset ? lineBreak + 1 : offset - TEXT_BEFORE_CURSOR;
-  }
-  const before = tokenize(text.slice(0, offset), from);
-  if (before.endsInside) {
+  const atCursor = readAtCursor(text, offset, AT_CURSOR);
+  if (!atCursor) {
     return null;
   }
-  const { tokens } = before;
-
-  const last = tokens[tokens.length - 1] as TsqlToken | undefined;
-  const isTyping = last !== undefined && last.end === offset && (last.kind === 'word' || last.isOpen);
-  if (last?.end === offset && (last.kind === 'number' || last.kind === 'go' || last.text.startsWith('@@'))) {
-    // Enter after GO makes a line break and doesn't insert a column such as goal.
-    return null;
-  }
-  const typed = isTyping ? last.text : '';
-  const quote = isTyping && last.kind === 'name' ? (text[last.start] as '[' | '"') : null;
-  if (isTyping) {
-    tokens.pop();
-  }
-  const restOfName = quote === null
-    ? (typed === '' ? 0 : lengthAt(REST_OF_WORD, text, offset))
-    : lengthAt(quote === '[' ? REST_OF_BRACKET_NAME : REST_OF_QUOTED_NAME, text, offset);
+  const { before: tokens, after: rest, name } = atCursor;
+  const { typed, quote } = name;
 
   let batchStart = tokens.length;
   while (batchStart > 0 && tokens[batchStart - 1].kind !== 'go') {
     batchStart--;
   }
   const batch = tokens.slice(batchStart);
-  const rest = tokenize(text.slice(0, offset + TEXT_AFTER_CURSOR), offset + restOfName).tokens;
   const nextGo = rest.findIndex(token => token.kind === 'go');
   const statement = statementAt([...batch, ...(nextGo < 0 ? rest : rest.slice(0, nextGo))], batch.length);
 
@@ -369,9 +344,6 @@ export function readTsql(text: string, offset: number): TsqlCursor | null {
     localNames,
     keywords: dotted.length > 0 || quote !== null ? [] : keywordsFor(position, introducer?.word ?? '', typed),
     variables: distinct(batch.filter(token => token.word.startsWith('@') && !token.word.startsWith('@@')).map(token => token.text)),
-    typed,
-    quote,
-    typedLength: isTyping ? offset - last.start : 0,
-    restLength: quote === null ? 0 : restOfName,
+    ...name,
   };
 }

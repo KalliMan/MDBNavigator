@@ -1,4 +1,5 @@
 import { RESERVED_WORDS, unquoteIdentifier } from './sqlIdentifiers';
+import { scanTables, tableOf, type TableScan } from './tableScan';
 
 export interface StatementTable {
   schema: string | null;   // unquoted
@@ -27,64 +28,27 @@ const NOT_AN_ALIAS: ReadonlySet<string> = new Set([
   'insert', 'update', 'delete', 'merge', 'alter', 'drop', 'truncate',
 ]);
 
-// CREATE INDEX names its table after ON, which elsewhere begins a condition.
-const KEYWORD = new RegExp(String.raw`\b(from|join|update|into|using|create\s+(?:unique\s+)?index\s[^(]*?\bon)\s+(?:only\s+)?`, 'gi');
-// A table reference: name or schema.name.
-const REFERENCE = new RegExp(String.raw`(${NAME})(?:\s*\.\s*(${NAME}))?`, 'iy');
-const ALIAS_WITH_AS = new RegExp(String.raw`\s+as\s+(${NAME})`, 'iy');
-const ALIAS_WITHOUT_AS = /\s+([A-Za-z_][\w$]*)/y;
-const COMMA = /\s*,\s*/y;
+const PART = new RegExp(NAME, 'g');
 
-// An alias right after the table name at `position`: `as x`, `as "X"` or a plain word that is not a clause word.
-function aliasAt(statement: string, position: number): { alias: string; length: number } | null {
-  ALIAS_WITH_AS.lastIndex = position;
-  const withAs = ALIAS_WITH_AS.exec(statement);
-  if (withAs) {
-    return { alias: unquoteIdentifier(withAs[1]), length: withAs[0].length };
-  }
-  ALIAS_WITHOUT_AS.lastIndex = position;
-  const without = ALIAS_WITHOUT_AS.exec(statement);
-  if (without && !NOT_AN_ALIAS.has(without[1].toLowerCase())) {
-    return { alias: unquoteIdentifier(without[1]), length: without[0].length };
-  }
-  return null;
-}
+// How PostgreSQL's tables are found in a text (tableScan.ts).
+const SCAN: TableScan = {
+  // CREATE INDEX names its table after ON, which elsewhere begins a condition.
+  keyword: new RegExp(String.raw`\b(from|join|update|into|using|create\s+(?:unique\s+)?index\s[^(]*?\bon)\s+(?:only\s+)?`, 'gi'),
+  reference: new RegExp(String.raw`(${NAME})(?:\s*\.\s*(${NAME}))?`, 'iy'),
+  aliasWithAs: new RegExp(String.raw`\s+as\s+(${NAME})`, 'iy'),
+  // Without AS only a plain word, and not a clause word.
+  aliasWithoutAs: /\s+([A-Za-z_][\w$]*)/y,
+  part: PART,
+  unquote: unquoteIdentifier,
+  canBeAlias: written => !NOT_AN_ALIAS.has(written.toLowerCase()),
+  // Whatever name follows the keyword is taken for one.
+  canBeTable: () => true,
+};
 
 // The fallback for text the parser can't read yet: names after from / join / update / into / using and an index's on, with
 // an alias when one follows. Comma-separated lists after `from` and `using` (`from a x, b y`) are followed too.
 export function tablesInStatement(statement: string): StatementTable[] {
-  const tables: StatementTable[] = [];
-  KEYWORD.lastIndex = 0;
-  let keyword: RegExpExecArray | null;
-  while ((keyword = KEYWORD.exec(statement)) !== null) {
-    let position = keyword.index + keyword[0].length;
-    for (;;) {
-      REFERENCE.lastIndex = position;
-      const reference = REFERENCE.exec(statement);
-      if (!reference) {
-        break;
-      }
-      const [whole, first, second] = reference;
-      position += whole.length;
-      const alias = aliasAt(statement, position);
-      if (alias) {
-        position += alias.length;
-      }
-      tables.push(second
-        ? { schema: unquoteIdentifier(first), name: unquoteIdentifier(second), alias: alias?.alias ?? null }
-        : { schema: null, name: unquoteIdentifier(first), alias: alias?.alias ?? null });
-      if (!['from', 'using'].includes(keyword[1].toLowerCase())) {
-        break;
-      }
-      COMMA.lastIndex = position;
-      const comma = COMMA.exec(statement);
-      if (!comma) {
-        break;
-      }
-      position += comma[0].length;
-    }
-  }
-  return tables;
+  return scanTables(statement, SCAN);
 }
 
 const CHANGED_TABLE = new RegExp(String.raw`\b(?:delete\s+from|update|merge\s+into)\s+(?:only\s+)?(${NAME})(?:\.(?:${NAME}))?\s+[\w$]*$`, 'i');
@@ -97,7 +61,6 @@ export function followsChangedTable(text: string): boolean {
 
 // A chain of "name." pieces ending the text, then whatever partial word is being typed after the last dot.
 const DOTTED = new RegExp(String.raw`(?<![\w$".])((?:(?:${NAME})\.)+)(?:"[^"]*|[\w$]*)$`);
-const PART = new RegExp(NAME, 'g');
 
 // What stands directly before the cursor when it ends in a dot: `a.`, `public.actor.`, `"My Schema".` -> the parts,
 // unquoted. The partial word after the last dot is not part of it. null when the cursor is not after a dotted prefix.
@@ -112,15 +75,7 @@ export function dottedPrefix(lineBeforeCursor: string): string[] | null {
 // A table as the parser reports it: its text is the name as written (`actor`, `public.actor`, `"My Schema"."T"`),
 // with the alias beside it. Only the last two parts count (a catalog in front is the connected database anyway).
 export function tableFromText(text: string, alias: string | null): StatementTable | null {
-  const parts = (text.match(PART) ?? []).map(unquoteIdentifier);
-  if (parts.length === 0) {
-    return null;
-  }
-  return {
-    schema: parts.length > 1 ? parts[parts.length - 2] : null,
-    name: parts[parts.length - 1],
-    alias: alias === null || alias === '' ? null : unquoteIdentifier(alias),
-  };
+  return tableOf(text, alias, SCAN);
 }
 
 // The parser's tables first, then the fallback's that are not among them.

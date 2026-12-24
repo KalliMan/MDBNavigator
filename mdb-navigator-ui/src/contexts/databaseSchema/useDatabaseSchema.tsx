@@ -32,6 +32,31 @@ export async function loadDatabases(dispatch: React.Dispatch<DatabaseSchemaActio
   }
 }
 
+// Loads a database's tables, procedures, functions or views: the same steps for each of them. `fetched` asks the server and gives the
+// action that takes the answer; `scope` says which of the lists an error belongs to.
+async function loadObjects(
+  dispatch: React.Dispatch<DatabaseSchemaActions>, connectionId: string, databaseName: string, scope: DatabaseSchemaErrorScope,
+  fetched: () => Promise<DatabaseSchemaActions>,
+) {
+  dispatch({
+    type: DatabaseSchemaActionTypes.Loading,
+  });
+
+  try {
+    dispatch(await fetched());
+  } catch (error: unknown) {
+    dispatch({
+      type: DatabaseSchemaActionTypes.Error,
+      payload: {
+        message: getErrorMessage(error),
+        connectionId,
+        databaseName,
+        scope,
+      },
+    });
+  }
+}
+
 export default function useDatabaseSchemaContext() {
   const context = useContext(DatabaseSchemaContext);
   if (!context) {
@@ -45,30 +70,11 @@ export default function useDatabaseSchemaContext() {
     [dispatch]
   );
 
-  const fetchTables = useCallback(async (connectionId: string, databaseName: string) => {
-    dispatch({
-      type: DatabaseSchemaActionTypes.Loading,
-    });
-
-    try {
-      const result = await agent.databaseSchemaApi.fetchTables(connectionId, databaseName);
-
-      dispatch({
-        type: DatabaseSchemaActionTypes.FetchedTables,
-        payload: result
-      });
-    } catch (error: unknown) {
-      dispatch({
-        type: DatabaseSchemaActionTypes.Error,
-        payload: {
-          message: getErrorMessage(error),
-          connectionId,
-          databaseName,
-          scope: DatabaseSchemaErrorScope.Tables,
-        },
-      });
-    }
-  }, [dispatch]);
+  const fetchTables = useCallback((connectionId: string, databaseName: string) =>
+    loadObjects(dispatch, connectionId, databaseName, DatabaseSchemaErrorScope.Tables, async () => ({
+      type: DatabaseSchemaActionTypes.FetchedTables,
+      payload: await agent.databaseSchemaApi.fetchTables(connectionId, databaseName),
+    })), [dispatch]);
 
   const fetchTableDefinition = useCallback(async (connectionId: string, databaseName: string, schema: string, table: string) => {
     dispatch({
@@ -96,79 +102,23 @@ export default function useDatabaseSchemaContext() {
     }
   }, [dispatch]);
 
-  const fetchStoredProcedures = useCallback(async (connectionId: string, databaseName: string) => {
-    dispatch({
-      type: DatabaseSchemaActionTypes.Loading,
-    });
+  const fetchStoredProcedures = useCallback((connectionId: string, databaseName: string) =>
+    loadObjects(dispatch, connectionId, databaseName, DatabaseSchemaErrorScope.Procedures, async () => ({
+      type: DatabaseSchemaActionTypes.FetchedStoredProcedures,
+      payload: await agent.databaseSchemaApi.fetchStoredProcedures(connectionId, databaseName),
+    })), [dispatch]);
 
-    try {
-      const result = await agent.databaseSchemaApi.fetchStoredProcedures(connectionId, databaseName);
+  const fetchFunctions = useCallback((connectionId: string, databaseName: string) =>
+    loadObjects(dispatch, connectionId, databaseName, DatabaseSchemaErrorScope.Functions, async () => ({
+      type: DatabaseSchemaActionTypes.FetchedFunctions,
+      payload: await agent.databaseSchemaApi.fetchFunctions(connectionId, databaseName),
+    })), [dispatch]);
 
-      dispatch({
-        type: DatabaseSchemaActionTypes.FetchedStoredProcedures,
-        payload: result
-      });
-    } catch (error: unknown) {
-      dispatch({
-        type: DatabaseSchemaActionTypes.Error,
-        payload: {
-          message: getErrorMessage(error),
-          connectionId,
-          databaseName,
-          scope: DatabaseSchemaErrorScope.Procedures,
-        },
-      });
-    }
-  }, [dispatch]);
-
-  const fetchFunctions = useCallback(async (connectionId: string, databaseName: string) => {
-    dispatch({
-      type: DatabaseSchemaActionTypes.Loading,
-    });
-
-    try {
-      const result = await agent.databaseSchemaApi.fetchFunctions(connectionId, databaseName);
-
-      dispatch({
-        type: DatabaseSchemaActionTypes.FetchedFunctions,
-        payload: result
-      });
-    } catch (error: unknown) {
-      dispatch({
-        type: DatabaseSchemaActionTypes.Error,
-        payload: {
-          message: getErrorMessage(error),
-          connectionId,
-          databaseName,
-          scope: DatabaseSchemaErrorScope.Functions,
-        },
-      });
-    }
-  }, [dispatch]);
-
-  const fetchViews = useCallback(async (connectionId: string, databaseName: string) => {
-    dispatch({
-      type: DatabaseSchemaActionTypes.Loading,
-    });
-    try {
-      const result = await agent.databaseSchemaApi.fetchViews(connectionId, databaseName);
-      dispatch({
-        type: DatabaseSchemaActionTypes.FetchedViews,
-        payload: result
-      });
-    }
-    catch (error: unknown) {
-      dispatch({
-        type: DatabaseSchemaActionTypes.Error,
-        payload: {
-          message: getErrorMessage(error),
-          connectionId,
-          databaseName,
-          scope: DatabaseSchemaErrorScope.Views,
-        },
-      });
-    }
-  }, [dispatch]);
+  const fetchViews = useCallback((connectionId: string, databaseName: string) =>
+    loadObjects(dispatch, connectionId, databaseName, DatabaseSchemaErrorScope.Views, async () => ({
+      type: DatabaseSchemaActionTypes.FetchedViews,
+      payload: await agent.databaseSchemaApi.fetchViews(connectionId, databaseName),
+    })), [dispatch]);
 
   const resetTables = useCallback((connectionId: string, databaseName: string) => {
     dispatch({
