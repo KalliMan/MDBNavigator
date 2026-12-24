@@ -16,15 +16,28 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         [InlineData(@"File\.(Open|Read|Copy|Write|Append|Create)|\.Open(Read|Text|Write)\b|new\s+(StreamReader|BinaryReader)|MemoryMappedFile", null)]
         public void A_file_is_opened_in_one_place(string pattern, string? onlyIn)
         {
+            // Once, not only in one file.
+            Assert.Equal(onlyIn is null ? [] : [onlyIn], Files(pattern));
+        }
+
+        // Without temp. a file's own table of that name is read in the function's place, and a virtual one costs any amount of time and memory.
+        [Fact]
+        public void The_functions_of_the_catalog_are_named_with_temp()
+        {
+            Assert.Empty(Files(@"(?<!temp\.|[\w""])(pragma_[a-z_]+|json_each)\b"));
+            Assert.Contains("SqliteSchemaReader.cs", Files(@"temp\.(pragma_[a-z_]+|json_each)\b"));
+        }
+
+        // The file of each line of the provider with the pattern in it.
+        private static List<string> Files(string pattern)
+        {
             var project = Path.Combine(TestFolder(), "..", "..", "src", "Providers", "MDBNavigator.Providers.Sqlite");
-            var found = Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories)
+            return Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories)
                 .Where(file => !Path.GetRelativePath(project, file).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
                 .SelectMany(file => File.ReadLines(file)
                     .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && Regex.IsMatch(line, pattern))
-                    .Select(_ => Path.GetFileName(file)));
-
-            // Once, not only in one file.
-            Assert.Equal(onlyIn is null ? [] : [onlyIn], found);
+                    .Select(_ => Path.GetFileName(file)))
+                .ToList();
         }
 
         private static string TestFolder([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;

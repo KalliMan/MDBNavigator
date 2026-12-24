@@ -15,6 +15,16 @@ namespace MDBNavigator.Providers.Sqlite
         // How long a call waits for a file that another program has locked. The driver's own 30 seconds would keep a thread that long.
         private const int LockedTimeoutSeconds = 5;
 
+        // The steps of the program that SQLite makes of one statement, before it runs any of it. Its own limit is 250 million, 24 bytes each. A
+        // column computed from the one before twice (g2 as (g1 + g1)) doubles the program each time: with 24 of them in sqlite_stat1, which SQLite reads
+        // whenever a file is opened (SqliteStatistics), opening one took 4 seconds and 1.4 GB. SQLite makes the room for them twice as large each time, so a
+        // statement gets about 1.4 million in fact: an INSERT of 120,000 rows with 10 values. Large queries need some thousands.
+        internal const int MaxStatementSteps = 2_000_000;
+
+        // The longest value or row while a file is opened and its tables are read; a run has its own limit (SqliteWork). SQLite reads each table's text
+        // whole, comments too, and keeps two copies for a moment: a file of 195 MB with one of 200 MB took that much for each request.
+        internal const int MaxDefinitionBytes = 10_000_000;
+
         // The PRAGMAs that only tell something about the file or the library. What isn't here is refused, a new one of a later SQLite
         // too. Refused on purpose, among others: temp_store_directory, data_store_directory, soft_heap_limit and hard_heap_limit,
         // which change the whole process and so the app's own database; cache_size, mmap_size, temp_store, threads and
@@ -58,11 +68,26 @@ namespace MDBNavigator.Providers.Sqlite
             {
                 return OpenAsItIs(path, refusedTables, out readWithoutLock);
             }
+            // At the limit of steps, or no memory is left for anybody. SQLite doesn't tell which.
+            catch (SqliteException ex) when (ex.SqliteErrorCode == raw.SQLITE_NOMEM)
+            {
+                throw new SqliteFileException(TooLargeToOpenMessage, raw.SQLITE_NOMEM);
+            }
+            // SQLite takes such a file for a damaged one: "malformed database schema (t) - string or blob too big".
+            catch (SqliteException ex) when (ex.SqliteErrorCode == raw.SQLITE_TOOBIG || ex.Message.Contains("string or blob too big", StringComparison.Ordinal))
+            {
+                throw new SqliteFileException(TooLongDefinitionMessage, raw.SQLITE_TOOBIG);
+            }
             catch (SqliteException ex)
             {
                 throw SqliteFileException.From(ex);
             }
         }
+
+        internal const string TooLongDefinitionMessage = "The definition of one of the file's tables, views or triggers is longer than 10 MB, comments included. This server doesn't open such a file.";
+
+        internal const string TooLargeToOpenMessage = "SQLite didn't get the memory to open this file. Either its tables or statistics (sqlite_stat1) are made so that reading them needs "
+            + "too much, or the queries running on this server use up the memory they are allowed (Sqlite:MaxMemoryBytes). Then try again in a moment.";
 
         private static SqliteConnection OpenAsItIs(string path, IReadOnlyCollection<string> refusedTables, out SqliteFileState? readWithoutLock)
         {
@@ -93,16 +118,21 @@ namespace MDBNavigator.Providers.Sqlite
         // Whether the folder's list shows the file: SQLite takes it for one of its own, and it isn't the app's database. Any other
         // trouble (damaged further on, locked, not readable) counts as yes, so the user finds the file and gets SQLite's message when
         // they open it. Immutable: without waiting for a lock and without making the files of WAL mode.
-        // Except when SQLite has no memory, at the limit of SqliteWorkPlaces: then nothing was looked at, and a yes would show names
-        // that belong to no list, the app's own database among them.
+        // No for any error that isn't SQLite's, and when SQLite got no memory: then nothing was looked at, and a yes would show names that belong
+        // to no list, the app's own database among them. One such file must not take the others from the list. Only when the memory is used up by
+        // others (SqliteWorkPlaces) no file can be looked at, and the list says so.
         internal static bool IsOffered(string path, IReadOnlyCollection<string> refusedTables)
         {
             try
             {
-                using var connection = OpenAndCheck(path, Immutable, refusedTables);
+                using var connection = OpenAndCheck(path, Immutable, refusedTables, statistics: false);
                 return true;
             }
             catch (DatabaseObjectNotFoundException)
+            {
+                return false;
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == raw.SQLITE_NOMEM && !MemoryIsUsedUp())
             {
                 return false;
             }
@@ -115,6 +145,18 @@ namespace MDBNavigator.Providers.Sqlite
             {
                 return ex.SqliteErrorCode != raw.SQLITE_NOTADB;
             }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // Asked after the file is closed again, so what it needed itself doesn't count. Opening an ordinary file needs far less than what is left here.
+        private static bool MemoryIsUsedUp()
+        {
+            const int enough = 64 * 1024 * 1024;
+            var limit = raw.sqlite3_hard_heap_limit64(-1);
+            return limit > 0 && limit - raw.sqlite3_memory_used() < enough;
         }
 
         // Only for a file without a -wal. It also answers "can't open" for a file that can't be read, which then fails again, with
@@ -132,7 +174,7 @@ namespace MDBNavigator.Providers.Sqlite
             }
         }
 
-        private static SqliteConnection OpenAndCheck(string path, string? parameters, IReadOnlyCollection<string> refusedTables)
+        private static SqliteConnection OpenAndCheck(string path, string? parameters, IReadOnlyCollection<string> refusedTables, bool statistics = true)
         {
             var connection = new SqliteConnection(ConnectionString(path, parameters));
             try
@@ -145,7 +187,9 @@ namespace MDBNavigator.Providers.Sqlite
                         try
                         {
                             Lock(connection);
-                            Check(connection, path, refusedTables);
+                            Check(connection, path, refusedTables, statistics);
+                            // After the app's own first read, which needs a PRAGMA that nobody else may use.
+                            SqliteException.ThrowExceptionForRC(raw.sqlite3_set_authorizer(connection.Handle!, Authorizer, null), connection.Handle!);
                         }
                         catch
                         {
@@ -168,14 +212,14 @@ namespace MDBNavigator.Providers.Sqlite
 
         // The first read of the file too: opening alone reads nothing, so a file that isn't a database, or can't be read, shows here.
         // Without tables to look for it reads the first page only.
-        private static void Check(SqliteConnection connection, string path, IReadOnlyCollection<string> refusedTables)
+        private static void Check(SqliteConnection connection, string path, IReadOnlyCollection<string> refusedTables, bool statistics)
         {
             if (refusedTables.Count == 0)
             {
                 connection.ExecuteScalar("PRAGMA schema_version;");
                 return;
             }
-            var tables = connection.Query<string>("SELECT name FROM sqlite_schema WHERE type = 'table';");
+            var tables = SqliteStatistics.WithoutStatistics(connection, () => connection.Query<string>("SELECT name FROM sqlite_schema WHERE type = 'table';"), again: statistics);
             if (refusedTables.Intersect(tables, StringComparer.OrdinalIgnoreCase).Count() == refusedTables.Count)
             {
                 throw SqliteFolder.NotFound(Path.GetFileName(path));
@@ -208,6 +252,8 @@ namespace MDBNavigator.Providers.Sqlite
             var database = connection.Handle!;
             // No attached database at all: ATTACH, VACUUM and VACUUM INTO fail.
             raw.sqlite3_limit(database, raw.SQLITE_LIMIT_ATTACHED, 0);
+            raw.sqlite3_limit(database, raw.SQLITE_LIMIT_VDBE_OP, MaxStatementSteps);
+            raw.sqlite3_limit(database, raw.SQLITE_LIMIT_LENGTH, MaxDefinitionBytes);
             // The file's inner tables can't be written by hand.
             Must(raw.sqlite3_db_config(database, raw.SQLITE_DBCONFIG_DEFENSIVE, 1, out _));
             // Also the driver's default.
@@ -215,7 +261,6 @@ namespace MDBNavigator.Providers.Sqlite
             // Sorting, grouping and temporary tables stay in memory, where SqliteWorkPlaces can limit them. SQLite has no limit for the
             // temporary files it would write otherwise. Before the authorizer, which refuses this PRAGMA.
             Must(raw.sqlite3_exec(database, "PRAGMA temp_store = MEMORY;"));
-            Must(raw.sqlite3_set_authorizer(database, Authorizer, null));
 
             void Must(int result) => SqliteException.ThrowExceptionForRC(result, database);
         }

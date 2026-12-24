@@ -14,8 +14,9 @@ namespace MDBNavigator.Providers.Sqlite
         {
             _connection = connection;
             DataSource = databaseName ?? ServerTypes.NameOf(ServerType.SQLite);
-            Schema = new SqliteSchemaReader(folder, connection);
-            Scripts = new SqliteScriptGenerator(connection);
+            var work = databaseName is null ? null : new SqliteWorkReads(places, folder, databaseName);
+            Schema = new SqliteSchemaReader(folder, connection, work);
+            Scripts = new SqliteScriptGenerator(connection, work);
             Queries = new SqliteQueryRunner(folder, places, databaseName);
             Activity = new SqliteActivityReader();
             TableData = new SqliteTableEditor();
@@ -30,6 +31,8 @@ namespace MDBNavigator.Providers.Sqlite
         public ServerType ServerType => ServerType.SQLite;
         // As "MySQL 8.4": the version decides what the SQL may use.
         public string ProductName { get; } = $"SQLite {string.Join('.', raw.sqlite3_libversion().utf8_to_string().Split('.').Take(2))}";
+        // Until 2.13i: SqliteFileConnection opens every file read-only.
+        public bool IsReadOnly => true;
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }

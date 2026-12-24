@@ -198,9 +198,9 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         [Fact]
         public void Keys_have_no_names_when_the_CREATE_text_has_another_number_of_them()
         {
-            var (tables, _) = SqliteDiagram.Tables([new() { TableName = "t", Name = "id", IsPrimaryKey = true }]);
-            SqliteDiagramKeyRow[] keys = [new() { TableName = "t", Id = 1, ColumnName = "id", ToTable = "t", ToColumn = "id" }, new() { TableName = "t", Id = 0, ColumnName = "id", ToTable = "t", ToColumn = "id" }];
-            string[] NamesFor(string sql) => SqliteDiagram.ForeignKeys(tables, [new() { Name = "t", Sql = sql }], keys).Select(key => key.Name).ToArray();
+            var (tables, _) = SqliteDiagram.Tables([new() { Name = "t" }], [new() { Name = "id", IsPrimaryKey = true }]);
+            SqliteDiagramKeyRow[] keys = [new() { Id = 1, ColumnAt = 0, ToTableAt = 0, ToColumnAt = 0 }, new() { Id = 0, ColumnAt = 0, ToTableAt = 0, ToColumnAt = 0 }];
+            string[] NamesFor(string sql) => SqliteDiagram.ForeignKeys(tables, [new() { Name = "t", Sql = sql }], keys).Keys.Select(key => key.Name).ToArray();
 
             Assert.Equal(["", ""], NamesFor("CREATE TABLE t (id int constraint one references t)"));
             Assert.Equal(["one", "two"], NamesFor("CREATE TABLE t (id int constraint one references t constraint two references t)"));

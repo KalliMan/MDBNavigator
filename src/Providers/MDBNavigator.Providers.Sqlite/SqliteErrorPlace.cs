@@ -8,7 +8,7 @@ namespace MDBNavigator.Providers.Sqlite
     // doesn't offer the call, so it is made here, in the library that SQLitePCLRaw has loaded already.
     internal static class SqliteErrorPlace
     {
-        private const string Library = "e_sqlite3";
+        internal const string Library = "e_sqlite3";
 
         // SQLite's words when a statement ends too early. It names no place then.
         private const string EndedTooEarly = "incomplete input";

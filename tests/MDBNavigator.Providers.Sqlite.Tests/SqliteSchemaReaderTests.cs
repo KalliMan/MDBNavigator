@@ -24,7 +24,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
                 drop table dropped;
                 """);
             _connection = _files.Open().Open("a.db");
-            _reader = new SqliteSchemaReader(_files.Open(), _connection);
+            _reader = new SqliteSchemaReader(_files.Open(), _connection, new SqliteWorkReads(new SqliteWorkPlaces(new SqliteOptions()), _files.Open(), "a.db"));
         }
 
         public void Dispose()

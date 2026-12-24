@@ -313,6 +313,23 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.Null((await RunAsync("select * from t")).Error);
         }
 
+        // A table whose column is worked out from the one before twice, 24 times over. SQLite would make a program of 100 million steps of it.
+        [Fact]
+        public async Task A_statement_of_too_many_steps_is_refused_and_a_large_honest_one_runs()
+        {
+            _files.Create("steps.db", $"create table g (x); {SqliteCompletionTests.DoublingColumns("g", "last", 24)}");
+            raw.sqlite3_memory_highwater(1);
+            var run = await RunAsync("select last from g", database: "steps.db");
+            Assert.Equal(SqliteWork.StatementTooLarge, Assert.IsType<SqliteFileException>(run.Error).Message);
+            Assert.InRange(raw.sqlite3_memory_highwater(0), 1, 60_000_000);
+
+            // 1.1 million steps.
+            var row = $"({string.Join(',', Enumerable.Repeat("'abc'", 10))})";
+            run = await RunAsync($"create temp table i(a,b,c,d,e,f,g,h,i,j); insert into i values {string.Join(',', Enumerable.Repeat(row, 100_000))}; select count(*) from i");
+            Assert.Null(run.Error);
+            Assert.Equal(100_000L, run.Rows()[0][0]);
+        }
+
         private long PageCacheAfterScan()
         {
             _files.Create("plain.db", "create table p(x); insert into p with recursive r(i) as (select 1 union all select i + 1 from r limit 3000) select zeroblob(1000) from r;");

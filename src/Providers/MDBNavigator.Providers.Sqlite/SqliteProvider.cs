@@ -20,7 +20,7 @@ namespace MDBNavigator.Providers.Sqlite
 
         // Each is added by the step that builds it. See docs/specs/sqlite.md, "Steps" and decision 20.
         public IReadOnlySet<DatabaseFeature> Features => Supported;
-        private static readonly FrozenSet<DatabaseFeature> Supported = new[] { DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Diagram, DatabaseFeature.Plan }.ToFrozenSet();
+        private static readonly FrozenSet<DatabaseFeature> Supported = new[] { DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan }.ToFrozenSet();
 
         // No network, so no addresses: the folder is the guard. Of the settings only the database counts.
         public Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)

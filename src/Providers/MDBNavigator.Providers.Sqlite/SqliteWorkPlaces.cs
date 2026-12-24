@@ -58,6 +58,17 @@ namespace MDBNavigator.Providers.Sqlite
             }
         }
 
+        // Takes a place if one is free now and nobody waits for it.
+        internal bool TryEnter()
+        {
+            if (Interlocked.Increment(ref _runningOrWaiting) <= Options.MaxConcurrentQueries && _free.Wait(0))
+            {
+                return true;
+            }
+            Interlocked.Decrement(ref _runningOrWaiting);
+            return false;
+        }
+
         internal void Leave()
         {
             Interlocked.Decrement(ref _runningOrWaiting);

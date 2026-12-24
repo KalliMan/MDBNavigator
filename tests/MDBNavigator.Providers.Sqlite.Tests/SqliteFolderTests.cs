@@ -39,6 +39,45 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.Equal(["a.sqlite", "B.db", "c.SQLITE3", longest], _files.Open().Databases());
         }
 
+        // SQLite reads the statistics whenever it opens a file. With 24 such columns that took 4 seconds and 1.4 GB, with 30 the list of the whole
+        // folder was an error.
+        [Fact]
+        public void One_file_made_to_hurt_does_not_take_the_others_from_the_list()
+        {
+            Create("a.db");
+            _files.Create("bad.db", $"create table t (x); create index i on t (x); insert into t values (1); analyze; {SqliteCompletionTests.DoublingColumns("sqlite_stat1", "tbl idx stat", 30)}");
+            // Damaged in another way: the list has it, and says so when it is opened.
+            _files.Create("odd.db", "create table t (x); pragma writable_schema = on; update sqlite_schema set sql = 'CREATE TABLE t (';");
+            Create("z.db");
+            var folder = _files.Open();
+            raw.sqlite3_memory_highwater(1);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            var names = folder.Databases();
+
+            Assert.Equal(["a.db", "odd.db", "z.db"], names.Where(name => name != "bad.db"));
+            Assert.InRange(clock.Elapsed.TotalSeconds, 0, 3);
+            Assert.InRange(raw.sqlite3_memory_highwater(0), 1, 60_000_000);
+            Assert.Equal(names.Contains("bad.db") ? null : SqliteFileConnection.TooLargeToOpenMessage, Record.Exception(() => folder.Open("bad.db").Dispose())?.Message);
+        }
+
+        // SQLite reads each definition whole, whenever a file is opened.
+        [Fact]
+        public void A_file_with_a_very_long_definition_is_listed_and_not_opened()
+        {
+            Create("a.db");
+            const string comment = "create table t (x); pragma writable_schema = on; update sqlite_schema set sql = 'CREATE TABLE t (x /*' || replace(hex(zeroblob({0})), '0', 'c') || '*/)';";
+            _files.Create("long.db", string.Format(comment, SqliteFileConnection.MaxDefinitionBytes));
+            _files.Create("shorter.db", string.Format(comment, 4_000_000));
+            var folder = _files.Open();
+            raw.sqlite3_memory_highwater(1);
+
+            Assert.Equal(["a.db", "long.db", "shorter.db"], folder.Databases());
+            Assert.Equal(SqliteFileConnection.TooLongDefinitionMessage, Assert.ThrowsAny<SqliteFileException>(() => folder.Open("long.db")).Message);
+            Assert.InRange(raw.sqlite3_memory_highwater(0), 1, 40_000_000);
+            folder.Open("shorter.db").Dispose();
+        }
+
         [Fact]
         public void A_name_with_signs_that_mean_something_elsewhere_opens_exactly_that_file()
         {

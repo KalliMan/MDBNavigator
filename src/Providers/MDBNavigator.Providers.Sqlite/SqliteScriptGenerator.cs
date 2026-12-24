@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dapper;
 using MDBNavigator.Providers.Abstractions;
 using Microsoft.Data.Sqlite;
@@ -15,13 +16,16 @@ namespace MDBNavigator.Providers.Sqlite
         private const int MaxTablesNamed = 20;
 
         private readonly SqliteConnection? _connection;
+        private readonly SqliteWorkReads? _work;
         private readonly TimeSpan? _readLimit;
 
         // connection: null when no file is open. The scripts that read the catalog then have nothing to read.
+        // work: for the columns of virtual tables. Null when no file is open, and in tests of the rest.
         // readLimit: another one than SqliteReads' only in a test.
-        public SqliteScriptGenerator(SqliteConnection? connection, TimeSpan? readLimit = null)
+        public SqliteScriptGenerator(SqliteConnection? connection, SqliteWorkReads? work = null, TimeSpan? readLimit = null)
         {
             _connection = connection;
+            _work = work;
             _readLimit = readLimit;
         }
 
@@ -60,15 +64,22 @@ namespace MDBNavigator.Providers.Sqlite
             // Read is over when it returns, so nothing waits here.
             return Read(connection =>
             {
-                var name = FindTable(connection, table);
-                if (DropRefusal(connection, name) is { } refusal)
+                var (name, sql) = FindTable(connection, table);
+                if (DropRefusal(connection, name, sql) is { } refusal)
                 {
                     return $"-- SQLite refuses this: {InComment(refusal)}.\n{SqliteDefinitionScript.AsComment(script)}";
                 }
 
-                var touched = connection.Query<(string Table, bool IsDeleted, bool HasTriggers)>(DependentsQuery, new { Table = name }).AsList();
+                if (SqliteVirtualTable.Look(connection) == SqliteVirtualTable.Catalog.OddNames)
+                {
+                    return $"-- This can delete or change rows in other tables too: the file has two tables or views that this app can't tell apart, so it doesn't look at the foreign keys.\n"
+                        + SqliteDefinitionScript.Checked(script);
+                }
+                var unasked = SqliteForeignKeys.TablesWithTooMany(connection);
+                var touched = connection.Query<(string Table, bool IsDeleted, bool HasTriggers)>(DependentsQuery, new { Table = name, Unasked = JsonSerializer.Serialize(unasked) }).AsList();
                 return Warning("deletes", "ON DELETE CASCADE", touched.Where(row => row.IsDeleted))
                     + Warning("changes", "SET NULL, SET DEFAULT or ON UPDATE CASCADE", touched.Where(row => !row.IsDeleted))
+                    + (unasked.Count > 0 ? "-- More tables can be affected: the file has one with too many foreign keys to look at them.\n" : "")
                     + (touched.Any(row => row.HasTriggers) ? "-- Triggers of these tables can run too, and change more.\n" : "")
                     + SqliteDefinitionScript.Checked(script);
             }, CancellationToken.None).GetAwaiter().GetResult();
@@ -87,7 +98,7 @@ namespace MDBNavigator.Providers.Sqlite
             InMain(schema, table);
             return Read(connection =>
             {
-                var name = FindTable(connection, table);
+                var name = FindTable(connection, table).Name;
                 return SqliteDefinitionScript.Table(Texts(connection, name), IsMadeBySqlite(connection, name));
             }, ct);
         }
@@ -97,7 +108,7 @@ namespace MDBNavigator.Providers.Sqlite
             InMain(schema, name);
             return Read(connection =>
             {
-                var texts = Texts(connection, Find(connection, "view", name) ?? throw new DatabaseObjectNotFoundException($"View {name} was not found."));
+                var texts = Texts(connection, Find(connection, "view", name)?.Name ?? throw new DatabaseObjectNotFoundException($"View {name} was not found."));
                 return SqliteDefinitionScript.View(name, texts);
             }, ct);
         }
@@ -105,24 +116,33 @@ namespace MDBNavigator.Providers.Sqlite
         // Every column that takes a value, each with its default: SQLite has no DEFAULT in an INSERT. NULL gives an integer primary key
         // the next number. In any other primary key (id int, integer primary key desc) SQLite keeps the NULL, in as many rows as you
         // like, so a comment asks for a value.
-        public Task<string> GetInsertTableScript(string schema, string table, CancellationToken ct = default)
+        public async Task<string> GetInsertTableScript(string schema, string table, CancellationToken ct = default)
         {
             var quoted = InMain(schema, table);
-            return Read(connection =>
+            // Null: a virtual table's columns, which only a SqliteWork may ask for.
+            var ordinary = await Read(connection =>
             {
-                var name = FindTable(connection, table);
-                var columns = connection.Query<(string Name, string? Default, bool IsNullKey)>(ColumnsQuery, new { Table = name }).AsList();
+                var (name, sql) = FindTable(connection, table);
+                return SqliteVirtualTable.NeedsWork(connection, name, sql) ? null
+                    : Script(connection.Query<(string Name, string? Default, bool IsNullKey)>(ColumnsQuery, new { Table = name }).AsList(),
+                        !IsReserved(name) && IsMadeBySqlite(connection, name));
+            }, ct);
+            return ordinary ?? Script(await (_work ?? throw new ArgumentException("No database is chosen.")).RowsAsync<(string, string?, bool)>(VirtualColumnsQuery, table,
+                row => (raw.sqlite3_column_text(row, 0).utf8_to_string(), null, false), ct), false);
+
+            string Script(List<(string Name, string? Default, bool IsNullKey)> columns, bool isInnerTable)
+            {
                 var script = $"INSERT INTO {quoted} ({string.Join(", ", columns.Select(column => Quote(column.Name)))})\n"
                     + $"VALUES ({string.Join(", ", columns.Select(column => SqliteDefinitionScript.Default(column.Default)))});";
                 // A virtual table's inner table. sqlite_sequence and sqlite_stat1 take rows.
-                if (IsMadeBySqlite(connection, name) && !IsReserved(name))
+                if (isInnerTable)
                 {
                     return "-- SQLite refuses this: only the virtual table that this table belongs to may change it.\n" + SqliteDefinitionScript.AsComment(script);
                 }
                 var keys = columns.Where(column => column.IsNullKey).Select(column => InComment(Quote(column.Name))).ToList();
                 return (keys.Count == 0 ? "" : $"-- Put a value in: {string.Join(", ", keys)}. SQLite doesn't number this primary key, and would keep the NULL.\n")
                     + SqliteDefinitionScript.Checked(script);
-            }, ct);
+            }
         }
 
         // SQLite has neither procedures nor functions of the user's, and the tree has no folder for them.
@@ -136,7 +156,7 @@ namespace MDBNavigator.Providers.Sqlite
         // The table or view first, then its indexes and triggers as they were made. The index behind a primary key or a unique
         // constraint has no text. NOCASE: a trigger keeps its table's name as it was typed in the trigger.
         private const string TextsQuery = @"
-SELECT sql
+SELECT CAST(sql AS TEXT)
 FROM sqlite_schema
 WHERE sql IS NOT NULL AND sql <> '' AND ((type IN ('table', 'view') AND name = @Name) OR (type IN ('index', 'trigger') AND tbl_name = @Name COLLATE NOCASE))
 ORDER BY type NOT IN ('table', 'view'), type, rowid;";
@@ -144,92 +164,88 @@ ORDER BY type NOT IN ('table', 'view'), type, rowid;";
         // hidden 1: a virtual table's own helper columns; 2 and 3: generated columns. None of them takes a value.
         // The last column: a part of the primary key that takes NULL. Only a key that is the row's number has no index.
         private const string ColumnsQuery = @"
-SELECT name, dflt_value, pk > 0 AND ""notnull"" = 0 AND dflt_value IS NULL AND EXISTS (SELECT 1 FROM pragma_index_list(@Table) WHERE origin = 'pk')
-FROM pragma_table_xinfo(@Table)
+SELECT name, dflt_value, pk > 0 AND ""notnull"" = 0 AND dflt_value IS NULL AND EXISTS (SELECT 1 FROM temp.pragma_index_list(@Table) WHERE origin = 'pk')
+FROM temp.pragma_table_xinfo(@Table)
 WHERE hidden = 0
 ORDER BY cid;";
+
+        // No module of this build gives its columns a default, or a primary key without a value.
+        private const string VirtualColumnsQuery = "SELECT name FROM temp.pragma_table_xinfo(?1) WHERE hidden = 0 ORDER BY cid;";
 
         // The tables whose rows go or change when all rows of this one are deleted, through any number of keys, without itself:
         // gone: ON DELETE CASCADE, from table to table.
         // changed: the columns that a key sets to NULL or to their default, and those that follow them by ON UPDATE. By column: most ON
         // UPDATE CASCADE keys point to an id that doesn't change here. A generated column can be computed from a changed one, so all of
         // the table's count as changed too: a table more may be named, none is left out.
-        // The names are compared as SQLite does. Without the virtual tables: they have no foreign keys, and asking about one whose module
-        // isn't in this build is an error.
-        private const string DependentsQuery = @"
+        // The names are compared as SQLite does, once: then tables and columns go by number, or SQLite would hold a long name again for each key and
+        // column. Only of the tables that such a key links. Without the virtual tables: they have no foreign keys, and asking one can fail or
+        // compile a view (SqliteVirtualTable).
+        private const string DependentsQuery = $@"
 WITH RECURSIVE
-tables(name) AS MATERIALIZED (SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL TABLE %'),
-keys(child, id, seq, col, parent, target, on_delete, on_update) AS MATERIALIZED (
-    SELECT t.name, f.id, f.seq, f.""from"", f.""table"", f.""to"", f.on_delete, f.on_update
-    FROM tables t JOIN pragma_foreign_key_list(t.name) f
+tables(id, name, is_asked) AS MATERIALIZED (
+    SELECT rowid, name COLLATE NOCASE, rowid NOT IN (SELECT value FROM temp.json_each(@Unasked)) FROM sqlite_schema WHERE type = 'table' AND {SqliteVirtualTable.IsOrdinarySql}),
+links(child, parent) AS MATERIALIZED (
+    SELECT DISTINCT t.id, p.id
+    FROM (SELECT id, name FROM tables WHERE is_asked) t JOIN temp.pragma_foreign_key_list(t.name) f JOIN tables p ON p.name = f.""table""
     WHERE f.on_delete IN ('CASCADE', 'SET NULL', 'SET DEFAULT') OR f.on_update IN ('CASCADE', 'SET NULL', 'SET DEFAULT')),
-gone(name) AS (
-    SELECT @Table
+columns(tab, id, name, pk, is_generated) AS MATERIALIZED (
+    SELECT t.id, c.cid, c.name COLLATE NOCASE, c.pk, c.hidden IN (2, 3)
+    FROM (SELECT child AS id FROM links UNION SELECT parent FROM links) l JOIN tables t ON t.id = l.id JOIN temp.pragma_table_xinfo(t.name) c),
+keys(child, id, seq, col, parent, target, on_delete, on_update) AS MATERIALIZED (
+    SELECT t.id, f.id, f.seq, c.id, p.id, coalesce(named.id, first.id), f.on_delete, f.on_update
+    FROM (SELECT id, name FROM tables WHERE is_asked) t JOIN temp.pragma_foreign_key_list(t.name) f JOIN tables p ON p.name = f.""table""
+    LEFT JOIN columns c ON c.tab = t.id AND c.name = f.""from""
+    LEFT JOIN columns named ON named.tab = p.id AND named.name = f.""to""
+    LEFT JOIN columns first ON f.""to"" IS NULL AND first.tab = p.id AND first.pk = f.seq + 1
+    WHERE f.on_delete IN ('CASCADE', 'SET NULL', 'SET DEFAULT') OR f.on_update IN ('CASCADE', 'SET NULL', 'SET DEFAULT')),
+gone(tab) AS (
+    SELECT id FROM tables WHERE name = @Table
     UNION
-    SELECT k.child FROM gone JOIN keys k ON k.parent = gone.name COLLATE NOCASE WHERE k.on_delete = 'CASCADE'),
-primaries(name, seq, col) AS MATERIALIZED (
-    SELECT t.name, c.pk - 1, c.name FROM tables t JOIN pragma_table_info(t.name) c
-    WHERE c.pk > 0 AND EXISTS (SELECT 1 FROM keys WHERE target IS NULL)),
-follows(child, id, seq, parent, target, on_update) AS MATERIALIZED (
-    SELECT k.child, k.id, k.seq, k.parent, coalesce(k.target, p.col), k.on_update
-    FROM keys k LEFT JOIN primaries p ON k.target IS NULL AND p.name = k.parent COLLATE NOCASE AND p.seq = k.seq
-    WHERE k.on_update IN ('CASCADE', 'SET NULL', 'SET DEFAULT')),
-changed(name, col) AS (
-    SELECT k.child, k.col FROM gone JOIN keys k ON k.parent = gone.name COLLATE NOCASE WHERE k.on_delete IN ('SET NULL', 'SET DEFAULT')
+    SELECT k.child FROM gone JOIN keys k ON k.parent = gone.tab WHERE k.on_delete = 'CASCADE'),
+changed(tab, col) AS (
+    SELECT k.child, k.col FROM gone JOIN keys k ON k.parent = gone.tab WHERE k.on_delete IN ('SET NULL', 'SET DEFAULT')
     UNION
     SELECT k.child, k.col
-    FROM changed JOIN follows f ON f.parent = changed.name COLLATE NOCASE AND f.target = changed.col COLLATE NOCASE
+    FROM changed JOIN keys f ON f.parent = changed.tab AND f.target = changed.col AND f.on_update IN ('CASCADE', 'SET NULL', 'SET DEFAULT')
     JOIN keys k ON k.child = f.child AND k.id = f.id AND (k.seq = f.seq OR f.on_update <> 'CASCADE')
     UNION
-    SELECT changed.name, c.name FROM changed JOIN pragma_table_xinfo(changed.name) c WHERE c.hidden IN (2, 3)),
-touched(name, is_deleted) AS (SELECT name, 1 FROM gone UNION SELECT name, 0 FROM changed)
-SELECT name, is_deleted, name COLLATE NOCASE IN (SELECT tbl_name FROM sqlite_schema WHERE type = 'trigger')
-FROM touched
-WHERE name <> @Table
-ORDER BY name COLLATE NOCASE, name;";
+    SELECT changed.tab, c.id FROM changed JOIN columns c ON c.tab = changed.tab WHERE c.is_generated),
+touched(tab, is_deleted) AS (SELECT tab, 1 FROM gone UNION SELECT tab, 0 FROM changed)
+SELECT t.name, touched.is_deleted, t.name IN (SELECT tbl_name FROM sqlite_schema WHERE type = 'trigger')
+FROM touched JOIN tables t ON t.id = touched.tab
+WHERE t.name <> @Table
+ORDER BY t.name, t.name COLLATE BINARY;";
 
         private static List<string> Texts(SqliteConnection connection, string name)
             => connection.Query<string>(TextsQuery, new { Name = name }).AsList();
 
         // Every table and view has a text. A damaged or crafted file can list something else as one, and that isn't found.
-        private static string? Find(SqliteConnection connection, string type, string name)
-            => connection.QueryFirstOrDefault<string?>("SELECT name FROM sqlite_schema WHERE type = @Type AND name = @Name AND sql IS NOT NULL AND sql <> '';", new { Type = type, Name = name });
+        private static (string Name, string Sql)? Find(SqliteConnection connection, string type, string name)
+            => connection.QueryFirstOrDefault<(string, string)?>("SELECT name, CAST(sql AS TEXT) FROM sqlite_schema WHERE type = @Type AND name = @Name AND sql IS NOT NULL AND sql <> '';", new { Type = type, Name = name });
 
-        private static string FindTable(SqliteConnection connection, string table)
+        private static (string Name, string Sql) FindTable(SqliteConnection connection, string table)
             => Find(connection, "table", table) ?? throw new DatabaseObjectNotFoundException($"Table {table} was not found.");
 
         // Names that nobody else can give: "object name reserved for internal use".
         private static bool IsReserved(string name) => name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase);
 
-        // Also the tables in which a virtual table keeps its data. Only SQLite knows them, and it says so to a DROP.
-        private static bool IsMadeBySqlite(SqliteConnection connection, string table)
-            => IsReserved(table) || DropRefusal(connection, table)?.EndsWith("may not be dropped", StringComparison.Ordinal) == true;
+        // Also the tables in which a virtual table keeps its data.
+        private static bool IsMadeBySqlite(SqliteConnection connection, string table) => IsReserved(table) || SqliteVirtualTable.IsInnerTable(connection, table);
 
-        // What SQLite has against dropping the table, or null. The statement is prepared, which runs nothing.
-        // Without foreign keys meanwhile: with them, preparing also compiles the DELETE of the table's rows, with every key, trigger and
-        // view that hangs on it. A small file can make that take gigabytes and minutes, and nothing ends it.
-        private static string? DropRefusal(SqliteConnection connection, string table)
+        // What SQLite has against dropping the table, in its words, or null. From the names, without asking SQLite: preparing a DROP compiles the
+        // DELETE of the table's rows with every key, trigger and view that hangs on it, the DELETE of its statistics, and starts a virtual table's module.
+        // A small file can make that take gigabytes and minutes, and nothing ends it.
+        private static string? DropRefusal(SqliteConnection connection, string table, string sql)
         {
-            var database = connection.Handle!;
-            SqliteException.ThrowExceptionForRC(raw.sqlite3_db_config(database, raw.SQLITE_DBCONFIG_ENABLE_FKEY, 0, out _), database);
-            try
+            // The statistics may be dropped.
+            var isKept = IsReserved(table) && !table.StartsWith("sqlite_stat", StringComparison.OrdinalIgnoreCase);
+            if (isKept || SqliteVirtualTable.IsInnerTable(connection, table))
             {
-                var result = raw.sqlite3_prepare_v2(database, $"DROP TABLE {Quote(table)};", out var statement);
-                using (statement)
-                {
-                    if (result == raw.SQLITE_ERROR)
-                    {
-                        return raw.sqlite3_errmsg(database).utf8_to_string();
-                    }
-                    SqliteException.ThrowExceptionForRC(result, database);
-                    return null;
-                }
+                return $"table {table} may not be dropped";
             }
-            finally
-            {
-                // As SqliteFileConnection opens every file.
-                raw.sqlite3_db_config(database, raw.SQLITE_DBCONFIG_ENABLE_FKEY, 1, out _);
-            }
+            return !SqliteVirtualTable.IsOrdinary(sql) && SqliteVirtualTable.ModuleOf(table, sql) is { } module
+                && !connection.ExecuteScalar<bool>("SELECT EXISTS (SELECT 1 FROM temp.pragma_module_list WHERE name = @Module COLLATE NOCASE);", new { Module = module })
+                ? $"no such module: {module}" : null;
         }
 
         private static string InMain(string schema, string name)

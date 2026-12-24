@@ -4,14 +4,15 @@ import agent from '../../../services/apiAgent';
 export const COMPLETION_SCHEMA_MAX_AGE_MS = 5 * 60 * 1000;
 // A failed load is kept this long before the next call tries again. Completion asks on nearly every keystroke, and
 // without a pause an expired or unreachable connection would get a request (and an error) each time. A reconnect
-// clears it at once (invalidateCompletionSchema).
+// clears it at once (invalidateCompletionSchema). A list that lacks columns only for the moment is kept as long.
 export const COMPLETION_SCHEMA_RETRY_AFTER_FAILURE_MS = 15 * 1000;
 
 interface Entry {
   promise: Promise<CompletionSchema>;
   // When the load finished; null while it is still running.
   loadedAt: number | null;
-  failed: boolean;
+  // The load failed, or its list lacks columns that the next one may have.
+  retrySoon: boolean;
 }
 
 const entries = new Map<string, Entry>();
@@ -28,16 +29,19 @@ export function getCompletionSchema(
   const key = keyOf(connectionId, databaseName);
   const existing = entries.get(key);
   if (existing && (existing.loadedAt === null
-      || now() - existing.loadedAt < (existing.failed ? COMPLETION_SCHEMA_RETRY_AFTER_FAILURE_MS : COMPLETION_SCHEMA_MAX_AGE_MS))) {
+      || now() - existing.loadedAt < (existing.retrySoon ? COMPLETION_SCHEMA_RETRY_AFTER_FAILURE_MS : COMPLETION_SCHEMA_MAX_AGE_MS))) {
     return existing.promise;
   }
 
-  const entry: Entry = { promise: load(connectionId, databaseName), loadedAt: null, failed: false };
+  const entry: Entry = { promise: load(connectionId, databaseName), loadedAt: null, retrySoon: false };
   entries.set(key, entry);
   entry.promise.then(
-    () => { entry.loadedAt = now(); },
+    schema => {
+      entry.retrySoon = schema.columnsMissingForNow === true;
+      entry.loadedAt = now();
+    },
     () => {
-      entry.failed = true;
+      entry.retrySoon = true;
       entry.loadedAt = now();
     });
   return entry.promise;

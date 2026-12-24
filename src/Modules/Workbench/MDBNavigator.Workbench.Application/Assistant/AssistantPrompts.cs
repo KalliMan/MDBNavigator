@@ -39,12 +39,26 @@ namespace MDBNavigator.Workbench.Application.Assistant
             // Backticks are MySQL's quotes, so "no backticks around names" alone would also keep them out of the SQL.
             "Write plain text, not Markdown: no bold or italics, and no backticks around names in your sentences, only in the SQL; the only code block is the ```sql block where the task asks for one.");
 
-        // productName: MySQL's only; without it, "MySQL".
-        private static Dialect DialectOf(ServerType serverType, string? productName) => serverType switch
+        // SQLite: what it doesn't have, and what this app refuses, or a model that knows the other databases better writes it (docs/specs/
+        // sqlite.md, decisions 12 and 18). isReadOnly: IDatabaseClient.IsReadOnly.
+        private static Dialect Sqlite(string productName, bool isReadOnly) => new(
+            $"You are the SQL assistant inside MDBNavigator, a database client. The database is a {productName} file; write SQL for {productName}. "
+                + "SQLite has no date, time or boolean types: such columns hold text or numbers, whatever type is declared, so use date(), datetime(), strftime() and unixepoch() on them. "
+                + "It has no stored procedures, no user-defined functions and no variables, and it limits rows with LIMIT. "
+                + "This app refuses ATTACH, DETACH, VACUUM, CREATE VIRTUAL TABLE, extensions and every PRAGMA that changes a setting."
+                + (isReadOnly ? " The file is read-only here: a statement that changes data or the schema fails, except on temporary tables. When the request needs one, say so." : ""),
+            "quote names that need quoting with double quotes, without \"main.\" in front, and texts with single quotes only",
+            productName,
+            "schema",
+            PlainText);
+
+        // productName and isReadOnly: see For. Without a product name, "MySQL" or "SQLite".
+        private static Dialect DialectOf(ServerType serverType, string? productName, bool isReadOnly = false) => serverType switch
         {
             ServerType.PostgreSQL => PostgreSql,
             ServerType.MSSQLServer => SqlServer,
             ServerType.MySQL => MySql(productName ?? "MySQL"),
+            ServerType.SQLite => Sqlite(productName ?? "SQLite", isReadOnly),
             _ => throw new ArgumentOutOfRangeException(nameof(serverType), serverType, "No assistant prompt for this server type.")
         };
 
@@ -64,11 +78,11 @@ namespace MDBNavigator.Workbench.Application.Assistant
             $"The user's SQL failed with the {dialect.ErrorName} error shown. Answer with the whole corrected SQL in a single ```sql code block, changed as little as possible, then one or two short sentences on what was wrong. If the fix needs something the schema doesn't show, say what instead of guessing.";
 
         // question: Write. sql: Explain and Fix. error: Fix. Fields the task doesn't use are ignored. productName: the client's
-        // ProductName, which only MySQL's prompt uses.
+        // ProductName, which only MySQL's and SQLite's prompts use. isReadOnly: the client's IsReadOnly, which only SQLite's uses.
         public static AssistantPrompt For(ServerType serverType, AssistantTask task, string schemaText, string? question, string? sql, string? error,
-            string? productName = null)
+            string? productName = null, bool isReadOnly = false)
         {
-            var dialect = DialectOf(serverType, productName);
+            var dialect = DialectOf(serverType, productName, isReadOnly);
 
             var system = Opening(dialect) + "\n\n" + task switch
             {

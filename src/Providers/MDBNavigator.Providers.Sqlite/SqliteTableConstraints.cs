@@ -48,8 +48,8 @@ namespace MDBNavigator.Providers.Sqlite
         // One column or one table constraint; returns the place of the comma or bracket after it.
         private static int ReadElement(string text, List<Token> tokens, int start, List<Found> found)
         {
-            // A column's own constraints are about that column.
-            var column = $"({tokens[start].Name})";
+            // A column's own constraints are about that column. Shortened here already: one column can have thousands of them.
+            var column = Shortened($"({tokens[start].Name})");
             string? name = null;
             var i = start;
             for (; i < tokens.Count && !tokens[i].Is(",") && !tokens[i].Is(")"); i++)
@@ -122,7 +122,7 @@ namespace MDBNavigator.Providers.Sqlite
         private static string Shortened(string text) => text.Length <= MaxTextLength ? text : text[..(MaxTextLength - 1)] + "…";
 
         // Text: the token as written, quotes included, so a quoted "check" isn't the keyword.
-        private readonly record struct Token(string Text, int Start, int End)
+        internal readonly record struct Token(string Text, int Start, int End)
         {
             public bool Is(string word) => string.Equals(Text, word, StringComparison.OrdinalIgnoreCase);
 
@@ -135,7 +135,7 @@ namespace MDBNavigator.Providers.Sqlite
         }
 
         // Words, quoted names and texts, and single signs; no spaces and no comments.
-        private static List<Token> Tokens(string text)
+        internal static List<Token> Tokens(string text)
         {
             var tokens = new List<Token>();
             for (var i = 0; i < text.Length;)

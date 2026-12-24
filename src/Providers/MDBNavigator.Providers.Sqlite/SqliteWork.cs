@@ -27,6 +27,9 @@ namespace MDBNavigator.Providers.Sqlite
         internal const string GaveUp = "SQLite didn't stop the statement within 10 seconds: it is inside one long call of a function, or still preparing it, and neither can be interrupted. "
             + "It goes on in the background until that is done, and until then it keeps one of this server's places for SQLite queries.";
 
+        internal const string StatementTooLarge = "This statement is too large. Before SQLite runs a statement it works out all its steps, with the views, generated columns and triggers "
+            + "it uses put in at each place. There may be about 1.4 million, and the memory for them is limited too (Sqlite:MaxMemoryBytes). Split the statement, or use less of them at once.";
+
         // Kept in a static field: SQLite calls it for as long as a connection lives, and the garbage collector must not take it.
         // It must not throw: SQLite calls it from native code.
         private static readonly delegate_progress Check = work => ((SqliteWork)work).MustStop() ? 1 : 0;
@@ -65,6 +68,16 @@ namespace MDBNavigator.Providers.Sqlite
             Action? onWaiting, CancellationToken ct)
         {
             await places.EnterAsync(onWaiting, ct);
+            return Start(places, folder, database, body);
+        }
+
+        // Null when no place is free now.
+        internal static SqliteWork? TryStart(SqliteWorkPlaces places, SqliteFolder folder, string database, Action<SqliteWork> body)
+            => places.TryEnter() ? Start(places, folder, database, body) : null;
+
+        // The caller has taken a place.
+        private static SqliteWork Start(SqliteWorkPlaces places, SqliteFolder folder, string database, Action<SqliteWork> body)
+        {
             var work = new SqliteWork(places);
             try
             {
@@ -205,6 +218,11 @@ namespace MDBNavigator.Providers.Sqlite
         internal sqlite3_stmt Prepare(ReadOnlySpan<byte> sql, int prefixBytes, out ReadOnlySpan<byte> rest)
         {
             var result = raw.sqlite3_prepare_v2(Database, sql, out var prepared, out rest);
+            // SQLite says "out of memory" for its limit of steps too (SqliteFileConnection). Whatever it had for the statement it has given back.
+            if ((result & 0xff) == raw.SQLITE_NOMEM && raw.sqlite3_memory_used() <= Options.MaxMemoryBytes)
+            {
+                throw new SqliteFileException(StatementTooLarge, raw.SQLITE_NOMEM);
+            }
             Must(result, result == raw.SQLITE_OK ? null : SqliteErrorPlace.Of(Database, sql, prefixBytes));
             return prepared;
         }

@@ -64,7 +64,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             _files.Create("b.db", string.Concat(Enumerable.Range(1, 200).Select(i => $"create table t{i} (a references t1);"))
                 + "create view v as select 1;");
             using var connection = _files.Open().Open("b.db");
-            var scripts = new SqliteScriptGenerator(connection, TimeSpan.Zero);
+            var scripts = new SqliteScriptGenerator(connection, null, TimeSpan.Zero);
 
             foreach (var script in new Func<Task<string>>[]
             {
