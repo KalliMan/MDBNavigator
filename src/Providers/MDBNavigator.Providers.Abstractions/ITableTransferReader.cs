@@ -7,7 +7,7 @@ namespace MDBNavigator.Providers.Abstractions
     // Both throw DatabaseObjectNotFoundException when there is no ordinary or partitioned table of that name.
     public interface ITableTransferReader
     {
-        // For the review: reads the catalog only, no rows.
+        // For the review: reads the catalog only, no rows. On SQLite also rows, for two seconds: its types promise nothing about the values.
         Task<SharedTable> Describe(string schema, string table, CancellationToken ct = default);
 
         // For the copy: begins the one consistent picture that the server can give, and describes the table inside it. Until the

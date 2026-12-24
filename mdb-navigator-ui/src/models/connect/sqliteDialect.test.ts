@@ -30,7 +30,7 @@ describe('the SQLite dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.SQLite)).toEqual({
       usesNetwork: false, defaultPort: 0, encryption: { label: '', defaultMode: 'prefer', options: [] }, hasSchemas: false, hasRoutines: false,
-      tableNameMaxLength: 128, numbersAreDoubles: true, primaryKeyOnlyAtStart: true,
+      tableNameMaxLength: 128, numbersAreDoubles: true, primaryKeyOnlyAtStart: true, copyKeepsChecks: true,
       importColumnTypes: [
         { value: 'Text', text: 'text' }, { value: 'Integer', text: 'integer' }, { value: 'Numeric', text: 'real' },
         { value: 'Boolean', text: 'boolean (1 or 0)' },

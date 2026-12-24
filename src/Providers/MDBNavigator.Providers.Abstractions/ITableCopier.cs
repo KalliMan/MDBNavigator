@@ -12,7 +12,7 @@ namespace MDBNavigator.Providers.Abstractions
     // a target name too long. A DbException is the database's own refusal (a type that doesn't exist, a value the
     // target column can't take, permissions). Throws ChangesKeptException when rows may have stayed although the copy
     // failed: the connection broke during the commit, or a trigger committed them; on MySQL also when an unfinished new table
-    // could not be removed.
+    // could not be removed, on SQLite when the disk failed or didn't answer while the file was saved.
     public interface ITableCopier
     {
         // onStarted: once, before the first row. onProgress: the rows copied so far, after each chunk read (often; the

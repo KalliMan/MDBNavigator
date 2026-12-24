@@ -27,6 +27,9 @@ export interface SqlDialect {
   numbersAreDoubles?: true;
   // SQLite: a primary key can only be given when the table is made, so nothing advises to add one later. Missing: it can.
   primaryKeyOnlyAtStart?: true;
+  // SQLite: a copy within the type makes the new table from the source's own definition, so its checks and UNIQUE come along (the hint in the Copy Table
+  // dialog). Missing: only the columns and the primary key do.
+  copyKeepsChecks?: true;
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
   // says so before and after.
@@ -152,6 +155,7 @@ const SQLITE: SqlDialect = {
   ],
   numbersAreDoubles: true,
   primaryKeyOnlyAtStart: true,
+  copyKeepsChecks: true,
   // Our own (monacoSetup.ts, sqliteLanguage.ts): neither Monaco nor monaco-sql-languages has one.
   editorLanguage: 'sqlite',
 };

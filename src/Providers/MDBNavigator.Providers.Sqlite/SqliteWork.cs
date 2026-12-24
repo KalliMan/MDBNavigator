@@ -56,6 +56,8 @@ namespace MDBNavigator.Providers.Sqlite
 
         private readonly SqliteWorkPlaces _places;
         private readonly bool _write;
+        // This work, or for a file that is only open next to its own (AlsoRead) the work that opened it: Stop and the limits are that one's.
+        private readonly SqliteWork _root;
         private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly CancellationTokenSource _stopping = new();
         private readonly Lock _lock = new();
@@ -84,10 +86,11 @@ namespace MDBNavigator.Providers.Sqlite
         private volatile SqliteFileException? _savingFailed;
         private volatile bool _hasSaved;
 
-        private SqliteWork(SqliteWorkPlaces places, bool write)
+        private SqliteWork(SqliteWorkPlaces places, bool write, SqliteWork? root = null)
         {
             _places = places;
             _write = write;
+            _root = root ?? this;
         }
 
         // The open file, for the work itself.
@@ -99,9 +102,10 @@ namespace MDBNavigator.Providers.Sqlite
         internal SqliteFileState? ReadWithoutLock { get; private set; }
 
         // Cancelled by Stop, for the work's own waiting.
-        internal CancellationToken Stopping => _stopping.Token;
+        internal CancellationToken Stopping => _root._stopping.Token;
 
-        // For SqliteSchemaLimit.Guard, while it looks after a statement, and for an EXPLAIN, which changes nothing.
+        // For SqliteSchemaLimit.Guard, while it looks after a statement, for an EXPLAIN, which changes nothing, and for SqliteTableFill.WhyNot, which runs
+        // none.
         internal bool MayChangeSchema { set => _actions.MayChangeSchema = value; }
 
         // This connection's transaction has the file's write lock, because one of its statements changed the file or was going to.
@@ -180,14 +184,8 @@ namespace MDBNavigator.Providers.Sqlite
             Exception? error = null;
             try
             {
-                using var connection = folder.Open(database, _write, out var readWithoutLock);
-                ReadWithoutLock = readWithoutLock;
-                Database = connection.Handle!;
-                raw.sqlite3_limit(Database, raw.SQLITE_LIMIT_LENGTH, Options.MaxValueBytes);
-                raw.sqlite3_limit(Database, raw.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, MaxPatternBytes);
-                using var lockWait = _lockWait = new SqliteLockWait(Database, _places.WaitForLocks, Stopping);
-                raw.sqlite3_progress_handler(Database, StepsBetweenChecks, Check, this);
-                SqliteFunctions.Register(Database, MustStop);
+                using var connection = Open(folder, database);
+                using var lockWait = _lockWait;
                 if (_write)
                 {
                     raw.sqlite3_commit_hook(Database, Commit, this);
@@ -234,6 +232,40 @@ namespace MDBNavigator.Providers.Sqlite
                 // Looked at, so that an error nobody waits for any more isn't reported as unobserved.
                 _ = _done.Task.Exception;
             }
+        }
+
+        // With the limits that every file gets. The caller closes it, after _lockWait.
+        private SqliteConnection Open(SqliteFolder folder, string database)
+        {
+            var connection = folder.Open(database, _write, out var readWithoutLock);
+            try
+            {
+                ReadWithoutLock = readWithoutLock;
+                Database = connection.Handle!;
+                raw.sqlite3_limit(Database, raw.SQLITE_LIMIT_LENGTH, Options.MaxValueBytes);
+                raw.sqlite3_limit(Database, raw.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, MaxPatternBytes);
+                _lockWait = new SqliteLockWait(Database, _places.WaitForLocks, Stopping);
+                raw.sqlite3_progress_handler(Database, StepsBetweenChecks, Check, this);
+                SqliteFunctions.Register(Database, MustStop);
+                return connection;
+            }
+            catch
+            {
+                _lockWait?.Dispose();
+                connection.Dispose();
+                throw;
+            }
+        }
+
+        // Opens a second file to read it, on this work's thread, while body runs: the source of a copy from file to file. It has no place of its own, because
+        // two copies that each had one place would wait for each other's second one for ever. It waits for locks as long as the first one, because its
+        // transaction is another. A Stop reaches it through the handlers; the interrupt is only for the work's own file.
+        internal void AlsoRead(SqliteFolder folder, string database, Action<SqliteWork> body)
+        {
+            var second = new SqliteWork(_places, write: false, this);
+            using var connection = second.Open(folder, database);
+            using var lockWait = second._lockWait;
+            body(second);
         }
 
         private void SetInterruptible(sqlite3? database)
@@ -308,13 +340,17 @@ namespace MDBNavigator.Providers.Sqlite
             if (MustStop())
             {
                 Stopping.ThrowIfCancellationRequested();
-                throw _limitReached!;
+                throw _root._limitReached!;
             }
         }
 
         // Called by SQLite on the work's own thread.
         private bool MustStop()
         {
+            if (_root != this)
+            {
+                return _root.MustStop();
+            }
             if (_stopping.IsCancellationRequested)
             {
                 return true;
@@ -330,6 +366,25 @@ namespace MDBNavigator.Providers.Sqlite
                 return true;
             }
             return _statementWrites && DiskIsFull();
+        }
+
+        // For a look that is worth only so much time. False when the time was over first; what look has found until then counts.
+        internal bool TryWithin(TimeSpan time, Action look)
+        {
+            _root._statementEnds = Environment.TickCount64 + (long)time.TotalMilliseconds;
+            try
+            {
+                look();
+                return true;
+            }
+            catch (SqliteFileException ex) when (ex.SqliteErrorCode == raw.SQLITE_INTERRUPT && !Stopping.IsCancellationRequested)
+            {
+                return false;
+            }
+            finally
+            {
+                _root._statementEnds = long.MaxValue;
+            }
         }
 
         // .NET takes a path for the disk on Windows only with a drive letter, and tells nothing about a network folder.
@@ -483,12 +538,12 @@ namespace MDBNavigator.Providers.Sqlite
                 return;
             }
             // The limit's own message instead of "interrupted".
-            if ((result & 0xff) == raw.SQLITE_INTERRUPT && _limitReached is { } limit)
+            if ((result & 0xff) == raw.SQLITE_INTERRUPT && _root._limitReached is { } limit)
             {
                 throw limit;
             }
             // Stop ended the wait for a lock (SqliteLockWait). Nothing was saved.
-            if ((result & 0xff) == raw.SQLITE_BUSY && _stopping.IsCancellationRequested)
+            if ((result & 0xff) == raw.SQLITE_BUSY && Stopping.IsCancellationRequested)
             {
                 _saving = false;
                 Stopping.ThrowIfCancellationRequested();

@@ -2,7 +2,6 @@ using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.TableImport;
 using SQLitePCL;
 using System.Globalization;
-using System.Text;
 
 namespace MDBNavigator.Providers.Sqlite
 {
@@ -45,11 +44,6 @@ namespace MDBNavigator.Providers.Sqlite
                 return await SqliteWork.RunAsync(_places, _folder, database, write: false, work =>
                 {
                     var (columns, orAbort) = Columns(work, spec);
-                    if (spec.Mode == TableImportMode.Create)
-                    {
-                        // Not run: SQLite says already now what speaks against the table, such as a name that is taken or that it keeps for itself.
-                        Make(() => work.Prepare(Encoding.UTF8.GetBytes(SqliteTableImportSql.CreateTable(spec.Table, columns)), 0, out _).Dispose());
-                    }
                     var values = rows.Select((row, i) => Read(columns, row, i + 1)).ToList();
                     return SqliteTableImportSql.Script(spec.Table, columns, values, moreRows, spec.Mode == TableImportMode.Create, orAbort, work.Options.MaxMemoryBytes);
                 }, Timeout, ct);
@@ -72,60 +66,15 @@ namespace MDBNavigator.Providers.Sqlite
             var database = Check(spec);
             ct.ThrowIfCancellationRequested();
             var pipe = new SqliteRowPipe();
-            var count = 0L;
-            var work = await StartAsync(database, work => Write(work, spec, pipe, out count), ct);
-            // Not awaited before the work is over: an error of the database ends the import at once.
-            var reading = pipe.FillAsync(rows, work.Done, ct);
-            try
-            {
-                await Task.WhenAny(work.Done, Task.Delay(System.Threading.Timeout.Infinite, ct));
-                await work.EndAsync();
-                // Over: the count, also when Stop came after the rows were saved, or the error.
-                await work.Done;
-                return count;
-            }
-            // SQLite didn't answer to Stop in time, but hadn't begun to save, and won't any more.
-            catch (ChangesKeptException) when (!work.MayHaveSaved && ct.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(ct);
-            }
-            // The rows are there. Only the closing of the file failed or takes too long.
-            catch (Exception) when (work.HasSaved)
-            {
-                return count;
-            }
-            // Whatever a stopped import throws.
-            catch (Exception ex) when (ct.IsCancellationRequested && ex is not ChangesKeptException)
-            {
-                throw new OperationCanceledException(null, ex, ct);
-            }
-            finally
-            {
-                // The caller reads the rest of the upload itself.
-                await reading;
-            }
+            // The caller reads the rest of the upload itself, once this is over.
+            return await SqliteFillingRun.RunAsync(_places, _folder, database, (SqliteWork work, Action<long> answer) => Write(work, spec, pipe, answer),
+                over => pipe.FillAsync(rows, over, ct), Timeout, NoFreePlace, ct);
         }
 
-        private async Task<SqliteWork> StartAsync(string database, Action<SqliteWork> body, CancellationToken ct)
+        // On the work's thread. An error before the first row passes as it is, for a request that can't be done or a locked file.
+        private void Write(SqliteWork work, TableImportSpec spec, SqliteRowPipe pipe, Action<long> answer)
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(Timeout);
-            try
-            {
-                return await SqliteWork.StartAsync(_places, _folder, database, true, body, null, deadline.Token);
-            }
-            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-            {
-                throw new InvalidScriptException(NoFreePlace, ex);
-            }
-        }
-
-        // On the work's thread. count: set before the rows are saved, so that it is right as soon as SqliteWork.HasSaved says so.
-        // An error before the first row passes as it is, for a request that can't be done or a locked file.
-        private void Write(SqliteWork work, TableImportSpec spec, SqliteRowPipe pipe, out long count)
-        {
-            count = 0;
-            using var fill = SavePatience is { } patience ? new SqliteTableFill(work) { SavePatience = patience } : new SqliteTableFill(work);
+            using var fill = new SqliteTableFill(work) { SavePatience = SavePatience ?? SqliteTableFill.UsualSavePatience };
             var saving = false;
             try
             {
@@ -133,7 +82,7 @@ namespace MDBNavigator.Providers.Sqlite
                 var (columns, orAbort) = Columns(work, spec);
                 if (spec.Mode == TableImportMode.Create)
                 {
-                    Make(() => fill.Create(SqliteTableImportSql.CreateTable(spec.Table, columns)));
+                    fill.Create(SqliteTableImportSql.CreateTable(spec.Table, columns));
                 }
                 fill.OpenRows(spec.Table, columns.Select(column => column.Edit.Name).ToList(), orAbort);
                 foreach (var row in pipe.Read(work, Patience, TookTooLongToArrive))
@@ -141,7 +90,7 @@ namespace MDBNavigator.Providers.Sqlite
                     fill.Add(Read(columns, row, fill.Rows + 1));
                 }
                 saving = true;
-                count = fill.Rows;
+                answer(fill.Rows);
                 fill.Save();
             }
             // Stop is for the caller.
@@ -160,7 +109,7 @@ namespace MDBNavigator.Providers.Sqlite
 
         // ---- Both ----
 
-        // The columns that the rows go into. For an existing table after all checks of it.
+        // The columns that the rows go into, after all checks of the target.
         private static (List<SqliteImportColumn> Columns, bool OrAbort) Columns(SqliteWork work, TableImportSpec spec)
         {
             if (spec.Mode == TableImportMode.Append)
@@ -168,19 +117,9 @@ namespace MDBNavigator.Providers.Sqlite
                 var table = SqliteEditTable.Read(work, spec.Schema, spec.Table);
                 return (SqliteTableImportSql.ExistingColumns(spec, table), table.HasConflictRule);
             }
-            return (SqliteTableImportSql.NewColumns(spec), false);
-        }
-
-        private static void Make(Action createTable)
-        {
-            try
-            {
-                createTable();
-            }
-            catch (SqliteFileException ex) when (ex.SqliteErrorCode == raw.SQLITE_ERROR)
-            {
-                throw new InvalidScriptException($"The table can't be made: {ex.Message}. Choose another name.", ex);
-            }
+            var columns = SqliteTableImportSql.NewColumns(spec);
+            return SqliteTableFill.WhyNot(work, SqliteTableImportSql.CreateTable(spec.Table, columns), out var error) is { } problem
+                ? throw new InvalidScriptException(problem + " Choose another name.", error) : (columns, false);
         }
 
         // One row's values, or its first problem. The text stays out of the message, which can reach the log.

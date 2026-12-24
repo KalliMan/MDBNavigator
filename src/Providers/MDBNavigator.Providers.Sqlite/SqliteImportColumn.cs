@@ -71,7 +71,7 @@ namespace MDBNavigator.Providers.Sqlite
         {
             if (!_saysNumbers)
             {
-                return ReadUnclear(text);
+                return ReadUnclear(Edit, text);
             }
             text = text.Trim();
             if (_isBoolean && BooleanWord(text) is { } word)
@@ -97,16 +97,16 @@ namespace MDBNavigator.Providers.Sqlite
         private const string LeadingZeroMessage = "a number doesn't keep the 0 at the beginning";
 
         // A column whose type doesn't say that it is for numbers, though it is one to SQLite: texts stay, and a number only where it is
-        // the same text again.
-        private (SqliteValue?, string?) ReadUnclear(string text)
+        // the same text again. Also for a copy (SqliteTransferColumn).
+        internal static (SqliteValue? Value, string? Problem) ReadUnclear(SqliteEditColumn column, string text)
         {
             if (!SqliteEditValue.BecomesANumber(text))
             {
                 return (new(SqliteValueKind.Text, Text: text), null);
             }
-            var (value, problem) = SqliteEditValue.ReadAnyNumber(Edit, text);
+            var (value, problem) = SqliteEditValue.ReadAnyNumber(column, text);
             return problem is null && value!.Literal == text ? (value, null)
-                : (null, $"SQLite makes a number of it in a column of the type {Edit.TypeName}, and the number would be written in another way");
+                : (null, $"SQLite makes a number of it in a column of the type {column.TypeName}, and the number would be written in another way");
         }
 
         private static long? BooleanWord(string text) => text.ToUpperInvariant() switch

@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)), 2.13f ([plan](../plans/2.13f-autocomplete-assistant.md)), 2.13g ([plan](../plans/2.13g-er-diagram.md)), 2.13h ([plan](../plans/2.13h-plan-viewer.md)), 2.13i ([plan](../plans/2.13i-writing-edit-data.md)) and 2.13j ([plan](../plans/2.13j-import-csv.md)) are built; what they found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)), 2.13f ([plan](../plans/2.13f-autocomplete-assistant.md)), 2.13g ([plan](../plans/2.13g-er-diagram.md)), 2.13h ([plan](../plans/2.13h-plan-viewer.md)), 2.13i ([plan](../plans/2.13i-writing-edit-data.md)) 2.13j ([plan](../plans/2.13j-import-csv.md)) and 2.13k ([plan](../plans/2.13k-copy.md)) are built; what they found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -230,9 +230,13 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 ### Copy (2.13k)
 
-- SQLite's two halves for 2.11: its reading half always, its writing half with `Sqlite:AllowWrites`.
-- **A column can hold values its declared type doesn't promise.** 2.11's rule covers it: a value that doesn't fit stops the copy and names the column. Whether the review looks at the values first and says so is the plan's **(check)**.
-- **SQLite to SQLite** keeps the declared types as written **(check)**.
+- SQLite's two halves for 2.11: its reading half always (`CopyToOtherTypes`), its writing half with `Sqlite:AllowWrites` (`CopyFromOtherTypes`), and with it the copy between SQLite tables (`CopyTable`). Where files may only be read, the menu has Copy Table… as soon as a server of another type is connected.
+- **A column can hold values its declared type doesn't promise.** 2.11's rule covers it: a value that doesn't fit stops the copy and names the column. **The review looks at the values first,** for two seconds: looking at a million rows took 3.5 to 7.4 seconds (*tried*). A value that would stop the copy blocks it; when the time wasn't enough, the review says how many rows were seen.
+- **The declared type decides by its words,** not by SQLite's rule, which finds `INT` in `POINT`: [the shared types](copy-across-types.md#the-shared-types). A type that says nothing, or none, goes as text, and the review calls it a loss, because a number becomes its text.
+- **Dates** are read in the forms that SQLite's date functions take, with a blank or a `T`, without seconds, with `Z` or an offset. A number in a date column (seconds since 1970, a Julian day) stops the copy: nobody can tell which it is. A new table's dates are `text`, as in an import.
+- **SQLite to SQLite** keeps the declared types as written: the new table is made from the source's own `CREATE TABLE`, without its foreign keys, which could refer to tables that the other file doesn't have. Checks, unique constraints, collations and generated columns come along (*tried*). Indexes and triggers don't, as within the other types.
+- **Between two files** one thread has both open and one place: attaching is forbidden, and two copies that each had one place could wait for the other's second one for ever. The source is closed before the target is saved, so two copies in opposite directions both end (*tried*).
+- **The target file is locked only when the first rows are there,** and a source that then sends nothing for a minute ends the copy.
 - Table names up to 128 characters. SQLite has no limit of its own; the dialogs need one.
 
 ### Public demo (2.13l)
@@ -333,7 +337,7 @@ A step stops and waits for the owner when:
 
 ## Facts tried
 
-More, for opening files, links, WAL mode and `PRAGMA`s, on Windows and Linux: [the 2.13a plan](../plans/2.13a-connect-tree.md#what-was-observed) and, for running scripts, [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed); for writing, [the 2.13i plan](../plans/2.13i-writing-edit-data.md#what-was-observed), and for many rows in one transaction, [the 2.13j plan](../plans/2.13j-import-csv.md#what-was-observed).
+More, for opening files, links, WAL mode and `PRAGMA`s, on Windows and Linux: [the 2.13a plan](../plans/2.13a-connect-tree.md#what-was-observed) and, for running scripts, [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed); for writing, [the 2.13i plan](../plans/2.13i-writing-edit-data.md#what-was-observed), for many rows in one transaction, [the 2.13j plan](../plans/2.13j-import-csv.md#what-was-observed), and for copies, [the 2.13k plan](../plans/2.13k-copy.md#what-was-observed).
 
 Run on 2026-12-23 with Microsoft.Data.Sqlite 10.0.16 (SQLite 3.54.0) on Windows, .NET 10, connections opened without a pool.
 

@@ -14,6 +14,7 @@ namespace MDBNavigator.Providers.Sqlite
         {
             _connection = connection;
             IsReadOnly = !places.Options.AllowWrites;
+            DatabaseName = databaseName;
             DataSource = databaseName ?? ServerTypes.NameOf(ServerType.SQLite);
             var work = databaseName is null ? null : new SqliteWorkReads(places, folder, databaseName);
             Schema = new SqliteSchemaReader(folder, connection, work);
@@ -21,12 +22,14 @@ namespace MDBNavigator.Providers.Sqlite
             Queries = new SqliteQueryRunner(folder, places, databaseName);
             Activity = new SqliteActivityReader();
             TableData = new SqliteTableEditor(folder, places, databaseName);
-            TableCopy = new SqliteTableCopier();
+            TableCopy = new SqliteTableCopier(folder, places, databaseName);
             TableImport = new SqliteTableImporter(folder, places, databaseName);
-            TransferReader = new SqliteTransferReader();
-            TransferWriter = new SqliteTransferWriter();
+            TransferReader = new SqliteTransferReader(folder, places, databaseName);
+            TransferWriter = new SqliteTransferWriter(folder, places, databaseName);
         }
 
+        // The file's name, for a copy from it. Null without a file.
+        internal string? DatabaseName { get; }
         // The file's name only: this goes to the browser, and the folder's path is the administrator's to know.
         public string DataSource { get; }
         public ServerType ServerType => ServerType.SQLite;

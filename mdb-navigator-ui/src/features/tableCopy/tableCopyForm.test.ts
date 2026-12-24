@@ -198,6 +198,15 @@ describe('copyTargetConnections', () => {
     expect(copyTargetConnections([c1, c2], 'c1', true)).toEqual([]);
   });
 
+  it('gives SQLite files that may only be read the servers of another type, and never takes them as a target', () => {
+    const readOnly = connection('lite', ServerType.SQLite, ['CopyToOtherTypes']);
+    const writable = connection('lite', ServerType.SQLite, ['CopyTable', 'CopyToOtherTypes', 'CopyFromOtherTypes']);
+    expect(copyTargetConnections([readOnly, c1, c4], 'lite')).toEqual([c1]);
+    expect(copyTargetConnections([readOnly, c1], 'c1')).toEqual([c1]);
+    expect(copyTargetConnections([writable, c1], 'lite')).toEqual([writable, c1]);
+    expect(copyTargetConnections([writable, c1], 'c1')).toEqual([writable, c1]);
+  });
+
   it('does not take CopyFromOtherTypes for the right to copy within one type', () => {
     const other = connection('c6', ServerType.PostgreSQL, ['CopyFromOtherTypes']);
     expect(copyTargetConnections([c1, other], 'c1')).toEqual([c1]);

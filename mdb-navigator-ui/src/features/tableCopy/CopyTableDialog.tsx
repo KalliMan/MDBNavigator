@@ -58,6 +58,7 @@ const VIEW_SETTLE_MS = 500;
 
 // "A new table": what it gets, and what it doesn't.
 const CREATE_HINT = 'Columns, types, NOT NULL, defaults, identity and generated columns, and the primary key. Indexes, foreign keys, other constraints and triggers are not copied.';
+const CREATE_HINT_WITH_CHECKS = "The table's own definition: columns, types, NOT NULL, defaults, checks, UNIQUE, generated columns and the primary key. Foreign keys, other indexes and triggers are not copied.";
 const CREATE_HINT_ACROSS_TYPES = 'Columns with types of the other database, NOT NULL, the primary key and automatic numbering. The review shows them, and what is not copied, before anything is written.';
 
 // acrossTypes: a copy to another database type has a note for every remark of its review, so they go into one box.
@@ -135,8 +136,8 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
       newTable: defaultCopyName(source.table, nameMaxLengthOf(source.connectionId)),
       existingTable: '',
     };
-    // The source's own server is not in a guest's list.
-    return isGuest && connected.length > 0 ? onServer(own, connected[0].result.connectionId) : own;
+    // The source's own server is not in a guest's list, nor in anybody's when its type can't copy (SQLite files that may only be read).
+    return connected.length > 0 && !connected.some(e => e.result.connectionId === source.connectionId) ? onServer(own, connected[0].result.connectionId) : own;
   });
   const [schemaState, setSchemaState] = useState<SchemaState>({ state: 'loading' });
   const [target, setTarget] = useState<CopyTarget | null>(null);
@@ -173,7 +174,8 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
   // Of the picked server, which can be of another type than the source.
   const nameMaxLength = nameMaxLengthOf(form.connectionId);
   // MySQL and MariaDB: the schema is the database, which has its own field. The form holds it, but doesn't show it.
-  const showSchema = hasSchemas(dialectOf(databaseServerConnections, form.connectionId));
+  const targetDialect = dialectOf(databaseServerConnections, form.connectionId);
+  const showSchema = hasSchemas(targetDialect);
   // Always for a guest, who has nothing but the review.
   const acrossTypes = isGuest || isAcrossTypes(databaseServerConnections, source.connectionId, form.connectionId);
 
@@ -429,7 +431,7 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
             <fieldset className="col-span-2 m-0 my-1 flex min-w-0 flex-col gap-2 border-0 p-0">
               <legend className="mb-1 p-0">What to copy into</legend>
               {([
-                ['Create', 'A new table', acrossTypes ? CREATE_HINT_ACROSS_TYPES : CREATE_HINT],
+                ['Create', 'A new table', acrossTypes ? CREATE_HINT_ACROSS_TYPES : targetDialect.copyKeepsChecks ? CREATE_HINT_WITH_CHECKS : CREATE_HINT],
                 ['Append', 'An existing table',
                   'Rows are added; columns are matched by name, and source columns without a match are left out.'],
               ] as [TableCopyMode, string, string][]).map(([mode, text, hint]) => (

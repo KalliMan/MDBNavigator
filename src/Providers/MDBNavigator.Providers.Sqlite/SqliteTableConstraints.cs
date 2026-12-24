@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions.Schema;
+using System.Text;
 
 namespace MDBNavigator.Providers.Sqlite
 {
@@ -40,6 +41,100 @@ namespace MDBNavigator.Providers.Sqlite
         // The names of all foreign keys in the order they are declared, null for one without a name.
         internal static IReadOnlyList<string?> ForeignKeyNames(string createTable)
             => Find(createTable).Where(constraint => constraint.Type == "FOREIGN KEY").Select(constraint => constraint.Name).ToList();
+
+        // How many tokens belong to a REFERENCES from here on, after its table and columns: 0 when something else begins.
+        private static int BelongsToReferences(List<Token> tokens, int i)
+        {
+            bool Is(int place, string word) => place < tokens.Count && tokens[place].Is(word);
+
+            return Is(i, "ON") ? Is(i + 2, "SET") || Is(i + 2, "NO") ? 4 : 3
+                : Is(i, "MATCH") || Is(i, "INITIALLY") || (Is(i, "NOT") && Is(i + 1, "DEFERRABLE")) ? 2
+                : Is(i, "DEFERRABLE") ? 1 : 0;
+        }
+
+        // The CREATE TABLE for a table of another name with the same columns and constraints, but without foreign keys: their tables may not be in
+        // the other file. Everything else stays as it is written, comments included. Null when the text isn't one that this understands. The caller
+        // compares the new table with the old one all the same (SqliteTableCopySql).
+        internal static string? Renamed(string createTable, string quotedName)
+        {
+            var tokens = Tokens(createTable);
+            if (tokens.Count < 4 || !tokens[0].Is("CREATE") || !tokens[1].Is("TABLE") || !tokens[3].Is("("))
+            {
+                return null;
+            }
+            // What is left out: from a token's start to another's end.
+            var cuts = new List<(int Start, int End)>();
+            var depth = 0;
+            for (var i = 3; i < tokens.Count; i++)
+            {
+                depth += tokens[i].Is("(") ? 1 : tokens[i].Is(")") ? -1 : 0;
+                if (depth == 0)
+                {
+                    break;
+                }
+                if (depth != 1 || !tokens[i].Is("REFERENCES"))
+                {
+                    continue;
+                }
+                var first = i;
+                // FOREIGN KEY (columns) in front of it: then it is one of the table's own.
+                var isOfTable = false;
+                if (tokens[i - 1].Is(")"))
+                {
+                    var open = Opening(tokens, i - 1);
+                    if (open >= 2 && tokens[open - 1].Is("KEY") && tokens[open - 2].Is("FOREIGN"))
+                    {
+                        (first, isOfTable) = (open - 2, true);
+                    }
+                }
+                if (tokens[first - 2].Is("CONSTRAINT"))
+                {
+                    first -= 2;
+                }
+                // The comma in front of it, which SQLite doesn't ask for between two of the table's constraints.
+                if (isOfTable && tokens[first - 1].Is(","))
+                {
+                    first--;
+                }
+                // The other table, its columns, and what follows them.
+                var last = i + 1;
+                if (last + 1 < tokens.Count && tokens[last + 1].Is("("))
+                {
+                    last = Closing(tokens, last + 1);
+                }
+                while (BelongsToReferences(tokens, last + 1) is > 0 and var count)
+                {
+                    last += count;
+                }
+                cuts.Add((tokens[first].Start, tokens[last].End));
+                i = last;
+            }
+
+            var text = new StringBuilder("CREATE TABLE ").Append(quotedName);
+            var from = tokens[2].End;
+            foreach (var (start, end) in cuts)
+            {
+                // A line break stays: a comment in front of it would swallow what follows.
+                text.Append(createTable[from..start].TrimEnd(' ', '\t')).Append(IsWord(createTable[end]) ? " " : "");
+                from = end;
+            }
+            return text.Append(createTable[from..]).ToString();
+        }
+
+        // The place of the bracket that opens the one at close.
+        private static int Opening(List<Token> tokens, int close)
+        {
+            var depth = 0;
+            for (var i = close; i >= 0; i--)
+            {
+                depth += tokens[i].Is(")") ? 1 : tokens[i].Is("(") ? -1 : 0;
+                if (depth == 0)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
 
         // Every constraint, in the order of the text.
         private static List<Found> Find(string createTable)

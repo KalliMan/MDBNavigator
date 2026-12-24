@@ -9,7 +9,10 @@ namespace MDBNavigator.Providers.Sqlite
     {
         internal string Quoted => SqliteIdentifier.Quote(Name);
         // Also in the tab, where nothing would look like a mistake.
-        internal string TypeName => DeclaredType.Length == 0 ? "no type" : DeclaredType;
+        // In messages, too, which can reach the log: a type can have a million characters.
+        internal string TypeName => DeclaredType.Length == 0 ? "no type" : DeclaredType.Length <= MaxTypeName ? DeclaredType
+            : string.Concat(DeclaredType.AsSpan(0, char.IsHighSurrogate(DeclaredType[MaxTypeName - 1]) ? MaxTypeName - 1 : MaxTypeName), "…");
+        private const int MaxTypeName = 100;
         // 1-based position in the primary key; null when not part of it.
         internal int? KeyPosition { get; init; }
         // The key is the row's number (INTEGER PRIMARY KEY), which SQLite gives a new row itself.
@@ -46,6 +49,9 @@ namespace MDBNavigator.Providers.Sqlite
         internal bool HasConflictRule { get; }
         // Why the rows can't be changed although the table may have a primary key; null when they can, or when only the key is missing.
         internal string? ReadOnlyReason { get; }
+        // Its CREATE TABLE, as the file keeps it.
+        internal string Definition { get; init; } = "";
+        internal bool IsStrict { get; init; }
         internal bool IsEditable => KeyColumns.Count > 0 && ReadOnlyReason is null;
 
         internal const string VirtualTable = "This is a virtual table: SQLite's module for it keeps the rows, so they can't be changed here. A script can change them.";
@@ -73,7 +79,7 @@ ORDER BY cid";
             // Before SQLite is asked anything about the table: a virtual one's module starts then, which in a changed file can take any time. Some
             // aren't asked at all. The other settings are back on for whatever the work does next.
             var isVirtual = SqliteVirtualTable.IsVirtual(work, table, createTable);
-            var isUtf8 = Rows(work, "PRAGMA encoding", null)[0][0] == "UTF-8";
+            var isUtf8 = IsUtf8(work);
             var isStrict = SqliteTableConstraints.IsStrict(createTable);
             List<SqliteEditColumn> ReadColumns() => Rows(work, ColumnsSql, table).Select(row =>
             {
@@ -92,8 +98,14 @@ ORDER BY cid";
             }).ToList();
             var columns = isVirtual ? SqliteVirtualTable.WhileOff(work, ReadColumns) : ReadColumns();
             return new SqliteEditTable(table, columns, SqliteTableConstraints.HasConflictRule(createTable),
-                SqliteDefinitionScript.IsVirtual(createTable) ? VirtualTable : IsInner(work, table) ? InnerTable : null);
+                SqliteDefinitionScript.IsVirtual(createTable) ? VirtualTable : IsInner(work, table) ? InnerTable : null)
+            {
+                Definition = createTable, IsStrict = isStrict
+            };
         }
+
+        // How the file keeps its texts.
+        internal static bool IsUtf8(SqliteWork work) => Rows(work, "PRAGMA encoding", null)[0][0] == "UTF-8";
 
         private static bool IsBinary(SqliteWork work, string table, string column)
         {
