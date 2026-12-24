@@ -15,7 +15,8 @@ const FEATURES = [
   { title: 'ER diagram', text: 'Tables and their foreign keys, laid out automatically; zoom, pan and drag.' },
   { title: 'Query plans', text: 'Explain and Explain Analyze as a tree, with the expensive steps and bad row estimates marked.' },
   { title: 'Grid, history, saved queries', text: 'One tab per result set with sort, filter and export; every run remembered; queries saved by name.' },
-  { title: 'Copy tables across databases', text: 'Between PostgreSQL, MS SQL Server, MySQL and MariaDB. A review comes first: each column\'s new type, and what would be lost.' },
+  { title: 'Copy tables across databases', text: 'Between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite. A review comes first: each column\'s new type, and what would be lost.' },
+  { title: 'SQLite files', text: 'On your own installation: name a folder, and each file in it opens like a database. Not part of this demo.' },
   { title: 'Open source', text: 'ASP.NET Core, React and PostgreSQL, under the Apache 2.0 licence.' },
 ];
 

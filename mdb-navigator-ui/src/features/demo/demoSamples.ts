@@ -8,7 +8,7 @@ const NAMES: Record<ServerType, string> = {
   [ServerType.PostgreSQL]: 'PostgreSQL',
   [ServerType.MSSQLServer]: 'SQL Server',
   [ServerType.MySQL]: 'MySQL / MariaDB',
-  // No sample yet (docs/specs/sqlite.md, 2.13l).
+  // Never a sample: guests don't get SQLite (docs/specs/sqlite.md, 2.13l).
   [ServerType.SQLite]: 'SQLite',
 };
 

@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)), 2.13f ([plan](../plans/2.13f-autocomplete-assistant.md)), 2.13g ([plan](../plans/2.13g-er-diagram.md)), 2.13h ([plan](../plans/2.13h-plan-viewer.md)), 2.13i ([plan](../plans/2.13i-writing-edit-data.md)) 2.13j ([plan](../plans/2.13j-import-csv.md)) and 2.13k ([plan](../plans/2.13k-copy.md)) are built; what they found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)), 2.13f ([plan](../plans/2.13f-autocomplete-assistant.md)), 2.13g ([plan](../plans/2.13g-er-diagram.md)), 2.13h ([plan](../plans/2.13h-plan-viewer.md)), 2.13i ([plan](../plans/2.13i-writing-edit-data.md)), 2.13j ([plan](../plans/2.13j-import-csv.md)), 2.13k ([plan](../plans/2.13k-copy.md)) and 2.13l ([plan](../plans/2.13l-demo-and-docs.md)) are built, which is all of it; what they found is in this spec.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -51,7 +51,7 @@ All of 2026-12-23.
    - no creating of new files;
    - every user of the instance sees the same files.
 5. **SQLite joins the copy between database types (2.11) in this step,** as 2.13k. A SQLite file then copies to and from PostgreSQL, SQL Server and MySQL, and to another SQLite file.
-6. **Whether demo guests get SQLite is decided at the last step,** 2.13l, after the limits have been measured.
+6. **Whether demo guests get SQLite is decided at the last step,** 2.13l, after the limits have been measured. Decided on 2026-12-24: they don't get it for now ([why](#public-demo-213l)).
 7. **Built by agents, committed on a branch.** Each finished step is committed on `2.13-sqlite`, one commit per step, never on `master` and never pushed. The owner reviews and merges. The steps run one after another without a question in between, except where [How the steps are built](#how-the-steps-are-built) says a step stops.
 8. **After 2.11 is merged, and before MongoDB (2.15).**
 
@@ -65,7 +65,7 @@ All of 2026-12-23.
 11. **A connection without a network.**
     - A connect request for SQLite sends host, user and password empty and the port 0. The guard isn't asked: the server type says that it uses no network (`ServerTypes.UsesNetwork`), because the validators and the saved connection need to know it too, and the folder setting is the permission. This holds in every mode of `ConnectionGuard`.
     - The connection is named "SQLite". It has no user and no encryption choice.
-    - It isn't saved: there is nothing to remember, and a saved connection requires a host and a user. The connect dialog offers it whenever the instance has a folder, and not to demo guests before 2.13l. After a restart it reconnects by itself, as a connection with a remembered password does.
+    - It isn't saved: there is nothing to remember, and a saved connection requires a host and a user. The connect dialog offers it whenever the instance has a folder, and not to demo guests. After a restart it reconnects by itself, as a connection with a remembered password does.
     - Connecting succeeds when the folder exists and can be listed, also when it is empty.
 
 12. **The folder is the guard, and SQLite's own locks keep a query in its file.**
@@ -168,7 +168,7 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 - Two files: `sakila.db`, and `demo.db` with the table `measurements` and its million rows. Made and checked when the image `docker/sample-db-sqlite` is built. Sakila is jOOQ/sakila's SQLite port (BSD-2-Clause), at the commit of the MySQL sample, with the same rows (*tried*).
 - In Compose they are there without a profile, read-only: a container copies them into a volume at every start and ends, so no server runs and no memory is used. `MDBNAV_SQLITE_FOLDER` puts a folder of the user's own in their place.
-- The app's image has no samples in it, and the public demo's setup takes all of this out again until 2.13l (*tried*: its configuration is the same text as before).
+- The app's image has no samples in it, and the public demo's setup takes all of this out again (*tried*: its configuration is the same text as before).
 
 ### Scripts from the tree (2.13e)
 
@@ -241,10 +241,10 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 ### Public demo (2.13l)
 
-- The owner decides then (decision 6), with the measurements of 2.13b.
-- If yes: a read-only sample for guests, opened by the server as the other samples are, and a log of the statements guests run, which the other samples' servers write themselves.
-- The measurements: [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed). A guest could make the app's own database fail for some seconds, again and again, with a statement written to use memory (decision 15). Only a worker process would rule that out; the owner decides with that in mind. In any case `Sqlite:MaxConcurrentQueries` 1, since the demo has four workers, and a `Sqlite:MaxValueBytes` of 1 MB or less.
-- `compose.demo.yaml` and a check in CI keep SQLite out of the demo (2.13d): with a yes, both change.
+- **Guests don't get SQLite** (the owner, 2026-12-24). Everything else in the demo runs in a server of its own; SQLite runs inside the app, and anybody can become a guest.
+- To offer it later: SQLite in a process of its own (a later idea in the roadmap), a read-only sample for guests, opened by the server as the other samples are, and a log of the statements guests run, which the other samples' servers write themselves.
+- The measurements: [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed). A guest could make the app's own database fail for some seconds, again and again, with a statement written to use memory (decision 15). Only a worker process would rule that out. With one or without, `Sqlite:MaxConcurrentQueries` 1, since the demo has four workers, and a `Sqlite:MaxValueBytes` of 1 MB or less.
+- `compose.demo.yaml` and a check in CI keep SQLite out of the demo (2.13d), and the API refuses a guest's connect (2.13a).
 
 ## Contract changes
 
@@ -298,7 +298,7 @@ Each step ends with a working app, green tests and its docs updated. One commit 
 | **2.13i** Writing, and Edit Data | `Sqlite:AllowWrites`, the features by setting, rows, review script, apply | b |
 | **2.13j** Import CSV | Types, one transaction, the failing line | i |
 | **2.13k** Copy | SQLite's two halves for 2.11 | i, and 2.11 |
-| **2.13l** Demo and docs | Guests, if the owner says so; README, the roadmap, the start page's text | all |
+| **2.13l** Demo and docs | The owner's decision about guests: not for now. README, the roadmap, the start page's text | all |
 
 ## How the steps are built
 
@@ -317,7 +317,7 @@ A step stops and waits for the owner when:
 
 | Risk | What we do |
 |---|---|
-| A heavy query slows the app for everyone: it runs in the app's process, which in the demo has one CPU. | The limits of decision 15 and `MaxRunSeconds`. Measured in 2.13b: the app keeps answering with one core. Left: a single step of some seconds that Stop doesn't reach (about 9 at worst, as far as found). Guests get SQLite only after the owner has decided (decision 6). |
+| A heavy query slows the app for everyone: it runs in the app's process, which in the demo has one CPU. | The limits of decision 15 and `MaxRunSeconds`. Measured in 2.13b: the app keeps answering with one core. Left: a single step of some seconds that Stop doesn't reach (about 9 at worst, as far as found). Demo guests don't get SQLite (decision 6). |
 | A sort fills the disk with temporary files. | Nothing temporary is written to the disk (decision 15). |
 | A statement written to use memory makes the app's own database fail for some seconds. | SQLite's memory limit keeps the app alive, and nothing is half-written (decision 15). It can be repeated, so an instance with strangers shouldn't offer SQLite before there is a worker process. |
 | A fault in SQLite on a damaged file ends the whole app. | The files are the administrator's. SQLite is among the best-tested libraries there are. Looked at again for upload. |
@@ -329,7 +329,7 @@ A step stops and waits for the owner when:
 ## Later
 
 - **Upload and download of a private copy** (decision 1). Then files come from strangers: SQLite's settings for untrusted files, a check of the file before use, storage and size limits per user, and the question of a worker process again.
-- **A worker process for SQLite,** if the demo shows that running inside the app is too costly.
+- **A worker process for SQLite** (roadmap, Later ideas). Without it demo guests don't get SQLite (decision 6).
 - **An Excel file as a database** (roadmap, Later ideas) loads its sheets into a temporary SQLite database, and builds on this step and on upload.
 - **Several folders,** each with its own name and its own switch for writing.
 - **Creating a new database file.**

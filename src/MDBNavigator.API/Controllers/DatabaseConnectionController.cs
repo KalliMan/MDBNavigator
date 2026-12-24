@@ -49,7 +49,7 @@ namespace MDBNavigator.API.Controllers
             return Ok();
         }
 
-        // The server's own files are for its users: the demo has no SQLite sample yet (docs/specs/sqlite.md, 2.13l).
+        // The server's own files are for its users: a guest's query would run inside the app (docs/specs/sqlite.md, 2.13l).
         private bool IsRefusedToGuest(ConnectionSettings settings) => settings.ServerType == ServerType.SQLite && GuestSessions.IsGuest(User);
 
         private ObjectResult GuestRefused()
