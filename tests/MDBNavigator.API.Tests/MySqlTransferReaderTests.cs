@@ -1084,6 +1084,41 @@ namespace MDBNavigator.API.Tests
             Assert.True(watch.Elapsed < StopTimeout, $"{watch.Elapsed}");
         }
 
+        // Closing a reader while a cancel is under way, the driver asks the server something, and waits for the answer on the thread that
+        // closes it, without a time limit. All rows are here, so nothing before that waits either.
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        public async Task Stop_when_all_rows_are_here_but_the_server_does_not_answer(int stopAt)
+        {
+            await ExecAsync("CREATE TABLE t (id int PRIMARY KEY); INSERT INTO t VALUES (1), (2), (3)");
+            for (var round = 0; round < 2; round++)
+            {
+                await using var proxy = new TcpProxy("127.0.0.1", _server.Port);
+                await using var client = await ConnectAsync(port: proxy.Port);
+                var source = await client.TransferReader.Open(_database, "t");
+                using var stop = new CancellationTokenSource();
+                // On another thread, because the one that reads is the one that would wait.
+                var reading = Task.Run(async () =>
+                {
+                    await foreach (var row in source.ReadRows(source.Table.Columns, stop.Token))
+                    {
+                        if (row[0] == stopAt.ToString(CultureInfo.InvariantCulture))
+                        {
+                            proxy.Stall();
+                            stop.Cancel();
+                            await Task.Delay(200);
+                        }
+                    }
+                });
+
+                // After the last row there is nothing left to stop.
+                var error = await Record.ExceptionAsync(() => reading.WaitAsync(TimeSpan.FromSeconds(15)));
+                Assert.True(error is null ? stopAt == 3 : error is OperationCanceledException, $"Round {round}: {error}");
+                await source.DisposeAsync();
+            }
+        }
+
         // While rows that have come are still read, the driver could wait for its own cancel, and a silent server doesn't answer that
         // either: that took 10 seconds more. Several at a time, because the stop has to come in the right moment.
         [Fact]
