@@ -242,7 +242,7 @@ The assistant in the query bar (Write SQL, Explain, Fix) is off unless `Assistan
 
 ## Logs
 
-No row value goes into the app's log. The messages of a database can name one ("The duplicate key value is (…)", "invalid input syntax for type integer: …"), and so can .NET's own. So of a failed query, copy or request the log has only the kind of error, the server's (or SQLite's) error number or SQLSTATE (for a network error its code, such as `ConnectionRefused`, `HostNotFound` or `TimedOut`, never its message), and for an error nobody expected the place in the code; the app's own messages are logged as they are. The user still gets the full message in the browser.
+No row value goes into the app's log. The messages of a database can name one ("The duplicate key value is (…)", "invalid input syntax for type integer: …"), and so can .NET's own. So of a failed query, copy or request the log has only the kind of error, the server's (or SQLite's) error number or SQLSTATE (for a network error its code, such as `ConnectionRefused`, `HostNotFound` or `TimedOut`, never its message), and for an error nobody expected the place in the code; the app's own messages are logged as they are. The user still gets the full message in the browser. Not so for an error of the app's own database, whose message names the app's tables and columns: the browser gets a plain sentence with status `500` ([api.md](api.md#endpoints)), and the app's log entry has SQLite's error number.
 
 ## Public demo
 

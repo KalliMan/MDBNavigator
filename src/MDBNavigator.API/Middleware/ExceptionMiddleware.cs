@@ -5,6 +5,7 @@ using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.SharedKernel.Errors;
 using MDBNavigator.Workbench.Application.Assistant;
 using MDBNavigator.Workbench.Application.CsvImport;
+using Microsoft.Data.Sqlite;
 using System.Data.Common;
 using System.Globalization;
 using System.Net;
@@ -14,6 +15,9 @@ namespace MDBNavigator.API.Middleware
 {
     public class ExceptionMiddleware
     {
+        // For an error of the app's own database. It says whose database it was: in this app "a database error" is the user's server.
+        private const string OwnDatabaseMessage = "The app could not use its own database. Please try again later.";
+
         private readonly RequestDelegate _next;
         private readonly ILogger<ExceptionMiddleware> _logger;
         private readonly IHostEnvironment _env;
@@ -44,8 +48,15 @@ namespace MDBNavigator.API.Middleware
             {
                 var (statusCode, message) = MapException(ex, context.RequestServices.GetService<IDatabaseErrorDescriber>());
 
+                // The app's own database: with SQLite's number, which says what it was (5: locked, 11: damaged, 13: the disk is full).
+                // Its words stay out of the log, as those of every database's error do (LoggedError), and out of the answer.
+                if (IsOwnDatabaseError(ex))
+                {
+                    _logger.LogError("The app's own database failed for {Method} {Path} with SQLite error {Number}: {Error}",
+                        context.Request.Method, context.Request.Path, ((SqliteException)ex).SqliteExtendedErrorCode, LoggedError.Details(ex));
+                }
                 // A provider being down is no bug of ours: a warning, like the 4xx answers.
-                if (statusCode >= 500 && ex is not AssistantUnavailableException)
+                else if (statusCode >= 500 && ex is not AssistantUnavailableException)
                 {
                     _logger.LogError("Unhandled exception for {Method} {Path}: {Error}", context.Request.Method, context.Request.Path, LoggedError.Details(ex));
                 }
@@ -95,7 +106,12 @@ namespace MDBNavigator.API.Middleware
             => ex is OperationCanceledException
                 || context.RequestServices.GetService<IDatabaseErrorDescriber>()?.IsCancellation(ex) == true;
 
-        // Errors caused by the request or the database (bad input, failed connection, SQL error) are 4xx
+        // The app's own database (accounts, saved connections, saved queries) is a SQLite file, and what goes wrong with it comes as the
+        // driver's own SqliteException. An error with a user's SQLite file is never that type itself: the provider throws its own, which
+        // derives from it (SqliteFileException) or from DbException.
+        private static bool IsOwnDatabaseError(Exception ex) => ex.GetType() == typeof(SqliteException);
+
+        // Errors caused by the request or the user's database (bad input, failed connection, SQL error) are 4xx
         // with their message; anything else is a bug: 500, with details only in Development.
         private (int StatusCode, string Message) MapException(Exception ex, IDatabaseErrorDescriber? errorDescriber) => ex switch
         {
@@ -104,6 +120,10 @@ namespace MDBNavigator.API.Middleware
             TooManyRequestsException => ((int)HttpStatusCode.TooManyRequests, ex.Message),
             CaptchaRequiredException => ((int)HttpStatusCode.PreconditionRequired, ex.Message),
             AssistantUnavailableException => ((int)HttpStatusCode.ServiceUnavailable, ex.Message),
+            // Before DbException, which it is too. Not the request's doing, so no 400, and SQLite's words name the app's tables and
+            // columns: the user gets a plain sentence. Development shows them, as for every 500.
+            _ when IsOwnDatabaseError(ex) => ((int)HttpStatusCode.InternalServerError, _env.IsDevelopment() ? ex.Message : OwnDatabaseMessage),
+            // The user's database: the server's own message says what is wrong with the SQL or the connection.
             DbException => ((int)HttpStatusCode.BadRequest, errorDescriber?.Describe(ex) ?? ex.Message),
             ValidationException
                 or InvalidScriptException

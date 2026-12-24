@@ -276,71 +276,28 @@ order by a.attnum;";
             }
         }
 
-        // ---- Validation ----
+        // ---- Validation: TableChangeRules' rules and words, the same for every database type. The values are for PostgreSQL to check ----
 
         private static void Validate(TableInfo info, IReadOnlyList<TableChange> changes)
         {
-            if (info.KeyColumns.Count == 0)
-            {
-                throw new InvalidScriptException("The table has no primary key, so its rows can't be changed here.");
-            }
+            TableChangeRules.CheckTable(info.KeyColumns.Count, readOnlyReason: null);
 
             for (var i = 0; i < changes.Count; i++)
             {
                 var change = changes[i];
-                var prefix = $"Change {i + 1}: ";
+                TableChangeRules.CheckKey(i, change, info.KeyColumns.Count);
 
-                if (change.Kind == TableChangeKind.Insert)
-                {
-                    if (change.Key is not null)
-                    {
-                        throw new InvalidScriptException(prefix + "a key is only for updates and deletes.");
-                    }
-                }
-                else
-                {
-                    if (change.Key is null)
-                    {
-                        throw new InvalidScriptException(prefix + "an update or delete needs the row's key.");
-                    }
-                    if (change.Key.Count != info.KeyColumns.Count)
-                    {
-                        throw new InvalidScriptException(prefix + $"the key has {change.Key.Count} values, the table's key has {info.KeyColumns.Count}.");
-                    }
-                    // A primary key value is never NULL, so a missing one is a mistake in the request.
-                    if (change.Key.Any(v => v is null))
-                    {
-                        throw new InvalidScriptException(prefix + "a key value can't be missing.");
-                    }
-                }
-
-                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var named = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var cell in change.Cells)
                 {
-                    if (!info.ByName.TryGetValue(cell.Column, out var column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" does not exist.");
-                    }
-                    if (column.Column.ReadOnly is { } reason)
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" can't be changed ({ReasonInWords(reason)}).");
-                    }
-                    if (!seen.Add(cell.Column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" appears twice.");
-                    }
+                    TableChangeRules.CheckColumn(i, cell, info.ByName, WhyReadOnly, named);
                 }
 
-                if (change.Kind == TableChangeKind.Update && change.Cells.Count == 0)
-                {
-                    throw new InvalidScriptException(prefix + "an update must change at least one column.");
-                }
-                if (change.Kind == TableChangeKind.Delete && change.Cells.Count > 0)
-                {
-                    throw new InvalidScriptException(prefix + "a delete has no column values.");
-                }
+                TableChangeRules.CheckCellCount(i, change);
             }
         }
+
+        private static string? WhyReadOnly(ColumnInfo column) => column.Column.ReadOnly is { } reason ? ReasonInWords(reason) : null;
 
         private static string ReasonInWords(ColumnReadOnlyReason reason) => reason switch
         {

@@ -12,64 +12,33 @@ namespace MDBNavigator.Providers.Sqlite
     // code and differ only in how a value is written. Pure, so it has unit tests.
     internal static class SqliteTableEdits
     {
-        // ---- Validation: MySqlTableEdits' rules and words, and those for the values ----
+        // ---- Validation: TableChangeRules' rules and words, the same for every database type, and those for the values ----
 
         // Throws InvalidScriptException for a change that can't be made as asked.
         internal static void Validate(SqliteEditTable table, IReadOnlyList<TableChange> changes)
         {
-            if (!table.IsEditable)
-            {
-                throw new InvalidScriptException(table.ReadOnlyReason ?? "The table has no primary key, so its rows can't be changed here.");
-            }
+            TableChangeRules.CheckTable(table.KeyColumns.Count, table.ReadOnlyReason);
 
             for (var i = 0; i < changes.Count; i++)
             {
                 var change = changes[i];
-                var prefix = Prefix(i);
+                var prefix = TableChangeRules.Prefix(i);
 
-                if (change.Kind == TableChangeKind.Insert)
+                // Rows with a NULL in the key aren't offered for a change (SqliteTableEditor), so a key value is never missing here either.
+                TableChangeRules.CheckKey(i, change, table.KeyColumns.Count);
+                // An insert has none.
+                if (change.Key is not null)
                 {
-                    if (change.Key is not null)
-                    {
-                        throw new InvalidScriptException(prefix + "a key is only for updates and deletes.");
-                    }
-                }
-                else
-                {
-                    if (change.Key is null)
-                    {
-                        throw new InvalidScriptException(prefix + "an update or delete needs the row's key.");
-                    }
-                    if (change.Key.Count != table.KeyColumns.Count)
-                    {
-                        throw new InvalidScriptException(prefix + $"the key has {change.Key.Count} values, the table's key has {table.KeyColumns.Count}.");
-                    }
-                    // Rows with a NULL in the key aren't offered for a change (SqliteTableEditor), so a missing one is a mistake in the request.
-                    if (change.Key.Any(v => v is null))
-                    {
-                        throw new InvalidScriptException(prefix + "a key value can't be missing.");
-                    }
                     for (var k = 0; k < change.Key.Count; k++)
                     {
                         _ = Loaded(i, table.KeyColumns[k], change.Key[k]);
                     }
                 }
 
-                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var named = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var cell in change.Cells)
                 {
-                    if (!table.ByName.TryGetValue(cell.Column, out var column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" does not exist.");
-                    }
-                    if (column.IsGenerated)
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" can't be changed (the database computes it).");
-                    }
-                    if (!seen.Add(cell.Column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" appears twice.");
-                    }
+                    var column = TableChangeRules.CheckColumn(i, cell, table.ByName, WhyReadOnly, named);
                     // SQLite takes a NULL in most primary keys, for any number of rows, and none of them could be changed here again. In an
                     // INTEGER PRIMARY KEY it means "the next number": the column is left out of the insert for that.
                     if (cell.Value is null && (column.KeyPosition is not null || !column.IsNullable))
@@ -78,7 +47,7 @@ namespace MDBNavigator.Providers.Sqlite
                     }
                     if (cell.Value is not null && SqliteEditValue.Read(column, cell.Value).Problem is { } problem)
                     {
-                        throw new InvalidScriptException(prefix + $"the value for \"{column.Name}\" can't be saved as it was typed: {problem}.");
+                        throw TableChangeRules.NotAsTyped(i, column.Name, problem);
                     }
                     if (change.Kind == TableChangeKind.Update && cell.Original is not null)
                     {
@@ -87,64 +56,28 @@ namespace MDBNavigator.Providers.Sqlite
                 }
 
                 if (change.Kind == TableChangeKind.Insert
-                    && table.KeyColumns.FirstOrDefault(column => !column.IsRowNumber && !column.HasDefault && !column.IsGenerated && !seen.Contains(column.Name)) is { } missing)
+                    && table.KeyColumns.FirstOrDefault(column => !column.IsRowNumber && !column.HasDefault && !column.IsGenerated && !named.Contains(column.Name)) is { } missing)
                 {
                     throw new InvalidScriptException(prefix + $"the column \"{missing.Name}\" needs a value: it is part of the primary key, and SQLite would save the row with NULL in it.");
                 }
-                if (change.Kind == TableChangeKind.Update && change.Cells.Count == 0)
-                {
-                    throw new InvalidScriptException(prefix + "an update must change at least one column.");
-                }
-                if (change.Kind == TableChangeKind.Delete && change.Cells.Count > 0)
-                {
-                    throw new InvalidScriptException(prefix + "a delete has no column values.");
-                }
+                TableChangeRules.CheckCellCount(i, change);
             }
 
-            RefuseTakenKeys(table, changes);
+            // Keys are compared as their literals, which say what kind of value each is: 5, 5.0 and '5' are three keys.
+            TableChangeRules.RefuseTakenKeys(changes, table.KeyColumns, column => column.Name,
+                loaded: (i, column, value) => Loaded(i, column, value).Literal,
+                typed: (column, value) => Typed(column, value).Literal);
         }
 
-        private static string Prefix(int changeIndex) => string.Create(CultureInfo.InvariantCulture, $"Change {changeIndex + 1}: ");
+        // Only a generated column can't be changed here.
+        private static string? WhyReadOnly(SqliteEditColumn column) => column.IsGenerated ? "the database computes it" : null;
 
         // A value as it was loaded.
         private static SqliteValue Loaded(int changeIndex, SqliteEditColumn column, string value)
-            => SqliteEditValue.Read(column, value).Value
-                ?? throw new InvalidScriptException(Prefix(changeIndex) + $"the loaded value of \"{column.Name}\" isn't one this column can have.");
+            => SqliteEditValue.Read(column, value).Value ?? throw TableChangeRules.NotLoaded(changeIndex, column.Name);
 
         // Only after Validate has read it once.
         private static SqliteValue Typed(SqliteEditColumn column, string value) => SqliteEditValue.Read(column, value).Value!;
-
-        // As MySqlTableEdits.RefuseTakenKeys: an update that gives its row the key another updated row was loaded with. When someone else has
-        // deleted the other row it would go through, and the other update would then find this row under its key.
-        private static void RefuseTakenKeys(SqliteEditTable table, IReadOnlyList<TableChange> changes)
-        {
-            var loadedKeys = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (var i = 0; i < changes.Count; i++)
-            {
-                if (changes[i].Kind == TableChangeKind.Update)
-                {
-                    loadedKeys.TryAdd(KeyText(table.KeyColumns.Select((column, k) => Loaded(i, column, changes[i].Key![k]))), i);
-                }
-            }
-            for (var i = 0; i < changes.Count; i++)
-            {
-                var change = changes[i];
-                if (change.Kind != TableChangeKind.Update || !change.Cells.Any(cell => table.ByName[cell.Column].KeyPosition is not null))
-                {
-                    continue;
-                }
-                var newKey = KeyText(table.KeyColumns.Select((column, k) =>
-                    change.Cells.FirstOrDefault(cell => cell.Column == column.Name) is { Value: { } value } ? Typed(column, value) : Loaded(i, column, change.Key![k])));
-                if (loadedKeys.TryGetValue(newKey, out var other) && other != i)
-                {
-                    throw new InvalidScriptException(Prefix(i) + string.Create(CultureInfo.InvariantCulture,
-                        $"it gives the row the key of the row in change {other + 1}. Apply one of the two first, then the other."));
-                }
-            }
-        }
-
-        // A comma can't be part of what comes before it: every literal says where it ends.
-        private static string KeyText(IEnumerable<SqliteValue> values) => string.Join(", ", values.Select(value => value.Literal));
 
         // ---- Statements ----
 
