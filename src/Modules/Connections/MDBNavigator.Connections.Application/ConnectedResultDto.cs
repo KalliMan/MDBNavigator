@@ -18,8 +18,9 @@ namespace MDBNavigator.Connections.Application
         // these. PostgreSQL has them all.
         public required IReadOnlyList<string> Features { get; set; }
         // How the connection is encrypted (2.9), as stored: the mode by its API name ("prefer", "mandatory"); the box is
-        // false for verify-full and strict, which always check, and true for prefer and require, which never do.
-        public required string Encryption { get; set; }
+        // false for verify-full and strict, which always check, and true for prefer and require, which never do. Null for SQLite,
+        // which has no network: the box then says nothing.
+        public required string? Encryption { get; set; }
         public bool TrustServerCertificate { get; set; }
         public string? HostNameInCertificate { get; set; }
     }

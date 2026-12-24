@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- A reading half of another server type, for the copy into SQLite. The same one that the tests of the other writing halves use. -->
+    <Compile Include="..\MDBNavigator.API.Tests\Infrastructure\FakeTransferSource.cs" Link="FakeTransferSource.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Providers\MDBNavigator.Providers.Sqlite\MDBNavigator.Providers.Sqlite.csproj" />
+  </ItemGroup>
+
+</Project>

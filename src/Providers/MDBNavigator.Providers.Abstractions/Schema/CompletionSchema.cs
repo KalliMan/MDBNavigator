@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MDBNavigator.Providers.Abstractions.Schema
 {
     // Every name the editor's completion needs for one database, in one answer.
@@ -12,6 +14,9 @@ namespace MDBNavigator.Providers.Abstractions.Schema
         public bool CaseSensitive { get; init; } = true;
         // True when a cap cut the lists.
         public required bool Truncated { get; init; }
+        // SQLite only: columns of views are missing for a reason that passes (the server was busy, or it took too long), so it is worth asking
+        // again soon.
+        public bool ColumnsMissingForNow { get; init; }
     }
 
     public class CompletionRelation
@@ -21,12 +26,19 @@ namespace MDBNavigator.Providers.Abstractions.Schema
         // "table" (ordinary, partitioned, foreign) or "view" (view, materialized view).
         public required string Kind { get; init; }
         public required IReadOnlyList<CompletionColumn> Columns { get; init; }
+        // It has columns, but which isn't known (SQLite: a view that can't be read, or not safely). Not in the API's answer.
+        [JsonIgnore]
+        public bool ColumnsUnknown { get; init; }
     }
 
     public class CompletionColumn
     {
         public required string Name { get; init; }
         public required string DataType { get; init; }
+        // The name can hold a value (SQLite calls a view's column by its expression), so it stays on this server and in the user's editor.
+        // Not in the API's answer.
+        [JsonIgnore]
+        public bool NotForAssistant { get; init; }
     }
 
     public class CompletionFunction

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MDBNavigator.Providers.Sqlite.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MDBNavigator.Providers.Abstractions\MDBNavigator.Providers.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

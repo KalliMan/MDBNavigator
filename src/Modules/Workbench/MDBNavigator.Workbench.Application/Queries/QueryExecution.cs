@@ -121,7 +121,8 @@ namespace MDBNavigator.Workbench.Application.Queries
                     // Once a limit has stopped the run, nothing more goes to the browser. The stream then ends with an
                     // exception at its next read or statement (PostgresQueryRunner). Never break out of the loop
                     // instead: that would dispose the reader, which reads every remaining row first.
-                    if (runLimit.IsCancellationRequested)
+                    // One exception: a statement that had saved its changes by then is reported.
+                    if (runLimit.IsCancellationRequested && item is not StatementFinished { IsAfterStop: true })
                     {
                         continue;
                     }
@@ -167,8 +168,8 @@ namespace MDBNavigator.Workbench.Application.Queries
             catch (ChangesKeptException ex)
             {
                 // Explain Analyze may have left changes behind. Before the next catch, which would only say "Cancelled": the
-                // user must learn it also after Stop or the time limit. Two cases: Explain Analyze, and a MySQL statement that the server
-                // didn't stop (the run was given up). The second also ends at the run's row limit, so the reason names the limit that did it.
+                // user must learn it also after Stop or the time limit. Two cases: Explain Analyze, and a statement of MySQL, MariaDB or
+                // SQLite that didn't stop (the run was given up). The second also ends at the run's row limit, so the reason names the limit that did it.
                 _logger.LogWarning("Query execution {ExecutionId} may have kept changes: {Error}", command.ExecutionId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
                 string? reason;

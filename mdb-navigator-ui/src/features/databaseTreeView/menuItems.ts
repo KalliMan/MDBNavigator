@@ -19,11 +19,14 @@ export type TreeMenuEntry = TreeMenuItem | 'Separator';
 // A node's menu: the items the connection's server type (features; null when unknown, which hides nothing) and the
 // user (isGuest) allow, in their groups, with a Separator only between two groups that both kept an item. Empty for a
 // node without a menu (a column, an index, ...). guestCanReview: there is a server that a guest can review a copy to.
+// canCopyElsewhere: for others, there is a server of another type that takes the table, though its own type can't copy it: the SQLite files that may only
+// be read.
 export function treeMenuItems(
   nodeType: NodeType | undefined,
   features: ReadonlySet<DatabaseFeature> | null,
   isGuest: boolean,
-  guestCanReview = false
+  guestCanReview = false,
+  canCopyElsewhere = false
 ): TreeMenuEntry[] {
   const has = (feature: DatabaseFeature) => offersFeature(features, feature);
 
@@ -61,7 +64,7 @@ export function treeMenuItems(
           // Off for demo guests, as Server activity is: the API refuses too, and the demo's database role can't write.
           ['EditData', !isGuest && has('EditData')],
           // Demo guests get the review of a copy to another database type, and nothing within one type, which has no review.
-          ['CopyTable', isGuest ? guestCanReview : has('CopyTable')],
+          ['CopyTable', isGuest ? guestCanReview : has('CopyTable') || canCopyElsewhere],
           // Shown to demo guests too: they get the preview and the script; the dialog leaves out Import.
           ['ImportCsv', has('ImportCsv')],
         ],

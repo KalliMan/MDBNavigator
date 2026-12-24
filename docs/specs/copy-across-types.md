@@ -1,6 +1,6 @@
 # Copy a table across database types
 
-How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
+How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB, and since 2.13k SQLite), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
 Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a–2.11k, 2026-12-23 and 2026-12-24.
 
@@ -89,7 +89,7 @@ All of 2026-12-23.
 
 14. **It runs like every copy:** the same `POST tableCopy`, the same two workers, the same progress and finish messages, Stop, `Idempotency-Key`, and the limit of running queries per user.
 
-15. **Two features, because a provider can have one half without the other.** `CopyToOtherTypes`: its tables can be read as shared types. `CopyFromOtherTypes`: it can write them. The dialog offers a server of another type only when the source's provider declares the first and the target's the second. SQLite, read-only by default, may one day declare only the first.
+15. **Two features, because a provider can have one half without the other.** `CopyToOtherTypes`: its tables can be read as shared types. `CopyFromOtherTypes`: it can write them. The dialog offers a server of another type only when the source's provider declares the first and the target's the second. SQLite declares only the first unless its files may be changed (2.13k).
 
 16. **Names are kept as they are,** letter case included, and always quoted. A table or column name that the target can't hold (too long, or with a character it refuses) is named in the review, and Copy stays disabled. Appending matches columns by name: the same one, or else the only one that differs only in case, as SQL Server's copy does.
 
@@ -130,7 +130,7 @@ A shared column has a name, one of these types, whether it takes NULL, its place
 
 Each value has one text, so two texts can be compared: zeros at the end of a second's fraction are left out too (`13:45:07.5`). The exact rules are `SharedValue` in `Providers.Abstractions`. NULL is no text at all. A value that its shared type can't say (a date `infinity` or before year 1, a `numeric` `NaN`, MySQL's `0000-00-00`, a time of 30 hours, half of a surrogate pair in SQL Server's `nvarchar`) stops the copy at the source ([decision 9](#the-planners)).
 
-**What each source type becomes.** Anything not listed goes as text.
+**What each source type becomes.** Anything not listed goes as text. SQLite, whose types are only words: [below](#sqlite-as-the-source).
 
 | Shared type | PostgreSQL | MS SQL Server | MySQL and MariaDB |
 |---|---|---|---|
@@ -234,6 +234,29 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 - The server's `max_allowed_packet` doesn't limit what a column gives, but some functions give an empty text or NULL above it. So three things stop the copy when they are longer: a `json` of MySQL, the hexadecimal digits of a `vector`, and a text with a `?` in a character set that has to be checked. Nothing else is limited by that setting, and a value for which the server gives NULL never arrives as NULL.
 - Reading the catalog has a time limit of 30 seconds, reading the rows none. A server that doesn't answer to a Stop is left after 3 seconds.
 
+### SQLite as the source
+
+- **What the words of a declared type become,** whole words, in any case, the first line that fits:
+
+  | Shared type | Words |
+  |---|---|
+  | `Int64` | `int`, `integer`, also with `tiny`, `small`, `medium`, `big` or a number (`int8`) |
+  | `Boolean` | `boolean`, `bool`, `bit` |
+  | `Float64` | `real`, `float`, `double` |
+  | `Decimal(p, s)` | `decimal`, `dec`, `numeric`, `num`, `number`, `money`, `currency`; without limits when none are written |
+  | `Text(n)` | `varchar`, `char`, `nvarchar`, `character`, `text`, `clob` and their like; without `n` when none is written |
+  | `Binary(n)` | `blob`, `binary`, `varbinary`, `bytea`, `image` |
+  | `Instant(7)` | `timestamptz`, `datetimeoffset`, `timestamp with time zone` |
+  | `DateTime(7)`, `Date`, `Time(7)` | `datetime`, `timestamp`; `date`; `time` |
+  | `Uuid`, `Json` | `uuid`, `guid`, `uniqueidentifier`; `json` |
+  | as text, a loss | every other word, no type at all, one of more than 1,000 characters, and `ANY` in a `STRICT` table: a number becomes its text |
+
+- **SQLite doesn't hold a column to its type,** so any other value stops the copy with its row and column: a text in a number column, a blob in a text column, a text longer than `varchar(20)` says, a decimal with more digits, bytes that aren't UTF-8. The review looks at the rows for two seconds and names the first such value of each column.
+- Dates are taken as `2024-01-31`, `2024-01-31 13:45`, `2024-01-31T13:45:00.123` and, for a type with a time zone, with `Z` or `+01:00`. Midnight in a `date` column, and a day alone in a `datetime` column, are taken, and the result says so. Numbers in such columns stop the copy.
+- `integer primary key` counts as automatic numbering, also without `AUTOINCREMENT`. A generated column is an ordinary one with its values. Virtual tables can't be copied.
+- SQLite allows `NULL` in a primary key that isn't `integer primary key`. The column then counts as one that may be `NULL`, and the review names the first such row that it sees.
+- One picture: all rows are read in one transaction. Until the last is read, other programs can't save a change to a file that isn't in WAL mode, so a slow target holds them up. A row may have 33,554,432 characters as text, as from every source.
+
 ### SQL Server as the target
 
 - The rows go the way of Import CSV: as text into temporary tables while they come, then with one `INSERT … SELECT` in one transaction with the new table and its key. Until the last row has come, the target table is neither there nor locked. The temporary tables take about as much room in `tempdb` as the table itself.
@@ -275,6 +298,16 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 - A row that is longer than the server's `max_allowed_packet` stops the copy, and the review names that size when rows can be so long.
 - When the server refuses a row, the message names the row and mostly the column. For a duplicate key, a foreign key or a check it has the server's words only, which name the constraint. When the target has triggers, the row isn't named, because it can be one that a trigger wrote.
 - Another session's lock on the table is waited for: 50 seconds at most, another transaction's lock on a row as long as the server's `innodb_lock_wait_timeout` says (50 seconds, as a rule), as in a copy within MySQL. A review waits 20 seconds.
+
+### SQLite as the target
+
+- Only with `Sqlite:AllowWrites`. One transaction with the new table and its key; the file is locked when the source's first rows are there, and a source that then sends nothing for a minute ends the copy.
+- **A new column** is `boolean` (1 and 0), `integer`, `decimal(p,s)` or `numeric`, `real`, `varchar(n)` or `text`, and `blob`. Dates, times, UUIDs and JSON are `text` in the shared form, which SQLite's date functions read: a column declared `date` would be one for numbers there. SQLite checks no limits, which the review says as a loss.
+- **Numbers** are whole numbers of 64 bits or doubles. A decimal that a double can't give back digit by digit (from about 16 digits) stops the copy, and so does `NaN`; the infinities are kept. A floating-point `-0` becomes 0.
+- **Numbering:** a whole number that is the whole key becomes `integer` with `AUTOINCREMENT` when the source numbers it. Any other numbered column becomes a plain number, a loss. The next number is the highest copied one plus one, at least 1.
+- **An existing table** takes a value by the words of its column's type: into a number column a number, or a text written exactly as one; into `boolean` 0, 1, `true` and `false`; into `text` everything but bytes, as its text; into `blob` bytes only. A text that SQLite would turn into another number (`007`) stops the copy in a column that is one for numbers to SQLite. `NULL` stops it in a primary key, where SQLite would keep it. A whole-number column of a `STRICT` table takes nothing but whole numbers of 64 bits; the review says so when the source's type can have others.
+- Foreign keys, checks, unique constraints and triggers of an existing table apply. An error of SQLite's names the row by its number.
+- Texts are kept as they are, the character U+0000 included. In a file that keeps texts in UTF-16 too.
 
 ### Guests of the demo
 
@@ -376,6 +409,7 @@ What the steps found out about this feature and left as it is. In brackets the s
 - **MySQL's `sql_generate_invisible_primary_key`** gives a new table without a key a hidden column that the review doesn't mention. (2.11i)
 - **SQL Server's `json` and `vector` columns** (2025) are recognised by name; no test runs on that version. (2.11f)
 - **A login that may only `SELECT` on a SQL Server source** doesn't see the defaults, so a column that a sequence numbers isn't recognised as numbered. (2.11f)
+- **A half of an emoji in a SQLite file in UTF-16** that stands before another character is read by SQLite as one other character, without an error. Only a program with a fault writes such a text. (2.13k)
 - **When the session ends while the dialog is open,** or the account page is opened, the form starts afresh. The message of a failed review can then stand over a form for a copy within one type, and a result shows each remark in a box of its own. (2.11e)
 
 ### Found in existing features, not changed
@@ -402,4 +436,4 @@ Faults that the steps found in the copy within one type, in Import CSV and in Ed
 - Plain indexes, unique constraints and foreign keys to tables that are already on the target.
 - Defaults that are plain constants.
 - Several tables in one go: the two-pane view (2.14).
-- SQLite (2.13) and MongoDB (2.16) as new halves.
+- MongoDB (2.16) as new halves. SQLite's came with 2.13k.

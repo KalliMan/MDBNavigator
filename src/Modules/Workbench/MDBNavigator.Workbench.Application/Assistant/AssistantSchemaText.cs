@@ -77,8 +77,18 @@ namespace MDBNavigator.Workbench.Application.Assistant
             return new SchemaText(string.Join("\n", lines), truncated);
         }
 
+        // TrimEnd: a SQLite column can have no type.
         private static string Describe(CompletionRelation relation)
-            => $"{relation.Kind} {relation.Schema}.{relation.Name}({string.Join(", ", relation.Columns.Select(c => c.Name + " " + c.DataType))})";
+        {
+            var name = $"{relation.Kind} {relation.Schema}.{relation.Name}";
+            if (relation.ColumnsUnknown)
+            {
+                return name + " (columns not known)";
+            }
+            var columns = relation.Columns.Where(c => !c.NotForAssistant).Select(c => $"{c.Name} {c.DataType}".TrimEnd()).ToList();
+            var more = columns.Count == relation.Columns.Count ? "" : columns.Count == 0 ? "columns without a plain name" : "; more columns without a plain name";
+            return $"{name}({string.Join(", ", columns)}{more})";
+        }
 
         // Relations named in the user's text first, then those the search path reaches, then the rest. Within a group by
         // schema (in search-path order for the second group), then name.

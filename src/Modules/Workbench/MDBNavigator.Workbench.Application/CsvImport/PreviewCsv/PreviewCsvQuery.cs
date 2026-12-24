@@ -64,12 +64,17 @@ namespace MDBNavigator.Workbench.Application.CsvImport.PreviewCsv
             var data = query.HasHeader ? records.Skip(1).ToList() : records;
             var names = CsvColumnNames.Suggest(headers ?? new string?[width]);
 
-            var columns = Enumerable.Range(0, width).Select(i => new CsvPreviewColumnDto
+            var columns = Enumerable.Range(0, width).Select(i =>
             {
-                Header = headers is null || headers[i].Length == 0 ? null : headers[i],
-                Name = names[i],
-                Type = CsvTypeGuesser.Guess(data.Select(r => r[i])).ToString(),
-                Sample = data.Select(r => r[i]).FirstOrDefault(v => v.Length > 0) is { } sample ? Cut(sample) : null,
+                var type = CsvTypeGuesser.Guess(data.Select(r => r[i]));
+                return new CsvPreviewColumnDto
+                {
+                    Header = headers is null || headers[i].Length == 0 ? null : headers[i],
+                    Name = names[i],
+                    Type = type.ToString(),
+                    Sample = data.Select(r => r[i]).FirstOrDefault(v => v.Length > 0) is { } sample ? Cut(sample) : null,
+                    IsSafeNumber = CsvNumberCheck.AreSafe(type, data.Select(r => r[i])),
+                };
             }).ToList();
 
             return new CsvPreviewDto

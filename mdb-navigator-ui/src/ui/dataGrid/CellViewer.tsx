@@ -79,7 +79,7 @@ function CellViewerBody({ value, category, onCopyText, onClose }: BodyProps) {
 // Shows one cell's full value in a dialog; JSON is indented for reading. The caller owns the clipboard.
 export default function CellViewer({ columnName, typeName, category, rowNumber, value, onCopyText, onClose }: Props) {
   return (
-    <ModalWindow name="cellViewer" title={`${columnName} · ${typeName} · row ${rowNumber}`} onClose={onClose}>
+    <ModalWindow name="cellViewer" title={[columnName, typeName, `row ${rowNumber}`].filter(Boolean).join(' · ')} onClose={onClose}>
       <CellViewerBody value={value} category={category} onCopyText={onCopyText} onClose={onClose} />
     </ModalWindow>
   );

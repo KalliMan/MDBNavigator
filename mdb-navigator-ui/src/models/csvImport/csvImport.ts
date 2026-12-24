@@ -4,7 +4,8 @@ export type ImportColumnType = 'Text' | 'Integer' | 'BigInt' | 'Numeric' | 'Bool
 export type TableImportMode = 'Create' | 'Append';
 
 export interface CsvPreviewRequest { fileName: string; delimiter: CsvDelimiter | null; hasHeader: boolean; sampleIsWholeFile: boolean }
-export interface CsvPreviewColumn { header: string | null; name: string; type: ImportColumnType; sample: string | null }
+// isSafeNumber: whether a 64-bit whole number or a double keeps all that the values say; null when type isn't one for numbers.
+export interface CsvPreviewColumn { header: string | null; name: string; type: ImportColumnType; sample: string | null; isSafeNumber?: boolean | null }
 export interface CsvPreview {
   delimiter: CsvDelimiter; hasHeader: boolean; suggestedTableName: string;
   columns: CsvPreviewColumn[]; rows: string[][]; rowCount: number; sampleCut: boolean;

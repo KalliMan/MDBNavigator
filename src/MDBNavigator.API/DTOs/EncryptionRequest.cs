@@ -11,6 +11,14 @@ namespace MDBNavigator.API.DTOs
         // (trustServerCertificate for strict, PostgreSQL and MySQL, the name unless the certificate is checked).
         public static ConnectionEncryption ToEncryption(ServerType serverType, string? encryption, bool? trustServerCertificate, string? hostNameInCertificate)
         {
+            // SQLite has no encryption, and EncryptionMode.None is right for it. So an unknown name, or one of the other two fields
+            // alone, must not become None there: any other mode is refused.
+            if (!ServerTypes.UsesNetwork(serverType)
+                && (!string.IsNullOrWhiteSpace(encryption) || trustServerCertificate is not null || !string.IsNullOrWhiteSpace(hostNameInCertificate)))
+            {
+                return ConnectionEncryption.Create(EncryptionMode.Prefer, true, null);
+            }
+
             var mode = string.IsNullOrWhiteSpace(encryption) ? ConnectionEncryption.DefaultFor(serverType).Mode
                 : EncryptionModes.TryParse(encryption, out var parsed) ? parsed
                 : EncryptionMode.None;

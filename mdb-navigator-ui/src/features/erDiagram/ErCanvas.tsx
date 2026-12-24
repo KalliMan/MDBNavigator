@@ -16,6 +16,8 @@ interface Props {
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
   onOpenTable: (table: ErTableModel) => void;
+  // The schema's name isn't shown, not even in a table's hover text.
+  hideSchema: boolean;
 }
 
 interface Drag {
@@ -44,7 +46,7 @@ const ZOOM_PER_NOTCH = 1.1;
 // It is not left to the browser's click and dblclick events, because the pointer is captured and those would
 // then land on the SVG instead of the table.
 export default function ErCanvas({
-  tables, relations, boxes, transform, onTransformChange, onMoveTable, selectedKey, onSelect, onOpenTable,
+  tables, relations, boxes, transform, onTransformChange, onMoveTable, selectedKey, onSelect, onOpenTable, hideSchema,
 }: Props) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -182,7 +184,7 @@ export default function ErCanvas({
           if (!box) {
             return null;
           }
-          return <ErTable key={t.key} table={t} box={box} selected={t.key === selectedKey} dimmed={related !== null && !related.has(t.key)} />;
+          return <ErTable key={t.key} table={t} box={box} selected={t.key === selectedKey} dimmed={related !== null && !related.has(t.key)} hideSchema={hideSchema} />;
         })}
       </g>
     </svg>

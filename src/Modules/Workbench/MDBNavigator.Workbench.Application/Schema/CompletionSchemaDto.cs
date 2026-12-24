@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions.Schema;
+using System.Text.Json.Serialization;
 
 namespace MDBNavigator.Workbench.Application.Schema
 {
@@ -10,5 +11,8 @@ namespace MDBNavigator.Workbench.Application.Schema
         public required IReadOnlyList<CompletionFunction> Functions { get; set; }
         public required bool CaseSensitive { get; set; }
         public required bool Truncated { get; set; }
+        // Left out unless it is true.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ColumnsMissingForNow { get; set; }
     }
 }

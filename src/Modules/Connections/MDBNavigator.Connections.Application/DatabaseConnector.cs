@@ -49,7 +49,15 @@ namespace MDBNavigator.Connections.Application
 
             var provider = ProviderFor(settings.ServerType);
 
-            var addresses = await _connectionGuard.GetAllowedAddressesAsync(settings.ServerName, settings.ServerType, ct);
+            // Without a network there is no host to check: the provider keeps to its own folder. A host would otherwise be accepted
+            // and ignored, which looks like a way around the guard.
+            var usesNetwork = ServerTypes.UsesNetwork(settings.ServerType);
+            if (!usesNetwork && (settings.ServerName.Length > 0 || settings.Port != 0 || settings.UserName.Length > 0 || settings.Password.Length > 0))
+            {
+                throw new ArgumentException($"A {ServerTypes.NameOf(settings.ServerType)} connection has no host, port, user or password.");
+            }
+
+            var addresses = usesNetwork ? await _connectionGuard.GetAllowedAddressesAsync(settings.ServerName, settings.ServerType, ct) : [];
             // A request without a database (the connect test, the database list) opens the connection's default one.
             var database = string.IsNullOrEmpty(databaseName) ? settings.DatabaseName : databaseName;
             return await provider.ConnectAsync(settings, addresses, database, ct);

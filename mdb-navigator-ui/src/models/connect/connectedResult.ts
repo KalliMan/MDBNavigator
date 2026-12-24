@@ -1,6 +1,7 @@
 import { ConnectionBase } from "./connectionBase";
 import { DatabaseFeature } from "./databaseFeature";
 
+// For SQLite the API sends encryption null, an empty serverName and userName, and the port 0: nothing reads them there.
 export interface ConnectedResult extends ConnectionBase {
   connectionId: string;
   connectionName: string;

@@ -24,6 +24,7 @@
   <ItemGroup Label="Database providers">
     <PackageVersion Include="Dapper" Version="2.1.35" />                                              <!-- Apache-2.0 -->
     <PackageVersion Include="Npgsql" Version="10.0.3" />                                              <!-- PostgreSQL -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />                              <!-- MIT; the version EF Core's package above brings: keep the two alike. Brings SQLitePCLRaw 2.1.14 (Apache-2.0), with SQLite itself (public domain) -->
     <PackageVersion Include="MySqlConnector" Version="3.0.0" />                                       <!-- MIT; brings only Microsoft.Extensions.Logging.Abstractions and .DependencyInjection.Abstractions (MIT) -->
     <!-- MIT. Brings, all MIT: Microsoft.Data.SqlClient.Extensions.Abstractions and .Internal.Logging 8.0.0,
          Microsoft.SqlServer.Server 1.0.0, and at 10.0.15 Microsoft.Bcl.Cryptography, Microsoft.Extensions.Caching.Abstractions,

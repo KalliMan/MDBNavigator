@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LuNetwork } from 'react-icons/lu';
 import useCommandQueryContext from '../../contexts/commandQuery/useCommandQueryContext';
+import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { DatabaseDiagram } from '../../models/schema/diagram/databaseDiagram';
 import agent from '../../services/apiAgent';
 import EmptyState from '../../ui/common/EmptyState';
 import Notice from '../../ui/common/Notice';
 import Select from '../../ui/common/Select';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { serverTypeOf } from '../connect/connectionFeatures';
 import ErCanvas from './ErCanvas';
 import { fitTransform, Point, Transform, zoomAt } from './erGeometry';
 import { Box, layoutDiagram } from './erLayout';
-import { buildErModel, diagramSchemas, ErTableModel } from './erModel';
+import { buildErModel, diagramSchemas, ErTableModel, hidesSchema } from './erModel';
 
 interface Props {
   connectionId: string;
@@ -28,6 +30,9 @@ const ALL_SCHEMAS = '';
 // change numbers that the canvas draws.
 export default function ErDiagramView({ connectionId, databaseName }: Props) {
   const { queryCommandGetTopNTableRecords } = useCommandQueryContext();
+  const { databaseServerConnections } = useDatabaseServerConnectContext();
+  // Asked once, when the tab opens: after a disconnect the server type isn't known any more, and the diagram stays on the screen.
+  const [hideSchema] = useState(() => hidesSchema(serverTypeOf(databaseServerConnections, connectionId)));
 
   const [diagram, setDiagram] = useState<DatabaseDiagram | null>(null);
   const [loading, setLoading] = useState(true);
@@ -189,7 +194,7 @@ export default function ErDiagramView({ connectionId, databaseName }: Props) {
         {model && layout && hasTables && (
           <ErCanvas tables={model.tables} relations={model.relations} boxes={boxes}
             transform={transform} onTransformChange={setTransform} onMoveTable={handleMoveTable}
-            selectedKey={selectedKey} onSelect={setSelectedKey} onOpenTable={handleOpenTable} />
+            selectedKey={selectedKey} onSelect={setSelectedKey} onOpenTable={handleOpenTable} hideSchema={hideSchema} />
         )}
       </div>
     </div>

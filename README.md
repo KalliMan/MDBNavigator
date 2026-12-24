@@ -3,13 +3,13 @@
 [![CI](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml/badge.svg)](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live%20demo-try%20it-2ea44f)](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)
 
-An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL or MariaDB database server, browse its databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
+An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL or MariaDB database server, or open SQLite files from a folder on the app's server, browse the databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
 
 **Query results stream into the grid while the query is still running**: the first rows show at once, even for a million-row result, and the run can be cancelled at any time.
 
 ## Try the live demo
 
-**[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to read-only sample databases: Pagila on PostgreSQL, and Sakila on MS SQL Server and on MariaDB, each with a table of a million rows. Give your name and email, and the sign-in link comes by email.
+**[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to read-only sample databases: Pagila on PostgreSQL, and Sakila on MS SQL Server and on MariaDB, each with a table of a million rows. SQLite is not part of the demo. Give your name and email, and the sign-in link comes by email.
 
 ## A short tour
 
@@ -52,19 +52,19 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 ## Features
 
 - **Streamed results.** Rows arrive over SignalR in batches while the query runs, into a virtualized grid that stays fast with large and wide results. Cancel at any time; a row limit per result set (100,000 by default) protects the browser.
-- **Query plans.** Explain (F7) shows the plan PostgreSQL would use for the selected statement as a tree, with each step's share of the cost. Explain Analyze (Shift+F7) runs the statement inside a transaction that is rolled back, and shows real times, rows and buffers. Expensive steps, and row estimates that were off by 10× or more, are marked. On MS SQL Server both take a whole batch, with a plan for each of its statements, and also show the server's warnings and the indexes it misses. On MySQL (8.3 and later) and MariaDB, Explain Analyze takes only queries and runs them read-only.
+- **Query plans.** Explain (F7) shows the plan PostgreSQL would use for the selected statement as a tree, with each step's share of the cost. Explain Analyze (Shift+F7) runs the statement inside a transaction that is rolled back, and shows real times, rows and buffers. Expensive steps, and row estimates that were off by 10× or more, are marked. On MS SQL Server both take a whole batch, with a plan for each of its statements, and also show the server's warnings and the indexes it misses. On MySQL (8.3 and later) and MariaDB, Explain Analyze takes only queries and runs them read-only. SQLite has Explain only, and its plans have no costs: the steps, with full scans, sorts and indexes that SQLite builds for the one statement marked, and a sentence on what each step does.
 - **ER diagram.** The database's menu in the tree has Show diagram: its tables as boxes with their columns, and the foreign keys as lines from column to column (a bar at the referenced table, a crow's foot at the referencing one, dashed when the columns can be null). Laid out automatically; zoom with the wheel, pan, drag tables, click one to highlight its relations, double-click to see its rows. Up to 200 tables; positions are not saved.
 - **Server activity.** A tab per server with its sessions and what each is running, who blocks whom, the locks, and the largest tables of a database. Cancel a running query or end a session, when the database user is allowed to. The sessions refresh every 5 seconds while the tab is on screen. On MS SQL Server there is no cancelling, only ending the session. On MySQL and MariaDB a database user without the `PROCESS` privilege sees only their own sessions, and MariaDB lists a lock only while a session waits for it. Not available in the public demo. See [server activity](docs/security.md#server-activity).
 - **Edit table data.** Edit Data in a table's menu opens its rows (up to 1,000, filtered by a `WHERE` condition if you like) for editing: change cells, set NULL, add and delete rows. Review changes shows the statements; Apply runs them in one transaction, and stops if someone else changed a row in the meantime. Tables with a primary key only. On MS SQL Server, MySQL and MariaDB a value that its column would change (round, cut, store as another character) is refused, with the reason. On MySQL and MariaDB timestamps are shown in UTC here, and tables that can't roll back, such as MyISAM's, are read-only. Not available in the public demo. See [editing table data](docs/security.md#editing-table-data).
-- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, to another database on the same or another connected server: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server, with progress and Stop; nothing is written unless the whole copy succeeds. On MS SQL Server, MySQL and MariaDB a copy that would change a value is refused, and one that succeeds names what the new table doesn't have. MySQL and MariaDB count as one type, so a table can go from one to the other. See [copying tables](docs/security.md#copying-tables). Not available in the public demo.
-- **Copy a table to another database type.** Copy Table… also goes between PostgreSQL, MS SQL Server, MySQL and MariaDB, in every direction. A review comes first: each column's type on the other server, what is lost, and which values would stop the copy. A new table gets the columns, `NOT NULL`, the primary key and automatic numbering, but no defaults, indexes, foreign keys or triggers; its `CREATE TABLE` statement can be opened as a script instead. A value that the other server can't hold stops the copy, and nothing is written. In the public demo you get the review and the script, not the copy. See [copying between database types](docs/api.md#copying-between-database-types).
-- **Import CSV.** Import CSV… in a table's menu adds a file's rows to it; in a database's Tables menu, it makes a new table. The dialog detects the delimiter, suggests column names and types from the first 1 MB, and maps the file's columns to the table's by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import sends the whole file (up to 100 MB), written in one transaction, with progress and Stop. In SQL Server, MySQL and MariaDB a value that its column wouldn't hold exactly (one that would be rounded, for example) ends the import, with its line and column. In the public demo you get the preview and the script, not the import. See [importing CSV files](docs/security.md#importing-csv-files).
+- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, to another database on the same or another connected server: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server, with progress and Stop; nothing is written unless the whole copy succeeds. On MS SQL Server, MySQL, MariaDB and SQLite a copy that would change a value is refused, and one that succeeds names what the new table doesn't have. MySQL and MariaDB count as one type, so a table can go from one to the other. Between SQLite files a new table also keeps its checks and unique constraints. See [copying tables](docs/security.md#copying-tables). Not available in the public demo.
+- **Copy a table to another database type.** Copy Table… also goes between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite files, in every direction (into a file only with `Sqlite:AllowWrites`). A review comes first: each column's type on the other server, what is lost, and which values would stop the copy. A new table gets the columns, `NOT NULL`, the primary key and automatic numbering, but no defaults, indexes, foreign keys or triggers; its `CREATE TABLE` statement can be opened as a script instead. A value that the other server can't hold stops the copy, and nothing is written. In the public demo you get the review and the script, not the copy. See [copying between database types](docs/api.md#copying-between-database-types).
+- **Import CSV.** Import CSV… in a table's menu adds a file's rows to it; in a database's Tables menu, it makes a new table. The dialog detects the delimiter, suggests column names and types from the first 1 MB, and maps the file's columns to the table's by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import sends the whole file (up to 100 MB), written in one transaction, with progress and Stop. In SQL Server, MySQL, MariaDB and SQLite a value that its column wouldn't hold exactly (one that would be rounded, for example) ends the import, with its line and column. In the public demo you get the preview and the script, not the import. See [importing CSV files](docs/security.md#importing-csv-files).
 - **AI assistant.** Ask AI in the query bar writes SQL from a description or explains a query (the selection, or the whole editor), and the Error tab's Suggest a fix proposes a corrected statement for a failed run. What it writes goes into the editor, where you can undo it; it never runs by itself. It uses the free AI services you configure (`Assistant:Providers`, e.g. Cloudflare Workers AI, with Groq as a fallback), sends only your text and the database's table and column names, never rows, and is off until a provider is set. Daily allowances apply; the public demo's guests may use it. See [AI assistant](docs/security.md#ai-assistant).
 - Scripts run statement by statement, as in psql; on MS SQL Server batch by batch, split at `GO` lines, as in SSMS; on MySQL and MariaDB also split at `DELIMITER`. Each result set gets its own tab; a failing statement stops the script and gets an Error tab with its number and line.
 - **Messages tab.** After the result tabs: for each statement, how many rows it returned or changed and how long it took, and what the server said while it ran (PostgreSQL's `RAISE NOTICE` and warnings; SQL Server's `PRINT`, `RAISERROR` and informational messages), shown as it happens. It opens by itself only when a run has no result and no error, such as an `UPDATE`.
 - Several connections at once, each with a schema tree (databases, schemas, tables with columns and indexes, views, functions, procedures).
 - Script generation: select the first N rows, `CREATE`, `INSERT` and `DROP` for tables, plus definitions and `CREATE`/`DROP` scripts for views, functions and procedures, in the server's own SQL. On MS SQL Server and on MySQL and MariaDB a table's script names what it leaves out (SQL Server: triggers, permissions and more; MySQL and MariaDB: triggers; see [generated scripts](docs/api.md#generated-scripts)).
-- SQL editor (Monaco) with PostgreSQL, T-SQL or MySQL highlighting, by the tab's server, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions; on MS SQL Server also procedures after `EXEC`, and the script's own variables, temporary tables and CTEs; on MySQL and MariaDB also procedures after `CALL` and the columns in an `INSERT`'s list, in scripts with `DELIMITER` too. Names are quoted where the server needs it, `"like this"`, `[like this]` or `` `like this` ``.
+- SQL editor (Monaco) with PostgreSQL, T-SQL, MySQL or SQLite highlighting, by the tab's server, one tab per query, and autocomplete for the connected database's own names: tables and views, the columns of the statement's tables (also after `alias.`), a schema's tables after `schema.`, and functions; on MS SQL Server also procedures after `EXEC`, and the script's own variables, temporary tables and CTEs; on MySQL and MariaDB also procedures after `CALL` and the columns in an `INSERT`'s list, in scripts with `DELIMITER` too; in SQLite files also SQLite's functions, `json_each` and its like with their columns, and `new` and `old` in a trigger. Names are quoted where the server needs it, `"like this"`, `[like this]` or `` `like this` ``.
 - Result grid: select and copy cells, rows or columns, resize columns, sort and filter, view a full value with JSON formatted, and export as CSV or JSON.
 - **Query history.** Every run is remembered in the browser, never on the server: the last 200 per user, with where and when it ran and how it ended. The History button in the top bar searches them, shows one in full, copies it or opens it in a new tab.
 - Saved connections, optionally with a remembered password, encrypted on the server and never sent back to the browser.
@@ -72,7 +72,7 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - Saved queries: save the editor's text under a name (Save in the query bar) and open it again in a new tab from "Saved queries" in the top bar, in any browser where you sign in. They are kept with the account, up to 200 per user.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
-- When the server no longer has a connection (it restarted, or the connection sat unused), one banner offers to reconnect instead of an error for every click; a connection with a remembered password reconnects by itself.
+- When the server no longer has a connection (it restarted, or the connection sat unused), one banner offers to reconnect instead of an error for every click; a connection with a remembered password, and SQLite, reconnect by themselves.
 - Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, SQL Server's errors as SSMS shows them (with the procedure and line they come from), and the place of the error marked in the editor.
 - **Keyboard and screen reader basics**: the connection tree, its menus, the workspace tabs and the dialogs work with the keyboard; landmarks, a skip link and ARIA names for screen readers. An axe-core scan of the main screens runs in CI.
 
@@ -81,6 +81,8 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 **MySQL 8.4 or later and MariaDB 11.4 or later** are supported for the same work: connecting, browsing the tree, scripts from its menus, autocomplete, the AI assistant, the ER diagram, the plan viewer, server activity, editing table data, copying tables, importing CSV files, and running scripts, with the server's errors marked in the script and its warnings in the Messages tab. The tests run on MySQL 8.4 and MariaDB 11.8; other versions may work but are not tested. Sign-in is with a user name and password, by host and port; MariaDB accounts that use `ed25519`, `parsec` or `gssapi` don't work. MySQL has no schemas inside a database, so the tree shows `film`, not `sakila.film`.
 
 **Why MySQL and MariaDB share one entry.** MariaDB began in 2009 as a fork of MySQL. The two still speak the same network protocol and mostly the same SQL, so one provider serves both, and the connect dialog has one entry, MySQL / MariaDB. They are not identical: MariaDB has sequences and tables that keep their history, MySQL has indexes on expressions, and some error numbers and the query plans differ. The app recognises which one it is connected to, and the tests run against both. The public demo shows one of them, MariaDB, because it needs less memory; the [sample databases](#with-compose) have both.
+
+**SQLite files** are supported for the same work, except server activity, as there is no server. The administrator names one folder on the server (`Sqlite:Folder`), and every file directly in it (`.db`, `.sqlite`, `.sqlite3`) is a database of the connection "SQLite". Every user of the instance sees the same ones. They are read-only unless the administrator allows changes (`Sqlite:AllowWrites`), then for every user and every file: scripts can write, Edit Data works on tables with a primary key, and Import CSV and Copy Table fill new and existing tables. A table of a file that may only be read can still be copied to another server. It is off until the folder is set; [Compose](#with-compose) comes with two sample files. Scripts run on them, with the same limits and Stop as elsewhere, and a mistake is marked in the script. The tree writes scripts for their tables and views. The ER diagram shows a file's tables and foreign keys, and Explain shows a statement's plan. Autocomplete and the AI assistant know a file's tables, views and columns. SQLite runs inside the app and not in a server of its own, so offer it to people you trust; the public demo leaves it out for that reason. See [SQLite files](docs/security.md#sqlite-files).
 
 With open sign-up, the [connection guard](docs/security.md#connection-guardrails)'s default mode, `Public`, refuses MS SQL Server: SQL Server can send a connection on to another server (Azure SQL Database's `Redirect` connection policy, Always On read-only routing), past the guard's address check. To offer a SQL Server you trust on such an instance, use `AllowList` and list it. A listed server's redirects are followed, wherever they lead, so list only servers you trust; for Azure SQL Database, its `Proxy` connection policy keeps connections on the listed address. Without accounts, or with closed sign-up, the guard is `Off` by default, and SQL Server connects like PostgreSQL.
 
@@ -95,6 +97,7 @@ MDBNavigator.API ──► Accounts                  sign-in, providers, email, 
                  │                             schema tree, scripts, running queries, saved queries
                  ├─► Providers.PostgreSQL ──► Providers.Abstractions
                  ├─► Providers.MySql      ──► Providers.Abstractions
+                 ├─► Providers.Sqlite     ──► Providers.Abstractions
                  └─► Providers.SqlServer  ──► Providers.Abstractions
 ```
 
@@ -112,14 +115,14 @@ Inside the Connections and Workbench modules:
 - **Dependencies point inward:** Infrastructure → Application → Domain. Application names no ASP.NET Core, EF Core or SignalR, and Domain uses no packages at all. A layer can only use what its project references, so a wrong dependency doesn't compile.
 - **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections.
 - **Accounts is one project**, the one module without layers: it is almost entirely ASP.NET Core Identity wiring (sign-in, external providers, email, the Data Protection keys), so its Domain and Application projects would be nearly empty. Nothing references it: the other modules know a user only as the id in the session key.
-- **A database provider** references only `Providers.Abstractions`. PostgreSQL, MS SQL Server and MySQL (with MariaDB) are three projects side by side, each registered with one line in `Program.cs`; none knows the others. A provider declares which features its connections have, and the UI offers only those.
+- **A database provider** references only `Providers.Abstractions`. PostgreSQL, MS SQL Server, MySQL (with MariaDB) and SQLite are four projects side by side, each registered with one line in `Program.cs`; none knows the others. A provider declares which features its connections have, and the UI offers only those.
 - **A use case** is a command or a query with one handler (`ICommandHandler`, `IQueryHandler`). A controller action gets its handler injected; logging and validation are decorators around every handler. There is no mediator library.
 
 `tests/MDBNavigator.Architecture.Tests` checks every project's references and packages against these rules.
 
 ## Tech stack
 
-- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql, Microsoft.Data.SqlClient and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
+- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql, Microsoft.Data.SqlClient, MySqlConnector, Microsoft.Data.Sqlite and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS 4, Monaco Editor with `monaco-sql-languages`, `@tanstack/react-virtual`, `@dagrejs/dagre` (the ER diagram's layout), react-router, immer, axios, `@microsoft/signalr`, react-toastify, Vitest.
 
 ## Running locally
@@ -150,6 +153,14 @@ Inside the Connections and Workbench modules:
   ```
 
   Or one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mysql up -d sample-db-mysql`, then connect to `127.0.0.1`, port 3306, as `sample` with the password `sample`. For MariaDB: `docker compose --profile mariadb up -d sample-db-mariadb`, port 3307.
+
+- Optionally, SQLite files. Docker can make sample ones (Sakila and a table of a million rows) in a folder next to the checkout:
+
+  ```sh
+  docker build --target files --output ../mdbnavigator-sqlite docker/sample-db-sqlite
+  ```
+
+  Give the API that folder's full path, `dotnet user-secrets set "Sqlite:Folder" "<full path>" --project src/MDBNavigator.API`, and restart it. Then choose SQLite in the connect dialog.
 
 ### 1. Start the API
 
@@ -210,7 +221,7 @@ To try the app with a database to look at:
 docker compose up --build
 ```
 
-The first start builds the two images and loads the sample data, which takes a few minutes. Then open http://localhost:8080 and sign in as `admin@example.com` with the password `change-this-password`.
+The first start builds the three images and loads the sample data, which takes a few minutes. Then open http://localhost:8080 and sign in as `admin@example.com` with the password `change-this-password`.
 
 Connect to the bundled PostgreSQL:
 
@@ -226,8 +237,35 @@ Connect to the bundled PostgreSQL:
 - **`demo.measurements`** has a million rows. `select * from demo.measurements` shows rows arriving while the query runs, the row limit, and Cancel.
 - **Your own databases** on this machine are at the host `host.docker.internal`.
 - **Settings:** copy `.env.example` to `.env` to change the admin's email and password, the port, or to set a key so saved connections can remember passwords.
-- **Starting over:** `docker compose down -v` removes the app's data and the sample database; the next `up` creates both again.
+- **Starting over:** `docker compose down -v` removes the app's data, the sample database and the volume with the SQLite files; the next `up` creates them again.
 - **Read-only user:** `demo_reader` (password `demo-reader`, or `MDBNAV_DEMO_READER_PASSWORD` in `.env`) may only read the sample data, as guests of the public demo do. It is created with the sample database, so an existing setup gets it after `docker compose down -v`.
+
+**SQLite is there too.** Choose `SQLite` as the server type; there is nothing to fill in. Its databases are two files, opened read-only:
+
+- **`sakila.db`** is Sakila, the sample Pagila was made from, in its SQLite port ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded when the image is built: 16 tables and 5 views.
+- **`demo.db`** has the table `measurements`, with the same million rows as on PostgreSQL. `select * from measurements` shows rows arriving while the query runs, the row limit, and Stop.
+- **No server runs for them.** The service `sample-db-sqlite` copies the files into a volume (about 90 MB) at every `up` and ends: `docker compose ps -a` shows it as `Exited (0)`.
+- **Your own files instead:** set `MDBNAV_SQLITE_FOLDER` in `.env` to the folder they are in, as a full path or one that begins with `./`. Name the folder, not a file in it: with a file the app doesn't start, and `docker compose logs app` says so. It is mounted read-only. On Linux, the app's user (number 1654) must be able to read it. If the list of databases stays empty, check the path: Docker makes an empty folder where there is none. See [SQLite files](docs/security.md#sqlite-files) for what the app shows of a folder.
+- **Changing SQLite files:** the samples are read-only and are copied again at every `up`. To work on files of your own, put this into `docker-compose.override.yml` next to `docker-compose.yml`:
+
+  ```yaml
+  services:
+    app:
+      environment:
+        Sqlite__AllowWrites: "true"
+      volumes:
+        - ./my-databases:/app/sqlite
+  ```
+
+  This mount takes the place of the read-only one. On Linux the app's user must be able to write: `sudo chown -R 1654 my-databases`, or a group both share, see [Changing the files](docs/security.md#changing-the-files). With Docker Desktop, don't have a file open in another program of the PC meanwhile: SQLite's locks don't reach across, and the file can be damaged. `docker build --target files --output ./my-databases docker/sample-db-sqlite` puts copies of the samples there.
+- **Without SQLite:** put this into a file `docker-compose.override.yml` next to `docker-compose.yml`; Compose reads it by itself.
+
+  ```yaml
+  services:
+    app:
+      environment:
+        Sqlite__Folder: ""
+  ```
 
 **MS SQL Server as well.** The profile `mssql` adds a SQL Server 2022 with sample data. It needs about 2 GB more memory, and its image is Microsoft's: free for development and tests (the Developer edition), but not open source and not for production. Starting it accepts [its licence](https://hub.docker.com/r/microsoft/mssql-server). The image is for x86-64 only. It is not tested on Apple silicon: Docker Desktop's Rosetta emulation is known to run it, QEMU is not.
 
@@ -320,7 +358,7 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | `QueryExecution:CommandTimeoutSeconds` | `0` | Database command timeout, per statement. `0` means no timeout; long queries are stopped with the cancel endpoint. On MySQL and MariaDB the driver starts this timeout again at every read, so it doesn't limit a statement that keeps sending rows, and it also counts the time the browser takes to accept a batch; use `MaxRunSeconds` there. |
 | `QueryExecution:MaxConcurrentQueries` | `8` | Background workers running streamed queries in parallel. Further runs wait in a queue. |
 | `QueryExecution:MaxRowsPerResultSet` | `100000` | Rows streamed per result set. A longer result stops there and is marked `truncated`; the rest of the script still runs. `0` means unlimited. See [how a script runs](docs/api.md#how-a-script-runs). |
-| `QueryExecution:MaxRunSeconds` | `0` | Longest a run may take; a longer run stops with an error. Unlike `CommandTimeoutSeconds`, SQL can't switch it off. `0` means no limit. |
+| `QueryExecution:MaxRunSeconds` | `0` | Longest a run may take; a longer run stops with an error. Unlike `CommandTimeoutSeconds`, SQL can't switch it off. `0` means no limit. Recommended with SQLite files that another program writes: a running query can keep it from writing. |
 | `QueryExecution:MaxRowsPerRun` | `0` | Rows streamed per run, over all its result sets. A run that goes past it stops with an error, and the rest of the script is not run. `0` means unlimited. |
 | `QueryExecution:MaxRowBytes` | `0` | Bytes of values read per row. A value that would take a row past it is cut: text and JSON keep their first 1,000 characters, anything else shows only its size. Values of 1 KB or less are never cut. `0` means unlimited. For MySQL and MariaDB this doesn't limit the memory a row takes. See [how a script runs](docs/api.md#how-a-script-runs). |
 | `ConnectionCache:SlidingExpirationMinutes` | `480` | A connection's settings are dropped after this long without use, and the user has to reconnect. |
@@ -334,6 +372,11 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | `RateLimiting:*` | | Limits on sign-in requests, connects, query runs and assistant requests, and the wait after failed connects. See [rate limits](docs/security.md#rate-limits-and-captcha). |
 | `Captcha:Provider` | `None` | `Turnstile` (Cloudflare) or `Altcha` (self-hosted) asks for a CAPTCHA when creating an account and after repeated failed connects. See [CAPTCHA](docs/security.md#rate-limits-and-captcha). |
 | `ConnectionGuard:Mode`, `Allow` | from `Auth` | Which database hosts users may connect to: `Public`, `AllowList` or `Off`. `Public` also refuses MS SQL Server, which can redirect a connection past the check. See [connection guardrails](docs/security.md#connection-guardrails). |
+| `Sqlite:Folder` | | A folder on the server whose SQLite files the users may browse, read-only unless `Sqlite:AllowWrites` is on. Empty: SQLite isn't offered. A relative path is taken from the app's folder. **Every user of the instance sees every file in it**, so with open sign-up put nothing there that isn't public. Not the folder of the app's own database: the app doesn't start then. Nobody but the administrator should be able to write into it. In Docker, mount it: `-v ./my-databases:/app/sqlite:ro -e Sqlite__Folder=/app/sqlite`. See [SQLite files](docs/security.md#sqlite-files). |
+| `Sqlite:AllowWrites` | `false` | Whether the users may change the files: with scripts, Edit Data, Import CSV and Copy Table. **Then every user can change and delete everything in every file of the folder,** so make backups, and don't combine it with open sign-up. The app's system user (number 1654 in Docker) needs the right to write the files and into the folder; mount it without `:ro`. A statement that writes is stopped when less than 500 MB, or a tenth of a small disk, are left. See [Changing the files](docs/security.md#changing-the-files). |
+| `Sqlite:MaxConcurrentQueries` | `2` | How many SQLite queries run at once, for all users together. They run inside the app, so each keeps one of the server's cores busy. As many more wait and say so; one beyond that is refused. A run that waits holds a worker too, so keep twice this number below `QueryExecution:MaxConcurrentQueries`, or SQLite can hold up the queries of the other servers. |
+| `Sqlite:MaxValueBytes` | `10000000` | The longest text or blob a SQLite query may make or read, stored ones included. A row shows at most this much, and a row that is sorted or grouped must fit in it as a whole. The limit of a statement is lower when it can hold many values at once: with the default settings from about 27 columns, 12 sorted or grouped ones, 3 `LIKE` or 2 `GLOB`. Lower it (1 MB or less) when strangers may run queries: some functions can't be stopped inside a call, and the longest one found took about 9 seconds with 10 MB. |
+| `Sqlite:MaxMemoryBytes` | `268435456` | The memory all running SQLite queries may take together, sorts and temporary tables included; none of them writes to the disk. When they need more, the query that started last is stopped. A statement can go over it before it is stopped, at most to `MaxConcurrentQueries + 1` times this number; see [SQLite files](docs/security.md#sqlite-files) for what happens then. The rows on their way to the browser come on top. |
 | `Demo:Enabled` | `false` | Invited guests try the app in short sessions, connected to a sample database. Needs `Auth:Mode = Accounts`, email, and the `Demo` settings below; the app doesn't start without them. See [public demo](docs/security.md#public-demo). |
 | `Demo:InviteCodes` | | Invite links' secrets, each with a name: a list of `Name` and `Code` (at least 16 characters; empty switches that link off). Share `https://<your address>/?code=<code>`. Changing a code stops only its links. Secrets: user secrets or environment variables (`Demo__InviteCodes__0__Name`, `Demo__InviteCodes__0__Code`, ...). |
 | `Demo:OwnerEmail`, `Demo:ContactEmail` | | Who gets an email for every new visitor and every block; the address in the demo terms for deletion requests. |
@@ -381,7 +424,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 ## Development
 
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
-- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server and MySQL providers, unit tests of the value forms they share, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL and MariaDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
+- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server, MySQL and SQLite providers, unit tests of the value forms they share, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL and MariaDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together) and against a temporary folder of SQLite files (no container), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - TLS: `tools/tls-check` connects the image to PostgreSQL, SQL Server, MySQL and MariaDB servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
@@ -396,6 +439,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Providers/MDBNavigator.Providers.Abstractions` | What a database provider must offer, and the types that cross between the app and a provider. No dependencies. |
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
 | `src/Providers/MDBNavigator.Providers.MySql` | MySQL and MariaDB provider (MySqlConnector + Dapper): connecting, the tree, script generation, running scripts, errors and warnings, autocomplete's names, the ER diagram, plans, server activity, editing table data, copying tables and importing CSV files. |
+| `src/Providers/MDBNavigator.Providers.Sqlite` | SQLite provider (Microsoft.Data.Sqlite + Dapper): the folder's files, opening one with its locks, the tree, running scripts, the tree's scripts, the ER diagram, plans, autocomplete's names, editing rows, copying tables and importing CSV files. In folders: `Provider` (registration, the client), `Files` (opening a file, limits, Stop), `Schema`, `Queries`, `TableData` and `TableTransfer` (import and copy). |
 | `src/Providers/MDBNavigator.Providers.SqlServer` | MS SQL Server provider (Microsoft.Data.SqlClient + Dapper): connecting, the tree, autocomplete's names, the ER diagram, script generation, running scripts, their plans, their errors and messages, server activity, editing table data, copying tables and importing CSV files. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
 | `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Domain`, `Application`, `Infrastructure`). |
@@ -404,7 +448,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql` | The app as one image, and a local try-out with sample data (PostgreSQL, and in profiles of their own MS SQL Server, MySQL and MariaDB). |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL and MariaDB). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |

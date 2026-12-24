@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DATABASE_FEATURES, DatabaseFeature } from '../../models/connect/databaseFeature'
 import { ServerType } from '../../types/serverTypeOptions'
-import { QueryBarState, queryBarActions } from './queryBarActions'
+import { QueryBarState, offersAnalyze, queryBarActions } from './queryBarActions'
 
 function state(overrides: Partial<QueryBarState> = {}): QueryBarState {
   return {
@@ -62,6 +62,19 @@ describe('queryBarActions', () => {
     expect(actions.canExecute).toBe(true)
     expect(actions.showPlan).toBe(false)
     expect(actions.showAsk).toBe(true)
+  })
+
+  it('offers SQLite Explain without Analyze', () => {
+    expect(queryBarActions(state({ serverType: ServerType.SQLite })).showPlan).toBe(true)
+    expect(offersAnalyze(state().features, ServerType.SQLite)).toBe(false)
+  })
+
+  it('offers Analyze for the other server types and a disconnected tab, and never without Plan', () => {
+    for (const serverType of [ServerType.PostgreSQL, ServerType.MSSQLServer, ServerType.MySQL]) {
+      expect(offersAnalyze(state().features, serverType)).toBe(true)
+      expect(offersAnalyze(new Set(), serverType)).toBe(false)
+    }
+    expect(offersAnalyze(null, null)).toBe(true)
   })
 
   it('hides Ask AI without an assistant on the server', () => {

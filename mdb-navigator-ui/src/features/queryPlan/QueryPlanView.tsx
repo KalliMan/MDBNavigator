@@ -11,15 +11,15 @@ import { formatPlanValue, planKeyAction, visiblePlanRows } from './queryPlan';
 import type { ParsedPlan } from './queryPlan';
 
 interface Props {
-  // The plan run's only result set: one row, one cell with EXPLAIN's JSON (PostgreSQL's, MySQL's or MariaDB's) or SQL
-  // Server's showplan XML.
+  // The plan run's only result set: one row, one cell with EXPLAIN's JSON (PostgreSQL's, MySQL's or MariaDB's), SQL
+  // Server's showplan XML or the list of SQLite's steps.
   resultSet: ResultSet;
   tabs: ReactNode;
   // This result's tab is the one on screen (the Error tab of a failed run can be in front instead).
   isActive: boolean;
 }
 
-// raw: the plan as the server sent it, JSON or XML.
+// raw: the plan as the server sent it, JSON or XML; for SQLite as text.
 type PlanViewMode = 'tree' | 'raw';
 
 const MODES: PlanViewMode[] = ['tree', 'raw'];
@@ -37,6 +37,9 @@ function ranHow(server: ParsedPlan['server']): [string, string] {
 }
 
 function summaryOf(plan: ParsedPlan): ReactNode {
+  if (plan.stepsOnly) {
+    return `${plan.server} gives no costs or times · not run`;
+  }
   if (!plan.analyzed) {
     return `Estimated cost ${formatPlanValue(plan.totalCost)} · not run`;
   }
@@ -54,7 +57,7 @@ function summaryOf(plan: ParsedPlan): ReactNode {
 }
 
 // The plan of one statement, or of one T-SQL batch, (Explain, Explain Analyze) in place of a result grid: a toolbar with
-// the summary, a Tree | JSON switch and Copy JSON (XML for SQL Server), then the steps as a tree with the selected step's details beside it.
+// the summary, a Tree | JSON switch and Copy JSON (XML for SQL Server, Text for SQLite), then the steps as a tree with the selected step's details beside it.
 export default function QueryPlanView({ resultSet, tabs, isActive }: Props) {
   const cell = resultSet.rows[0]?.[0] ?? null;
   const format = resultSet.fields[0]?.dataTypeName;
@@ -150,7 +153,7 @@ export default function QueryPlanView({ resultSet, tabs, isActive }: Props) {
                 />
               </div>
               <div className="h-48 flex-none border-t border-line @min-[900px]:h-auto @min-[900px]:w-80 @min-[900px]:border-l @min-[900px]:border-t-0">
-                <PlanDetails node={selected} analyzed={plan.analyzed} />
+                <PlanDetails node={selected} analyzed={plan.analyzed} stepsOnly={plan.stepsOnly === true} />
               </div>
             </div>
             <div className={mode === 'raw' ? 'h-full' : 'hidden'}>

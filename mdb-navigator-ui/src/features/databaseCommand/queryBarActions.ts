@@ -1,6 +1,7 @@
 import type { DatabaseFeature } from '../../models/connect/databaseFeature';
 import { ServerType } from '../../types/serverTypeOptions';
 import { notAvailableText, offersFeature } from '../connect/connectionFeatures';
+import { hasAnalyze, sqlDialect } from '../../models/connect/sqlDialect';
 
 export interface QueryBarState {
   // The tab's connection's features; null when the connection is unknown (disconnected).
@@ -24,7 +25,7 @@ export interface QueryBarActions {
   executeDisabledReason: string | undefined;
   // Why the tab can't reach its server now (disconnected or hub busy); Explain, Analyze and Ask AI use it.
   connectionDisabledReason: string | undefined;
-  // Explain and Analyze are rendered, and F7 / Shift+F7 work.
+  // Explain is rendered, and F7 works. Analyze has a rule of its own: offersAnalyze.
   showPlan: boolean;
   // Ask AI is rendered.
   showAsk: boolean;
@@ -48,4 +49,9 @@ export function queryBarActions(state: QueryBarState): QueryBarActions {
     showAsk: state.assistantOn && offersFeature(state.features, 'Assistant'),
     canComplete: state.isServerConnected && offersFeature(state.features, 'Autocomplete'),
   };
+}
+
+// Analyze is rendered, and Shift+F7 works: where Explain is, but not for a server type without Explain Analyze (SQLite).
+export function offersAnalyze(features: ReadonlySet<DatabaseFeature> | null, serverType: ServerType | null): boolean {
+  return offersFeature(features, 'Plan') && hasAnalyze(sqlDialect(serverType));
 }

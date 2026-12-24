@@ -19,5 +19,7 @@ namespace MDBNavigator.Workbench.Application.CsvImport
         // The ImportColumnType name.
         public required string Type { get; set; }
         public string? Sample { get; set; }
+        // Whether a 64-bit whole number or a double keeps all that the values say (CsvNumberCheck); null when the type isn't one for numbers.
+        public bool? IsSafeNumber { get; set; }
     }
 }

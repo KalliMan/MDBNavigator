@@ -41,6 +41,38 @@ namespace MDBNavigator.API.Tests
             Assert.False(text.Truncated);
         }
 
+        // SQLite's columns need none.
+        [Fact]
+        public void A_column_without_a_type_has_only_its_name()
+        {
+            var text = AssistantSchemaText.Build(Schema([Relation("main", "film", "table", ("film_id", "INTEGER"), ("note", ""))]), "", 5000);
+
+            Assert.Contains("table main.film(film_id INTEGER, note)", text.Text);
+        }
+
+        // Of SQLite's views and virtual tables. The names are all there, so the list isn't called cut.
+        [Fact]
+        public void Columns_that_are_not_known_or_not_sent_are_said_with_their_table()
+        {
+            CompletionRelation View(string name, bool unknown, params (string Name, bool Hidden)[] columns) => new()
+            {
+                Schema = "main",
+                Name = name,
+                Kind = "view",
+                ColumnsUnknown = unknown,
+                Columns = columns.Select(c => new CompletionColumn { Name = c.Name, DataType = "", NotForAssistant = c.Hidden }).ToList()
+            };
+
+            var text = AssistantSchemaText.Build(Schema([
+                View("a", true),
+                View("b", false, ("id", false), ("coalesce(x, 'bob owes 500')", true), ("total", false)),
+                View("c", false, ("'bob'", true))], searchPath: ["main"]), "", 5000);
+
+            Assert.Equal(["search_path: main", "view main.a (columns not known)", "view main.b(id, total; more columns without a plain name)",
+                "view main.c(columns without a plain name)"], Lines(text));
+            Assert.False(text.Truncated);
+        }
+
         [Fact]
         public void Functions_are_not_sent()
         {

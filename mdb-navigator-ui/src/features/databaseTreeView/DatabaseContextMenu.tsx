@@ -60,8 +60,8 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   // The server node's id is the connection's id.
   const connectionId = currentNode ? findFirstParentOfType(currentNode, NodeType.Server)?.id ?? '' : '';
   // Only what the connection's server type can do (features in the connect result) and the user may do.
-  const guestCanReview = isGuest && copyTargetConnections(databaseServerConnections, connectionId, isGuest).length > 0;
-  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, guestCanReview);
+  const hasCopyTarget = copyTargetConnections(databaseServerConnections, connectionId, isGuest).length > 0;
+  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, isGuest && hasCopyTarget, !isGuest && hasCopyTarget);
 
   // A node without any item has no menu. handleOnNodeClick already keeps no position for it; this covers the moment
   // the features change while a menu is open.

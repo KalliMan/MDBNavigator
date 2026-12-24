@@ -51,6 +51,12 @@ describe('treeMenuItems', () => {
     expect(treeMenuItems(NodeType.Table, NO_COPY, false, true)).not.toContain('CopyTable')
   })
 
+  it('offers Copy Table for a table that only another server type can take', () => {
+    expect(treeMenuItems(NodeType.Table, NO_COPY, false, false, true)).toContain('CopyTable')
+    // For a guest it is the review that counts.
+    expect(treeMenuItems(NodeType.Table, NO_COPY, true, false, true)).not.toContain('CopyTable')
+  })
+
   it('offers a server type without features only browsing', () => {
     expect(treeMenuItems(NodeType.Server, NONE, false)).toEqual(['Disconnect', 'Reconnect'])
     expect(treeMenuItems(NodeType.Database, NONE, false)).toEqual(['NewQuery'])

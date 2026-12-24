@@ -68,7 +68,9 @@ export function createDatabasesFolderNode(parentNode: TreeViewNodeData, isExpand
   };
 }
 
-export function createDatabaseNode(name: string, parentNode: TreeViewNodeData, isExpanded: boolean): TreeViewNodeData {
+// showRoutines: false for SQLite, which has no procedures and functions: Views is then next to Tables, since a "Programmability"
+// folder with nothing else in it would only be one more click.
+export function createDatabaseNode(name: string, parentNode: TreeViewNodeData, isExpanded: boolean, showRoutines: boolean): TreeViewNodeData {
 
   const dbNode: TreeViewNodeData = {
     id: `${parentNode.id}::db::${name}`,
@@ -83,8 +85,7 @@ export function createDatabaseNode(name: string, parentNode: TreeViewNodeData, i
   };
 
   const tableFoldersNode = createTableFoldersNode(dbNode);
-  const programmability = createProgrammabilityFoldersNode(dbNode);
-  dbNode.nodes!.push(tableFoldersNode, programmability);
+  dbNode.nodes!.push(tableFoldersNode, showRoutines ? createProgrammabilityFoldersNode(dbNode) : createViewsNode(dbNode));
 
   return dbNode;
 }
@@ -141,7 +142,8 @@ export function createTableColumnsFolderNode(parentNode: TreeViewNodeData): Tree
 export function createTableColumnNode(columnName: string, dataType: string, maxLength: number | undefined, isNullable: boolean, parentMetaData: object,  parentNode: TreeViewNodeData): TreeViewNodeData {
   // Short, muted type; only "not null" is marked, because most columns are nullable. The full text is the tooltip.
   const typeText = shortTypeName(dataType, maxLength);
-  const nodeTitle = `${columnName}: ${fullTypeName(dataType, maxLength)}, ${isNullable ? 'null' : 'not null'}`;
+  // A column of a SQLite table can have no type at all.
+  const nodeTitle = `${columnName}: ${[fullTypeName(dataType, maxLength), isNullable ? 'null' : 'not null'].filter(Boolean).join(', ')}`;
   const nodeTextElement = (
     <>
       {columnName}{' '}
@@ -153,7 +155,7 @@ export function createTableColumnNode(columnName: string, dataType: string, maxL
   return {
     id: `${parentNode.id}::column::${columnName}`,
     nodeName: columnName,
-    nodeText: `${columnName} ${typeText}${isNullable ? '' : ' not null'}`,
+    nodeText: [columnName, typeText, isNullable ? '' : 'not null'].filter(Boolean).join(' '),
     nodeTextElement,
     nodeTitle,
     isExpanded: false,

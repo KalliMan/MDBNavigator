@@ -3,7 +3,8 @@ namespace MDBNavigator.Providers.Abstractions
     // How a connection is encrypted, in the words of each server type's own tools (pgAdmin's SSL mode, SSMS's Encryption).
     public enum EncryptionMode
     {
-        // An unknown name in a request: refused by the validators, as ServerType.None.
+        // An unknown name in a request: refused by the validators, as ServerType.None. For SQLite, which has no network, the only
+        // mode there is.
         None,
         Prefer, Require, VerifyFull,   // PostgreSQL, MySQL and MariaDB
         Mandatory, Strict              // MS SQL Server

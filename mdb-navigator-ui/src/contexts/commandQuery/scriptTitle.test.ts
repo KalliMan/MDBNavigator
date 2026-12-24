@@ -15,7 +15,7 @@ function connection(id: string, serverType: ServerType): DatabaseServerConnectio
 }
 
 describe("a script tab's title", () => {
-  const connections = [connection('pg', ServerType.PostgreSQL), connection('mssql', ServerType.MSSQLServer), connection('mysql', ServerType.MySQL)]
+  const connections = [connection('pg', ServerType.PostgreSQL), connection('mssql', ServerType.MSSQLServer), connection('mysql', ServerType.MySQL), connection('sqlite', ServerType.SQLite)]
 
   it('has the schema on PostgreSQL and SQL Server', () => {
     expect(scriptTitle(connections, 'pg', 'public', 'film')).toBe('public.film')
@@ -25,6 +25,10 @@ describe("a script tab's title", () => {
   it("is only the name on MySQL, where the schema is the tab's database", () => {
     expect(scriptTitle(connections, 'mysql', 'sakila', 'film')).toBe('film')
     expect(scriptTitle(connections, 'mysql', 'sakila', 'TableName')).toBe('TableName')
+  })
+
+  it("is only the name on SQLite, where the schema is always main", () => {
+    expect(scriptTitle(connections, 'sqlite', 'main', 'film')).toBe('film')
   })
 
   it('has the schema for a connection that is gone', () => {

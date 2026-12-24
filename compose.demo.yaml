@@ -4,6 +4,7 @@
 # run is limited. Invited guests get in through an emailed link (README, "Public demo setup"), so the MDBNAV_DEMO_*,
 # MDBNAV_DOMAIN, MDBNAV_EMAIL_FROM and MDBNAV_SMTP_* values must be set in .env (see .env.example). What each part
 # does and why: docs/security.md, "Public demo". Running it on a server: docs/hosting.md.
+# Needs Docker Compose 2.24.4 or later (docker compose version): older ones refuse this file.
 # COMPOSE_PROFILES=mssql,mariadb in .env adds MS SQL Server and MariaDB as further sample databases; each works alone
 # too.
 
@@ -16,7 +17,13 @@ x-logging: &logging
 
 services:
   app:
+    # No SQLite in the demo: its sample, the folder and the setting of docker-compose.yml are taken out again.
+    volumes: !override
+      - app-data:/app/data
+    depends_on:
+      sample-db-sqlite: !reset null
     environment:
+      Sqlite__Folder: !reset null
       # Only Caddy's network may tell the app the visitor's address and that the request came over HTTPS. Keep the
       # same value and default as proxy-net's subnet below.
       ReverseProxy__TrustedNetworks__0: ${MDBNAV_PROXY_SUBNET:-172.30.254.0/24}
@@ -125,6 +132,8 @@ services:
           cpus: "1.0"
           memory: 1G
     logging: *logging
+
+  sample-db-sqlite: !reset null
 
   sample-db-mssql:
     # MS SQL Server, only with mssql in COMPOSE_PROFILES in .env. Express: free for production use.
@@ -256,5 +265,6 @@ networks:
         - subnet: ${MDBNAV_PROXY_SUBNET:-172.30.254.0/24}
 
 volumes:
+  sample-db-sqlite-data: !reset null
   caddy-data:
   caddy-config:

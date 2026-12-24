@@ -23,6 +23,10 @@ namespace MDBNavigator.SharedKernel.Errors
         // answer from a server at all (1042, no connection).
         private const string MySqlNumber = "Server Error Code";
 
+        // And the SQLite provider here, for an error with a user's file (SqliteFileException). The app's own database throws the driver's
+        // SqliteException, which has none.
+        private const string SqliteNumber = "SQLite Error Code";
+
         // "InvalidScriptException < SqlException 2627"; an AggregateException with several inner ones names them all:
         // "AggregateException < (SocketException ConnectionRefused, TimeoutException)".
         public static string Summary(Exception exception)
@@ -44,7 +48,7 @@ namespace MDBNavigator.SharedKernel.Errors
         }
 
         private static object? Number(DbException exception)
-            => exception.Data[MySqlNumber] is int number and not 0 ? number : exception.SqlState ?? exception.Data[SqlServerNumber];
+            => exception.Data[MySqlNumber] is int number and not 0 ? number : exception.SqlState ?? exception.Data[SqlServerNumber] ?? exception.Data[SqliteNumber];
 
         // With where it happened, for an error nobody expected.
         public static string Details(Exception exception)

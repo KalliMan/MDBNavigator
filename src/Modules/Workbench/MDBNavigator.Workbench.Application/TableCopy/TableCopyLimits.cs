@@ -13,7 +13,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy
         public const int NameMaxLength = 128;
 
         // PostgreSQL's identifier limit is 63 bytes (the provider checks bytes), MySQL's and MariaDB's 64 characters, SQL Server's
-        // 128 characters. The UI has the same three numbers in sqlDialect.ts.
+        // 128 characters. SQLite has none and gets SQL Server's. The UI has the same numbers in sqlDialect.ts.
         public static int NameMaxLengthOf(ServerType? serverType) => serverType switch
         {
             ServerType.PostgreSQL => 63,

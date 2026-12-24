@@ -47,6 +47,27 @@ describe('completionSchemaCache', () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps a list that lacks columns for the moment as short as a failed load', async () => {
+    const load = vi.fn<(c: string, db: string) => Promise<CompletionSchema>>()
+      .mockResolvedValueOnce({ ...schemaOf('db'), columnsMissingForNow: true })
+      .mockResolvedValue(schemaOf('db'))
+    let time = 1_000
+    const now = () => time
+
+    await getCompletionSchema('forNow', 'db', load, now)
+    await Promise.resolve()
+    time += COMPLETION_SCHEMA_RETRY_AFTER_FAILURE_MS - 1
+    expect(await getCompletionSchema('forNow', 'db', load, now)).toHaveProperty('columnsMissingForNow', true)
+    expect(load).toHaveBeenCalledTimes(1)
+
+    time += 1
+    expect(await getCompletionSchema('forNow', 'db', load, now)).toEqual(schemaOf('db'))
+    await Promise.resolve()
+    time += COMPLETION_SCHEMA_MAX_AGE_MS - 1
+    await getCompletionSchema('forNow', 'db', load, now)
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it('tries a failed load again at once after invalidate', async () => {
     const load = vi.fn<(c: string, db: string) => Promise<CompletionSchema>>()
       .mockRejectedValueOnce(new Error('down'))

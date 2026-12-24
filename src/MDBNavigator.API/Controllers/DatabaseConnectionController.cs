@@ -1,5 +1,8 @@
+using MDBNavigator.Accounts.Demo;
 using MDBNavigator.API.Captcha;
+using MDBNavigator.API.Demo;
 using MDBNavigator.API.DTOs;
+using MDBNavigator.API.Errors;
 using MDBNavigator.API.RateLimiting;
 using MDBNavigator.Connections.Application;
 using MDBNavigator.Connections.Application.Connect;
@@ -21,14 +24,22 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> Connect([FromBody] ConnectionSettingsQuery value,
             [FromHeader(Name = CaptchaEndpoints.TokenHeader)] string? captchaToken,
             [FromServices] ICommandHandler<ConnectCommand, ConnectedResultDto> handler, CancellationToken cancellationToken)
-            => Ok(await handler.Handle(new ConnectCommand(SessionId, MapToSettings(value), captchaToken, value.SavedConnectionId), cancellationToken));
+        {
+            var settings = MapToSettings(value);
+            return IsRefusedToGuest(settings) ? GuestRefused()
+                : Ok(await handler.Handle(new ConnectCommand(SessionId, settings, captchaToken, value.SavedConnectionId), cancellationToken));
+        }
 
         [HttpPost("reconnect/{connectionId}")]
         [EnableRateLimiting(RateLimitPolicies.Connect)]
         public async Task<IActionResult> Reconnect([FromRoute] string connectionId, [FromBody] ConnectionSettingsQuery value,
             [FromHeader(Name = CaptchaEndpoints.TokenHeader)] string? captchaToken,
             [FromServices] ICommandHandler<ReconnectCommand, ConnectedResultDto> handler, CancellationToken cancellationToken)
-            => Ok(await handler.Handle(new ReconnectCommand(SessionId, connectionId, MapToSettings(value), captchaToken, value.SavedConnectionId), cancellationToken));
+        {
+            var settings = MapToSettings(value);
+            return IsRefusedToGuest(settings) ? GuestRefused()
+                : Ok(await handler.Handle(new ReconnectCommand(SessionId, connectionId, settings, captchaToken, value.SavedConnectionId), cancellationToken));
+        }
 
         [HttpPost("disconnect/{connectionId}")]
         public async Task<IActionResult> Disconnect([FromRoute] string connectionId,
@@ -38,7 +49,13 @@ namespace MDBNavigator.API.Controllers
             return Ok();
         }
 
-        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server", "MySQL"); an unknown name becomes
+        // The server's own files are for its users: a guest's query would run inside the app (docs/specs/sqlite.md, 2.13l).
+        private bool IsRefusedToGuest(ConnectionSettings settings) => settings.ServerType == ServerType.SQLite && GuestSessions.IsGuest(User);
+
+        private ObjectResult GuestRefused()
+            => StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(StatusCodes.Status403Forbidden, RefuseGuestsAttribute.Message));
+
+        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite"); an unknown name becomes
         // ServerType.None, which the connect validator rejects.
         private static ConnectionSettings MapToSettings(ConnectionSettingsQuery q)
         {

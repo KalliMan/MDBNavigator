@@ -19,7 +19,7 @@ namespace MDBNavigator.Providers.Abstractions
         Assistant,
         // The ER diagram (GET databaseSchema/diagram).
         Diagram,
-        // Explain and Explain Analyze (POST databaseCommand with a plan).
+        // Explain and Explain Analyze (POST databaseCommand with a plan). SQLite has only Explain (sqlDialect.ts, hasAnalyze).
         Plan,
         // Sessions, locks, table sizes and End session (serverActivity/sessions, locks, tableSizes, terminate).
         ServerActivity,
@@ -34,7 +34,7 @@ namespace MDBNavigator.Providers.Abstractions
         // Its tables can be read in shared types, so they can be copied to a server of another type that has CopyFromOtherTypes.
         CopyToOtherTypes,
         // It can make and fill tables from shared types, so it can be the target of such a copy. Apart from the one above, because a
-        // provider can have one half without the other (docs/specs/copy-across-types.md, decision 15).
+        // provider can have one half without the other: SQLite files that may only be read (docs/specs/copy-across-types.md, decision 15).
         CopyFromOtherTypes
     }
 }

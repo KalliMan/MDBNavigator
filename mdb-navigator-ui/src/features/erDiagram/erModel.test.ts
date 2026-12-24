@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DatabaseDiagram, DiagramColumn, DiagramForeignKey, DiagramTable } from '../../models/schema/diagram/databaseDiagram'
-import { buildErModel, diagramSchemas, MAX_ROWS, tableKey } from './erModel'
+import { ServerType } from '../../types/serverTypeOptions'
+import { buildErModel, diagramSchemas, hidesSchema, MAX_ROWS, tableHoverText, tableKey } from './erModel'
 
 function column(name: string, over: Partial<DiagramColumn> = {}): DiagramColumn {
   return { name, dataType: 'integer', isNullable: false, isPrimaryKey: false, ...over }
@@ -162,8 +163,34 @@ describe('buildErModel', () => {
     expect(relations[0]).toMatchObject({ fromRow: 1, toRow: 0, fromKey: relations[0].toKey, nullable: true })
   })
 
+  // SQLite: a key may have no name, and two keys of a table may have the same one.
+  it('keeps keys without a name, or with the same one, apart', () => {
+    const d = diagram(
+      [table('customers', [column('id')]), table('orders', [column('customer_id'), column('billed_to')])],
+      [key({ name: '' }), key({ name: '', fromColumns: ['billed_to'] }), key({}), key({ fromColumns: ['billed_to'] })],
+    )
+    const { relations } = buildErModel(d, null)
+    expect(new Set(relations.map(r => r.key)).size).toBe(4)
+    expect(relations.map(r => r.tooltip)).toEqual([
+      'orders.customer_id → customers.id', 'orders.billed_to → customers.id',
+      'orders.customer_id → customers.id (fk)', 'orders.billed_to → customers.id (fk)',
+    ])
+  })
+
   it('gives an empty diagram no tables and no relations', () => {
     expect(buildErModel(diagram([]), null)).toEqual({ tables: [], relations: [] })
+  })
+})
+
+describe('the hover text of a table', () => {
+  it('has the schema, except for SQLite', () => {
+    const [customers] = buildErModel(shop, null).tables
+    const textFor = (serverType: ServerType | null) => tableHoverText(customers, hidesSchema(serverType))
+
+    expect(textFor(ServerType.SQLite)).toBe('customers')
+    for (const type of [ServerType.PostgreSQL, ServerType.MSSQLServer, ServerType.MySQL, null]) {
+      expect(textFor(type)).toBe('public.customers')
+    }
   })
 })
 

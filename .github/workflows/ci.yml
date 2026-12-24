@@ -118,6 +118,31 @@ jobs:
             fi
             docker compose --profile $server down -v
           done
+      # What a plain "docker compose up" gives, with the images built above. The SQLite sample's own build checks its data
+      # (docker/sample-db-sqlite/make-files.mjs); here the app must read the files, as its own user.
+      - name: Start Compose and look at the SQLite samples through the app
+        run: |
+          # A command that fails ends the step at once, so the logs are printed on the way out.
+          trap 'code=$?; [ $code = 0 ] || docker compose logs app sample-db sample-db-sqlite | tail -60; exit $code' EXIT
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health; then echo; break; fi
+            sleep 2
+          done
+          api() { # path under /api, and curl's options
+            curl -fsS -b "$RUNNER_TEMP/cookies" -c "$RUNNER_TEMP/cookies" -H 'id: ci' -H 'Content-Type: application/json' "http://localhost:8080/api/$1" "${@:2}"
+          }
+          names() { api "databaseSchema/$1" | grep -o '"name":"[^"]*"' | cut -d '"' -f 4 | tr '\n' ' '; }
+          api 'auth/login?useCookies=true' -d '{"email":"admin@example.com","password":"change-this-password"}'
+          id=$(api databaseConnection/connect -d '{"serverType":"SQLite","serverName":"","port":0,"userName":"","password":""}' \
+            | grep -o '"connectionId":"[^"]*"' | cut -d '"' -f 4)
+          found="$(names "databases/$id")| $(names "tables/$id?database=demo.db")| $(names "tables/$id?database=sakila.db" | wc -w)"
+          echo "$found"
+          if [ "$found" != "demo.db sakila.db | measurements | 16" ]; then
+            echo "The app doesn't show the SQLite samples."
+            exit 1
+          fi
+          docker compose down -v
       - name: Check the demo Compose file and the Caddyfile
         # Placeholders for the values the demo requires from .env.
         env:
@@ -132,6 +157,13 @@ jobs:
           docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
           # Again with the optional samples.
           COMPOSE_PROFILES=mssql,mariadb docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
+          # SQLite is not part of the demo (docs/specs/sqlite.md, 2.13l).
+          # Into a file first: in a pipe, a failing "config" would look like a clean one.
+          COMPOSE_PROFILES=mssql,mariadb docker compose -f docker-compose.yml -f compose.demo.yaml config > "$RUNNER_TEMP/demo.yaml"
+          if grep -i sqlite "$RUNNER_TEMP/demo.yaml"; then
+            echo "compose.demo.yaml lets SQLite into the demo."
+            exit 1
+          fi
           # Caddy reads its file only when it starts, so a mistake would otherwise show first on the server.
           docker compose -f docker-compose.yml -f compose.demo.yaml run --rm --no-deps caddy \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

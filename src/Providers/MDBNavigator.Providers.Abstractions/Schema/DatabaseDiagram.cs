@@ -27,6 +27,7 @@ namespace MDBNavigator.Providers.Abstractions.Schema
 
     public class DiagramForeignKey
     {
+        // Empty for a SQLite key declared without a name.
         public required string Name { get; init; }
         // The table that holds the key (the "many" side) ...
         public required string FromSchema { get; init; }

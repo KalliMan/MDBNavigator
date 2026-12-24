@@ -255,7 +255,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
         delimiter: result.delimiter,
         hasHeader: result.hasHeader,
         newTable: isNewFile ? result.suggestedTableName : f.newTable,
-        columns: initialColumns(result, []).map((c, i) => ({ ...c, target: keepTargets ? previous[i].target : null })),
+        columns: initialColumns(result, [], dialect).map((c, i) => ({ ...c, target: keepTargets ? previous[i].target : null })),
       }));
       if (!keepTargets) {
         setTargetsFor(null);
@@ -582,7 +582,9 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                     onChange={newTable => setForm(f => ({ ...f, newTable }))}
                     maxLength={nameMaxLength}
                     autoComplete="off"
-                    hint="The new table gets these columns and types, without a primary key. Add one later to edit its rows in Edit Data."
+                    hint={dialect.primaryKeyOnlyAtStart
+                      ? "The new table gets these columns and types, without a primary key, and SQLite can't add one later. To edit the rows in Edit Data, make the table with a script first and import into it."
+                      : 'The new table gets these columns and types, without a primary key. Add one later to edit its rows in Edit Data.'}
                   />
                 ) : (
                   <FormField label="Table" htmlFor={`${ids}-table`} layout="side">

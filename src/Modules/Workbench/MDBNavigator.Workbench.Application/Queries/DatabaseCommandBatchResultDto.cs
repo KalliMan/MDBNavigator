@@ -14,7 +14,7 @@ namespace MDBNavigator.Workbench.Application.Queries
         public bool IsLastBatch { get; init; }
         public IEnumerable<DatabaseCommandResultFieldDto>? Fields { get; init; }
         // Row values, already JSON-friendly: the provider converts every cell (PostgreSQL: JsonCellValue.From, MS SQL
-        // Server: SqlServerCellValue.From, MySQL and MariaDB: MySqlCellValue.From);
+        // Server: SqlServerCellValue.From, MySQL and MariaDB: MySqlCellValue.From, SQLite: SqliteCellValue.Read);
         // the UI's CellValue type describes the possible shapes.
         public required IReadOnlyList<object?[]> Rows { get; init; }
         // Last batch only: the result set stopped at the row limit.

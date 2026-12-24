@@ -1,6 +1,7 @@
 // What POST /api/tableData/... takes and returns (camelCase JSON of the Workbench DTOs). Every value is a text: PostgreSQL's
 // own for it, or the one the result grid shows for MS SQL Server, MySQL and MariaDB (there a float has all its digits and a
-// timestamp is in UTC). So bigints, numerics, timestamps and JSON never pass through a JavaScript number or date.
+// timestamp is in UTC). For SQLite it also tells a value's own type where the column doesn't (valueHint.ts). So bigints,
+// numerics, timestamps and JSON never pass through a JavaScript number or date.
 import type { DbTypeCategory } from '../databaseCommand/result/dbTypeCategory';
 
 // Why a column can't be edited: the server computes it (Generated), numbers it (Identity: GENERATED ALWAYS, or any

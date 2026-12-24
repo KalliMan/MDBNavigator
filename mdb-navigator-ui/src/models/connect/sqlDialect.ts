@@ -5,8 +5,12 @@ import type { EncryptionMode } from './encryption';
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
 // How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
-// for pgsql, completion/tsqlWords.ts for sql, completion/mysqlWords.ts for mysql).
+// for pgsql, completion/tsqlWords.ts for sql, completion/mysqlWords.ts for mysql, completion/sqliteWords.ts for sqlite).
 export interface SqlDialect {
+  // SQLite: its databases are files on the app's own server, so there is no host, port, user, password or encryption: the
+  // connect dialog asks for nothing and the connection can't be saved. defaultPort and encryption then mean nothing. Missing:
+  // it is a server on a network.
+  usesNetwork?: false;
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;
   // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object. Ask newObjectSchema, not this.
@@ -18,6 +22,14 @@ export interface SqlDialect {
   tableNameMaxLength?: number;
   // The types a CSV import can give a new column, where they don't have PostgreSQL's names (IMPORT_COLUMN_TYPES).
   importColumnTypes?: ImportColumnTypeOption[];
+  // SQLite: a number is a 64-bit whole number or a double, and a CSV import refuses a value with more digits and drops a +. So a
+  // column with such values, long numbers or phone numbers, starts as text. Missing: it has decimals of any length.
+  numbersAreDoubles?: true;
+  // SQLite: a primary key can only be given when the table is made, so nothing advises to add one later. Missing: it can.
+  primaryKeyOnlyAtStart?: true;
+  // SQLite: a copy within the type makes the new table from the source's own definition, so its checks and UNIQUE come along (the hint in the Copy Table
+  // dialog). Missing: only the columns and the primary key do.
+  copyKeepsChecks?: true;
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
   // says so before and after.
@@ -27,10 +39,15 @@ export interface SqlDialect {
   tablesWithoutTransactions?: true;
   // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
   hasSchemas?: false;
+  // SQLite: no procedures and no functions of the user's, so the tree has no folders for them. Missing: it has them.
+  hasRoutines?: false;
   // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
   analyzeReadOnly?: true;
+  // SQLite: Explain, but no Explain Analyze: it can't measure a statement's steps. The button isn't there, and Shift+F7 does
+  // nothing. Missing: it has both, where it has the feature Plan.
+  hasAnalyze?: false;
   // A table left out of the table sizes isn't in the Locks tab either (MySQL and MariaDB: one that another session is making
   // with CREATE TABLE ... SELECT, which MariaDB counts), so the sizes don't point there. Missing: the Locks tab shows its lock.
   lockedTablesInLocks?: false;
@@ -118,15 +135,53 @@ const MYSQL: SqlDialect = {
   },
 };
 
+const SQLITE: SqlDialect = {
+  usesNetwork: false,
+  // 0 is what the API wants, and what the dialog takes for "no port yet": another type then puts its own default there.
+  defaultPort: 0,
+  // Never shown and never sent (toConnectionSettings).
+  encryption: { label: '', defaultMode: 'prefer', options: [] },
+  hasSchemas: false,
+  hasRoutines: false,
+  hasAnalyze: false,
+  // SQLite's own name for the opened file (SqliteSchemaReader.MainSchema). The API wants it; the scripts don't show it.
+  defaultSchema: 'main',
+  // SQLite has no limit. This one is the API's for every type (CsvImportLimits.cs, TableCopyLimits.cs).
+  tableNameMaxLength: 128,
+  // SqliteImportColumn.cs makes them. SQLite has no more: dates are texts, and true and false the numbers 1 and 0.
+  importColumnTypes: [
+    { value: 'Text', text: 'text' }, { value: 'Integer', text: 'integer' }, { value: 'Numeric', text: 'real' },
+    { value: 'Boolean', text: 'boolean (1 or 0)' },
+  ],
+  numbersAreDoubles: true,
+  primaryKeyOnlyAtStart: true,
+  copyKeepsChecks: true,
+  // Our own (monacoSetup.ts, sqliteLanguage.ts): neither Monaco nor monaco-sql-languages has one.
+  editorLanguage: 'sqlite',
+};
+
+// Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next three do.
+export function usesNetwork(dialect: SqlDialect): boolean {
+  return dialect.usesNetwork !== false;
+}
+
+export function hasRoutines(dialect: SqlDialect): boolean {
+  return dialect.hasRoutines !== false;
+}
+
+export function hasAnalyze(dialect: SqlDialect): boolean {
+  return dialect.hasAnalyze !== false;
+}
+
 // Whether a database has schemas inside it (PostgreSQL and SQL Server do). Hides the undefined of the optional field.
 export function hasSchemas(dialect: SqlDialect): boolean {
   return dialect.hasSchemas !== false;
 }
 
-// The schema a request for a new object's script names. Where the schema is the database, that is the database: the API
-// wants a schema, and refuses any other there.
+// The schema a request for a new object's script names. Where the schema is the database (MySQL and MariaDB, which have no
+// default schema), that is the database: the API wants a schema, and refuses any other there.
 export function newObjectSchema(dialect: SqlDialect, databaseName: string): string {
-  return hasSchemas(dialect) ? dialect.defaultSchema : databaseName;
+  return dialect.defaultSchema || databaseName;
 }
 
 // The dialect of a server type. For no server type (a tab whose server is gone), PostgreSQL's: what the app did before
@@ -135,6 +190,8 @@ export function sqlDialect(serverType: ServerType | null | undefined): SqlDialec
   switch (serverType) {
     case ServerType.MySQL:
       return MYSQL;
+    case ServerType.SQLite:
+      return SQLITE;
     case ServerType.MSSQLServer:
       return MSSQLSERVER;
     case ServerType.PostgreSQL:

@@ -19,6 +19,7 @@ import { LanguageIdEnum, loadLanguage, setupLanguageFeatures } from 'monaco-sql-
 import { completionService } from './completion/completionService';
 import { mysqlCompletionService } from './completion/mysqlCompletionService';
 import { parserText } from './completion/mysqlText';
+import { registerSqliteCompletion } from './completion/sqliteCompletionProvider';
 import { registerTsqlCompletion } from './completion/tsqlCompletionProvider';
 // Monaco's own adapter for the old worker options (moduleId, label, createData); its JSON language uses it.
 import { createWebWorker as createLegacyWebWorker } from 'monaco-editor/esm/vs/common/workers.js';
@@ -112,6 +113,17 @@ monaco.languages.registerTokensProviderFactory('mysql', {
   create: async () => (await import('./mysqlLanguage')).mysqlLanguage,
 });
 
+// SQLite: a language of our own (sqliteLanguage.ts), loaded when a tab first uses it, for colours, comment toggling and closing
+// quotes. Its completion is ours too (sqliteCompletionProvider.ts).
+monaco.languages.register({ id: 'sqlite', aliases: ['SQLite'] });
+monaco.languages.registerTokensProviderFactory('sqlite', {
+  create: async () => (await import('./sqliteLanguage')).sqliteLanguage,
+});
+monaco.languages.onLanguage('sqlite', () => {
+  void import('./sqliteLanguage').then(({ sqliteConfiguration }) => monaco.languages.setLanguageConfiguration('sqlite', sqliteConfiguration));
+});
+
 registerTsqlCompletion();
+registerSqliteCompletion();
 
 loader.config({ monaco });

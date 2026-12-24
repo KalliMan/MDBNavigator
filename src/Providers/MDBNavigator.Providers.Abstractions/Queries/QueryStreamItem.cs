@@ -38,5 +38,7 @@ namespace MDBNavigator.Providers.Abstractions.Queries
         public required int RecordsAffected { get; init; }
         // From just before the statement was sent to after its result was read to the end.
         public required long ElapsedMs { get; init; }
+        // The run was stopped before this could be sent, but the statement was over by then, and what it changed is saved (SQLite).
+        public bool IsAfterStop { get; set; }
     }
 }

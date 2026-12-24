@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Box, cutText, fitRowText, HEADER_HEIGHT, ROW_HEIGHT, rowCharBudget, titleCharBudget } from './erLayout';
-import { ErTableModel } from './erModel';
+import { ErTableModel, tableHoverText } from './erModel';
 
 interface Props {
   table: ErTableModel;
@@ -8,6 +8,7 @@ interface Props {
   selected: boolean;
   // Another table is selected and this one has nothing to do with it.
   dimmed: boolean;
+  hideSchema: boolean;
 }
 
 const RADIUS = 6;
@@ -18,7 +19,7 @@ const RIGHT_PADDING = 8;
 // One table as a box: a header with its name, then a row per column. The canvas finds the box and its header by the
 // data attributes (one pointer handler for the whole drawing is cheaper than one per box). Memoised: panning and zooming
 // move only the canvas's group, and dragging one box changes only that box's props.
-function ErTable({ table, box, selected, dimmed }: Props) {
+function ErTable({ table, box, selected, dimmed, hideSchema }: Props) {
   const { width, height } = box;
   const rowBudget = rowCharBudget(width);
 
@@ -29,7 +30,7 @@ function ErTable({ table, box, selected, dimmed }: Props) {
       <g data-er-header="" className="cursor-move">
         <rect width={width} height={HEADER_HEIGHT} rx={RADIUS} className="fill-chrome" />
         <rect y={HEADER_HEIGHT / 2} width={width} height={HEADER_HEIGHT / 2} className="fill-chrome" />
-        <title>{table.schema}.{table.name}</title>
+        <title>{tableHoverText(table, hideSchema)}</title>
         <text x={8} y={HEADER_HEIGHT / 2 + 4} className="fill-fg text-xs font-semibold select-none">
           {cutText(table.title, titleCharBudget(width))}
         </text>

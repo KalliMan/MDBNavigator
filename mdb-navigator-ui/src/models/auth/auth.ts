@@ -20,6 +20,8 @@ export interface AuthSettings {
   demo: DemoSettings | null;
   // The AI assistant (Assistant:Providers); null when it is off. providers: where the user's text is sent, in order.
   assistant: { providers: string[] } | null;
+  // The server has a folder for SQLite files (Sqlite:Folder): only then the connect dialog offers SQLite.
+  sqliteEnabled: boolean;
 }
 
 export interface DemoSettings {

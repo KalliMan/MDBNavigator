@@ -15,6 +15,7 @@ using MDBNavigator.Accounts.Demo;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.MySql;
 using MDBNavigator.Providers.PostgreSQL;
+using MDBNavigator.Providers.Sqlite;
 using MDBNavigator.Providers.SqlServer;
 using MDBNavigator.SharedKernel;
 using MDBNavigator.Workbench.Application.Assistant;
@@ -36,6 +37,7 @@ var rateLimitingOptions = builder.Configuration.GetSection(RateLimitingOptions.S
 var captchaOptions = builder.Configuration.GetSection(CaptchaOptions.SectionName).Get<CaptchaOptions>() ?? new CaptchaOptions();
 var reverseProxyOptions = builder.Configuration.GetSection(ReverseProxyOptions.SectionName).Get<ReverseProxyOptions>()
     ?? new ReverseProxyOptions();
+var sqliteOptions = builder.Configuration.GetSection(SqliteOptions.SectionName).Get<SqliteOptions>() ?? new SqliteOptions();
 
 // Unless set, the connection guard follows who can get in: only with open sign-up can strangers use the server,
 // and then the server's own network (localhost, private ranges) is not theirs to reach. Otherwise the users are the
@@ -50,6 +52,8 @@ builder.Services.AddWorkbenchModule(builder.Configuration, appDbConnectionString
 builder.Services.AddPostgreSQLProvider();
 builder.Services.AddSqlServerProvider();
 builder.Services.AddMySqlProvider();
+// Only with Sqlite:Folder set.
+builder.Services.AddSqliteProvider(sqliteOptions, builder.Environment.ContentRootPath, AppDb.TellingTables);
 // The one describer the app uses: it asks each provider's own (each AddXProvider registers one) by the exception's type.
 builder.Services.AddSingleton<IDatabaseErrorDescriber, DatabaseErrorDescribers>();
 // Once, after every project has registered its handlers: logging and validation around each of them.
@@ -80,6 +84,13 @@ app.Services.GetRequiredService<ISavedPasswordProtector>();
 
 // Created now, so the log says whether the AI assistant is on and which providers it tries.
 app.Services.GetRequiredService<IAssistantClient>();
+
+// Created now, so a wrong Sqlite:Folder stops startup; before the app's own database is made below, so it never gets into a
+// folder that the users may read.
+if (app.Services.GetService<SqliteFolder>() is { } sqliteFolder && AppDb.FileOf(appDbConnectionString) is { } appDbFile)
+{
+    sqliteFolder.RefuseAppDatabase(appDbFile);
+}
 
 // Both auth modes use the app database: the accounts' tables first (it creates the file and seeds the admin), then the
 // connections module's and the workbench module's.
@@ -140,7 +151,7 @@ if (serveUi)
 }
 
 var controllers = app.MapControllers();
-app.MapAuthEndpoints(authOptions, captchaOptions, demoOptions);
+app.MapAuthEndpoints(authOptions, captchaOptions, demoOptions, sqliteOptions.Enabled);
 app.MapCaptchaEndpoints(captchaOptions);
 // Only with Demo:Enabled.
 app.MapDemoEndpoints(demoOptions);

@@ -1,4 +1,4 @@
-# A local try-out: the app and a PostgreSQL with sample data.
+# A local try-out: the app, a PostgreSQL with sample data, and SQLite files with sample data.
 #   docker compose up --build
 # With an MS SQL Server with sample data as well (about 2 GB more memory; see README, "With Compose"):
 #   docker compose --profile mssql up --build
@@ -22,11 +22,19 @@ services:
       Auth__Admin__Password: ${MDBNAV_ADMIN_PASSWORD:-change-this-password}
       # Optional: lets saved connections remember passwords (openssl rand -base64 32).
       SavedConnections__PasswordKey: ${MDBNAV_PASSWORD_KEY:-}
+      # The server type "SQLite": its databases are the files of this folder, mounted below.
+      Sqlite__Folder: /app/sqlite
     volumes:
       - app-data:/app/data
+      # The sample files, or a folder of your own in their place. Always read-only.
+      - ${MDBNAV_SQLITE_FOLDER:-sample-db-sqlite-data}:/app/sqlite:ro
     depends_on:
       sample-db:
         condition: service_healthy
+      # First the files, then the app. Without them (a full disk) it starts all the same.
+      sample-db-sqlite:
+        condition: service_completed_successfully
+        required: false
     restart: unless-stopped
 
   sample-db:
@@ -47,6 +55,16 @@ services:
       timeout: 3s
       retries: 30
     restart: unless-stopped
+
+  # SQLite files with sample data: sakila.db, and demo.db with the table measurements. SQLite has no server, so nothing
+  # keeps running here: this copies the files into the volume that the app reads, and ends.
+  sample-db-sqlite:
+    build: docker/sample-db-sqlite
+    image: mdbnavigator-sample-db-sqlite:local
+    network_mode: none
+    volumes:
+      - sample-db-sqlite-data:/files
+    restart: "no"
 
   # MS SQL Server 2022 with Sakila and demo.measurements, only with --profile mssql: it needs about 2 GB of memory.
   # Starting it accepts the SQL Server licence (ACCEPT_EULA); the Developer edition is free, for development and tests
@@ -173,6 +191,7 @@ services:
 volumes:
   app-data:
   sample-db-data:
+  sample-db-sqlite-data:
   sample-db-mssql-data:
   sample-db-mysql-data:
   sample-db-mariadb-data:
