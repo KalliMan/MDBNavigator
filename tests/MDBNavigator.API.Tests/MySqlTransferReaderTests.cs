@@ -941,15 +941,21 @@ namespace MDBNavigator.API.Tests
             await using var client = await ConnectAsync();
             var random = new Random(11);
             var (stopped, finished) = (0, 0);
-            // How long a whole reading takes here, so that the stops come in every part of it and some after it.
-            var whole = 0.0;
+            // How long a whole reading takes here, so that the stops come in every part of it and some after it. The middle one of
+            // ten: on a busy machine one of them takes many times as long, and with the longest nearly every stop came after the end.
+            var times = new List<double>();
             for (var i = 0; i < 20; i++)
             {
                 var watch = Stopwatch.StartNew();
                 await using var source = await client.TransferReader.Open(_database, "t");
                 await RowsAsync(source);
-                whole = i < 10 ? 0 : Math.Max(whole, watch.Elapsed.TotalMilliseconds);
+                if (i >= 10)
+                {
+                    times.Add(watch.Elapsed.TotalMilliseconds);
+                }
             }
+            times.Sort();
+            var whole = times[times.Count / 2];
             for (var i = 0; i < 200; i++)
             {
                 using var stop = new CancellationTokenSource();
@@ -1040,12 +1046,21 @@ namespace MDBNavigator.API.Tests
             await using var proxy = new TcpProxy("127.0.0.1", _server.Port);
             await using var client = await ConnectAsync(port: proxy.Port);
             using var stop = new CancellationTokenSource();
+            var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var whenStopped = stop.Token.Register(() => stopped.TrySetResult());
             var source = waitsFor == "the description" ? null : await client.TransferReader.Open(_database, "t");
             async Task ReadAsync()
             {
+                var rows = 0;
                 await foreach (var _ in source!.ReadRows(source.Table.Columns, stop.Token))
                 {
                     proxy.Stall();
+                    // The proxy holds back what the app sends, and the rows that the server is sending keep coming: a fast machine
+                    // read all of them before the stop. So after some of them the next one is asked for only when the stop is here.
+                    if (++rows == 1000)
+                    {
+                        await stopped.Task;
+                    }
                 }
             }
             if (waitsFor != "more rows")
