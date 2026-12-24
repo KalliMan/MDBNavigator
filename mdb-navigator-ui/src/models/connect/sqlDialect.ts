@@ -7,6 +7,10 @@ import type { EncryptionMode } from './encryption';
 // How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
 // for pgsql, completion/tsqlWords.ts for sql, completion/mysqlWords.ts for mysql).
 export interface SqlDialect {
+  // SQLite: its databases are files on the app's own server, so there is no host, port, user, password or encryption: the
+  // connect dialog asks for nothing and the connection can't be saved. defaultPort and encryption then mean nothing. Missing:
+  // it is a server on a network.
+  usesNetwork?: false;
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;
   // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object. Ask newObjectSchema, not this.
@@ -27,6 +31,8 @@ export interface SqlDialect {
   tablesWithoutTransactions?: true;
   // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
   hasSchemas?: false;
+  // SQLite: no procedures and no functions of the user's, so the tree has no folders for them. Missing: it has them.
+  hasRoutines?: false;
   // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
@@ -118,6 +124,28 @@ const MYSQL: SqlDialect = {
   },
 };
 
+const SQLITE: SqlDialect = {
+  usesNetwork: false,
+  // 0 is what the API wants, and what the dialog takes for "no port yet": another type then puts its own default there.
+  defaultPort: 0,
+  // Never shown and never sent (toConnectionSettings).
+  encryption: { label: '', defaultMode: 'prefer', options: [] },
+  hasSchemas: false,
+  hasRoutines: false,
+  defaultSchema: '',
+  // Until SQLite gets a language of its own (docs/specs/sqlite.md, 2.13c): it quotes names as PostgreSQL does.
+  editorLanguage: 'pgsql',
+};
+
+// Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next two do.
+export function usesNetwork(dialect: SqlDialect): boolean {
+  return dialect.usesNetwork !== false;
+}
+
+export function hasRoutines(dialect: SqlDialect): boolean {
+  return dialect.hasRoutines !== false;
+}
+
 // Whether a database has schemas inside it (PostgreSQL and SQL Server do). Hides the undefined of the optional field.
 export function hasSchemas(dialect: SqlDialect): boolean {
   return dialect.hasSchemas !== false;
@@ -135,6 +163,8 @@ export function sqlDialect(serverType: ServerType | null | undefined): SqlDialec
   switch (serverType) {
     case ServerType.MySQL:
       return MYSQL;
+    case ServerType.SQLite:
+      return SQLITE;
     case ServerType.MSSQLServer:
       return MSSQLSERVER;
     case ServerType.PostgreSQL:

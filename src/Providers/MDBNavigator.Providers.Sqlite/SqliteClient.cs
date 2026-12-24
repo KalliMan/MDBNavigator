@@ -1,0 +1,56 @@
+using MDBNavigator.Providers.Abstractions;
+using Microsoft.Data.Sqlite;
+using SQLitePCL;
+
+namespace MDBNavigator.Providers.Sqlite
+{
+    // One file of the folder, opened with its locks (SqliteFileConnection), or none: the connect test and the list of databases need
+    // only the folder. The parts share the connection.
+    public sealed class SqliteClient : IDatabaseClient
+    {
+        private readonly SqliteConnection? _connection;
+
+        private SqliteClient(SqliteFolder folder, string? databaseName, SqliteConnection? connection)
+        {
+            _connection = connection;
+            DataSource = databaseName ?? ServerTypes.NameOf(ServerType.SQLite);
+            Schema = new SqliteSchemaReader(folder, connection);
+            Scripts = new SqliteScriptGenerator();
+            Queries = new SqliteQueryRunner();
+            Activity = new SqliteActivityReader();
+            TableData = new SqliteTableEditor();
+            TableCopy = new SqliteTableCopier();
+            TableImport = new SqliteTableImporter();
+            TransferReader = new SqliteTransferReader();
+            TransferWriter = new SqliteTransferWriter();
+        }
+
+        // The file's name only: this goes to the browser, and the folder's path is the administrator's to know.
+        public string DataSource { get; }
+        public ServerType ServerType => ServerType.SQLite;
+        // As "MySQL 8.4": the version decides what the SQL may use.
+        public string ProductName { get; } = $"SQLite {string.Join('.', raw.sqlite3_libversion().utf8_to_string().Split('.').Take(2))}";
+        public ISchemaReader Schema { get; }
+        public IScriptGenerator Scripts { get; }
+        public IQueryRunner Queries { get; }
+        public IActivityReader Activity { get; }
+        public ITableEditor TableData { get; }
+        public ITableCopier TableCopy { get; }
+        public ITableImporter TableImport { get; }
+        public ITableTransferReader TransferReader { get; }
+        public ITableTransferWriter TransferWriter { get; }
+
+        internal static SqliteClient Open(SqliteFolder folder, string? databaseName)
+        {
+            if (string.IsNullOrEmpty(databaseName))
+            {
+                folder.EnsureReadable();
+                return new SqliteClient(folder, null, null);
+            }
+
+            return new SqliteClient(folder, databaseName, folder.Open(databaseName));
+        }
+
+        public ValueTask DisposeAsync() => _connection?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+}

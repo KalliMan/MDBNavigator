@@ -204,6 +204,12 @@ const page = await context.newPage();
 let step = 'start';
 
 try {
+  // SQLite is offered only by a server that has a folder for its files. The scanned one has none, so the answer says it has.
+  await page.route('**/api/auth/settings', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), sqliteEnabled: true } });
+  });
+
   // 1. The sign-in pages, signed out.
   step = 'login';
   await page.goto(`${BASE}/login`);
@@ -239,6 +245,14 @@ try {
     if (!inside) leftAt = `Tab ${i}: focus on ${await describeFocus(page)}`;
   }
   record('K2 30 Tabs never leave the dialog or the top bar', leftAt === null, leftAt ?? '');
+
+  // SQLite has no fields. Back to PostgreSQL for the connection below.
+  step = 'connect-dialog-sqlite';
+  await page.getByLabel('Server type').selectOption('SQLite');
+  await page.getByText('Nothing to fill in').waitFor();
+  await scan(page, 'connect-dialog-sqlite');
+  await page.getByLabel('Server type').selectOption('PostgreSQL');
+  await host.waitFor();
 
   // 3. Connect. A saved connection of an earlier run (the local stack keeps its account) is reused by overwriting.
   step = 'connect';

@@ -24,7 +24,7 @@ namespace MDBNavigator.API.Auth
     {
         public const string GuestRefusedMessage = "Demo sessions have no account settings.";
 
-        public static void MapAuthEndpoints(this WebApplication app, AuthOptions options, CaptchaOptions captchaOptions, DemoOptions demo)
+        public static void MapAuthEndpoints(this WebApplication app, AuthOptions options, CaptchaOptions captchaOptions, DemoOptions demo, bool sqliteEnabled)
         {
             var auth = app.MapGroup("/api/auth");
             // The site key is public (the widget needs it); the secret key never leaves the server.
@@ -36,7 +36,7 @@ namespace MDBNavigator.API.Auth
                 // No accounts, but the CAPTCHA still applies to repeated failed connects.
                 auth.MapGet("settings", (ISavedPasswordProtector passwords, IAssistantClient assistant) => new AuthSettingsDto(options.Mode.ToString(), options.SignUp.ToString(), [],
                     EmailEnabled: false, captchaProvider, turnstileSiteKey, passwords.Enabled, Demo: null,
-                    assistant.IsEnabled ? new AssistantSettingsDto(assistant.ProviderNames) : null));
+                    assistant.IsEnabled ? new AssistantSettingsDto(assistant.ProviderNames) : null, sqliteEnabled));
                 return;
             }
 
@@ -52,7 +52,7 @@ namespace MDBNavigator.API.Auth
             auth.MapGet("settings", (ExternalProviderList providers, IOptions<EmailOptions> email, ISavedPasswordProtector passwords, IAssistantClient assistant) =>
                 new AuthSettingsDto(options.Mode.ToString(), options.SignUp.ToString(), providers.Names, email.Value.Enabled,
                     captchaProvider, turnstileSiteKey, passwords.Enabled, demoSettings,
-                    assistant.IsEnabled ? new AssistantSettingsDto(assistant.ProviderNames) : null));
+                    assistant.IsEnabled ? new AssistantSettingsDto(assistant.ProviderNames) : null, sqliteEnabled));
 
             // Identity's endpoints: login (?useCookies=true for the web session), register, confirmEmail,
             // resendConfirmationEmail, forgotPassword, resetPassword, manage/info, ...

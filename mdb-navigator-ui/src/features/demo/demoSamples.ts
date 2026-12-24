@@ -8,6 +8,8 @@ const NAMES: Record<ServerType, string> = {
   [ServerType.PostgreSQL]: 'PostgreSQL',
   [ServerType.MSSQLServer]: 'SQL Server',
   [ServerType.MySQL]: 'MySQL / MariaDB',
+  // No sample yet (docs/specs/sqlite.md, 2.13l).
+  [ServerType.SQLite]: 'SQLite',
 };
 
 // ['PostgreSQL', 'SQL Server', 'MySQL / MariaDB']: the servers a guest is connected to.

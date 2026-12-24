@@ -11,7 +11,7 @@ The walk, in order (A = axe scan, K = keyboard check):
 | Step | Checks |
 |---|---|
 | `/login`, `/register` | A |
-| Sign in; the connect dialog opens by itself | A `connect-dialog`; K1 the focus is inside the dialog; K2 30 Tabs never leave the dialog or the top bar |
+| Sign in; the connect dialog opens by itself | A `connect-dialog`; K1 the focus is inside the dialog; K2 30 Tabs never leave the dialog or the top bar; A `connect-dialog-sqlite` (SQLite chosen, no fields; the scan answers `auth/settings` so that SQLite is offered) |
 | Fill the dialog, Connect | none |
 | The page top | K3 the first Tab focuses the skip link "Skip to the query area"; K4 the tree has the focus within 15 Tabs |
 | The tree | K5 ArrowDown/ArrowRight reach the database `pagila`; Enter opens its menu on the first item; Escape closes it and the focus is on the tree again. A `workspace` |

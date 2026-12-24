@@ -119,6 +119,11 @@ namespace MDBNavigator.Connections.Domain
             {
                 throw new ArgumentException("The server type is missing.", nameof(details));
             }
+            // A saved connection is a server and a login: SQLite has neither (docs/specs/sqlite.md, decision 11).
+            if (!ServerTypes.UsesNetwork(details.ServerType))
+            {
+                throw new ArgumentException($"A {ServerTypes.NameOf(details.ServerType)} connection can't be saved.", nameof(details));
+            }
             var serverName = Required(details.ServerName, SavedConnectionLimits.ServerNameMaxLength, nameof(details.ServerName));
             ArgumentOutOfRangeException.ThrowIfLessThan(details.Port, 1, nameof(details.Port));
             ArgumentOutOfRangeException.ThrowIfGreaterThan(details.Port, 65535, nameof(details.Port));

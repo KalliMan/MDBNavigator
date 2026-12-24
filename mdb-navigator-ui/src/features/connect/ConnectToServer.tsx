@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { ConnectionSettings } from '../../models/connect/connectionSettings';
 import { hasSchemas, sqlDialect } from '../../models/connect/sqlDialect';
-import { ServerType, serverTypeOptions } from '../../types/serverTypeOptions';
+import { offeredServerTypes, ServerType } from '../../types/serverTypeOptions';
 import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
 import TextInput from '../../ui/common/TextInput';
@@ -31,6 +31,7 @@ import {
   formErrors,
   FormErrors,
   formFromSaved,
+  hasServerFields,
   newConnectForm,
   rememberedPasswordId,
   serverTypeChanges,
@@ -97,7 +98,7 @@ export default function ConnectToServer({
   const { saved, isLoading, loadFailed, remove, forgetPassword } = useSavedConnections(allowSaved);
 
   // Only a hint for showing the option: the server checks the key itself.
-  const { settings } = useAuth();
+  const { settings, user } = useAuth();
   const canRemember = settings?.rememberPasswords ?? false;
 
   // The default name only helps while nothing is saved: with saved connections, a new one starts without a name
@@ -133,7 +134,9 @@ export default function ConnectToServer({
   const [captchaKey, setCaptchaKey] = useState(0);
 
   const selected = saved.find(s => s.id === selectedId) ?? null;
-  const saving = allowSaved && saveChecked;
+  // False for SQLite: nothing to fill in, and nothing to save.
+  const serverFields = hasServerFields(form);
+  const saving = allowSaved && saveChecked && serverFields;
   // The saved connection whose remembered password is used when the password field is left empty.
   const rememberedId = rememberedPasswordId(form, selected, initialConnection);
 
@@ -232,7 +235,7 @@ export default function ConnectToServer({
 
     const ok = await onOk?.(toConnectionSettings(form, rememberedId), token, toDisplay(form));
     // Only a connection that opened is saved: a failed attempt leaves the saved list as it was.
-    if (ok && id) {
+    if (ok && id && serverFields) {
       setLastUsedConnectionId(id);
     }
     if (ok && shouldSave) {
@@ -254,7 +257,7 @@ export default function ConnectToServer({
       {/* The label column is at least as wide as its longest label, "Certificate name", which only shows for some encryption
           choices: the fields would jump to the right when it appears. */}
       <div className="grid grid-cols-[minmax(6.5rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-3">
-        {allowSaved && (
+        {allowSaved && serverFields && (
           <TextField
             layout="side"
             label="Name"
@@ -271,80 +274,87 @@ export default function ConnectToServer({
         <FormField layout="side" label="Server type" htmlFor={typeId}>
           <Select
             id={typeId}
-            values={serverTypeOptions}
+            // Not for demo guests: the API refuses them too.
+            values={offeredServerTypes(!!settings?.sqliteEnabled && !user?.guest, form.serverType)}
             value={form.serverType}
             onChange={(val: string) => update(serverTypeChanges(form, val as ServerType))}
           />
         </FormField>
 
-        <FormField layout="side" label="Host" htmlFor={hostId} error={hostError} messageId={hostMessageId}>
-          <div className="flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <TextInput
-                id={hostId}
-                type="text"
-                placeholder="Host name or IP address"
-                invalid={!!errors.serverName}
-                describedBy={hostError ? hostMessageId : undefined}
-                value={form.serverName}
-                onChange={val => update({ serverName: val })}
-              />
-            </div>
-            <label htmlFor={portId} className="flex-none">Port</label>
-            <div className="w-16 flex-none">
-              {/* Text, not a number box: its spinner arrows mean nothing for a port. Digits only; empty is 0,
-                  which the form reports as out of range. */}
-              <TextInput
-                id={portId}
-                type="text"
-                inputMode="numeric"
-                maxLength={5}
-                placeholder={String(sqlDialect(form.serverType).defaultPort)}
-                invalid={!!errors.port}
-                describedBy={hostError ? hostMessageId : undefined}
-                value={form.port === 0 ? '' : String(form.port)}
-                onChange={val => update({ port: Number(val.replace(/\D/g, '')) })}
-              />
-            </div>
-          </div>
-        </FormField>
+        {serverFields ? (
+          <>
+            <FormField layout="side" label="Host" htmlFor={hostId} error={hostError} messageId={hostMessageId}>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <TextInput
+                    id={hostId}
+                    type="text"
+                    placeholder="Host name or IP address"
+                    invalid={!!errors.serverName}
+                    describedBy={hostError ? hostMessageId : undefined}
+                    value={form.serverName}
+                    onChange={val => update({ serverName: val })}
+                  />
+                </div>
+                <label htmlFor={portId} className="flex-none">Port</label>
+                <div className="w-16 flex-none">
+                  {/* Text, not a number box: its spinner arrows mean nothing for a port. Digits only; empty is 0,
+                      which the form reports as out of range. */}
+                  <TextInput
+                    id={portId}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    placeholder={String(sqlDialect(form.serverType).defaultPort)}
+                    invalid={!!errors.port}
+                    describedBy={hostError ? hostMessageId : undefined}
+                    value={form.port === 0 ? '' : String(form.port)}
+                    onChange={val => update({ port: Number(val.replace(/\D/g, '')) })}
+                  />
+                </div>
+              </div>
+            </FormField>
 
-        <TextField
-          layout="side"
-          label="Database"
-          type="text"
-          placeholder={hasSchemas(sqlDialect(form.serverType)) ? "Optional: the user's default" : 'Optional'}
-          maxLength={128}
-          value={form.databaseName}
-          onChange={val => update({ databaseName: val })}
-        />
-        <TextField
-          layout="side"
-          label="User"
-          type="text"
-          placeholder="User name"
-          // The database's user, not this site's: without these two the browser fills in the email and password
-          // saved for MDBNavigator's own sign-in. "new-password" is what browsers respect on a password field.
-          autoComplete="off"
-          error={errors.userName}
-          value={form.userName}
-          onChange={val => update({ userName: val })}
-        />
-        <TextField
-          layout="side"
-          label="Password"
-          type="password"
-          // Dots for a remembered password: it never comes back to the browser, so they are only the placeholder (the
-          // field stays empty and nothing extra is sent). A fixed length, so they say nothing about the real one.
-          placeholder={rememberedId ? '••••••••' : 'Password'}
-          autoComplete="new-password"
-          error={errors.password}
-          value={form.password}
-          onChange={val => update({ password: val })}
-        />
-        <EncryptionFields form={form} error={errors.hostNameInCertificate} disabled={isConnecting} onChange={update} />
+            <TextField
+              layout="side"
+              label="Database"
+              type="text"
+              placeholder={hasSchemas(sqlDialect(form.serverType)) ? "Optional: the user's default" : 'Optional'}
+              maxLength={128}
+              value={form.databaseName}
+              onChange={val => update({ databaseName: val })}
+            />
+            <TextField
+              layout="side"
+              label="User"
+              type="text"
+              placeholder="User name"
+              // The database's user, not this site's: without these two the browser fills in the email and password
+              // saved for MDBNavigator's own sign-in. "new-password" is what browsers respect on a password field.
+              autoComplete="off"
+              error={errors.userName}
+              value={form.userName}
+              onChange={val => update({ userName: val })}
+            />
+            <TextField
+              layout="side"
+              label="Password"
+              type="password"
+              // Dots for a remembered password: it never comes back to the browser, so they are only the placeholder (the
+              // field stays empty and nothing extra is sent). A fixed length, so they say nothing about the real one.
+              placeholder={rememberedId ? '••••••••' : 'Password'}
+              autoComplete="new-password"
+              error={errors.password}
+              value={form.password}
+              onChange={val => update({ password: val })}
+            />
+            <EncryptionFields form={form} error={errors.hostNameInCertificate} disabled={isConnecting} onChange={update} />
+          </>
+        ) : (
+          <p className="col-start-2 text-fg-muted">Nothing to fill in: the databases are the SQLite files in a folder on this server.</p>
+        )}
 
-        {allowSaved && (
+        {allowSaved && serverFields && (
           <>
             {/* Name and color are always shown: they set the open connection's name and color even when it isn't saved. */}
             <FormField layout="side" label="Color">

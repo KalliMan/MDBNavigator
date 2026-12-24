@@ -24,7 +24,7 @@ import {
 } from "./databaseTreeViewUtils";
 import { DatabaseServerConnection } from "../../contexts/databaseServerConnect/DatabaseServerConnectReducer";
 import TableDefinition from "../../models/schema/table/tableDefinitionDetails";
-import { hasSchemas, sqlDialect } from "../../models/connect/sqlDialect";
+import { hasRoutines, hasSchemas, sqlDialect } from "../../models/connect/sqlDialect";
 
 export default function useDatabaseTreeState(
   databaseSchemas: DatabaseSchema[] | null,
@@ -49,7 +49,8 @@ export default function useDatabaseTreeState(
 
     const { connectionId } = connectedResult;
     // MySQL and MariaDB: the schema of an object is its database, which the tree already shows.
-    const showSchema = hasSchemas(sqlDialect(connectedResult.serverType));
+    const dialect = sqlDialect(connectedResult.serverType);
+    const showSchema = hasSchemas(dialect);
     const serverNode = createServerNode(connectionId, connection.name, true, connection.color);
     serversRoot.nodes!.push(serverNode);
 
@@ -66,7 +67,7 @@ export default function useDatabaseTreeState(
 
     schema.databasesDetails.databases?.forEach((db) => {
       // The connection's default database starts expanded; mergeTreeState keeps the user's choice after that.
-      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === connectedResult.databaseName);
+      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === connectedResult.databaseName, hasRoutines(dialect));
       databasesFolder.nodes!.push(dbNode);
 
       // Tables --> TODDO Add the definition loading state

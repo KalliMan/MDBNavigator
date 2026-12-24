@@ -52,6 +52,16 @@ namespace MDBNavigator.Domain.Tests
         }
 
         [Fact]
+        public void A_server_type_without_a_network_cannot_be_saved()
+        {
+            var details = Details() with { ServerType = ServerType.SQLite };
+            var connection = Created();
+
+            Assert.Throws<ArgumentException>(() => SavedConnection.Create("local", details, T0));
+            Assert.Throws<ArgumentException>(() => connection.Update(details, T1));
+        }
+
+        [Fact]
         public void Create_refuses_a_blank_owner()
         {
             Assert.ThrowsAny<ArgumentException>(() => SavedConnection.Create(" ", Details(), T0));

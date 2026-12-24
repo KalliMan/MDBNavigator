@@ -15,6 +15,8 @@ namespace MDBNavigator.Connections.Application.SavedConnections
                 .WithMessage($"Name must be at most {SavedConnectionLimits.NameMaxLength} characters.");
 
             RuleFor(x => x.ServerType).NotEqual(ServerType.None).WithMessage("ServerType is missing or not supported.");
+            RuleFor(x => x.ServerType).Must(ServerTypes.UsesNetwork)
+                .WithMessage(x => $"A {ServerTypes.NameOf(x.ServerType)} connection can't be saved.");
 
             RuleFor(x => x.ServerName).Must(n => !string.IsNullOrWhiteSpace(n)).WithMessage("ServerName is required.");
             RuleFor(x => x.ServerName).Must(n => n.Trim().Length <= SavedConnectionLimits.ServerNameMaxLength)

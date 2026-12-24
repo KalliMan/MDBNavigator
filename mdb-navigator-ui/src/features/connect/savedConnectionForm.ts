@@ -6,8 +6,8 @@ import {
 } from '../../models/connect/encryption';
 import { SavedConnection, SavedConnectionInput } from '../../models/connect/savedConnection';
 import { SAVED_CONNECTION_NAME_MAX_LENGTH, SAVED_CONNECTIONS_MAX } from '../../models/connect/savedConnectionLimits';
-import { sqlDialect } from '../../models/connect/sqlDialect';
-import { ServerType } from '../../types/serverTypeOptions';
+import { sqlDialect, usesNetwork } from '../../models/connect/sqlDialect';
+import { ServerType, serverTypeText } from '../../types/serverTypeOptions';
 import { ConnectionDisplay } from '../../contexts/databaseServerConnect/DatabaseServerConnectActionTypes';
 
 // What the dialog edits. Same fields as a saved connection plus the password; port as typed.
@@ -86,11 +86,19 @@ export function formFromConnected(connected: ConnectedResult): ConnectForm {
   };
 }
 
+// Whether the form is for a server on a network. For SQLite it isn't: nothing to fill in, nothing to save.
+export function hasServerFields(form: ConnectForm): boolean {
+  return usesNetwork(sqlDialect(form.serverType));
+}
+
 const emptyToNull = (value: string): string | null => value.trim() || null;
 
 // What the connection is called unless the user types another name: the same server:port the API calls it.
-// Empty while there is no server name yet.
+// Empty while there is no server name yet. SQLite's is always "SQLite".
 export function defaultName(form: ConnectForm): string {
+  if (!hasServerFields(form)) {
+    return serverTypeText(form.serverType);
+  }
   const server = form.serverName.trim();
   return server ? `${server}:${form.port}` : '';
 }
@@ -160,7 +168,11 @@ export function rememberedPasswordId(form: ConnectForm, selected: SavedConnectio
 // What connect/reconnect send: databaseName trimmed, empty -> null; serverName and userName as typed (the server
 // trims nothing today; keep it so).
 // rememberedId: from rememberedPasswordId; sent only when the password field is empty.
+// SQLite: nothing but the server type, whatever another type left in the hidden fields. The API refuses the rest.
 export function toConnectionSettings(form: ConnectForm, rememberedId: string | null): ConnectionSettings {
+  if (!hasServerFields(form)) {
+    return { serverType: form.serverType, serverName: '', port: 0, userName: '', password: '', databaseName: null, savedConnectionId: null };
+  }
   return {
     serverType: form.serverType,
     serverName: form.serverName,
@@ -172,6 +184,14 @@ export function toConnectionSettings(form: ConnectForm, rememberedId: string | n
     // A typed password always wins.
     savedConnectionId: form.password ? null : rememberedId,
   };
+}
+
+// What reopens a connection that the server no longer has without asking the user anything, or null when a password must be
+// typed: with a remembered password (the server uses it again, by the saved connection's id), and always for SQLite.
+export function silentReconnectSettings(connected: ConnectedResult): ConnectionSettings | null {
+  const form = formFromConnected(connected);
+  const rememberedId = connected.savedConnectionId ?? null;
+  return rememberedId || !hasServerFields(form) ? toConnectionSettings(form, rememberedId) : null;
 }
 
 // What POST/PUT send: name, serverName, userName and databaseName trimmed; empty database -> null.
@@ -192,7 +212,11 @@ export function toSavedInput(form: ConnectForm, remember: boolean): SavedConnect
   };
 }
 
+// SQLite has no Name and Color fields: what another type left in them isn't its own.
 export function toDisplay(form: ConnectForm): ConnectionDisplay {
+  if (!hasServerFields(form)) {
+    return { name: defaultName(form), color: null };
+  }
   return { name: effectiveName(form), color: form.color };
 }
 
@@ -206,6 +230,9 @@ export type FormErrors = Partial<Record<'name' | 'serverName' | 'port' | 'userNa
 export function formErrors(form: ConnectForm, saved: SavedConnection[], selectedId: string | null, saving: boolean,
   passwordOptional: boolean): FormErrors {
   const errors: FormErrors = {};
+  if (!hasServerFields(form)) {
+    return errors;
+  }
 
   if (!form.serverName.trim()) {
     errors.serverName = 'Host is required.';

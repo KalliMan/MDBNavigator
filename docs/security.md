@@ -3,6 +3,7 @@
 How MDBNavigator protects an instance that strangers can use: which databases they may reach, how much they may do, and how credentials are kept. Sign-in itself is designed in [specs/authentication.md](specs/authentication.md). The settings named here are listed in the README's [Configuration](../README.md#configuration).
 
 - [Connection guardrails](#connection-guardrails)
+- [SQLite files](#sqlite-files)
 - [Rate limits and CAPTCHA](#rate-limits-and-captcha)
 - [Security headers](#security-headers)
 - [Connection credentials](#connection-credentials)
@@ -28,6 +29,19 @@ The server opens database connections itself, so on an instance where strangers 
 - **MySQL and MariaDB are allowed in `Public` mode.** They too can answer a login with another address, but their driver has a switch for following it, and it is off. This was checked with a MariaDB server that redirects.
 - An invalid `Allow` entry stops the app at startup, and the mode in effect is logged.
 - In Docker, `localhost` is the container itself: allow the database's service name or `host.docker.internal` instead.
+
+## SQLite files
+
+SQLite is a library inside the app, and its databases are files on the app's own server, so there is no address for the connection guard to check. What a user can reach is the folder that the administrator names (`Sqlite:Folder`), and only that. It is off until it is set.
+
+- **Every user of the instance sees every file in the folder.** There are no rights per user or per file. With open sign-up that means anyone.
+- **A name from the browser is never used as a path.** The app lists the folder and takes the entry with exactly that name. Only files directly in it count, with the extension `.db`, `.sqlite` or `.sqlite3`. Links are never followed.
+- **The app's own database** has the accounts and saved connections in it. If the folder holds it, also through a link, a network path or a second mount of the same volume, the app doesn't start. And each file is checked when it is opened: one with this app's tables is not listed and not opened, whatever its name, so a hard link to the database or a copy of it isn't shown either. A copy of it whose tables are still only in its `-wal` file can appear in the list by name, but isn't opened. Still, keep backups out of the folder: one from before saved connections existed isn't recognised.
+- **Only the administrator should be able to write into the folder.** Someone who can replace a file there with a link at the right moment can make the app read another SQLite file that the app's own system user can read.
+- **Files are opened read-only,** nothing is kept open between requests, and the app leaves no files of its own next to them. One small gap: if the program that writes a file in WAL mode closes it in the moment between the app's look at the folder and its opening of the file, SQLite makes the `-wal` and `-shm` files again, owned by the app's user. A folder mounted read-only avoids it.
+- **A query stays in its file.** SQLite can open other files from SQL (`ATTACH`, `VACUUM INTO`), also on a read-only connection. Every connection therefore has a limit of no attached files, and a check that SQLite asks before each action of a statement: it refuses attaching, and every `PRAGMA` that isn't on a short list of harmless ones. Loading extensions is off, and the functions that read and write files aren't in the app's build of SQLite.
+- **A file in WAL mode** has two more files next to it while a program has it open, `-wal` and `-shm`: both must be in the folder. One that was closed properly is read without them, also in a folder mounted read-only. If another program opens and changes it in the middle of such a read, the answer can be an error or mix old and new; ask again.
+- Demo guests can't open SQLite.
 
 ## Rate limits and CAPTCHA
 

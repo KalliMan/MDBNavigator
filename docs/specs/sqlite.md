@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Nothing is built, and building starts only after 2.11 is merged.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a is built ([plan](../plans/2.13a-connect-tree.md)); what it found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -57,39 +57,43 @@ All of 2026-12-23.
 
 ### The planner's
 
-9. **Driver: Microsoft.Data.Sqlite (MIT),** in the version of the EF Core package the app already has, which brings SQLite itself (public domain) and SQLitePCLRaw (Apache-2.0) for the calls the driver doesn't offer: interrupt, limits, the authorizer, the progress handler (all there, *tried*). No new licence exception.
+9. **Driver: Microsoft.Data.Sqlite (MIT),** in the version of the EF Core package the app already has (two lines in `Directory.Packages.props`, kept alike), which brings SQLite itself (public domain) and SQLitePCLRaw (Apache-2.0) for the calls the driver doesn't offer: interrupt, limits, the authorizer, the progress handler (all there, *tried*). No new licence exception.
    - **The app's own database uses the same SQLite library in the same process.** So the provider changes only settings of its own connections, never one that applies to the whole process (SQLite's memory limit is such a setting, and is not used).
 
 10. **One `ServerType`, `SQLite`,** with the API name `SQLite`. A new project `MDBNavigator.Providers.Sqlite`, referencing only `Providers.Abstractions`, as the others do.
 
 11. **A connection without a network.**
-    - A connect request for SQLite sends host, user and password empty and the port 0. The guard isn't asked: the provider says that it uses no network, and the folder setting is the permission. This holds in every mode of `ConnectionGuard`.
+    - A connect request for SQLite sends host, user and password empty and the port 0. The guard isn't asked: the server type says that it uses no network (`ServerTypes.UsesNetwork`), because the validators and the saved connection need to know it too, and the folder setting is the permission. This holds in every mode of `ConnectionGuard`.
     - The connection is named "SQLite". It has no user and no encryption choice.
-    - It isn't saved: there is nothing to remember, and a saved connection requires a host and a user. The connect dialog always offers it. After a restart it reconnects by itself, as a connection with a remembered password does.
+    - It isn't saved: there is nothing to remember, and a saved connection requires a host and a user. The connect dialog offers it whenever the instance has a folder, and not to demo guests before 2.13l. After a restart it reconnects by itself, as a connection with a remembered password does.
     - Connecting succeeds when the folder exists and can be listed, also when it is empty.
 
 12. **The folder is the guard, and SQLite's own locks keep a query in its file.**
     - **A name from the browser is never used as a path.** The provider lists the folder and takes the entry with exactly that name, so `..\other.db` finds nothing.
-    - **A file counts** when its name ends in `.db`, `.sqlite` or `.sqlite3` and it begins with SQLite's 16-byte header. Links that lead out of the folder are not followed **(check)**.
-    - **The app's own database is refused:** if it lies in the folder, the app doesn't start, and says why.
+    - **A file counts** when its name ends in `.db`, `.sqlite` or `.sqlite3`, it isn't empty, and SQLite doesn't refuse its first page as "not a database". SQLite itself looks, never `File` or `FileStream`: on Linux, closing a file that SQLite has open too drops SQLite's locks on it (*tried*). No link is followed, wherever it leads.
+    - **The app's own database is refused:** if it lies in the folder, the app doesn't start, and says why. At startup it is found with a probe file made next to it, not by comparing paths (*tried* with links, a network path and a second Docker mount). And every file is checked when it is opened: one that has both `data_protection_keys` and `saved_connections` is answered as a name that isn't there and is left out of the list, which covers hard links, copies and a mounted single file (*tried*). One exception: the list doesn't look into a `-wal`, so a copy whose tables are still only there can appear in it by name; it isn't opened (*tried*).
     - A read-only connection is not enough: on one, `ATTACH` read another file anywhere on the disk, and `VACUUM INTO` wrote a new file (*tried*). So every connection the provider opens gets:
 
       | Lock | What it stops |
       |---|---|
-      | The limit of attached databases is 0 | `ATTACH`, `VACUUM INTO` and plain `VACUUM`: "too many attached databases - max 0" (*tried*). |
-      | An authorizer, which SQLite asks before each action of a statement | Attaching and detaching, a second time (*tried*). Every `PRAGMA` that is not on a list of harmless ones; the list is the 2.13a plan's **(check)**. |
+      | The limit of attached databases is 0 | `ATTACH`, `VACUUM INTO` and plain `VACUUM`: "not authorized" or "authorization denied", since the authorizer answers first (*tried*). |
+      | An authorizer, which SQLite asks before each action of a statement | Attaching and detaching, a second time (*tried*). Every `PRAGMA` that is not on a list of harmless ones. The list is in `SqliteFileConnection`. Left out on purpose: `temp_store_directory` and the like, which act on the whole process and even under `EXPLAIN`, and `database_list`, which tells the file's path (*tried*). |
       | Defensive mode | Changing the file's inner tables by hand (`PRAGMA writable_schema`, *tried*). |
       | The driver's default | Loading extensions: "not authorized" (*tried*). |
+
+      All of them are set in one place, each time a connection opens; no step opens a file in another way.
 
     - The functions that read and write files (`readfile`, `writefile`) are not in this build of SQLite (*tried*).
     - The SQL is not scanned for keywords, here as elsewhere in the app.
 
-13. **How a file is opened.** Read-only (`Mode=ReadOnly`) unless writing is allowed, then `ReadWrite`, never the mode that creates a file. No pool, so the app holds no file open between requests and the administrator can replace one. Foreign keys are checked, set explicitly: this build's default is on (*tried*), the `sqlite3` program's is off, and a later build must not change it under us.
+13. **How a file is opened.** Read-only (`Mode=ReadOnly`) unless writing is allowed, then `ReadWrite`, never the mode that creates a file. No pool, so the app holds no file open between requests and the administrator can replace one. Foreign keys are checked, set explicitly: this build's default is on (*tried*), the `sqlite3` program's is off, and a later build must not change it under us. A locked file is waited for 5 seconds. Read-only opening still makes SQLite write a `-wal` and a `-shm` file next to a file in WAL mode, and a program of another system user could then not write any more (*tried*). So a file in WAL mode that nobody has open is read with `immutable=1`, which makes none. One small gap: if the file's program closes it between the app's look for a `-wal` and the opening, SQLite makes the two files again. A folder mounted read-only avoids it.
 
 14. **Everything that runs a user's SQL, or reads a table's rows, runs on a thread of its own and is ended by an interrupt.**
     - The driver's calls block, and neither its `Cancel()` nor a cancellation token did anything (*tried*). SQLite's `sqlite3_interrupt`, called from another thread, ended an endless query within 20 ms, and the connection was usable afterwards (*tried*).
     - Stop, `MaxRunSeconds` and the row limits end a run with an interrupt. A progress handler, which SQLite calls every few thousand steps and which ended a query at a time limit by itself (*tried*), is the second lock, for the case that the first is never called.
     - Not only runs: the filter of Edit Data, a plan, a copy and an import go the same way.
+    - Reading the catalog for the tree is exempt: it never looks into a view or reads rows, 10,000 tables took under 0.2 seconds (*tried*), and an abandoned request interrupts it.
+    - A file read with `immutable=1` can change during a long query without SQLite noticing; the 2.13b plan decides what the user is told **(check)**.
 
 15. **Limits of its own, because the query runs in the app's process.**
 
@@ -126,11 +130,11 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 ### Connect and tree (2.13a)
 
 - **Connect dialog:** a fourth entry, "SQLite", only when the instance has a folder. No host, port, user, password or encryption fields, and no Save.
-- **Databases:** the folder's files, by name, with their extension (`sakila.db`). A file whose name is longer than a database name may be is left out.
-- **Tree:** Tables and Views. No Procedures and Functions folders: SQLite has neither. No schemas, as for MySQL (`hasSchemas`).
-- **Table definition:** columns with the type as declared, primary key, foreign keys, unique and check constraints, indexes. SQLite's own tables (`sqlite_…`) come last.
+- **Databases:** the folder's files, by name, with their extension (`sakila.db`). A file whose name is longer than a database name may be is left out. An empty file is not listed.
+- **Tree:** Tables and Views. No Procedures and Functions folders: SQLite has neither. No schemas, as for MySQL (`hasSchemas`). Views stands next to Tables.
+- **Table definition:** columns with the type as declared, primary key, foreign keys, unique and check constraints, indexes. SQLite's own tables (`sqlite_…`) come last. The types are as declared; SQLite gives its common names in capitals (`int` is `INT`) (*tried*). Constraints come from the `CREATE TABLE` text; one without a name shows what it is about.
 - **A file that is damaged, or not a database after its header,** shows SQLite's message when it is opened; the others are not affected.
-- **A file in WAL mode** needs to write next to itself even to read. In a folder mounted read-only that needs another way to open it **(check)**.
+- **A file in WAL mode:** without a `-wal` next to it, it is opened as one that doesn't change (`immutable=1`), in every folder. With a `-wal` and a `-shm` it is opened in the normal way. A `-wal` without a `-shm`, and the `-journal` of an interrupted change, are errors, because the file alone would show old or half-changed data (*tried*).
 
 ### Running scripts (2.13b)
 
@@ -201,11 +205,13 @@ All are additive.
 | Where | Change | Step |
 |---|---|---|
 | `ServerType`, the API's server type names | New `SQLite` | 2.13a |
-| `IDatabaseProvider` | Says whether it uses the network. `DatabaseConnector` then asks no guard and passes no addresses | 2.13a |
+| `ServerTypes` | New `UsesNetwork`. `DatabaseConnector` then asks no guard, passes no addresses, and refuses a host, port, user or password | 2.13a |
 | Connect request and its validator | For SQLite: host, user and password empty, port 0, no encryption choice | 2.13a |
 | `POST savedConnections`, `PUT savedConnections/{id}` | `400` for SQLite | 2.13a |
-| `GET auth/settings` | Says whether SQLite is offered | 2.13a |
-| `sqlDialect.ts` | Port and encryption become optional; SQLite has `hasSchemas: false`, and a new value says that it has no procedures and functions | 2.13a |
+| `GET auth/settings` | `sqliteEnabled` | 2.13a |
+| Connect result | `encryption` is null for SQLite | 2.13a |
+| Connect and reconnect as a demo guest | `403` for SQLite | 2.13a |
+| `sqlDialect.ts` | New `usesNetwork: false` and `hasRoutines: false`; port and encryption stay, without a meaning for SQLite | 2.13a |
 | Settings | New `Sqlite:Folder` (empty: off), `Sqlite:MaxConcurrentQueries` (2), `Sqlite:MaxValueBytes` | 2.13a, 2.13b |
 | Plan column's `dataTypeName` | A new name for SQLite's plan | 2.13h |
 | `sqlDialect.ts` | A new value: no Explain Analyze | 2.13h |
@@ -265,7 +271,7 @@ A step stops and waits for the owner when:
 | A heavy query slows the app for everyone: it runs in the app's process, which in the demo has one CPU. | The cap of decision 15 and `MaxRunSeconds`. Measured in 2.13b, and guests get SQLite only after that (decision 6). |
 | A sort fills the disk with temporary files. | Open (decision 15). Measured and decided in 2.13b, before any instance with strangers gets SQLite. |
 | A fault in SQLite on a damaged file ends the whole app. | The files are the administrator's. SQLite is among the best-tested libraries there are. Looked at again for upload. |
-| A way out of the folder that the tests didn't think of. | Two locks of SQLite's own for attaching, a list of allowed `PRAGMA`s instead of a list of forbidden ones, and no keyword scanning to get around. |
+| A way out of the folder that the tests didn't think of. | Two locks of SQLite's own for attaching, a list of allowed `PRAGMA`s instead of a list of forbidden ones, and no keyword scanning to get around. Tried in 2.13a: see its plan's table. |
 | A file is replaced or deleted while a query reads it. | On Linux the query goes on with the old file; on Windows the replace fails. Documented. |
 | SQLite's loose types meet the exact shared types of 2.11. | 2.11's rule: announced, or the copy stops and names the column. It will come up more often here than with the other types. |
 | A script that never commits holds the file's write lock. | Rolled back at the end of the run (decision 17); `MaxRunSeconds` ends a run that doesn't end. |
@@ -280,6 +286,8 @@ A step stops and waits for the owner when:
 - **`VACUUM`,** as an action of its own that the provider runs itself.
 
 ## Facts tried
+
+More, for opening files, links, WAL mode and `PRAGMA`s, on Windows and Linux: [the 2.13a plan](../plans/2.13a-connect-tree.md#what-was-observed).
 
 Run on 2026-12-23 with Microsoft.Data.Sqlite 10.0.16 (SQLite 3.54.0) on Windows, .NET 10, connections opened without a pool.
 

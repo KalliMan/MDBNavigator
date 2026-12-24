@@ -24,9 +24,11 @@ namespace MDBNavigator.Providers.Abstractions
 
         public bool ChecksCertificate => !TrustServerCertificate;
 
-        // What a connection gets when nothing is chosen: as before 2.9, encrypted and not checked.
+        // What a connection gets when nothing is chosen: as before 2.9, encrypted and not checked. None for a server type without a
+        // network (SQLite), where it is the only one that fits.
         public static ConnectionEncryption DefaultFor(ServerType serverType)
-            => Create(serverType == ServerType.MSSQLServer ? EncryptionMode.Mandatory : EncryptionMode.Prefer, true, null);
+            => Create(!ServerTypes.UsesNetwork(serverType) ? EncryptionMode.None
+                : serverType == ServerType.MSSQLServer ? EncryptionMode.Mandatory : EncryptionMode.Prefer, true, null);
 
         // The values only some modes use are dropped for the others, so the same choice is always the same value:
         //   Prefer, Require: trusting, no name.   VerifyFull: checking, no name.
@@ -52,6 +54,10 @@ namespace MDBNavigator.Providers.Abstractions
             {
                 // The server type has its own message.
                 return null;
+            }
+            if (!ServerTypes.UsesNetwork(serverType))
+            {
+                return Mode == EncryptionMode.None ? null : $"A {ServerTypes.NameOf(serverType)} connection has no encryption.";
             }
             var isSqlServer = serverType == ServerType.MSSQLServer;
             var fits = isSqlServer

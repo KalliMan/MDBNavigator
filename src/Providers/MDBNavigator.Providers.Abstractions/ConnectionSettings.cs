@@ -5,6 +5,7 @@ namespace MDBNavigator.Providers.Abstractions
     public record ConnectionSettings
     {
         public required ServerType ServerType { get; set; }
+        // Empty for a server type without a network (ServerTypes.UsesNetwork), as are the user and the password; the port is then 0.
         public required string ServerName { get; set; }
         public int Port { get; set; }
         public required string UserName { get; set; }

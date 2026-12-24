@@ -72,7 +72,7 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - Saved queries: save the editor's text under a name (Save in the query bar) and open it again in a new tab from "Saved queries" in the top bar, in any browser where you sign in. They are kept with the account, up to 200 per user.
 - Each server has its own color, so it is clear where a query runs; a query tab can switch to another server or database.
 - Accounts with email and password, optionally Google, Microsoft and GitHub.
-- When the server no longer has a connection (it restarted, or the connection sat unused), one banner offers to reconnect instead of an error for every click; a connection with a remembered password reconnects by itself.
+- When the server no longer has a connection (it restarted, or the connection sat unused), one banner offers to reconnect instead of an error for every click; a connection with a remembered password, and SQLite, reconnect by themselves.
 - Light and dark theme, and clear errors: PostgreSQL's `DETAIL`, `HINT` and `CONTEXT`, SQL Server's errors as SSMS shows them (with the procedure and line they come from), and the place of the error marked in the editor.
 - **Keyboard and screen reader basics**: the connection tree, its menus, the workspace tabs and the dialogs work with the keyboard; landmarks, a skip link and ARIA names for screen readers. An axe-core scan of the main screens runs in CI.
 
@@ -81,6 +81,8 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 **MySQL 8.4 or later and MariaDB 11.4 or later** are supported for the same work: connecting, browsing the tree, scripts from its menus, autocomplete, the AI assistant, the ER diagram, the plan viewer, server activity, editing table data, copying tables, importing CSV files, and running scripts, with the server's errors marked in the script and its warnings in the Messages tab. The tests run on MySQL 8.4 and MariaDB 11.8; other versions may work but are not tested. Sign-in is with a user name and password, by host and port; MariaDB accounts that use `ed25519`, `parsec` or `gssapi` don't work. MySQL has no schemas inside a database, so the tree shows `film`, not `sakila.film`.
 
 **Why MySQL and MariaDB share one entry.** MariaDB began in 2009 as a fork of MySQL. The two still speak the same network protocol and mostly the same SQL, so one provider serves both, and the connect dialog has one entry, MySQL / MariaDB. They are not identical: MariaDB has sequences and tables that keep their history, MySQL has indexes on expressions, and some error numbers and the query plans differ. The app recognises which one it is connected to, and the tests run against both. The public demo shows one of them, MariaDB, because it needs less memory; the [sample databases](#with-compose) have both.
+
+**SQLite files** can be browsed: databases, tables, views, and a table's columns, indexes and constraints. The administrator names one folder on the server (`Sqlite:Folder`), and every file directly in it (`.db`, `.sqlite`, `.sqlite3`) is a database of the connection "SQLite". The files are opened read-only, and every user of the instance sees the same ones. It is off until the folder is set. Running scripts and the rest follow ([roadmap](docs/ROADMAP.md)).
 
 With open sign-up, the [connection guard](docs/security.md#connection-guardrails)'s default mode, `Public`, refuses MS SQL Server: SQL Server can send a connection on to another server (Azure SQL Database's `Redirect` connection policy, Always On read-only routing), past the guard's address check. To offer a SQL Server you trust on such an instance, use `AllowList` and list it. A listed server's redirects are followed, wherever they lead, so list only servers you trust; for Azure SQL Database, its `Proxy` connection policy keeps connections on the listed address. Without accounts, or with closed sign-up, the guard is `Off` by default, and SQL Server connects like PostgreSQL.
 
@@ -95,6 +97,7 @@ MDBNavigator.API ──► Accounts                  sign-in, providers, email, 
                  │                             schema tree, scripts, running queries, saved queries
                  ├─► Providers.PostgreSQL ──► Providers.Abstractions
                  ├─► Providers.MySql      ──► Providers.Abstractions
+                 ├─► Providers.Sqlite     ──► Providers.Abstractions
                  └─► Providers.SqlServer  ──► Providers.Abstractions
 ```
 
@@ -112,14 +115,14 @@ Inside the Connections and Workbench modules:
 - **Dependencies point inward:** Infrastructure → Application → Domain. Application names no ASP.NET Core, EF Core or SignalR, and Domain uses no packages at all. A layer can only use what its project references, so a wrong dependency doesn't compile.
 - **Between modules** only a `Contracts` project is visible. The workbench opens a database through `IDatabaseConnector` and knows nothing else about connections.
 - **Accounts is one project**, the one module without layers: it is almost entirely ASP.NET Core Identity wiring (sign-in, external providers, email, the Data Protection keys), so its Domain and Application projects would be nearly empty. Nothing references it: the other modules know a user only as the id in the session key.
-- **A database provider** references only `Providers.Abstractions`. PostgreSQL, MS SQL Server and MySQL (with MariaDB) are three projects side by side, each registered with one line in `Program.cs`; none knows the others. A provider declares which features its connections have, and the UI offers only those.
+- **A database provider** references only `Providers.Abstractions`. PostgreSQL, MS SQL Server, MySQL (with MariaDB) and SQLite are four projects side by side, each registered with one line in `Program.cs`; none knows the others. A provider declares which features its connections have, and the UI offers only those.
 - **A use case** is a command or a query with one handler (`ICommandHandler`, `IQueryHandler`). A controller action gets its handler injected; logging and validation are decorators around every handler. There is no mediator library.
 
 `tests/MDBNavigator.Architecture.Tests` checks every project's references and packages against these rules.
 
 ## Tech stack
 
-- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql, Microsoft.Data.SqlClient and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
+- **Backend:** .NET 10, ASP.NET Core, SignalR, Npgsql, Microsoft.Data.SqlClient, MySqlConnector, Microsoft.Data.Sqlite and Dapper, EF Core with SQLite, ASP.NET Core Identity, [Gatehouse.Accounts](https://www.nuget.org/packages/Gatehouse.Accounts) (provider sign-in and account emails), FluentValidation.
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS 4, Monaco Editor with `monaco-sql-languages`, `@tanstack/react-virtual`, `@dagrejs/dagre` (the ER diagram's layout), react-router, immer, axios, `@microsoft/signalr`, react-toastify, Vitest.
 
 ## Running locally
@@ -334,6 +337,7 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | `RateLimiting:*` | | Limits on sign-in requests, connects, query runs and assistant requests, and the wait after failed connects. See [rate limits](docs/security.md#rate-limits-and-captcha). |
 | `Captcha:Provider` | `None` | `Turnstile` (Cloudflare) or `Altcha` (self-hosted) asks for a CAPTCHA when creating an account and after repeated failed connects. See [CAPTCHA](docs/security.md#rate-limits-and-captcha). |
 | `ConnectionGuard:Mode`, `Allow` | from `Auth` | Which database hosts users may connect to: `Public`, `AllowList` or `Off`. `Public` also refuses MS SQL Server, which can redirect a connection past the check. See [connection guardrails](docs/security.md#connection-guardrails). |
+| `Sqlite:Folder` | | A folder on the server whose SQLite files the users may browse, read-only. Empty: SQLite isn't offered. A relative path is taken from the app's folder. **Every user of the instance sees every file in it**, so with open sign-up put nothing there that isn't public. Not the folder of the app's own database: the app doesn't start then. Nobody but the administrator should be able to write into it. In Docker, mount it: `-v ./my-databases:/app/sqlite:ro -e Sqlite__Folder=/app/sqlite`. See [SQLite files](docs/security.md#sqlite-files). |
 | `Demo:Enabled` | `false` | Invited guests try the app in short sessions, connected to a sample database. Needs `Auth:Mode = Accounts`, email, and the `Demo` settings below; the app doesn't start without them. See [public demo](docs/security.md#public-demo). |
 | `Demo:InviteCodes` | | Invite links' secrets, each with a name: a list of `Name` and `Code` (at least 16 characters; empty switches that link off). Share `https://<your address>/?code=<code>`. Changing a code stops only its links. Secrets: user secrets or environment variables (`Demo__InviteCodes__0__Name`, `Demo__InviteCodes__0__Code`, ...). |
 | `Demo:OwnerEmail`, `Demo:ContactEmail` | | Who gets an email for every new visitor and every block; the address in the demo terms for deletion requests. |
@@ -381,7 +385,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 ## Development
 
 - Backend: `dotnet build MDBNavigator.slnx`. A Release build (`-c Release`) treats warnings as errors. Package versions are set in `Directory.Packages.props` only.
-- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server and MySQL providers, unit tests of the value forms they share, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL and MariaDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
+- Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server, MySQL and SQLite providers, unit tests of the value forms they share, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL and MariaDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together) and against a temporary folder of SQLite files (no container), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - TLS: `tools/tls-check` connects the image to PostgreSQL, SQL Server, MySQL and MariaDB servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
@@ -396,6 +400,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/Providers/MDBNavigator.Providers.Abstractions` | What a database provider must offer, and the types that cross between the app and a provider. No dependencies. |
 | `src/Providers/MDBNavigator.Providers.PostgreSQL` | PostgreSQL provider (Npgsql + Dapper): schema queries, script generation, streaming, cell values, error descriptions. |
 | `src/Providers/MDBNavigator.Providers.MySql` | MySQL and MariaDB provider (MySqlConnector + Dapper): connecting, the tree, script generation, running scripts, errors and warnings, autocomplete's names, the ER diagram, plans, server activity, editing table data, copying tables and importing CSV files. |
+| `src/Providers/MDBNavigator.Providers.Sqlite` | SQLite provider (Microsoft.Data.Sqlite + Dapper): the folder's files, opening one with its locks, the tree. |
 | `src/Providers/MDBNavigator.Providers.SqlServer` | MS SQL Server provider (Microsoft.Data.SqlClient + Dapper): connecting, the tree, autocomplete's names, the ER diagram, script generation, running scripts, their plans, their errors and messages, server activity, editing table data, copying tables and importing CSV files. |
 | `src/Modules/Accounts/MDBNavigator.Accounts` | Accounts in the app's SQLite database: ASP.NET Core Identity, external sign-in and email sending (the `Gatehouse.Accounts` package), the email texts, the account page. |
 | `src/Modules/Connections/MDBNavigator.Connections.*` | Connect and disconnect, the connection guard and cache, saved connections and remembered passwords (`Contracts`, `Domain`, `Application`, `Infrastructure`). |

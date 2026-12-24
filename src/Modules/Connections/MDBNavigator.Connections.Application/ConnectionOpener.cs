@@ -62,18 +62,19 @@ namespace MDBNavigator.Connections.Application
             }
             _cache.Set(sessionId, connectionId, settings);
 
+            var usesNetwork = ServerTypes.UsesNetwork(settings.ServerType);
             var encryption = settings.EffectiveEncryption;
             return new ConnectedResultDto
             {
                 ConnectionId = connectionId,
-                ConnectionName = $"{settings.ServerName}:{settings.Port}",
+                ConnectionName = usesNetwork ? $"{settings.ServerName}:{settings.Port}" : ServerTypes.NameOf(settings.ServerType),
                 ServerName = settings.ServerName,
                 Port = settings.Port,
                 ServerType = ServerTypes.NameOf(settings.ServerType),
                 UserName = settings.UserName,
                 DatabaseName = settings.DatabaseName,
                 Features = DatabaseFeatures.NamesOf(_connector.ProviderFor(settings.ServerType).Features),
-                Encryption = EncryptionModes.NameOf(encryption.Mode),
+                Encryption = usesNetwork ? EncryptionModes.NameOf(encryption.Mode) : null,
                 TrustServerCertificate = encryption.TrustServerCertificate,
                 HostNameInCertificate = encryption.HostNameInCertificate
             };

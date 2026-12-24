@@ -4,14 +4,17 @@ import { DatabaseServerConnectContextType, DatabaseServerConnection } from "./Da
 import { ConnectionSettings } from "../../models/connect/connectionSettings";
 import { ConnectedResult } from "../../models/connect/connectedResult";
 import { ConnectionDisplay, DatabaseServerConnectActionTypes } from "./DatabaseServerConnectActionTypes";
-import { ServerType } from "../../types/serverTypeOptions";
+import { ServerType, serverTypeText } from "../../types/serverTypeOptions";
 import type { DemoSample } from "../../models/auth/auth";
 import agent, { isCaptchaRequired } from "../../services/apiAgent";
 import { getErrorMessage } from "../../utils/errorMessage";
-import { formFromConnected, toConnectionSettings } from "../../features/connect/savedConnectionForm";
+import { silentReconnectSettings } from "../../features/connect/savedConnectionForm";
 import { invalidateCompletionSchema } from "../../features/databaseCommand/completion/completionSchemaCache";
 
 export const DatabaseServerConnectContext = createContext<DatabaseServerConnectContextType | null>(null);
+
+// SQLite has no server name.
+const serverText = (settings: ConnectionSettings) => settings.serverName || serverTypeText(settings.serverType);
 
 // The server has forgotten which sample it was.
 const reconnectDemo = ({ connectedResult }: DatabaseServerConnection) =>
@@ -49,7 +52,7 @@ export default function useDatabaseServerConnectContext() {
       }
       context!.dispatch({
         type: DatabaseServerConnectActionTypes.Error,
-        payload: `Cannot connect to ${connectionSettings.serverName}`
+        payload: `Cannot connect to ${serverText(connectionSettings)}`
       });
     } catch (error: unknown) {
       const errorMessage = getErrorMessage(error);
@@ -124,7 +127,7 @@ export default function useDatabaseServerConnectContext() {
       }
       context!.dispatch({
         type: DatabaseServerConnectActionTypes.Error,
-        payload: `Cannot reconnect to ${connectionSettings.serverName}`
+        payload: `Cannot reconnect to ${serverText(connectionSettings)}`
       });
     } catch (error: unknown) {
       const errorMessage = getErrorMessage(error);
@@ -172,7 +175,7 @@ export default function useDatabaseServerConnectContext() {
   }, [context.state]);
 
   // The server no longer has this connection (reported by the API layer or by a query tab). With a remembered
-  // password the app reconnects at once; otherwise the banner offers the reconnect dialog. It opens no dialog by
+  // password, or for SQLite, the app reconnects at once; otherwise the banner offers the reconnect dialog. It opens no dialog by
   // itself (the user may be typing) and never repeats the action that failed: a statement that changes data must not
   // be sent a second time unless the user asks.
   async function connectionExpired(connectionId: string) {
@@ -182,13 +185,13 @@ export default function useDatabaseServerConnectContext() {
       return;
     }
 
-    // Nothing to type: a demo connection is reopened by the server from its own settings, and for a remembered
-    // password the server uses it again (an empty password and the saved connection's id, as the dialog sends).
-    const rememberedId = connected.savedConnectionId ?? null;
+    // Nothing to type: a demo connection is reopened by the server from its own settings, for a remembered password the
+    // server uses it again (an empty password and the saved connection's id, as the dialog sends), and SQLite has none.
+    const settings = silentReconnectSettings(connected);
     const request = connection.demo
       ? () => reconnectDemo(connection)
-      : rememberedId
-        ? () => agent.databaseConnectionApi.reconnect(connectionId, toConnectionSettings(formFromConnected(connected), rememberedId))
+      : settings
+        ? () => agent.databaseConnectionApi.reconnect(connectionId, settings)
         : null;
     if (!request) {
       context!.dispatch({

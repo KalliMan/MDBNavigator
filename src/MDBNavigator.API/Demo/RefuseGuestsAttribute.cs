@@ -10,12 +10,14 @@ namespace MDBNavigator.API.Demo
     // and ordinary accounts are not guests, so for them this does nothing.
     public class RefuseGuestsAttribute : ActionFilterAttribute
     {
+        public const string Message = "Not available in the demo.";
+
         public override void OnActionExecuting(ActionExecutingContext context)
         {
             if (GuestSessions.IsGuest(context.HttpContext.User))
             {
                 context.Result = new ObjectResult(
-                    new ErrorResponse(StatusCodes.Status403Forbidden, "Not available in the demo."))
+                    new ErrorResponse(StatusCodes.Status403Forbidden, Message))
                 { StatusCode = StatusCodes.Status403Forbidden };
             }
         }
