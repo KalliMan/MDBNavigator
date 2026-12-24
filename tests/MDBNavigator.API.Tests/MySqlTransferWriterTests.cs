@@ -1134,8 +1134,15 @@ namespace MDBNavigator.API.Tests
             var client = await ConnectAsync(port: proxy.Port);
 
             var copy = client.TransferWriter.Write(source, mode == TableCopyMode.Create ? Spec("made") : Append, _ => Task.CompletedTask, _ => Task.CompletedTask, stop.Token);
+            var waiting = Stopwatch.StartNew();
             while (!clock.IsRunning)
             {
+                // A copy that is over never gets to that row. Its error then ends the test, which would wait for ever.
+                if (copy.IsCompleted)
+                {
+                    await copy;
+                }
+                Assert.True(!copy.IsCompleted && waiting.Elapsed < TooLong, "The copy never came to the row at which the server falls silent.");
                 await Task.Delay(50);
             }
             await Task.Delay(1000);

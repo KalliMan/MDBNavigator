@@ -389,7 +389,12 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             });
             var error = await Assert.ThrowsAsync<TableImportFailedException>(() => Importer(places).Import(New("n", ("a", ImportColumnType.Text)), rows));
             Assert.Null(error.Row);
-            Assert.StartsWith("The disk with this server's SQLite files has less than", error.Message);
+            // What is in the -wal file needs its room twice (SqliteWork.FreeBytes). How much was written between two looks at the disk decides
+            // whether that is noticed first, or that the disk itself is full.
+            string[] reasons = journal == "wal" && !onlyAtTheEnd
+                ? ["The disk with this server's SQLite files has less than", "The file's -wal file has "]
+                : ["The disk with this server's SQLite files has less than"];
+            Assert.True(reasons.Any(reason => error.Message.StartsWith(reason, StringComparison.Ordinal)), error.Message);
             Assert.False(Exists("n"));
             Assert.Equal(["a.db"], _files.Names);
         }

@@ -745,7 +745,8 @@ namespace MDBNavigator.API.Tests
                     started.TrySetResult();
                 }
             });
-            await started.Task;
+            // A writer that failed never says that it started. Its error then ends the test, which would wait for ever.
+            await await Task.WhenAny(started.Task, writer);
 
             TableCopyResult result;
             await using (var target = await ConnectAsync(To("t")))
