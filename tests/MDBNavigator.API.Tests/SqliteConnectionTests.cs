@@ -95,7 +95,7 @@ namespace MDBNavigator.API.Tests
 
         [Theory]
         [InlineData("../app/mdb.db", "Connection failed: There is no database \"../app/mdb.db\" in the server's folder for SQLite files.")]
-        [InlineData("text.db", "Connection failed: SQLite Error 26: 'file is not a database'.")]
+        [InlineData("text.db", "Connection failed: Error 26: file is not a database")]
         public async Task A_database_that_cannot_be_opened_fails_the_connect(string databaseName, string message)
         {
             using var client = await _fixture.NewUserAsync();

@@ -78,7 +78,7 @@ namespace MDBNavigator.API.Tests
 
             Assert.Equal("The file wasn't closed properly: it has a -wal file next to it but no -shm file. Open it once with the program that writes it.",
                 await TablesErrorAsync(client, id, "w.db"));
-            Assert.Equal("SQLite Error 11: 'database disk image is malformed'.", await TablesErrorAsync(client, id, "damaged.db"));
+            Assert.Equal("Error 11: database disk image is malformed", await TablesErrorAsync(client, id, "damaged.db"));
         });
 
         [Fact]

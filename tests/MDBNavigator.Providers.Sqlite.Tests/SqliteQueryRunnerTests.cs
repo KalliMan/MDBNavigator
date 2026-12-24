@@ -73,9 +73,47 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         public async Task A_failed_statement_ends_the_script()
         {
             var run = await RunAsync("select 1; insert into nosuch values (1); select 2");
-            Assert.Contains("no such table: nosuch", Assert.IsType<SqliteException>(run.Error).Message);
+            Assert.Contains("no such table: nosuch", Assert.IsType<SqliteFileException>(run.Error).Message);
             Assert.Equal(2, run.Items.OfType<StatementStarted>().Count());
             Assert.Single(run.Finished);
+        }
+
+        // What the Messages tab says of a statement: its changed rows, or -1 for "Done". Temporary tables can be written in a read-only file.
+        // Only the statement's own rows count, as SQLite counts them, not those that a trigger or a foreign key changes.
+        [Theory]
+        [InlineData("insert into n values (3, 0), (4, 0)", 2)]
+        [InlineData("insert into n select 10, 0 union select 11, 0 union select 12, 0", 3)]
+        [InlineData("with s(x) as (values (20), (21)) insert into n select x, 0 from s", 2)]
+        [InlineData("replace into n values (1, 5)", 1)]
+        [InlineData("insert or ignore into n values (1, 5)", 0)]
+        [InlineData("insert into n values (1, 5) on conflict (a) do update set b = 5", 1)]
+        [InlineData("update n set b = 1", 2)]
+        [InlineData("update n set b = 1 where a = 99", 0)]
+        [InlineData("update n set b = 1 returning a", 2)]
+        [InlineData("/* c */ delete from n", 2)]
+        [InlineData("create temp table m as select * from n", -1)]
+        [InlineData("create temp table m(a)", -1)]
+        [InlineData("drop table n", -1)]
+        [InlineData("alter table n add column c", -1)]
+        [InlineData("explain delete from n", -1)]
+        [InlineData("with s as (select 1) select * from s", -1)]
+        [InlineData("begin", -1)]
+        [InlineData("pragma table_info(n)", -1)]
+        public async Task A_statement_says_how_many_rows_it_changed(string sql, int changed)
+        {
+            var run = await RunAsync("create temp table n(a primary key, b); create temp table log(x); insert into n values (1, 0), (2, 0); "
+                + "create temp trigger r after insert on n begin insert into log values (1); insert into log values (2); end; " + sql);
+            Assert.Null(run.Error);
+            Assert.Equal(changed, run.Finished.Last().RecordsAffected);
+        }
+
+        [Fact]
+        public async Task A_refused_change_says_nothing_about_rows()
+        {
+            var run = await RunAsync("insert into t values (3, null, null), (4, null, null)");
+            Assert.Contains("readonly", Assert.IsType<SqliteFileException>(run.Error).Message);
+            Assert.Empty(run.Finished);
+            Assert.Equal(-1, run.Stats.RecordsAffected);
         }
 
         // The driver loses such an error when the reader is closed early.
@@ -187,7 +225,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         public async Task The_statement_timeout_is_told_apart_from_Stop()
         {
             var run = await RunAsync(Endless + "select count(*) from r", timeout: 1);
-            Assert.Contains("CommandTimeoutSeconds", Assert.IsType<SqliteException>(run.Error).Message);
+            Assert.Contains("CommandTimeoutSeconds", Assert.IsType<SqliteFileException>(run.Error).Message);
             Assert.True(run.Time.TotalSeconds > 0.9);
         }
 
@@ -218,7 +256,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             var run = await RunAsync(Endless + string.Format(null, query, string.Join(',', Enumerable.Range(0, count).Select(i => item.Replace("#", $"{i}")))));
             over.Cancel();
             await watch;
-            var error = Assert.IsType<SqliteException>(run.Error);
+            var error = Assert.IsType<SqliteFileException>(run.Error);
             // 7: stopped at the memory limit. 18: the lowered limit of a value refused it before.
             Assert.Equal(code, error.SqliteErrorCode);
             Assert.Contains("Sqlite:MaxMemoryBytes", error.Message);
@@ -244,7 +282,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             raw.sqlite3_hard_heap_limit64(raw.sqlite3_memory_used() + 1000);
             try
             {
-                var error = Assert.Throws<SqliteException>(() => _files.Open().Databases());
+                var error = Assert.Throws<SqliteFileException>(() => _files.Open().Databases());
                 Assert.Equal(raw.SQLITE_NOMEM, error.SqliteErrorCode);
                 Assert.Contains("Sqlite:MaxMemoryBytes", error.Message);
             }
@@ -266,7 +304,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
                 : string.Concat(Enumerable.Repeat("select x + x as x from (", 26)) + "select id as x from t" + new string(')', 26);
             raw.sqlite3_memory_highwater(1);
             var run = await RunAsync(script);
-            Assert.Contains("Sqlite:MaxMemoryBytes", Assert.IsType<SqliteException>(run.Error).Message);
+            Assert.Contains("Sqlite:MaxMemoryBytes", Assert.IsType<SqliteFileException>(run.Error).Message);
             Assert.InRange(raw.sqlite3_memory_highwater(0), MemoryLimit, 3L * MemoryLimit);
             // Taken away when nothing works any more: the app's own database uses the same library.
             Assert.Equal(0, raw.sqlite3_hard_heap_limit64(-1));
@@ -388,9 +426,9 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         public async Task A_long_error_message_is_cut()
         {
             var message = (await RunAsync("select * from t, " + new string('n', 500_000))).Error!.Message;
-            Assert.StartsWith("SQLite Error 1: 'no such table: nnn", message);
+            Assert.StartsWith("no such table: nnn", message);
             Assert.InRange(message.Length, 1500, 2100);
-            Assert.EndsWith("n'.", message);
+            Assert.EndsWith("nnn", message);
         }
 
         // SQLite recurses for nested expressions, views and compound selects: at its own limits the thread's stack must hold.

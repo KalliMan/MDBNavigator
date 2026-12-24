@@ -133,8 +133,8 @@ const SQLITE: SqlDialect = {
   hasSchemas: false,
   hasRoutines: false,
   defaultSchema: '',
-  // Until SQLite gets a language of its own (docs/specs/sqlite.md, 2.13c): it quotes names as PostgreSQL does.
-  editorLanguage: 'pgsql',
+  // Our own (monacoSetup.ts, sqliteLanguage.ts): neither Monaco nor monaco-sql-languages has one.
+  editorLanguage: 'sqlite',
 };
 
 // Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next two do.

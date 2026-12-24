@@ -55,7 +55,7 @@ namespace MDBNavigator.API.Tests
         }
 
         [Theory]
-        [InlineData("insert into other values (1)", "SQLite Error 8: 'attempt to write a readonly database'.")]
+        [InlineData("insert into other values (1)", "Error 8: attempt to write a readonly database\nHINT: The SQLite files on this server can only be read.")]
         [InlineData("select 1; attach 'shop.db' as shop; select 2", "not authorized")]
         [InlineData("vacuum into 'copy.db'", "authorization denied")]
         [InlineData("select 1; select nosuch from other", "no such column: nosuch")]
@@ -67,8 +67,46 @@ namespace MDBNavigator.API.Tests
             Assert.Contains(message, Error(run));
             Assert.DoesNotContain(run.Statements, statement => statement.GetProperty("statementIndex").GetInt32() == 2);
             // The message can name what the user typed, so the log names only the kind.
-            Assert.Contains("SqliteException", Assert.Single(_fixture.Factory.Log.With(run.ExecutionId)));
-            Assert.DoesNotContain(message, _fixture.Factory.Log.With(run.ExecutionId)[0]);
+            Assert.Contains("SqliteFileException", Assert.Single(_fixture.Factory.Log.With(run.ExecutionId)));
+            // Without the hint, which the log would never hold.
+            Assert.DoesNotContain(message.Split('\n')[0], _fixture.Factory.Log.With(run.ExecutionId)[0]);
+        }
+
+        // The extended number says which constraint it was; the primary one, 19, doesn't.
+        [Fact]
+        public async Task The_log_has_SQLites_extended_number()
+        {
+            var run = await RunAsync("create temp table n(a unique); insert into n values (1), (1)");
+
+            Assert.EndsWith("SqliteFileException 2067", Assert.Single(_fixture.Factory.Log.With(run.ExecutionId)).TrimEnd());
+        }
+
+        [Fact]
+        public async Task An_error_names_its_statement_and_is_marked_in_the_script()
+        {
+            const string script = "select 'é😀';\r\nselect *\r\n  frm other";
+            var run = await RunAsync(script, "second.sqlite");
+
+            Assert.Equal("Statement 2 of 2 (line 2): near \"frm\": syntax error", Error(run));
+            Assert.Equal(script.IndexOf("frm", StringComparison.Ordinal), run.Finished.GetProperty("errorOffset").GetInt32());
+
+            var refused = await RunAsync("insert into other values (1), (2)", "second.sqlite");
+            Assert.Equal(JsonValueKind.Null, refused.Finished.GetProperty("errorOffset").ValueKind);
+            Assert.Equal(-1, refused.Finished.GetProperty("recordsAffected").GetInt32());
+            Assert.Empty(refused.StatementResults!);
+        }
+
+        // The message quotes the value: the user gets it, the log only the number.
+        [Fact]
+        public async Task A_rows_value_in_an_error_is_never_logged()
+        {
+            var value = $"secret-{Guid.NewGuid():N}";
+            // In two parts, as the text of a query could be logged some day.
+            var run = await RunAsync($"select json_extract('{{}}', '{value[..20]}' || '{value[20..]}')");
+
+            Assert.Contains(value, Error(run));
+            Assert.EndsWith("SqliteFileException 1", Assert.Single(_fixture.Factory.Log.With(run.ExecutionId)).TrimEnd());
+            Assert.Empty(_fixture.Factory.Log.With(value));
         }
 
         [Fact]

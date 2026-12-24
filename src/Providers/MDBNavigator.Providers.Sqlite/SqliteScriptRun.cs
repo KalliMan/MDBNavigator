@@ -19,6 +19,9 @@ namespace MDBNavigator.Providers.Sqlite
         // A batch is sent when it has batchSize rows or its values reach this many bytes.
         private const int BatchTargetBytes = 1024 * 1024;
 
+        // What the app puts in front of a statement to count its values (LimitValues).
+        private static readonly byte[] Explain = "EXPLAIN "u8.ToArray();
+
         // The instructions of SQLite's own program for a statement that can leave a value of any size behind: https://sqlite.org/opcode.html.
         private static readonly FrozenSet<string> KeepsAValue = new[]
         {
@@ -87,15 +90,16 @@ namespace MDBNavigator.Providers.Sqlite
             var clock = Stopwatch.StartNew();
             _work.StartClock(_timeoutSeconds);
             var sql = Encoding.UTF8.GetBytes(statement.Text);
-            var maxValueBytes = LimitValues(statement, sql);
+            // Until LimitValues has lowered it. A text in the script that is over this limit fails there already.
+            var maxValueBytes = _work.Options.MaxValueBytes;
 
             long rows = 0;
             var hasResult = false;
             var changesRows = false;
             try
             {
-                _work.Must(raw.sqlite3_prepare_v2(_work.Database, sql, out var prepared, out var rest));
-                using (prepared)
+                maxValueBytes = LimitValues(statement, sql);
+                using (var prepared = _work.Prepare(sql, 0, out var rest))
                 {
                     // SQLite prepares one statement and says where it ended. The splitter follows SQLite's rule, so nothing is left; if
                     // something ever were, it must not be skipped without a word.
@@ -115,10 +119,10 @@ namespace MDBNavigator.Providers.Sqlite
                     }
                 }
             }
-            catch (SqliteException ex) when (ex.SqliteErrorCode == raw.SQLITE_TOOBIG)
+            catch (SqliteFileException ex) when (ex.SqliteErrorCode == raw.SQLITE_TOOBIG)
             {
                 // The limit also counts a whole row while it is sorted or grouped.
-                throw new SqliteException($"{ex.Message} A value, or a row that is sorted or grouped, may have up to {CutCellText.Size(maxValueBytes)} in this statement: "
+                throw new SqliteFileException($"{ex.Message}. A value, or a row that is sorted or grouped, may have up to {CutCellText.Size(maxValueBytes)} in this statement: "
                     + "this server's Sqlite:MaxValueBytes, or less with many columns, LIKE, GLOB or other function calls (Sqlite:MaxMemoryBytes).", raw.SQLITE_TOOBIG);
             }
 
@@ -148,10 +152,9 @@ namespace MDBNavigator.Providers.Sqlite
                 // It only lists a program, and there is no EXPLAIN of an EXPLAIN.
                 return _work.Options.MaxValueBytes;
             }
-            _work.Must(raw.sqlite3_prepare_v2(database, (byte[])[.. "EXPLAIN "u8, .. sql], out var program));
             long values = 0;
             var quadratic = 0;
-            using (program)
+            using (var program = _work.Prepare((byte[])[.. Explain, .. sql], Explain.Length, out _))
             {
                 int result;
                 while ((result = raw.sqlite3_step(program)) == raw.SQLITE_ROW)

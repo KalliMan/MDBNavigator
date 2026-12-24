@@ -20,6 +20,7 @@ namespace MDBNavigator.Providers.Sqlite
             var path = Path.GetFullPath(options.Folder!.Trim(), appFolder);
             services.AddSingleton(sp => new SqliteFolder(path, appTables, sp.GetRequiredService<ILogger<SqliteFolder>>()));
             services.AddScoped<IDatabaseProvider, SqliteProvider>();
+            services.AddSingleton<IProviderErrorDescriber, SqliteErrorDescriber>();
             return services;
         }
     }

@@ -22,6 +22,10 @@ namespace MDBNavigator.Providers.Sqlite
             {
                 throw new OperationCanceledException(ex.Message, ex, ct);
             }
+            catch (SqliteException ex)
+            {
+                throw SqliteFileException.From(ex);
+            }
         }
     }
 }

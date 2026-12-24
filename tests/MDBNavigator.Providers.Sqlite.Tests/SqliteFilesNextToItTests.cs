@@ -75,7 +75,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
                 SqliteTestFiles.Run(other, Wal);
                 _files.Copy("source", "w.db", "", "-wal");
             }
-            var error = Assert.Throws<SqliteException>(() => _files.Open().Open("w.db"));
+            var error = Assert.Throws<SqliteFileException>(() => _files.Open().Open("w.db"));
             Assert.Equal(14, error.SqliteErrorCode);
             Assert.Equal(SqliteFileConnection.MissingShmMessage, error.Message);
             Assert.Equal(["source", "w.db", "w.db-wal"], _files.Names);
@@ -85,7 +85,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         public void The_journal_of_an_unfinished_change_is_an_error_and_stays()
         {
             CreateHotJournal("hot.db");
-            Assert.Equal(776, Assert.Throws<SqliteException>(() => _files.Open().Open("hot.db")).SqliteExtendedErrorCode);
+            Assert.Equal(776, Assert.Throws<SqliteFileException>(() => _files.Open().Open("hot.db")).SqliteExtendedErrorCode);
             Assert.Equal(["hot.db", "hot.db-journal", "source"], _files.Names);
         }
 
@@ -104,8 +104,8 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             }
             Assert.Equal(1L, Count("w.db"));
             Assert.Equal(0L, Count("plain.db"));
-            Assert.Equal(776, Assert.Throws<SqliteException>(() => _files.Open().Open("hot.db")).SqliteExtendedErrorCode);
-            Assert.Equal(776, Assert.Throws<SqliteException>(() => _files.Open().Open("both.db")).SqliteExtendedErrorCode);
+            Assert.Equal(776, Assert.Throws<SqliteFileException>(() => _files.Open().Open("hot.db")).SqliteExtendedErrorCode);
+            Assert.Equal(776, Assert.Throws<SqliteFileException>(() => _files.Open().Open("both.db")).SqliteExtendedErrorCode);
         }
     }
 }

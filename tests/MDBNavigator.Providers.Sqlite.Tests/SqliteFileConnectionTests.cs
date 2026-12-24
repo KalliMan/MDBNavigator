@@ -191,7 +191,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.True(timer.Elapsed < TimeSpan.FromSeconds(1));
 
             timer.Restart();
-            Assert.Equal(5, Assert.Throws<SqliteException>(() => _files.Open().Open("a.db")).SqliteErrorCode);
+            Assert.Equal(5, Assert.Throws<SqliteFileException>(() => _files.Open().Open("a.db")).SqliteErrorCode);
             Assert.InRange(timer.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(15));
         }
 

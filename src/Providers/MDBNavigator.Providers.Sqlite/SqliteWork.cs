@@ -22,11 +22,7 @@ namespace MDBNavigator.Providers.Sqlite
         private const int StackBytes = 8 * 1024 * 1024;
 
         // For LIKE and GLOB, which try the whole pattern at each character of the text.
-        private const int MaxPatternBytes = 250;
-
-        // SQLite quotes the word it doesn't understand, which can be megabytes long.
-        private const int MaxMessageChars = 2000;
-        private const int MessageEndChars = 200;
+        internal const int MaxPatternBytes = 250;
 
         internal const string GaveUp = "SQLite didn't stop the statement within 10 seconds: it is inside one long call of a function, which nothing can interrupt. "
             + "It goes on in the background until that call is over, and until then it keeps one of this server's places for SQLite queries.";
@@ -43,7 +39,7 @@ namespace MDBNavigator.Providers.Sqlite
         private sqlite3? _interruptible;
         private Task? _givenUp;
         // Why the handler ended the statement, when it wasn't Stop.
-        private SqliteException? _limitReached;
+        private SqliteFileException? _limitReached;
         private long _statementEnds = long.MaxValue;
 
         private SqliteWork(SqliteWorkPlaces places)
@@ -106,6 +102,11 @@ namespace MDBNavigator.Providers.Sqlite
                 {
                     SetInterruptible(null);
                 }
+            }
+            catch (SqliteException ex)
+            {
+                // Also from what isn't a statement of the script, such as registering the functions.
+                error = SqliteFileException.From(ex);
             }
             catch (Exception ex)
             {
@@ -185,13 +186,13 @@ namespace MDBNavigator.Providers.Sqlite
             }
             if (Environment.TickCount64 >= _statementEnds)
             {
-                _limitReached = new SqliteException("The statement took longer than this server allows for one (QueryExecution:CommandTimeoutSeconds).", raw.SQLITE_INTERRUPT);
+                _limitReached = new SqliteFileException("The statement took longer than this server allows for one (QueryExecution:CommandTimeoutSeconds).", raw.SQLITE_INTERRUPT);
                 return true;
             }
             return false;
         }
 
-        private SqliteException TooMuchMemory() => new(
+        private SqliteFileException TooMuchMemory() => new(
             $"The SQLite queries running on this server need more than {CutCellText.Size(Options.MaxMemoryBytes)} of memory together (Sqlite:MaxMemoryBytes), so this one was stopped. Try again in a moment.",
             raw.SQLITE_NOMEM);
 
@@ -199,8 +200,17 @@ namespace MDBNavigator.Providers.Sqlite
         internal void StartClock(int? timeoutSeconds)
             => _statementEnds = timeoutSeconds is > 0 and { } seconds ? Environment.TickCount64 + seconds * 1000L : long.MaxValue;
 
-        // Throws for any answer of SQLite's but "all right".
-        internal void Must(int result)
+        // Prepares one statement. rest: what SQLite left of the text. prefixBytes: how much the app put in front of the user's text; an error's
+        // place doesn't count it.
+        internal sqlite3_stmt Prepare(ReadOnlySpan<byte> sql, int prefixBytes, out ReadOnlySpan<byte> rest)
+        {
+            var result = raw.sqlite3_prepare_v2(Database, sql, out var prepared, out rest);
+            Must(result, result == raw.SQLITE_OK ? null : SqliteErrorPlace.Of(Database, sql, prefixBytes));
+            return prepared;
+        }
+
+        // Throws for any answer of SQLite's but "all right". place: for the exception.
+        internal void Must(int result, int? place = null)
         {
             if (result == raw.SQLITE_OK || result == raw.SQLITE_ROW || result == raw.SQLITE_DONE)
             {
@@ -220,19 +230,10 @@ namespace MDBNavigator.Providers.Sqlite
             {
                 SqliteException.ThrowExceptionForRC(result, Database);
             }
-            catch (SqliteException ex) when (ex.Message.Length > MaxMessageChars)
+            catch (SqliteException ex)
             {
-                throw new SqliteException(Shorten(ex.Message), ex.SqliteErrorCode, ex.SqliteExtendedErrorCode);
+                throw SqliteFileException.From(ex, place);
             }
-        }
-
-        // Keeps the end too, which says what is wrong with the word.
-        internal static string Shorten(string message)
-        {
-            var start = MaxMessageChars - MessageEndChars;
-            var end = message.Length - MessageEndChars;
-            // Not in the middle of a character.
-            return message[..(char.IsHighSurrogate(message[start - 1]) ? start - 1 : start)] + " … " + message[(char.IsLowSurrogate(message[end]) ? end + 1 : end)..];
         }
     }
 }

@@ -112,6 +112,15 @@ monaco.languages.registerTokensProviderFactory('mysql', {
   create: async () => (await import('./mysqlLanguage')).mysqlLanguage,
 });
 
+// SQLite: a language of our own (sqliteLanguage.ts), loaded when a tab first uses it. Colours, comment toggling and closing quotes only.
+monaco.languages.register({ id: 'sqlite', aliases: ['SQLite'] });
+monaco.languages.registerTokensProviderFactory('sqlite', {
+  create: async () => (await import('./sqliteLanguage')).sqliteLanguage,
+});
+monaco.languages.onLanguage('sqlite', () => {
+  void import('./sqliteLanguage').then(({ sqliteConfiguration }) => monaco.languages.setLanguageConfiguration('sqlite', sqliteConfiguration));
+});
+
 registerTsqlCompletion();
 
 loader.config({ monaco });

@@ -44,7 +44,7 @@ namespace MDBNavigator.Providers.Sqlite
         // No locks. A file in WAL mode can't be opened like this, and SQLite says so before it makes any file.
         private const string NoLock = "?nolock=1";
 
-        // Opens a file read-only. The caller disposes the connection. SqliteException when the file is damaged, locked, or no
+        // Opens a file read-only. The caller disposes the connection. SqliteFileException when the file is damaged, locked, or no
         // database. refusedTables: a file with all of these tables is the app's own database, or a copy or an older one of it, and
         // the answer is the one for a name that isn't there. Looked for in the open file itself, so no link, second name or file
         // swapped in after the folder was listed gets past it.
@@ -54,6 +54,18 @@ namespace MDBNavigator.Providers.Sqlite
         // moment asks it at the end whether that was true.
         internal static SqliteConnection Open(string path, IReadOnlyCollection<string> refusedTables, out SqliteFileState? readWithoutLock)
         {
+            try
+            {
+                return OpenAsItIs(path, refusedTables, out readWithoutLock);
+            }
+            catch (SqliteException ex)
+            {
+                throw SqliteFileException.From(ex);
+            }
+        }
+
+        private static SqliteConnection OpenAsItIs(string path, IReadOnlyCollection<string> refusedTables, out SqliteFileState? readWithoutLock)
+        {
             readWithoutLock = null;
             // What is next to the file is looked at before it is opened. A program that closes the file in between takes its -wal
             // and -shm files with it, and SQLite then makes both again. A folder mounted read-only rules that out.
@@ -62,7 +74,7 @@ namespace MDBNavigator.Providers.Sqlite
                 // Somebody has the file open, or didn't close it properly: the newest data is in the -wal file. Without the -shm file
                 // SQLite would make one, which belongs to this app's user: the file's own program could then not write any more.
                 return File.Exists(path + "-shm") ? OpenAndCheck(path, null, refusedTables)
-                    : throw new SqliteException(MissingShmMessage, raw.SQLITE_CANTOPEN);
+                    : throw new SqliteFileException(MissingShmMessage, raw.SQLITE_CANTOPEN);
             }
             // With no -wal file, a file in WAL mode is closed and complete. Opened in the normal way, SQLite would make both files
             // and, being read-only, leave them there (the same trouble), or fail in a folder where it can't make them.
@@ -96,7 +108,7 @@ namespace MDBNavigator.Providers.Sqlite
             }
             catch (SqliteException ex) when (ex.SqliteErrorCode == raw.SQLITE_NOMEM)
             {
-                throw new SqliteException("The SQLite queries running on this server need all the memory they are allowed (Sqlite:MaxMemoryBytes), "
+                throw new SqliteFileException("The SQLite queries running on this server need all the memory they are allowed (Sqlite:MaxMemoryBytes), "
                     + "so the folder's files can't be looked at. Try again in a moment.", raw.SQLITE_NOMEM);
             }
             catch (SqliteException ex)

@@ -50,6 +50,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             var folder = (SqliteFolder)registration.ImplementationFactory!(new OnlyTheFoldersLogger());
             Assert.Equal(["a.db"], folder.Databases());
             Assert.Single(services, service => service.ServiceType == typeof(IDatabaseProvider));
+            Assert.Single(services, service => service.ServiceType == typeof(IProviderErrorDescriber));
         }
 
         [Theory]

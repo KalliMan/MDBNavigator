@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)) and 2.13b ([plan](../plans/2.13b-run-scripts.md)) are built; what they found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)) and 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)) are built; what they found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -151,10 +151,12 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 ### Errors, messages, editor (2.13c)
 
-- **Errors:** SQLite's message. SQLite knows the place of a syntax error, but the library the driver uses doesn't offer that call (*tried*); the plan tries to call it directly **(check)**. Without it, the Error tab names the statement's line, not the place inside it.
-- **Messages:** rows and times. SQLite sends no notices.
-- **Which errors are refusals** (for the demo's count): a write to a read-only file, a denied action, a value over the limit, a run ended by a limit.
-- **Editor:** a language for SQLite's keywords and its `"name"` quoting **(check)**.
+- **Errors:** SQLite's message, with SQLite's extended number, except the number 1, which says nothing (`near "frm": syntax error`, `Error 2067: UNIQUE constraint failed: …`). A hint of ours where this server is the reason: a read-only file, a refused action, a locked file, the limit of a pattern, SQLite's own "out of memory".
+- **An error with a user's file has a type of its own,** `SqliteFileException`. The app's own database throws the driver's `SqliteException`, which the describer doesn't answer for. Everything the provider does with a file throws the first.
+- **The place:** the driver's library has the call (`sqlite3_error_offset`) without offering it, so the provider calls it directly (*tried* on Windows and Linux). It gives the place of syntax errors, unknown columns and functions and more, but not of a missing table, nor of an unknown column in a join's `ON`. A function that is missing in the file's own text (an index on a function of the program that made the file) gets a place in that text from SQLite, so the provider leaves it out (`unknown function: …`). Every other place was right (*tried* with about 250 statements). For a statement that ends too early it is the statement's end. If a later library lacks the call, the Error tab names the statement and its line only.
+- **Messages:** rows and times. SQLite sends no notices. The changed rows are the statement's own, not those of its triggers.
+- **Which errors are refusals** (for the demo's count): a write to a read-only file, a denied action, a value over the limit, a run ended by a limit. Not a locked file and not "This server is busy": they depend on others.
+- **Editor:** a language of our own, `sqlite`: SQLite's keywords, functions and types, and names in `"…"`, `` `…` `` and `[…]`. No package has one (*tried*).
 
 ### Sample database (2.13d)
 
@@ -187,6 +189,7 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 - Tables with a primary key, as for the other types. Whether a table without one is edited by SQLite's row number is the plan's **(check)**.
 - A write may still use a temporary file for its own undo (the statement journal) although `temp_store` is `MEMORY` **(check)**.
 - Whether `CREATE VIRTUAL TABLE` is allowed in a file that may be written (2.13b refuses it) **(check)**.
+- The hint for "attempt to write a readonly database" (2.13c) says that this server's files can only be read. With the setting on, the reason is another one: the file system's rights.
 - Decision 19.
 
 ### Import CSV (2.13j)
@@ -324,7 +327,7 @@ Run on 2026-12-23 with Microsoft.Data.Sqlite 10.0.16 (SQLite 3.54.0) on Windows,
 | The same cap, then a sort of 2,000,000 generated rows of 100 characters, without a temporary table | **Went through,** in 5 seconds. |
 | `sqlite3_complete` on a `CREATE TRIGGER` up to the first `;` of its body, and up to its `END;` | Not complete, and complete. A `;` inside a string doesn't end a statement. |
 | One command with a `CREATE TRIGGER` (two statements in its body) and two `SELECT`s, through the driver | The trigger was made, and two result sets came back. |
-| The raw library's calls | There: interrupt, limit, authorizer, progress handler, `sqlite3_complete`, database configuration, a column's declared type. **Missing:** `sqlite3_error_offset`. |
+| The raw library's calls | There: interrupt, limit, authorizer, progress handler, `sqlite3_complete`, database configuration, a column's declared type. **Missing:** `sqlite3_error_offset`; the native library has it, and calling it directly works (2.13c). |
 | A column declared `date` with a text in one row and a number in the next | Came back as a text and as a number. The driver names the column's type as declared (`date`, `numeric`), or `INTEGER`, `TEXT`, `BLOB` for an expression. |
 | The texts '7', '5', '5' bound into an `integer` column, a `text` column and one without a type | Stored as an integer, a text and a text. |
 | `sqlite_schema.sql` of the trigger | The `CREATE` text as typed. |
