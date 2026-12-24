@@ -19,6 +19,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
     {
         public const string InviteCode = "smoke-invite-code-0123456789";
         public const string SecondInviteCode = "smoke-second-invite-code-0123";
+        public const string PublicInviteCode = "smoke-public-invite-code-0123";
         public const string OwnerEmail = "owner@example.test";
         public const string ContactEmail = "support@example.test";
         public const string ConnectionName = "Smoke sample";
@@ -38,13 +39,17 @@ namespace MDBNavigator.API.Tests.Infrastructure
             ["Email:FromAddress"] = "demo-sender@example.test",
             ["Email:FrontendBaseUrl"] = "https://demo.example.test",
             ["Demo:Enabled"] = "true",
-            // Three named codes; the third is switched off (empty), as a closed channel is.
+            // Named codes; the third is switched off (empty), as a closed channel is, and the fourth is the one for
+            // visitors without an invite link.
             ["Demo:InviteCodes:0:Name"] = "LinkedIn",
             ["Demo:InviteCodes:0:Code"] = InviteCode,
             ["Demo:InviteCodes:1:Name"] = "CV",
             ["Demo:InviteCodes:1:Code"] = SecondInviteCode,
             ["Demo:InviteCodes:2:Name"] = "Closed",
             ["Demo:InviteCodes:2:Code"] = "",
+            ["Demo:InviteCodes:3:Name"] = "Website",
+            ["Demo:InviteCodes:3:Code"] = PublicInviteCode,
+            ["Demo:InviteCodes:3:Public"] = "true",
             ["Demo:OwnerEmail"] = OwnerEmail,
             ["Demo:ContactEmail"] = ContactEmail,
             ["Demo:SessionMinutes"] = SessionMinutes.ToString(),

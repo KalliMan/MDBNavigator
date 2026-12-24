@@ -197,6 +197,7 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_DEMO_READER_PASSWORD` | random (`openssl rand -hex 24`), used nowhere else; only letters, digits and `+ / = . _ -` |
 | `MDBNAV_PASSWORD_KEY` | empty (no remembered passwords on an instance strangers use) |
 | `MDBNAV_DEMO_CODE_LINKEDIN`, `MDBNAV_DEMO_CODE_CV`, `MDBNAV_DEMO_CODE_FRIENDS`, `MDBNAV_DEMO_CODE_GITHUB` | random, one each (the GitHub one goes into the README's demo link, so it is public) |
+| `MDBNAV_DEMO_CODE_WEBSITE` | random; opens the demo to everyone who finds the start page. Leave it blank for a demo by invitation only |
 | `MDBNAV_DEMO_OWNER_EMAIL` | your own inbox (new visitors, and a failed weekly rebuild) |
 | `MDBNAV_DEMO_CONTACT_EMAIL` | `support@<domain>` |
 | `MDBNAV_DOMAIN` | `demo.<domain>` |

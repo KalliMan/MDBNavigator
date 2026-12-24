@@ -30,6 +30,10 @@ namespace MDBNavigator.API.Tests
             // The demo connection's password stays on the server.
             Assert.DoesNotContain(AppFixture.PgPassword, settings.GetRawText());
             Assert.Empty(demo.GetProperty("otherSamples").EnumerateArray());
+            // Of the invite codes only the public one is told; the others stay secret.
+            Assert.Equal(DemoAppFixture.PublicInviteCode, demo.GetProperty("publicInviteCode").GetString());
+            Assert.DoesNotContain(DemoAppFixture.InviteCode, settings.GetRawText());
+            Assert.DoesNotContain(DemoAppFixture.SecondInviteCode, settings.GetRawText());
         }
 
         [Fact]
@@ -78,6 +82,18 @@ namespace MDBNavigator.API.Tests
 
             var notice = await _fixture.Emails.WaitForAsync(DemoAppFixture.OwnerEmail, m => m.TextBody.Contains(email));
             Assert.Contains("They came by the CV link.", notice.TextBody);
+        }
+
+        [Fact]
+        public async Task A_visitor_without_an_invite_link_joins_with_the_public_code()
+        {
+            var email = DemoAppFixture.NewEmail();
+            await _fixture.JoinAsync("Smoke Visitor", email, inviteCode: DemoAppFixture.PublicInviteCode).ShouldBeAsync(HttpStatusCode.NoContent);
+
+            using var guest = await _fixture.StartAsync(await _fixture.LinkTokenAsync(email));
+
+            var notice = await _fixture.Emails.WaitForAsync(DemoAppFixture.OwnerEmail, m => m.TextBody.Contains(email));
+            Assert.Contains("They came by the Website link.", notice.TextBody);
         }
 
         [Fact]

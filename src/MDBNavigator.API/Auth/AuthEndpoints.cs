@@ -47,7 +47,7 @@ namespace MDBNavigator.API.Auth
                     DemoSamples.Of(demo).Skip(1)
                         .Select(sample => new DemoSampleDto(ServerTypes.NameOf(sample.ServerType), sample.Connection.Name))
                         .ToList(),
-                    demo.ViolationsBeforeBlock, demo.BlockHours)
+                    demo.ViolationsBeforeBlock, demo.BlockHours, demo.PublicInviteCode)
                 : null;
             auth.MapGet("settings", (ExternalProviderList providers, IOptions<EmailOptions> email, ISavedPasswordProtector passwords, IAssistantClient assistant) =>
                 new AuthSettingsDto(options.Mode.ToString(), options.SignUp.ToString(), providers.Names, email.Value.Enabled,

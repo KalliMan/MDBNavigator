@@ -10,6 +10,7 @@ const demo = (...serverTypes: ServerType[]): DemoSettings => ({
   otherSamples: serverTypes.map(serverType => ({ serverType, name: serverType })),
   violationsBeforeBlock: 20,
   blockHours: 24,
+  publicInviteCode: null,
 })
 
 describe('demoServerNames', () => {

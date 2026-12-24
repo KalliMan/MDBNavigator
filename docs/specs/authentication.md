@@ -134,8 +134,8 @@ Roadmap 0.5b. With `Demo:Enabled`, invited people try the app without an account
 
 | Path | Page |
 |---|---|
-| `/` | Start page (demo on, not signed in): what MDBNavigator is, with "Try the demo" when the link has `?code=` |
-| `/demo` | Invite form with `?code=`; without it, a note that the demo is by invitation |
+| `/` | Start page (demo on, not signed in): what MDBNavigator is, with "Try the demo" when the link has `?code=`, or for everyone when the demo has a public invite code (`Demo:InviteCodes`, `Public`) |
+| `/demo` | Invite form with `?code=`; without it, the same form with the public invite code, or a note that the demo is by invitation when there is none |
 | `/demo/sign-in` | A returning visitor's form (email and terms) |
 | `/demo/check-inbox` | "A link is on its way", the same whether or not one was sent |
 | `/demo/start` | The emailed link: Start begins the session |

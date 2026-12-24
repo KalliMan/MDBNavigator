@@ -36,6 +36,8 @@ export interface DemoSettings {
   // visitor is blocked for blockHours.
   violationsBeforeBlock: number;
   blockHours: number;
+  // The invite code for visitors who come without one; null when the demo is by invitation only.
+  publicInviteCode: string | null;
 }
 
 export interface DemoSample {

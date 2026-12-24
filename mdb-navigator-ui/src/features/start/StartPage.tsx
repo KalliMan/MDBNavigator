@@ -41,13 +41,15 @@ const SHOWCASE = [
 ];
 
 // "/" for anyone who isn't signed in, when the demo is on (see Root): what MDBNavigator is, for visitors who won't sign
-// up. Open to everyone; only a link with ?code=... gets the "Try the demo" button. The code is not checked here, only
-// when the join form is sent (DemoJoinPage), so this page gives nobody a way to test codes without a CAPTCHA.
+// up. Open to everyone; "Try the demo" shows with a ?code=... in the link, or for everyone when the demo has a public
+// invite code. The code is not checked here, only when the join form is sent (DemoJoinPage), so this page gives nobody a
+// way to test codes without a CAPTCHA.
 // Images and video are served by the app itself: the Content Security Policy allows no other source.
 export default function StartPage() {
   const { settings } = useAuth();
   const [searchParams] = useSearchParams();
   const code = searchParams.get('code')?.trim() || null;
+  const canJoin = !!(code ?? settings?.demo?.publicInviteCode);
   const minutes = settings?.demo?.sessionMinutes ?? 10;
   const servers = demoServerNames(settings?.demo);
   const samples = servers.length > 1 ? `sample databases on ${joinNames(servers)}` : 'a sample PostgreSQL database';
@@ -74,9 +76,9 @@ export default function StartPage() {
             Connect to a server, browse its databases, and run SQL with results that stream in while the query runs.
             Nothing to install.
           </p>
-          {code ? (
+          {canJoin ? (
             <>
-              <Link to={`/demo?code=${encodeURIComponent(code)}`} className={buttonClass(ButtonType.primary, 'lg')}>
+              <Link to={code ? `/demo?code=${encodeURIComponent(code)}` : '/demo'} className={buttonClass(ButtonType.primary, 'lg')}>
                 Try the demo
               </Link>
               <p className="text-sm text-fg-muted">

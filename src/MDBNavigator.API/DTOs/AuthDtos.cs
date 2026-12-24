@@ -17,8 +17,9 @@ namespace MDBNavigator.API.DTOs
     // OtherSamples: the demo's further sample databases, in the order they are named to visitors; empty when there is only
     // PostgreSQL.
     // ViolationsBeforeBlock, BlockHours: the rule the start page names (refused actions end the session and block).
+    // PublicInviteCode: the invite code for visitors who come without one; null when the demo is by invitation only.
     public record DemoSettingsDto(string ContactEmail, int SessionMinutes, string ConnectionName, IReadOnlyList<DemoSampleDto> OtherSamples,
-        int ViolationsBeforeBlock, int BlockHours);
+        int ViolationsBeforeBlock, int BlockHours, string? PublicInviteCode);
 
     // ServerType: as in the connect request ("MS SQL Server", "MySQL"). Name: the connection's name in the UI.
     public record DemoSampleDto(string ServerType, string Name);

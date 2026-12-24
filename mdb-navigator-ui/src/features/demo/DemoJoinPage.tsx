@@ -4,12 +4,13 @@ import authApi from "../../services/authApi";
 import AuthLayout from "../auth/AuthLayout";
 import DemoLinkForm from "./DemoLinkForm";
 
-// /demo?code=...: the invite link. The code is checked when the form is sent (403 for a wrong one); without any code
-// there is nothing to send, so the page only explains.
+// /demo?code=...: the invite link. The code is checked when the form is sent (403 for a wrong one). Without one in the
+// address the demo's public code is used; if there is none either, there is nothing to send, so the page only explains.
 export default function DemoJoinPage() {
   const { settings } = useAuth();
   const [searchParams] = useSearchParams();
-  const code = searchParams.get('code');
+  const linkCode = searchParams.get('code')?.trim() || null;
+  const code = linkCode ?? settings?.demo?.publicInviteCode;
   const minutes = settings?.demo?.sessionMinutes ?? 10;
 
   return (
@@ -33,7 +34,7 @@ export default function DemoJoinPage() {
       )}
       {code && (
         <p className="text-center text-sm text-fg-muted">
-          <Link to={`/?code=${encodeURIComponent(code)}`} className="font-medium text-accent-strong hover:underline">What is MDBNavigator?</Link>
+          <Link to={linkCode ? `/?code=${encodeURIComponent(linkCode)}` : '/'} className="font-medium text-accent-strong hover:underline">What is MDBNavigator?</Link>
         </p>
       )}
       <p className="text-center text-sm text-fg-muted">

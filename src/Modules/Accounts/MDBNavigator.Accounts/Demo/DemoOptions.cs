@@ -23,6 +23,11 @@ namespace MDBNavigator.Accounts.Demo
         // so it can't silently lose its code.
         public string InviteCode { get; set; } = string.Empty;
 
+        // The code of the entry marked Public, for visitors who come without an invite link; null: by invitation only.
+        // Sent to every browser, so it is no secret. A code all the same, so that these visitors have a name like the
+        // others (the owner's email, the visitor list) and blanking it closes the demo to them alone.
+        public string? PublicInviteCode => InviteCodes.FirstOrDefault(c => c.Public && c.Code.Length > 0)?.Code;
+
         // Gets an email for every new visitor and every block.
         public string OwnerEmail { get; set; } = string.Empty;
 
@@ -164,6 +169,10 @@ namespace MDBNavigator.Accounts.Demo
             {
                 problems.Add("Demo:InviteCodes codes must be unique");
             }
+            if (InviteCodes.Count(c => c.Public) > 1)
+            {
+                problems.Add("only one of Demo:InviteCodes can be Public");
+            }
         }
 
         // The code's entry, or null. Compares with every entry in constant time and doesn't stop at a match, so the
@@ -197,6 +206,8 @@ namespace MDBNavigator.Accounts.Demo
         public string Name { get; set; } = string.Empty;
         // Empty: switched off, its links don't work.
         public string Code { get; set; } = string.Empty;
+        // Given to everyone who opens the start page without a code (DemoOptions.PublicInviteCode).
+        public bool Public { get; set; }
 
         public static bool IsValidName(string name)
             => name.Length is >= 1 and <= NameMaxLength && name.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_');
