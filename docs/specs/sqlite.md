@@ -60,7 +60,7 @@ All of 2026-12-23.
 9. **Driver: Microsoft.Data.Sqlite (MIT),** in the version of the EF Core package the app already has (two lines in `Directory.Packages.props`, kept alike), which brings SQLite itself (public domain) and SQLitePCLRaw (Apache-2.0) for the calls the driver doesn't offer: interrupt, limits, the authorizer, the progress handler (all there, *tried*). No new licence exception.
    - **The app's own database uses the same SQLite library in the same process.** So the provider changes only settings of its own connections, never one that applies to the whole process, with one exception: SQLite's memory limit (decision 15), set only while a SQLite query runs, and never without a folder.
 
-10. **One `ServerType`, `SQLite`,** with the API name `SQLite`. A new project `MDBNavigator.Providers.Sqlite`, referencing only `Providers.Abstractions`, as the others do.
+10. **One `ServerType`, `SQLite`,** with the API name `SQLite`. A new project `MDBNavigator.Providers.Sqlite`, referencing only `Providers.Abstractions`, as the others do. Its files are sorted into folders, but share the one namespace `MDBNavigator.Providers.Sqlite`. The plans name them without their folder.
 
 11. **A connection without a network.**
     - A connect request for SQLite sends host, user and password empty and the port 0. The guard isn't asked: the server type says that it uses no network (`ServerTypes.UsesNetwork`), because the validators and the saved connection need to know it too, and the folder setting is the permission. This holds in every mode of `ConnectionGuard`.
