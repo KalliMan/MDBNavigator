@@ -19,16 +19,13 @@ namespace MDBNavigator.Providers.Sqlite
         [DllImport(SqliteErrorPlace.Library, ExactSpelling = true)]
         private static extern nint sqlite3_column_name(nint statement, int column);
 
-        // Kept in a static field: SQLite calls it for as long as the handler is set, and the garbage collector must not take it.
-        // It must not throw: SQLite calls it from native code.
-        private static readonly delegate_progress Ask = database => ReadsStatistics((sqlite3)database) ? 1 : 0;
-
         // What ANALYZE writes: names of columns and nothing else, so nothing to compute.
         [GeneratedRegex(@"\ACREATE TABLE sqlite_stat[1-4]\([a-z,]+\)\z")]
         private static partial Regex Usual();
 
         // Runs the first read of a file that was just opened. Before the authorizer is set, which refuses the PRAGMA. again: false for the list.
-        internal static T WithoutStatistics<T>(SqliteConnection connection, Func<T> read, bool again)
+        // Both reads are under the limits of opening, which asks ReadsStatistics: a connection can have only one such handler.
+        internal static T WithoutStatistics<T>(SqliteConnection connection, SqliteSchemaLimit.Opening opening, Func<T> read, bool again)
         {
             var database = connection.Handle!;
             // Another library would get a connection that it didn't make. Without this lock no file is opened at all, and every test fails.
@@ -39,15 +36,15 @@ namespace MDBNavigator.Providers.Sqlite
             // Once from here: a library that can't be called is an error here, but would end the app when SQLite calls the handler.
             _ = ReadsStatistics(database);
             T result;
-            // 1: asked before the first row. SQLite goes on without the statistics when reading them was stopped.
-            raw.sqlite3_progress_handler(database, 1, Ask, database);
+            // Asked before the first row. SQLite goes on without the statistics when reading them was stopped.
+            opening.SkipsStatistics = true;
             try
             {
                 result = read();
             }
             finally
             {
-                raw.sqlite3_progress_handler(database, 0, null, null);
+                opening.SkipsStatistics = false;
             }
             if (again && AreUsual(connection))
             {
@@ -61,7 +58,7 @@ namespace MDBNavigator.Providers.Sqlite
         // The statement that runs now is the newest one. While SQLite reads a file's tables it has two of its own: all of sqlite_schema, whose first
         // column is "type", and then SELECT tbl,idx,stat FROM sqlite_stat1. It keeps no text of them, so they are told apart by that column. SQLite
         // finds a column whatever the case of its letters, and names it as the table does: TBL.
-        private static bool ReadsStatistics(sqlite3 database)
+        internal static bool ReadsStatistics(sqlite3 database)
         {
             var statement = sqlite3_next_stmt(database.DangerousGetHandle(), 0);
             var column = statement == 0 ? null : Marshal.PtrToStringUTF8(sqlite3_column_name(statement, 0));

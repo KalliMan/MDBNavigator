@@ -2,15 +2,18 @@ using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
+using System.Text;
 
 namespace MDBNavigator.Providers.Sqlite
 {
     // One piece of work that runs a user's SQL or reads a table's rows (docs/specs/sqlite.md, decision 14). SQLite works inside the
     // calls the app makes, so it gets a thread of its own, which opens the file, does everything with it and closes it. Nobody else
     // touches the connection, but for sqlite3_interrupt, which may come from any thread as long as the connection is open.
-    // Stop works in two ways. The interrupt ends the statement that runs now; SQLite forgets it when none runs. The handler that SQLite
-    // calls every few steps looks at the same wish, so a Stop that came between two statements ends the next one.
-    // Neither reaches into a single call of a function, nor into the preparing of a statement: SQLite looks only when it jumps from one row or part to the next. The functions that
+    // Stop works in three ways. The interrupt ends the statement that runs now; SQLite forgets it when none runs. The handler that SQLite
+    // calls every few steps looks at the same wish, so a Stop that came between two statements ends the next one. But SQLite counts the steps
+    // of each statement anew and never asks in a short one, such as an INSERT of one row: whoever runs several statements calls
+    // ThrowIfMustStop before each.
+    // None of them reaches into a single call of a function, nor into the preparing of a statement: SQLite looks only when it jumps from one row or part to the next. The functions that
     // could take minutes are the app's own (SqliteFunctions), which do look, and SqliteScriptRun limits the others' values. If it
     // still takes more than 10 seconds, the caller goes on without the thread, which keeps its place until the call is over.
     internal sealed class SqliteWork
@@ -24,17 +27,35 @@ namespace MDBNavigator.Providers.Sqlite
         // For LIKE and GLOB, which try the whole pattern at each character of the text.
         internal const int MaxPatternBytes = 250;
 
+        // Asking for the free space of a disk takes less than 0.1 ms on a local one.
+        private const int MsBetweenDiskChecks = 250;
+
         internal const string GaveUp = "SQLite didn't stop the statement within 10 seconds: it is inside one long call of a function, or still preparing it, and neither can be interrupted. "
             + "It goes on in the background until that is done, and until then it keeps one of this server's places for SQLite queries.";
 
         internal const string StatementTooLarge = "This statement is too large. Before SQLite runs a statement it works out all its steps, with the views, generated columns and triggers "
             + "it uses put in at each place. There may be about 1.4 million, and the memory for them is limited too (Sqlite:MaxMemoryBytes). Split the statement, or use less of them at once.";
 
+        // What a run that wrote is told as well: SQLite asks MaySave before it saves anything, and the answer is no after Stop.
+        internal const string GaveUpWriting = " The file can be locked for others until then. What the statement changed is undone.";
+
+        // When SQLite had its yes before Stop came.
+        internal const string GaveUpSaving = "SQLite was already saving the statement's changes and didn't finish within 10 seconds: the server's disk doesn't answer. "
+            + "So it isn't known whether they were saved. The file can be locked for others until it does.";
+
+        internal const string StatisticsByHand = "SQLite's statistics (the sqlite_stat tables) can't be written by hand on this server: they are read whenever somebody "
+            + "opens the file. Run ANALYZE to make them; DELETE and DROP TABLE take them away.";
+
+        internal const string SavingFailed = "The disk failed while SQLite was saving the statement's changes, so it isn't known whether they were saved.";
+
         // Kept in a static field: SQLite calls it for as long as a connection lives, and the garbage collector must not take it.
         // It must not throw: SQLite calls it from native code.
         private static readonly delegate_progress Check = work => ((SqliteWork)work).MustStop() ? 1 : 0;
+        // The same for this one. SQLite asks it before each commit, also of a single statement; any answer but 0 undoes the change.
+        private static readonly delegate_commit Commit = work => ((SqliteWork)work).MaySave() ? 0 : 1;
 
         private readonly SqliteWorkPlaces _places;
+        private readonly bool _write;
         private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly CancellationTokenSource _stopping = new();
         private readonly Lock _lock = new();
@@ -44,41 +65,68 @@ namespace MDBNavigator.Providers.Sqlite
         // Why the handler ended the statement, when it wasn't Stop.
         private SqliteFileException? _limitReached;
         private long _statementEnds = long.MaxValue;
+        private bool _statementWrites;
+        // What SQLite said about the statement when it was prepared. Always empty on a connection that can't write.
+        private readonly SqliteStatementActions _actions = new();
+        // The statement that runs now takes the file's write lock, if a transaction doesn't have it yet.
+        private bool _takesWriteLock;
+        private SqliteLockWait _lockWait = null!;
+        // The statement that runs now is a COMMIT, END or RELEASE. Then this is what was left of the wait before it.
+        private TimeSpan? _waitBeforeEnd;
+        private long _nextDiskCheck;
+        // Null when nobody can say how much space is left.
+        private DriveInfo? _disk;
+        // The file in which SQLite keeps the changes in WAL mode until they are copied into the database.
+        private string _walPath = "";
+        private long _minFreeDiskBytes;
+        // From SQLite's question whether it may save a change until the statement is over. Read by the thread that waits for the work.
+        private volatile bool _saving;
+        private volatile SqliteFileException? _savingFailed;
 
-        private SqliteWork(SqliteWorkPlaces places)
+        private SqliteWork(SqliteWorkPlaces places, bool write)
         {
             _places = places;
+            _write = write;
         }
 
         // The open file, for the work itself.
         internal sqlite3 Database { get; private set; } = null!;
         internal SqliteOptions Options => _places.Options;
+        // Looks after what a script makes of the file's tables. Null where nothing can be changed.
+        internal SqliteSchemaLimit.Guard? SchemaGuard { get; private set; }
         // Null when SQLite's own locks keep the file as it is.
         internal SqliteFileState? ReadWithoutLock { get; private set; }
 
         // Cancelled by Stop, for the work's own waiting.
         internal CancellationToken Stopping => _stopping.Token;
 
+        // For SqliteSchemaLimit.Guard, while it looks after a statement, and for an EXPLAIN, which changes nothing.
+        internal bool MayChangeSchema { set => _actions.MayChangeSchema = value; }
+
+        // This connection's transaction has the file's write lock, because one of its statements changed the file or was going to.
+        internal bool HasWriteLock { get; private set; }
+
         // Ends when the file is closed, with the error that ended the work. Await it only through EndAsync or after the work has said
         // that it is over.
         internal Task Done => _done.Task;
 
         // Waits for a free place, and returns when the thread has started. onWaiting: there was none.
-        internal static async Task<SqliteWork> StartAsync(SqliteWorkPlaces places, SqliteFolder folder, string database, Action<SqliteWork> body,
+        // write: the file is opened so that it can be changed. Only for what changes it on purpose: everything else opens it read-only.
+        internal static async Task<SqliteWork> StartAsync(SqliteWorkPlaces places, SqliteFolder folder, string database, bool write, Action<SqliteWork> body,
             Action? onWaiting, CancellationToken ct)
         {
             await places.EnterAsync(onWaiting, ct);
-            return Start(places, folder, database, body);
+            return Start(places, folder, database, write, body);
         }
 
         // Null when no place is free now.
         internal static SqliteWork? TryStart(SqliteWorkPlaces places, SqliteFolder folder, string database, Action<SqliteWork> body)
-            => places.TryEnter() ? Start(places, folder, database, body) : null;
+            => places.TryEnter() ? Start(places, folder, database, write: false, body) : null;
 
         // The caller has taken a place.
-        private static SqliteWork Start(SqliteWorkPlaces places, SqliteFolder folder, string database, Action<SqliteWork> body)
+        private static SqliteWork Start(SqliteWorkPlaces places, SqliteFolder folder, string database, bool write, Action<SqliteWork> body)
         {
-            var work = new SqliteWork(places);
+            var work = new SqliteWork(places, write);
             try
             {
                 new Thread(() => work.Run(folder, database, body), StackBytes) { IsBackground = true, Name = "SQLite work" }.Start();
@@ -96,14 +144,21 @@ namespace MDBNavigator.Providers.Sqlite
             Exception? error = null;
             try
             {
-                using var connection = folder.Open(database, out var readWithoutLock);
+                using var connection = folder.Open(database, _write, out var readWithoutLock);
                 ReadWithoutLock = readWithoutLock;
                 Database = connection.Handle!;
                 raw.sqlite3_limit(Database, raw.SQLITE_LIMIT_LENGTH, Options.MaxValueBytes);
                 raw.sqlite3_limit(Database, raw.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, MaxPatternBytes);
-                raw.sqlite3_busy_timeout(Database, connection.DefaultTimeout * 1000);
+                using var lockWait = _lockWait = new SqliteLockWait(Database, _places.WaitForLocks, Stopping);
                 raw.sqlite3_progress_handler(Database, StepsBetweenChecks, Check, this);
                 SqliteFunctions.Register(Database, MustStop);
+                if (_write)
+                {
+                    raw.sqlite3_commit_hook(Database, Commit, this);
+                    FindDisk(connection.DataSource);
+                    SqliteFileConnection.Watch(Database, _actions);
+                    SchemaGuard = new SqliteSchemaLimit.Guard(this, folder.RefusedTables);
+                }
                 _places.Started(this);
                 SetInterruptible(Database);
                 try
@@ -170,8 +225,22 @@ namespace MDBNavigator.Providers.Sqlite
             }
         }
 
-        // Stops the work if it isn't over, and waits for its end. Throws ChangesKeptException when it doesn't come: that message must be
-        // shown whatever else ended the run.
+        // Under the lock that Stop takes: either Stop came first and nothing is saved, or SQLite saves and _saving says so.
+        // The disk is asked once more, however short ago the last time was: in WAL mode the changes need their room a second time now.
+        private bool MaySave()
+        {
+            if (DiskIsFull(atOnce: true))
+            {
+                return false;
+            }
+            lock (_lock)
+            {
+                return _saving = !_stopping.IsCancellationRequested;
+            }
+        }
+
+        // Stops the work if it isn't over, and waits for its end. Throws ChangesKeptException when it doesn't come, or when nobody knows whether
+        // a change was saved: that message must be shown whatever else ended the run.
         internal async Task EndAsync()
         {
             if (!Done.IsCompleted)
@@ -180,8 +249,22 @@ namespace MDBNavigator.Providers.Sqlite
                 await Task.WhenAny(Done, _givenUp!);
                 if (!Done.IsCompleted)
                 {
-                    throw new ChangesKeptException(GaveUp, null);
+                    throw new ChangesKeptException(_saving ? GaveUpSaving : _write ? GaveUp + GaveUpWriting : GaveUp, null);
                 }
+            }
+            if (_savingFailed is { } error)
+            {
+                throw new ChangesKeptException(SavingFailed, error);
+            }
+        }
+
+        // Before each of several statements: a short one ends before SQLite asks MustStop, so neither Stop nor a limit would ever be seen.
+        internal void ThrowIfMustStop()
+        {
+            if (MustStop())
+            {
+                Stopping.ThrowIfCancellationRequested();
+                throw _limitReached!;
             }
         }
 
@@ -202,7 +285,58 @@ namespace MDBNavigator.Providers.Sqlite
                 _limitReached = new SqliteFileException("The statement took longer than this server allows for one (QueryExecution:CommandTimeoutSeconds).", raw.SQLITE_INTERRUPT);
                 return true;
             }
-            return false;
+            return _statementWrites && DiskIsFull();
+        }
+
+        // .NET takes a path for the disk on Windows only with a drive letter, and tells nothing about a network folder.
+        private void FindDisk(string path)
+        {
+            try
+            {
+                var disk = new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(path)! : path);
+                _minFreeDiskBytes = _places.MinFreeDiskBytes(disk.TotalSize);
+                _disk = disk;
+                _walPath = path + "-wal";
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                // Nobody can say, so nothing is checked.
+            }
+        }
+
+        // Asked while a statement runs, and before each one: many short ones could fill a disk without ever being asked.
+        private bool DiskIsFull(bool atOnce = false)
+        {
+            if (!atOnce && Environment.TickCount64 < _nextDiskCheck)
+            {
+                return false;
+            }
+            _nextDiskCheck = Environment.TickCount64 + MsBetweenDiskChecks;
+            if (FreeBytes() is not var (free, wal) || free - wal >= _minFreeDiskBytes)
+            {
+                return false;
+            }
+            var reserve = CutCellText.Size(_minFreeDiskBytes);
+            _limitReached = new SqliteFileException(free < _minFreeDiskBytes
+                ? $"The disk with this server's SQLite files has less than {reserve} left, so the statement was stopped and its changes undone."
+                : $"The file's -wal file has {CutCellText.Size(wal)}, which may be needed once more on the disk, in the file itself, and less than {reserve} would be left then. "
+                    + "So the statement was stopped and its changes undone. The -wal file goes when the last program closes the file.", raw.SQLITE_FULL);
+            return true;
+        }
+
+        // Called from native code, so it must not throw.
+        // What is in the -wal file is counted as used twice: SQLite copies it into the database after a commit. The file keeps its size after
+        // that until the last connection closes, so for a while this can be too careful.
+        private (long Free, long Wal)? FreeBytes()
+        {
+            try
+            {
+                return _disk is null ? null : (_places.FreeDiskBytes(_disk), new FileInfo(_walPath) is { Exists: true } wal ? wal.Length : 0);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         private SqliteFileException TooMuchMemory() => new(
@@ -211,20 +345,81 @@ namespace MDBNavigator.Providers.Sqlite
 
         // Before each statement. 0 or null: no limit.
         internal void StartClock(int? timeoutSeconds)
-            => _statementEnds = timeoutSeconds is > 0 and { } seconds ? Environment.TickCount64 + seconds * 1000L : long.MaxValue;
+        {
+            _statementEnds = timeoutSeconds is > 0 and { } seconds ? Environment.TickCount64 + seconds * 1000L : long.MaxValue;
+            // The one before was another statement.
+            _statementWrites = false;
+        }
+
+        // After it is prepared, before it runs, with no other prepared in between: whether it can change something. A statement that only reads
+        // needs no space on the disk. For SQLite a temporary table is a change too.
+        // The end of a transaction may wait for others as long as its beginning (Prepare), however much of that is used up.
+        internal void SetWrites(sqlite3_stmt prepared)
+        {
+            // An EXPLAIN gets the answers of the statement that it only explains.
+            var runs = raw.sqlite3_stmt_isexplain(prepared) == 0;
+            _statementWrites = runs && raw.sqlite3_stmt_readonly(prepared) == 0;
+            _takesWriteLock = _statementWrites && _actions.ChangesFile;
+            _waitBeforeEnd = null;
+            if (runs && _actions.EndsTransaction)
+            {
+                _waitBeforeEnd = _lockWait.Left;
+                _lockWait.Refill();
+            }
+            if (_statementWrites && _write && DiskIsFull())
+            {
+                throw _limitReached!;
+            }
+        }
+
+        // Ends a statement that went well until here. A statement that isn't read to its end commits only now, so its answer says whether the
+        // change was saved: a foreign key that is checked at the end, a locked file, a full disk. Disposing would lose that answer.
+        internal void Finish(sqlite3_stmt prepared)
+        {
+            Must(raw.sqlite3_finalize(prepared));
+            _saving = false;
+            var isInTransaction = raw.sqlite3_get_autocommit(Database) == 0;
+            HasWriteLock = (HasWriteLock || _takesWriteLock) && isInTransaction;
+            _takesWriteLock = false;
+            // A RELEASE inside a transaction ends nothing. With a new wait after each, a script with many savepoints would wait as many times.
+            if (isInTransaction && _waitBeforeEnd is { } left)
+            {
+                _lockWait.Left = left;
+            }
+            _waitBeforeEnd = null;
+        }
 
         // Prepares one statement. rest: what SQLite left of the text. prefixBytes: how much the app put in front of the user's text; an error's
-        // place doesn't count it.
+        // place doesn't count it. Outside a transaction each statement may wait for others anew; inside one, all of them share one wait.
         internal sqlite3_stmt Prepare(ReadOnlySpan<byte> sql, int prefixBytes, out ReadOnlySpan<byte> rest)
         {
+            _actions.Reset();
+            if (raw.sqlite3_get_autocommit(Database) != 0)
+            {
+                _lockWait.Refill();
+            }
             var result = raw.sqlite3_prepare_v2(Database, sql, out var prepared, out rest);
             // SQLite says "out of memory" for its limit of steps too (SqliteFileConnection). Whatever it had for the statement it has given back.
             if ((result & 0xff) == raw.SQLITE_NOMEM && raw.sqlite3_memory_used() <= Options.MaxMemoryBytes)
             {
                 throw new SqliteFileException(StatementTooLarge, raw.SQLITE_NOMEM);
             }
+            if (result == raw.SQLITE_AUTH && _actions.WritesStatistics)
+            {
+                // Not SQLITE_AUTH, whose hint is about other things (SqliteErrorDescriber).
+                throw new SqliteFileException(StatisticsByHand, raw.SQLITE_CONSTRAINT);
+            }
             Must(result, result == raw.SQLITE_OK ? null : SqliteErrorPlace.Of(Database, sql, prefixBytes));
             return prepared;
+        }
+
+        // One of the app's own statements that gives no rows, such as BEGIN IMMEDIATE.
+        internal void Execute(string sql)
+        {
+            using var prepared = Prepare(Encoding.UTF8.GetBytes(sql), 0, out _);
+            SetWrites(prepared);
+            Must(raw.sqlite3_step(prepared));
+            Finish(prepared);
         }
 
         // Throws for any answer of SQLite's but "all right". place: for the exception.
@@ -239,6 +434,21 @@ namespace MDBNavigator.Providers.Sqlite
             {
                 throw limit;
             }
+            // Stop ended the wait for a lock (SqliteLockWait). Nothing was saved.
+            if ((result & 0xff) == raw.SQLITE_BUSY && _stopping.IsCancellationRequested)
+            {
+                _saving = false;
+                Stopping.ThrowIfCancellationRequested();
+            }
+            // Commit's no: the disk, or Stop. The run is reported as stopped then. SQLite answers with the short number, 19.
+            if ((result & 0xff) == raw.SQLITE_CONSTRAINT && raw.sqlite3_extended_errcode(Database) == raw.SQLITE_CONSTRAINT_COMMITHOOK)
+            {
+                if (_limitReached is { } reached)
+                {
+                    throw reached;
+                }
+                throw new SqliteFileException("The statement was stopped before its changes were saved.", raw.SQLITE_INTERRUPT);
+            }
             // The last lock of SqliteWorkPlaces: SQLite got no more memory.
             if ((result & 0xff) == raw.SQLITE_NOMEM)
             {
@@ -250,7 +460,14 @@ namespace MDBNavigator.Providers.Sqlite
             }
             catch (SqliteException ex)
             {
-                throw SqliteFileException.From(ex, place);
+                var error = SqliteFileException.From(ex, place);
+                if (_saving && error.SqliteErrorCode == raw.SQLITE_IOERR)
+                {
+                    _savingFailed = error;
+                }
+                // SQLite undid the change.
+                _saving = false;
+                throw error;
             }
         }
     }

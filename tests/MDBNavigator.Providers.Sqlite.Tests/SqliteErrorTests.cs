@@ -101,7 +101,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         [Fact]
         public async Task A_drivers_error_anywhere_in_a_run_becomes_one_of_the_file()
         {
-            var work = await SqliteWork.StartAsync(_places, _files.Open(), "a.db", work => SqliteException.ThrowExceptionForRC(raw.SQLITE_NOMEM, work.Database), null, default);
+            var work = await SqliteWork.StartAsync(_places, _files.Open(), "a.db", write: false, work => SqliteException.ThrowExceptionForRC(raw.SQLITE_NOMEM, work.Database), null, default);
             var error = await Assert.ThrowsAsync<SqliteFileException>(() => work.Done);
             Assert.Equal(("Error 7: out of memory" + SqliteErrorDescriber.MemoryHint, DatabaseErrorKind.LimitReached), (_describer.Describe(error), _describer.Classify(error)));
         }

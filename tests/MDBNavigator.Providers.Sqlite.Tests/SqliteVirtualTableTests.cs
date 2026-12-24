@@ -332,7 +332,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         [Fact]
         public async Task A_very_long_table_name_costs_little_in_the_diagram_the_tree_and_the_scripts()
         {
-            var name = new string('n', 1_000_000);
+            var name = new string('n', 800_000);
             _files.Create("a.db", $"create table p (id integer primary key); {SqliteCompletionTests.LongName}"
                 // One column with 3,000 keys, of which each would have both names again.
                 + $"create table {name[1..]} (up{string.Concat(Enumerable.Repeat(" references p on delete cascade on update cascade", 3_000))});");
@@ -344,7 +344,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             var diagram = await reader.GetDiagram();
             Assert.Equal([1, 1, 1, 1_990], diagram.Tables.Select(table => table.Columns.Count).Order());
             Assert.True(diagram.Truncated);
-            Assert.InRange(diagram.ForeignKeys.Count, 1, 10);
+            Assert.InRange(diagram.ForeignKeys.Count, 1, 13);
             Assert.Equal(1_990, (await reader.GetTableDefinition("main", name)).Columns.Count());
             Assert.StartsWith("-- This also deletes rows in: \"nnn", scripts.GetDropTableScript("main", "p"));
 
@@ -395,14 +395,14 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         {
             var columns = string.Join(", ", Enumerable.Range(0, 1_900).Select(i => $"c{i}"));
             _files.Create("a.db", isOneKey
-                ? $"create table t ({columns}, foreign key ({columns}) references {new string('n', 1_000_000)});"
-                : $"create table t ({new string('c', 1_000_000)} int{string.Concat(Enumerable.Repeat(" references t", 2_000))});");
+                ? $"create table t ({columns}, foreign key ({columns}) references {new string('n', 800_000)});"
+                : $"create table t ({new string('c', 800_000)} int{string.Concat(Enumerable.Repeat(" references t", 2_000))});");
             using var connection = _files.Open().Open("a.db");
             var reader = new SqliteSchemaReader(_files.Open(), connection);
             raw.sqlite3_memory_highwater(1);
             var before = GC.GetTotalAllocatedBytes();
 
-            // The PRAGMA would take 1 MB for each key, and nothing would stop it. So the keys are left out, and the answers say so.
+            // The PRAGMA would take 0.8 MB for each key, and nothing would stop it. So the keys are left out, and the answers say so.
             var diagram = await reader.GetDiagram();
             Assert.Empty(diagram.ForeignKeys);
             Assert.True(diagram.Truncated);

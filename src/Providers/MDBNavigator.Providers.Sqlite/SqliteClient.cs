@@ -13,13 +13,14 @@ namespace MDBNavigator.Providers.Sqlite
         private SqliteClient(SqliteFolder folder, SqliteWorkPlaces places, string? databaseName, SqliteConnection? connection)
         {
             _connection = connection;
+            IsReadOnly = !places.Options.AllowWrites;
             DataSource = databaseName ?? ServerTypes.NameOf(ServerType.SQLite);
             var work = databaseName is null ? null : new SqliteWorkReads(places, folder, databaseName);
             Schema = new SqliteSchemaReader(folder, connection, work);
             Scripts = new SqliteScriptGenerator(connection, work);
             Queries = new SqliteQueryRunner(folder, places, databaseName);
             Activity = new SqliteActivityReader();
-            TableData = new SqliteTableEditor();
+            TableData = new SqliteTableEditor(folder, places, databaseName);
             TableCopy = new SqliteTableCopier();
             TableImport = new SqliteTableImporter();
             TransferReader = new SqliteTransferReader();
@@ -31,8 +32,8 @@ namespace MDBNavigator.Providers.Sqlite
         public ServerType ServerType => ServerType.SQLite;
         // As "MySQL 8.4": the version decides what the SQL may use.
         public string ProductName { get; } = $"SQLite {string.Join('.', raw.sqlite3_libversion().utf8_to_string().Split('.').Take(2))}";
-        // Until 2.13i: SqliteFileConnection opens every file read-only.
-        public bool IsReadOnly => true;
+        // Whether Sqlite:AllowWrites is off. The assistant's prompt says so.
+        public bool IsReadOnly { get; }
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }

@@ -19,26 +19,6 @@ namespace MDBNavigator.Providers.Sqlite
         // A batch is sent when it has batchSize rows or its values reach this many bytes.
         private const int BatchTargetBytes = 1024 * 1024;
 
-        // What the app puts in front of a statement to count its values (LimitValues).
-        private static readonly byte[] Explain = "EXPLAIN "u8.ToArray();
-
-        // The instructions of SQLite's own program for a statement that can leave a value of any size behind: https://sqlite.org/opcode.html.
-        private static readonly FrozenSet<string> KeepsAValue = new[]
-        {
-            "Column", "VColumn", "Function", "PureFunc", "Concat", "Cast", "Copy", "AggStep", "AggStep1", "AggInverse", "AggValue", "AggFinal",
-            "MakeRecord", "RowData", "SorterData", "Insert", "IdxInsert", "SorterInsert",
-        }.ToFrozenSet(StringComparer.Ordinal);
-
-        // Functions whose time grows with the square of their values, so that no limit but a small one helps. MaxQuadraticBytes is how long
-        // a value may be in a statement that calls one of them, less when it calls several. json_patch of two objects of 36 KB took 0.16 seconds.
-        private static readonly FrozenSet<string> Quadratic = new[] { "json_patch", "jsonb_patch", "geopoly_overlap", "geopoly_within" }.ToFrozenSet(StringComparer.Ordinal);
-        private const int MaxQuadraticBytes = 100_000;
-
-        // LIKE and GLOB can try a pattern of 250 bytes at each character. As many times slower than others as this, about. GLOB counts
-        // more: a class of characters is gone through one by one at each place, and several calls for one row run without a stop between.
-        private const int LikeWeight = 10;
-        private const int GlobWeight = 25;
-
         private static readonly FrozenSet<string> ChangesRows = new[] { "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH" }.ToFrozenSet(StringComparer.Ordinal);
 
         private readonly SqliteWork _work;
@@ -48,6 +28,11 @@ namespace MDBNavigator.Providers.Sqlite
         private readonly int? _maxRows;
         private readonly long _maxRowBytes;
         private int _nextResultSetIndex;
+
+        // The end of a statement that was over when Stop came, too late for the channel: its last rows and its StatementFinished. Read only when
+        // the work is over.
+        private readonly List<QueryStreamItem> _unsent = [];
+        public IReadOnlyList<QueryStreamItem> Unsent => _unsent;
 
         public SqliteScriptRun(SqliteWork work, ChannelWriter<QueryStreamItem> items, int batchSize, int? timeoutSeconds, int? maxRows, int? maxRowBytes)
         {
@@ -63,6 +48,10 @@ namespace MDBNavigator.Providers.Sqlite
 
         public void Run(IReadOnlyList<SqliteStatement> statements)
         {
+            if (statements.Any(statement => SqliteSchemaLimit.Guard.Watches(statement.FirstWord)))
+            {
+                _work.SchemaGuard?.Look();
+            }
             for (var index = 0; index < statements.Count; index++)
             {
                 var statement = statements[index];
@@ -81,7 +70,7 @@ namespace MDBNavigator.Providers.Sqlite
                 {
                     throw new SqliteFileChangedException();
                 }
-                Send(finished);
+                SendOrKeep(finished);
             }
         }
 
@@ -89,16 +78,25 @@ namespace MDBNavigator.Providers.Sqlite
         {
             var clock = Stopwatch.StartNew();
             _work.StartClock(_timeoutSeconds);
+            _work.ThrowIfMustStop();
             var sql = Encoding.UTF8.GetBytes(statement.Text);
-            // Until LimitValues has lowered it. A text in the script that is over this limit fails there already.
+            // Until SqliteValueLimit has lowered it. A text in the script that is over this limit fails there already.
             var maxValueBytes = _work.Options.MaxValueBytes;
 
             long rows = 0;
             var hasResult = false;
             var changesRows = false;
+            var guard = SqliteSchemaLimit.Guard.Watches(statement.FirstWord) ? _work.SchemaGuard : null;
+            guard?.Begin();
+            // What it explains may be a CREATE or ALTER, which SQLite would refuse without the guard.
+            var onlyExplains = statement.FirstWord == "EXPLAIN";
+            if (onlyExplains)
+            {
+                _work.MayChangeSchema = true;
+            }
             try
             {
-                maxValueBytes = LimitValues(statement, sql);
+                maxValueBytes = SqliteValueLimit.Set(_work, sql, statement.FirstWord);
                 using (var prepared = _work.Prepare(sql, 0, out var rest))
                 {
                     // SQLite prepares one statement and says where it ended. The splitter follows SQLite's rule, so nothing is left; if
@@ -107,6 +105,11 @@ namespace MDBNavigator.Providers.Sqlite
                     {
                         throw new InvalidScriptException("SQLite ended this statement earlier than the app did, so it was not run. Put the statements into separate runs.");
                     }
+                    if (onlyExplains && raw.sqlite3_stmt_isexplain(prepared) == 0)
+                    {
+                        throw new InvalidScriptException("SQLite doesn't take this statement for an EXPLAIN, as the app did, so it was not run.");
+                    }
+                    _work.SetWrites(prepared);
                     hasResult = raw.sqlite3_column_count(prepared) > 0;
                     changesRows = raw.sqlite3_stmt_readonly(prepared) == 0 && ChangesRows.Contains(statement.FirstWord);
                     if (hasResult)
@@ -117,14 +120,18 @@ namespace MDBNavigator.Providers.Sqlite
                     {
                         _work.Must(raw.sqlite3_step(prepared));
                     }
+                    _work.Finish(prepared);
                 }
             }
             catch (SqliteFileException ex) when (ex.SqliteErrorCode == raw.SQLITE_TOOBIG)
             {
-                // The limit also counts a whole row while it is sorted or grouped.
-                throw new SqliteFileException($"{ex.Message}. A value, or a row that is sorted or grouped, may have up to {CutCellText.Size(maxValueBytes)} in this statement: "
-                    + "this server's Sqlite:MaxValueBytes, or less with many columns, LIKE, GLOB or other function calls (Sqlite:MaxMemoryBytes).", raw.SQLITE_TOOBIG);
+                throw SqliteValueLimit.TooBig(ex, maxValueBytes);
             }
+            if (onlyExplains)
+            {
+                _work.MayChangeSchema = false;
+            }
+            guard?.End(statement.FirstWord, sql.Length);
 
             return new StatementFinished
             {
@@ -137,54 +144,6 @@ namespace MDBNavigator.Providers.Sqlite
                 RecordsAffected = changesRows ? raw.sqlite3_changes(_work.Database) : -1,
                 ElapsedMs = clock.ElapsedMilliseconds
             };
-        }
-
-        // SQLite calls the work's check only between rows. What a statement does for one row, or without any, it does in one go: 2,000
-        // columns of 9 MB each took 18 GB before the check was called once. So the values get a limit that keeps all of them together
-        // within the memory limit. The program that EXPLAIN lists tells how many there can be; EXPLAIN doesn't run it.
-        // The same number bounds the time of one go, which nothing can interrupt: functions that take longer than others for a value count more.
-        private int LimitValues(SqliteStatement statement, byte[] sql)
-        {
-            var database = _work.Database;
-            raw.sqlite3_limit(database, raw.SQLITE_LIMIT_LENGTH, _work.Options.MaxValueBytes);
-            if (statement.FirstWord == "EXPLAIN")
-            {
-                // It only lists a program, and there is no EXPLAIN of an EXPLAIN.
-                return _work.Options.MaxValueBytes;
-            }
-            long values = 0;
-            var quadratic = 0;
-            using (var program = _work.Prepare((byte[])[.. Explain, .. sql], Explain.Length, out _))
-            {
-                int result;
-                while ((result = raw.sqlite3_step(program)) == raw.SQLITE_ROW)
-                {
-                    if (KeepsAValue.Contains(raw.sqlite3_column_text(program, 1).utf8_to_string()))
-                    {
-                        var (function, arguments) = Called(raw.sqlite3_column_text(program, 5).utf8_to_string());
-                        // The JSON functions go through the whole text for each path they are given.
-                        values += function.StartsWith("json", StringComparison.Ordinal) ? Math.Max(arguments, 1)
-                            : function == "like" ? LikeWeight : function == "glob" ? GlobWeight : 1;
-                        quadratic += Quadratic.Contains(function) ? 1 : 0;
-                    }
-                }
-                _work.Must(result);
-            }
-            var limit = (int)Math.Min(_work.Options.MaxValueBytes, _work.Options.MaxMemoryBytes / Math.Max(values, 1));
-            if (quadratic > 0)
-            {
-                limit = Math.Min(limit, MaxQuadraticBytes / quadratic);
-            }
-            raw.sqlite3_limit(database, raw.SQLITE_LIMIT_LENGTH, limit);
-            return limit;
-        }
-
-        // "json_extract(3)", as EXPLAIN writes a call: the name and the number of arguments. Empty for an instruction that calls nothing.
-        internal static (string Function, int Arguments) Called(string? operand)
-        {
-            var open = operand?.IndexOf('(') ?? -1;
-            return open > 0 && operand!.EndsWith(')') && int.TryParse(operand.AsSpan(open + 1, operand.Length - open - 2), out var arguments)
-                ? (operand[..open], arguments) : ("", 0);
         }
 
         private long ReadResult(sqlite3_stmt prepared, int index)
@@ -229,7 +188,7 @@ namespace MDBNavigator.Providers.Sqlite
             // before it gives the first row.
             void SendBatch(bool isLast)
             {
-                Send(new QueryBatch
+                var item = new QueryBatch
                 {
                     StatementIndex = index,
                     ResultSetIndex = resultSetIndex,
@@ -239,7 +198,17 @@ namespace MDBNavigator.Providers.Sqlite
                     Columns = batchIndex == 0 ? Columns(prepared, kinds) : null,
                     Rows = batch.ToArray(),
                     Truncated = isLast && more
-                });
+                };
+                if (isLast && !more)
+                {
+                    // SQLite is through, and has saved what the statement changed. A result that is cut is saved only when it is closed: Stop still
+                    // comes in time for that one.
+                    SendOrKeep(item);
+                }
+                else
+                {
+                    Send(item);
+                }
                 batchIndex++;
                 batch.Clear();
                 batchBytes = 0;
@@ -260,6 +229,19 @@ namespace MDBNavigator.Providers.Sqlite
                 var declared = raw.sqlite3_column_decltype(prepared, i).utf8_to_string() ?? "";
                 return new ColumnInfo(raw.sqlite3_column_name(prepared, i).utf8_to_string(), SqliteCellValue.CategoryOf(kind, declared), declared);
             }).ToArray();
+
+        // For the end of a statement that is over: Stop comes too late for it, so it must be told. The next Send ends the run.
+        private void SendOrKeep(QueryStreamItem item)
+        {
+            try
+            {
+                Send(item);
+            }
+            catch (OperationCanceledException)
+            {
+                _unsent.Add(item);
+            }
+        }
 
         // Waits while the browser is slower than the query. Stop ends the wait.
         private void Send(QueryStreamItem item)

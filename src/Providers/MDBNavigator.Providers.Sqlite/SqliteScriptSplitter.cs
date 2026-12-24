@@ -65,11 +65,12 @@ namespace MDBNavigator.Providers.Sqlite
                 firstWord = "";
             }
 
-            // An editor leaves it at the start of a file, where it means nothing.
-            for (var i = script.StartsWith(ByteOrderMark) ? 1 : 0; i < script.Length;)
+            for (var i = 0; i < script.Length;)
             {
                 var c = script[i];
-                if (WhiteSpace.Contains(c))
+                // An editor leaves a byte order mark at the start of a file. SQLite skips it wherever a word could begin; inside a word it belongs
+                // to the word.
+                if (WhiteSpace.Contains(c) || c == ByteOrderMark)
                 {
                     line += c == '\n' ? 1 : 0;
                     i++;

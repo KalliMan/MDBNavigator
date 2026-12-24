@@ -74,8 +74,7 @@ namespace MDBNavigator.Providers.Sqlite
             // A text in the statement. The same words as for a run (SqliteScriptRun).
             catch (SqliteFileException ex) when (ex.SqliteErrorCode == raw.SQLITE_TOOBIG)
             {
-                throw new SqliteFileException($"{ex.Message}. A value, or a row that is sorted or grouped, may have up to {CutCellText.Size(work.Options.MaxValueBytes)} in this statement: "
-                    + "this server's Sqlite:MaxValueBytes, or less with many columns, LIKE, GLOB or other function calls (Sqlite:MaxMemoryBytes).", raw.SQLITE_TOOBIG);
+                throw SqliteValueLimit.TooBig(ex, work.Options.MaxValueBytes);
             }
         }
 

@@ -30,6 +30,16 @@ namespace MDBNavigator.Providers.Sqlite
         // How long a run waits for its thread after Stop. Another value only in a test: SqliteWork.GaveUp names this one.
         internal TimeSpan GiveUpAfter { get; init; } = TimeSpan.FromSeconds(10);
 
+        // How long a statement, or a transaction's end, waits for others that have locked the file. Another value only in a test.
+        internal TimeSpan WaitForLocks { get; init; } = TimeSpan.FromSeconds(SqliteFileConnection.LockedTimeoutSeconds);
+
+        // What a statement that writes must leave free on the disk of the SQLite files, which is often the one the app's own database is on. From
+        // the size of the disk: 500 MB, or a tenth of a small one. Another rule only in a test.
+        internal Func<long, long> MinFreeDiskBytes { get; init; } = size => Math.Min(500 * 1024 * 1024, size / 10);
+
+        // Another one only in a test.
+        internal Func<DriveInfo, long> FreeDiskBytes { get; init; } = disk => disk.AvailableFreeSpace;
+
         // Each place can go over the memory limit once more between two questions.
         private long HardMemoryLimit => (Options.MaxConcurrentQueries + 1L) * Options.MaxMemoryBytes;
 

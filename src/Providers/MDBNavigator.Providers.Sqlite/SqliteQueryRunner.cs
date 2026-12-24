@@ -8,6 +8,7 @@ namespace MDBNavigator.Providers.Sqlite
     // Runs a script statement by statement (SqliteScriptSplitter) and streams its result sets, as PostgresQueryRunner does. The work is
     // SqliteScriptRun's, on a thread and a connection of its own (SqliteWork); this side only passes on what it sends.
     // A plan (SqliteExplain) goes the same way, without a stream: it is one value.
+    // Where the users may change the files, every script gets a connection that can: only SQLite could tell which ones need it.
     internal sealed class SqliteQueryRunner : IQueryRunner
     {
         private readonly SqliteFolder _folder;
@@ -31,8 +32,13 @@ namespace MDBNavigator.Providers.Sqlite
 
             // One waits here while the next is made, so a slow browser slows the query down instead of filling the memory.
             var items = Channel.CreateBounded<QueryStreamItem>(new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true });
-            var work = await SqliteWork.StartAsync(_places, _folder, database,
-                work => new SqliteScriptRun(work, items.Writer, batchSize, commandTimeoutSeconds, maxRowsPerResultSet, maxRowBytes).Run(statements),
+            SqliteScriptRun? run = null;
+            var work = await SqliteWork.StartAsync(_places, _folder, database, _places.Options.AllowWrites,
+                work =>
+                {
+                    run = new SqliteScriptRun(work, items.Writer, batchSize, commandTimeoutSeconds, maxRowsPerResultSet, maxRowBytes);
+                    run.Run(statements);
+                },
                 onWaiting: () => onNotice?.Invoke(new QueryNotice(0, "INFO",
                     $"Waiting for a free place: the limit of SQLite queries at once on this server is {_places.Options.MaxConcurrentQueries} (Sqlite:MaxConcurrentQueries).", null, null)),
                 ct);
@@ -43,17 +49,26 @@ namespace MDBNavigator.Providers.Sqlite
             using var stop = ct.Register(work.Stop);
             try
             {
-                // The run's token ends the wait at once; EndAsync then waits for the thread.
-                while (await items.Reader.WaitToReadAsync(ct))
+                // The run's token ends the wait at once.
+                while (await HasMoreAsync(items.Reader, ct))
                 {
-                    while (items.Reader.TryRead(out var item))
+                    while (!ct.IsCancellationRequested && items.Reader.TryRead(out var item))
                     {
-                        ct.ThrowIfCancellationRequested();
                         Count(item, stats);
                         yield return item;
                     }
                 }
-                ct.ThrowIfCancellationRequested();
+                if (ct.IsCancellationRequested)
+                {
+                    // Waits for the thread. A statement that was over by then is reported: what it changed is saved.
+                    await work.EndAsync();
+                    foreach (var item in OverBeforeStop(items.Reader, run?.Unsent ?? []))
+                    {
+                        Count(item, stats);
+                        yield return item;
+                    }
+                    ct.ThrowIfCancellationRequested();
+                }
                 // Over, so this only throws the script's error.
                 await work.Done;
             }
@@ -61,6 +76,35 @@ namespace MDBNavigator.Providers.Sqlite
             {
                 await work.EndAsync();
             }
+        }
+
+        private static async Task<bool> HasMoreAsync(ChannelReader<QueryStreamItem> items, CancellationToken ct)
+        {
+            try
+            {
+                return await items.WaitToReadAsync(ct) && !ct.IsCancellationRequested;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
+        // What the thread had sent when Stop came and nobody read, up to the end of a statement. Without such an end it is of no use.
+        private static List<QueryStreamItem> OverBeforeStop(ChannelReader<QueryStreamItem> items, IReadOnlyList<QueryStreamItem> unsent)
+        {
+            var left = new List<QueryStreamItem>();
+            while (items.TryRead(out var item))
+            {
+                left.Add(item);
+            }
+            left.AddRange(unsent);
+            var end = left.FindLastIndex(item => item is StatementFinished);
+            foreach (var finished in left.OfType<StatementFinished>())
+            {
+                finished.IsAfterStop = true;
+            }
+            return left[..(end + 1)];
         }
 
         // Counted when an item is passed on, not when it is made: the thread is ahead, and the run's row limit asks after each batch.
@@ -93,7 +137,7 @@ namespace MDBNavigator.Providers.Sqlite
             yield return new StatementStarted { StatementIndex = 0, StatementCount = 1, Line = statement.Line, Offset = statement.Offset };
 
             var plan = "";
-            var work = await SqliteWork.StartAsync(_places, _folder, database,
+            var work = await SqliteWork.StartAsync(_places, _folder, database, false,
                 work => plan = SqliteExplain.Read(work, statement, commandTimeoutSeconds, maxRowBytes), onWaiting: null, ct);
             try
             {

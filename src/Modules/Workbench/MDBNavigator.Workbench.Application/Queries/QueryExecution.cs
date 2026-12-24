@@ -121,7 +121,8 @@ namespace MDBNavigator.Workbench.Application.Queries
                     // Once a limit has stopped the run, nothing more goes to the browser. The stream then ends with an
                     // exception at its next read or statement (PostgresQueryRunner). Never break out of the loop
                     // instead: that would dispose the reader, which reads every remaining row first.
-                    if (runLimit.IsCancellationRequested)
+                    // One exception: a statement that had saved its changes by then is reported.
+                    if (runLimit.IsCancellationRequested && item is not StatementFinished { IsAfterStop: true })
                     {
                         continue;
                     }

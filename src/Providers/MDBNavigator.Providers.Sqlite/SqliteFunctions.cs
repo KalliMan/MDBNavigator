@@ -62,7 +62,7 @@ namespace MDBNavigator.Providers.Sqlite
                 _work = work;
             }
 
-            // The longest value a statement may make (SqliteScriptRun.LimitValues).
+            // The longest value a statement may make (SqliteValueLimit).
             public int ValueLimit => raw.sqlite3_limit(_work.Database, raw.SQLITE_LIMIT_LENGTH, -1);
 
             public void Take(int steps)

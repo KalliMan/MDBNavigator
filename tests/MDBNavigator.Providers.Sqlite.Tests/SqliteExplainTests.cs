@@ -51,6 +51,30 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         private async Task<string> RefusedAsync(string script, bool analyze = false, int? maxRowBytes = null)
             => (await Assert.ThrowsAsync<InvalidScriptException>(() => RunAsync(script, analyze, maxRowBytes))).Message;
 
+        // A plan prepares the statement and runs nothing, also where the file may be changed.
+        [Fact]
+        public async Task A_plan_of_a_delete_changes_nothing_in_a_writable_folder()
+        {
+            using (var connection = SqliteTestFiles.Connect(_files["a.db"]))
+            {
+                SqliteTestFiles.Run(connection, "insert into film(title, lang) values ('a', 1), ('b', 2); insert into copy(film_id) values (1);");
+            }
+            var before = File.ReadAllBytes(_files["a.db"]);
+            var places = new SqliteWorkPlaces(new SqliteOptions { AllowWrites = true });
+            var items = new List<QueryStreamItem>();
+
+            await foreach (var item in new SqliteQueryRunner(_files.Open(allowWrites: true), places, "a.db").StreamPlan("delete from film", false))
+            {
+                items.Add(item);
+            }
+
+            Assert.IsType<QueryBatch>(items[1]);
+            Assert.Equal(before, File.ReadAllBytes(_files["a.db"]));
+            using var after = SqliteTestFiles.Connect(_files["a.db"]);
+            Assert.Equal(2L, SqliteTestFiles.Run(after, "select count(*) from film"));
+            Assert.Equal(["a.db"], Directory.GetFiles(_files.Folder, "a.db*").Select(Path.GetFileName));
+        }
+
         [Fact]
         public async Task A_plan_is_one_value()
         {

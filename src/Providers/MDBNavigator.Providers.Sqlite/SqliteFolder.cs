@@ -1,6 +1,7 @@
 using MDBNavigator.Providers.Abstractions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using SQLitePCL;
 
 namespace MDBNavigator.Providers.Sqlite
 {
@@ -18,11 +19,12 @@ namespace MDBNavigator.Providers.Sqlite
 
         private readonly string _path;
         private readonly IReadOnlyCollection<string> _refusedTables;
+        private readonly bool _allowWrites;
         private readonly ILogger<SqliteFolder> _logger;
 
         // path: absolute. Throws when it isn't there, so a typo stops the app at startup and not the first user.
         // refusedTables: a file with all of these tables is the app's own database: never listed, never opened.
-        public SqliteFolder(string path, IReadOnlyCollection<string> refusedTables, ILogger<SqliteFolder> logger)
+        public SqliteFolder(string path, IReadOnlyCollection<string> refusedTables, ILogger<SqliteFolder> logger, bool allowWrites = false)
         {
             if (!Directory.Exists(path))
             {
@@ -31,7 +33,10 @@ namespace MDBNavigator.Providers.Sqlite
             _path = path;
             _refusedTables = refusedTables;
             _logger = logger;
-            logger.LogInformation("SQLite: files from {Folder}, read-only", path);
+            _allowWrites = allowWrites;
+            logger.LogInformation(allowWrites
+                ? "SQLite: files from {Folder}; every user may change every file (Sqlite:AllowWrites)"
+                : "SQLite: files from {Folder}, read-only", path);
         }
 
         // Stops the app when its own database is in the folder: a clear message for the administrator. What makes sure that nobody
@@ -74,12 +79,33 @@ namespace MDBNavigator.Providers.Sqlite
             return names;
         }
 
-        // The one way from a name to an open file: with every lock and check of SqliteFileConnection.
-        internal SqliteConnection Open(string name) => SqliteFileConnection.Open((Find(name) ?? throw NotFound(name)).Path, _refusedTables);
+        internal IReadOnlyCollection<string> RefusedTables => _refusedTables;
 
-        // The same, for a query (SqliteWork). readWithoutLock: see SqliteFileConnection.
-        internal SqliteConnection Open(string name, out SqliteFileState? readWithoutLock)
-            => SqliteFileConnection.Open((Find(name) ?? throw NotFound(name)).Path, _refusedTables, out readWithoutLock);
+        // The one way from a name to an open file: with every lock and check of SqliteFileConnection.
+        internal SqliteConnection Open(string name) => Open(name, write: false, out _);
+
+        // The same, for SqliteWork. readWithoutLock: see SqliteFileConnection. write: only where Sqlite:AllowWrites is on.
+        internal SqliteConnection Open(string name, bool write, out SqliteFileState? readWithoutLock)
+        {
+            var path = (Find(name) ?? throw NotFound(name)).Path;
+            return !write ? SqliteFileConnection.Open(path, _refusedTables, _allowWrites, out readWithoutLock)
+                : _allowWrites ? SqliteFileConnection.OpenToWrite(path, _refusedTables, out readWithoutLock)
+                : throw new InvalidOperationException("Sqlite:AllowWrites is off.");
+        }
+
+        // Whether the app's system user may write the file too. Nothing is written. An error is for the next one who opens it.
+        internal bool CanWrite(string name)
+        {
+            try
+            {
+                using var connection = Open(name, write: true, out _);
+                return raw.sqlite3_db_readonly(connection.Handle, SqliteSchemaReader.MainSchema) == 0;
+            }
+            catch (SqliteException)
+            {
+                return true;
+            }
+        }
 
         internal static DatabaseObjectNotFoundException NotFound(string name)
             => new($"There is no database \"{name}\" in the server's folder for SQLite files.");

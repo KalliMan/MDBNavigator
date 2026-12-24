@@ -277,7 +277,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.Equal(["x|"], Columns(schema, "o"));
         }
 
-        internal static readonly string LongName = $"{Wide(1_990).Replace("table t ", $"table {new string('n', 1_000_000)} ")} create table o (x); create view v as select x from o;";
+        internal static readonly string LongName = $"{Wide(1_990).Replace("table t ", $"table {new string('n', 800_000)} ")} create table o (x); create view v as select x from o;";
 
         // Each of these took seconds to minutes and up to gigabytes, and nothing could stop it. Now nobody asks for the columns of the view v, and
         // the table keeps its own.

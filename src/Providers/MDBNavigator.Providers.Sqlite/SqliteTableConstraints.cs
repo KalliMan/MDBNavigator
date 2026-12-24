@@ -12,6 +12,14 @@ namespace MDBNavigator.Providers.Sqlite
         // The longest text shown for a constraint without a name.
         private const int MaxTextLength = 100;
 
+        // STRICT stands behind the bracket with the columns. PRAGMA table_list says it too, but looks into every view of the file for that.
+        internal static bool IsStrict(string createTable)
+        {
+            var tokens = Tokens(createTable);
+            var open = tokens.FindIndex(token => token.Is("("));
+            return open >= 0 && tokens.Skip(Closing(tokens, open) + 1).Any(token => token.Is("STRICT"));
+        }
+
         // A constraint without a name gets what it is about instead: its columns in brackets, for a foreign key also the other table,
         // for a CHECK its condition.
         internal static IReadOnlyList<TableConstraint> Read(string createTable)

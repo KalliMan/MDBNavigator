@@ -68,12 +68,12 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Create("a.db");
             const string comment = "create table t (x); pragma writable_schema = on; update sqlite_schema set sql = 'CREATE TABLE t (x /*' || replace(hex(zeroblob({0})), '0', 'c') || '*/)';";
             _files.Create("long.db", string.Format(comment, SqliteFileConnection.MaxDefinitionBytes));
-            _files.Create("shorter.db", string.Format(comment, 4_000_000));
+            _files.Create("shorter.db", string.Format(comment, 450_000));
             var folder = _files.Open();
             raw.sqlite3_memory_highwater(1);
 
             Assert.Equal(["a.db", "long.db", "shorter.db"], folder.Databases());
-            Assert.Equal(SqliteFileConnection.TooLongDefinitionMessage, Assert.ThrowsAny<SqliteFileException>(() => folder.Open("long.db")).Message);
+            Assert.Equal(SqliteSchemaLimit.FileTooLarge, Assert.ThrowsAny<SqliteFileException>(() => folder.Open("long.db")).Message);
             Assert.InRange(raw.sqlite3_memory_highwater(0), 1, 40_000_000);
             folder.Open("shorter.db").Dispose();
         }

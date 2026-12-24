@@ -18,6 +18,8 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         // White space is SQLite's own: a no-break space is a statement, which SQLite then refuses. A byte order mark at the start is nothing.
         [InlineData("select 1;\u00a0", new[] { "select 1", "\u00a0" })]
         [InlineData("\ufeffselect 1; select 2", new[] { "select 1", "select 2" })]
+        // SQLite skips one wherever a word could begin, so there it hides neither the statement's first word nor its trigger.
+        [InlineData("select 1;\uFEFFcreate trigger t after insert on x begin select 1; end; \uFEFF ;/* c */\uFEFF\uFEFFdrop table t", new[] { "select 1", "create trigger t after insert on x begin select 1; end", "/* c */\uFEFF\uFEFFdrop table t" })]
         // What is never closed goes on to the end.
         [InlineData("select 'a; select 2", new[] { "select 'a; select 2" })]
         [InlineData("select 1; /* a; select 2", new[] { "select 1" })]
@@ -42,6 +44,10 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.Equal(["SELECT", "SELECT", "UPDATE"], statements.Select(statement => statement.FirstWord));
             Assert.All(statements, statement => Assert.Equal(statement.Text, script.Substring(statement.Offset, statement.Text.Length)));
         }
+
+        [Fact]
+        public void A_byte_order_mark_is_not_part_of_the_first_word()
+            => Assert.Equal(["CREATE", "ALTER", "INSERT"], SqliteScriptSplitter.Split("\uFEFFcreate table t(x);\uFEFF \uFEFFalter table t rename to u;/**/\uFEFFinsert into u values (1)").Select(statement => statement.FirstWord));
 
         [Fact]
         public void A_zero_character_is_refused()

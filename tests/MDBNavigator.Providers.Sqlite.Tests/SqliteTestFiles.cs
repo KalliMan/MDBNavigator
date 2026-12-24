@@ -17,7 +17,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         public string this[string name] => Path.Combine(Folder, name);
         public string[] Names => _folder.EnumerateFileSystemInfos().Select(file => file.Name).Order(StringComparer.Ordinal).ToArray();
 
-        public SqliteFolder Open(string? folder = null) => new(folder ?? Folder, AppTables, NullLogger<SqliteFolder>.Instance);
+        public SqliteFolder Open(string? folder = null, bool allowWrites = false) => new(folder ?? Folder, AppTables, NullLogger<SqliteFolder>.Instance, allowWrites);
 
         public static SqliteConnection Connect(string path)
         {

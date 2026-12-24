@@ -57,10 +57,26 @@ namespace MDBNavigator.Providers.Sqlite
             OddNames
         }
 
-        internal static Catalog Look(SqliteConnection connection) => connection.ExecuteScalar<int>(LookQuery) switch
+        // Runs a query without parameters: on a connection of its own, or on the one of a SqliteWork (SqliteEditTable.Rows).
+        private delegate List<string?[]> Ask(string sql);
+
+        private static Ask By(SqliteConnection connection) => sql =>
         {
-            0 => Catalog.Clean,
-            1 => Catalog.OddKinds,
+            using var reader = connection.ExecuteReader(sql);
+            var rows = new List<string?[]>();
+            while (reader.Read())
+            {
+                rows.Add(Enumerable.Range(0, reader.FieldCount).Select(i => reader.IsDBNull(i) ? null : reader.GetString(i)).ToArray());
+            }
+            return rows;
+        };
+
+        internal static Catalog Look(SqliteConnection connection) => Look(By(connection));
+
+        private static Catalog Look(Ask ask) => ask(LookQuery)[0][0] switch
+        {
+            "0" => Catalog.Clean,
+            "1" => Catalog.OddKinds,
             _ => Catalog.OddNames
         };
 
@@ -75,29 +91,36 @@ SELECT CASE
         // table that a module reads when it starts is in both when it has a computed column.
         internal sealed record Names(IReadOnlySet<string> NotVirtual, IReadOnlySet<string> Others);
 
-        internal static Names ReadNames(SqliteConnection connection)
+        internal static Names ReadNames(SqliteConnection connection) => ReadNames(By(connection));
+
+        private static Names ReadNames(Ask ask)
         {
-            var names = connection.Query<(string Name, bool IsView, bool IsOrdinary)>(
-                $"SELECT name, type = 'view', type = 'table' AND {IsOrdinarySql} FROM sqlite_schema WHERE type IN ('table', 'view');").ToList();
+            var names = ask($"SELECT name, type = 'view', type = 'table' AND {IsOrdinarySql} FROM sqlite_schema WHERE type IN ('table', 'view');")
+                .Select(row => (Name: row[0]!, IsView: row[1] == "1", IsOrdinary: row[2] == "1")).ToList();
             return new Names(names.Where(row => row.IsView || row.IsOrdinary).Select(row => SqliteViewSizes.Key(row.Name)).ToHashSet(StringComparer.Ordinal),
-                names.Where(row => !row.IsOrdinary).Select(row => SqliteViewSizes.Key(row.Name)).Concat(Computed(connection)).ToHashSet(StringComparer.Ordinal));
+                names.Where(row => !row.IsOrdinary).Select(row => SqliteViewSizes.Key(row.Name)).Concat(Computed(ask)).ToHashSet(StringComparer.Ordinal));
         }
 
         // SQLite and its modules never make such a table with a computed column. In a changed file starting the module would run whatever functions
         // the column names, and nothing ends them: the place would be held for as long as the file wants.
-        private static IEnumerable<string> Computed(SqliteConnection connection) => connection.Query<(string Name, string? Sql)>(ReadAtStartQuery, new { MaxText })
+        private static IEnumerable<string> Computed(Ask ask) => ask(ReadAtStartQuery).Select(row => (Name: row[0]!, Sql: row[1]))
             .Where(table => table.Sql is null || SqliteTableConstraints.Tokens(table.Sql).Any(token => token.Is("AS"))).Select(table => SqliteViewSizes.Key(table.Name));
 
-        private const string ReadAtStartQuery = $@"
-SELECT name, CASE WHEN length(sql) <= @MaxText THEN CAST(sql AS TEXT) END
+        private static readonly string ReadAtStartQuery = $@"
+SELECT name, CASE WHEN length(sql) <= {MaxText} THEN CAST(sql AS TEXT) END
 FROM sqlite_schema
 WHERE type = 'table' AND {IsOrdinarySql} AND (name LIKE '%\_config' ESCAPE '\' OR name LIKE '%\_node' ESCAPE '\' OR name LIKE '%\_parent' ESCAPE '\' OR name LIKE '%\_rowid' ESCAPE '\'
     OR name = 'sqlite_stat1' COLLATE NOCASE);";
 
         // For the columns of one table, found in this file: whether a SqliteWork has to ask. Throws when nobody may.
-        internal static bool NeedsWork(SqliteConnection connection, string name, string? sql)
+        internal static bool NeedsWork(SqliteConnection connection, string name, string? sql) => IsVirtual(By(connection), name, sql);
+
+        // The same on a work that is going to ask: true for a virtual table, which is asked with WhileOff.
+        internal static bool IsVirtual(SqliteWork work, string name, string? sql) => IsVirtual(query => SqliteEditTable.Rows(work, query, null), name, sql);
+
+        private static bool IsVirtual(Ask ask, string name, string? sql)
         {
-            var catalog = Look(connection);
+            var catalog = Look(ask);
             if (!IsReadable(name) || catalog == Catalog.OddNames)
             {
                 throw new SqliteFileException(NameRefusal, raw.SQLITE_ERROR);
@@ -106,7 +129,7 @@ WHERE type = 'table' AND {IsOrdinarySql} AND (name LIKE '%\_config' ESCAPE '\' O
             {
                 return false;
             }
-            if (catalog != Catalog.Clean || !IsWorthAsking(name, sql ?? "", ReadNames(connection)))
+            if (catalog != Catalog.Clean || !IsWorthAsking(name, sql ?? "", ReadNames(ask)))
             {
                 throw new SqliteFileException(Refusal, raw.SQLITE_ERROR);
             }
@@ -137,13 +160,41 @@ WHERE type = 'table' AND {IsOrdinarySql} AND (name LIKE '%\_config' ESCAPE '\' O
 
         // For the connection of a SqliteWork, before it asks a virtual table. A module prepares statements that change its inner tables when it
         // starts, and SQLite compiles all that hangs on those: other tables' foreign keys, their triggers, and the views that these read. None of it
-        // is needed for the columns. Never on a connection that a user's statement runs on: it would leave out the keys and triggers.
+        // is needed for the columns. Never while a user's statement or a change runs on the connection: it would leave out the keys and triggers (WhileOff).
         internal static void SwitchOff(sqlite3 database)
         {
             Switch(database, raw.SQLITE_DBCONFIG_ENABLE_FKEY, on: false);
             Switch(database, raw.SQLITE_DBCONFIG_ENABLE_TRIGGER, on: false);
             Switch(database, EnableView, on: false);
         }
+
+        // Asks a virtual table on a work that goes on to do something else on its connection. After an error nothing is switched on again: whoever
+        // gets one here ends the work, which closes the connection.
+        internal static T WhileOff<T>(SqliteWork work, Func<T> ask)
+        {
+            SwitchOff(work.Database);
+            T result;
+            try
+            {
+                result = ask();
+            }
+            catch (SqliteFileException ex) when (IsAboutViews(ex))
+            {
+                throw new SqliteFileException(Refusal, raw.SQLITE_ERROR);
+            }
+            catch (SqliteFileException ex) when (ex.SqliteErrorCode == raw.SQLITE_NOMEM)
+            {
+                throw new SqliteFileException(SqliteWorkReads.TooLarge, raw.SQLITE_NOMEM);
+            }
+            // As SqliteFileConnection opens every file.
+            Switch(work.Database, raw.SQLITE_DBCONFIG_ENABLE_FKEY, on: true);
+            Switch(work.Database, raw.SQLITE_DBCONFIG_ENABLE_TRIGGER, on: true);
+            SwitchOnViews(work.Database);
+            return result;
+        }
+
+        // What SQLite says when it would have to look into a view while they are switched off.
+        internal static bool IsAboutViews(SqliteFileException error) => error.Message.StartsWith("access to view ", StringComparison.Ordinal);
 
         // For asking views afterwards. Those that were started stay started, and asking a view needs neither keys nor triggers.
         internal static void SwitchOnViews(sqlite3 database) => Switch(database, EnableView, on: true);

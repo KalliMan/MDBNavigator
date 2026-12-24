@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import agent from '../../services/apiAgent';
 import { getErrorMessage } from '../../utils/errorMessage';
+import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useWorkspaceViews from '../../contexts/workspaceViews/useWorkspaceViews';
 import type { ApplyResult, TableChange, TableData } from '../../models/tableData/tableData';
 import { MAX_ROWS } from '../../models/tableData/tableDataLimits';
@@ -10,6 +11,7 @@ import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Notice from '../../ui/common/Notice';
 import DiscardChangesConfirm from '../../layout/DiscardChangesConfirm';
+import { serverTypeOf } from '../connect/connectionFeatures';
 import CellEditDialog from './CellEditDialog';
 import EditGrid from './EditGrid';
 import { failureText, isOutcomeUnknown, NO_ANSWER_TEXT } from './failureText';
@@ -21,6 +23,7 @@ import {
   emptyEdits, isCellInGrid, removeAddedRow, revertCell, rowOrigin, setAddedCell, setCell, toggleDeleted,
 } from './tableEdits';
 import type { ChangeOrigin, EditState } from './tableEdits';
+import { valueHint } from './valueHint';
 
 interface Props {
   connectionId: string;
@@ -46,6 +49,9 @@ interface Failure {
 // mounted while open, so the pending changes survive a switch to another tab.
 export default function TableDataView({ connectionId, databaseName, schema, table }: Props) {
   const { setViewDirty } = useWorkspaceViews();
+  const { databaseServerConnections } = useDatabaseServerConnectContext();
+  // Asked once, when the tab opens: after a disconnect the server type isn't known any more, and the rows stay on the screen.
+  const [hint] = useState(() => valueHint(serverTypeOf(databaseServerConnections, connectionId)));
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [data, setData] = useState<TableData | null>(null);
@@ -349,10 +355,13 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
       )}
       <div className="min-h-0 flex-1">{body()}</div>
       {data && (
-        <div className="flex h-7 flex-none items-center border-t border-line-subtle px-3 text-xs text-fg-muted">
-          {data.hasMore
-            ? `The first ${MAX_ROWS.toLocaleString('en-US')} rows. Use a filter to see others.`
-            : `${shownRows.toLocaleString('en-US')} ${shownRows === 1 ? 'row' : 'rows'}`}
+        <div className="flex h-7 flex-none items-center justify-between gap-4 border-t border-line-subtle px-3 text-xs text-fg-muted">
+          <span className="flex-none">
+            {data.hasMore
+              ? `The first ${MAX_ROWS.toLocaleString('en-US')} rows. Use a filter to see others.`
+              : `${shownRows.toLocaleString('en-US')} ${shownRows === 1 ? 'row' : 'rows'}`}
+          </span>
+          {hint && <span className="truncate" title={hint}>{hint}</span>}
         </div>
       )}
 

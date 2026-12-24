@@ -25,7 +25,7 @@ namespace MDBNavigator.Providers.Sqlite
             SqliteWork work;
             try
             {
-                work = await SqliteWork.StartAsync(Places, Folder, Database, own => result = read(own), null, ends.Token);
+                work = await SqliteWork.StartAsync(Places, Folder, Database, write: false, own => result = read(own), null, ends.Token);
             }
             catch (Exception ex) when (ex is SqliteNoPlaceException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
             {
@@ -41,7 +41,7 @@ namespace MDBNavigator.Providers.Sqlite
                 throw new SqliteFileException(TooSlow, raw.SQLITE_ERROR);
             }
             // SqliteVirtualTable.SwitchOff.
-            catch (SqliteFileException ex) when (ex.Message.StartsWith("access to view ", StringComparison.Ordinal))
+            catch (SqliteFileException ex) when (SqliteVirtualTable.IsAboutViews(ex))
             {
                 throw new SqliteFileException(SqliteVirtualTable.Refusal, raw.SQLITE_ERROR);
             }

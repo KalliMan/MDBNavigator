@@ -15,7 +15,21 @@ namespace MDBNavigator.Providers.Sqlite
         internal const string DeniedHint = "\nHINT: A query on this server stays inside its file. So ATTACH, DETACH, VACUUM, CREATE VIRTUAL TABLE, "
             + "load_extension and most PRAGMAs are refused.";
 
+        // Where the users may write (Sqlite:AllowWrites): the same errors have another reason there.
+        internal const string NotWritableHint = "\nHINT: This server may change its SQLite files, but its own system user may not write this one, or not into its folder. "
+            + "That is for the administrator to change.";
+
+        // SQLite says no more than "unable to open database file", whatever the reason was.
+        internal const string CantOpenHint = "\nHINT: Another program has this file for itself, it was moved or deleted, or this server's own system user may not read it or not write into its folder.";
+
         internal const string LockedHint = "\nHINT: Another program or user is changing this file. Try again in a moment.";
+
+        internal const string LockedForWritingHint = "\nHINT: Another program or user is reading or changing this file. Try again in a moment.";
+
+        internal const string ChangedMeanwhileHint = "\nHINT: Another program or user changed the file after this transaction had read it. Run the script again; "
+            + "a transaction that begins with BEGIN IMMEDIATE waits for its turn at once.";
+
+        internal const string DiskFullHint = "\nHINT: The server's disk is full. What the statement changed is undone.";
 
         internal const string InterruptedChangeHint = "\nHINT: A program was interrupted while it changed this file, and only a program that may write "
             + "can put it in order again. Open the file once with the program that writes it.";
@@ -30,7 +44,20 @@ namespace MDBNavigator.Providers.Sqlite
         // SQLite's own words for no memory. This provider's messages about memory name the setting and say what to do.
         private const string OutOfMemory = "out of memory";
 
+        // SQLITE_READONLY_DIRECTORY, which SQLitePCLRaw has no name for.
+        private const int ReadOnlyDirectory = raw.SQLITE_READONLY | (6 << 8);
+
+        // SQLite's own words; this provider's limit for the disk says it all itself.
+        private const string DiskFull = "Error 13: database or disk is full";
+
         private const string PatternTooLong = "LIKE or GLOB pattern too complex";
+
+        private readonly bool _allowWrites;
+
+        public SqliteErrorDescriber(bool allowWrites = false)
+        {
+            _allowWrites = allowWrites;
+        }
 
         public bool Recognises(Exception exception) => exception is SqliteFileException;
 
@@ -39,11 +66,16 @@ namespace MDBNavigator.Providers.Sqlite
 
         public string Describe(Exception exception) => exception.Message + (exception is SqliteFileException error ? HintFor(error) : "");
 
-        private static string HintFor(SqliteFileException error) => error switch
+        private string HintFor(SqliteFileException error) => error switch
         {
-            { SqliteExtendedErrorCode: raw.SQLITE_READONLY } => ReadOnlyHint,
+            { SqliteExtendedErrorCode: raw.SQLITE_READONLY } => _allowWrites ? NotWritableHint : ReadOnlyHint,
+            // The folder: SQLite couldn't make the journal, or the files of WAL mode.
+            { SqliteExtendedErrorCode: ReadOnlyDirectory } when _allowWrites => NotWritableHint,
+            { SqliteExtendedErrorCode: raw.SQLITE_CANTOPEN } when _allowWrites && error.Message != SqliteFileConnection.MissingShmMessage => CantOpenHint,
             { SqliteExtendedErrorCode: raw.SQLITE_READONLY_ROLLBACK or raw.SQLITE_READONLY_RECOVERY } => InterruptedChangeHint,
-            { SqliteErrorCode: raw.SQLITE_BUSY } => LockedHint,
+            { SqliteExtendedErrorCode: raw.SQLITE_BUSY_SNAPSHOT } => ChangedMeanwhileHint,
+            { SqliteErrorCode: raw.SQLITE_BUSY } => _allowWrites ? LockedForWritingHint : LockedHint,
+            { SqliteErrorCode: raw.SQLITE_FULL, Message: DiskFull } => DiskFullHint,
             { SqliteErrorCode: raw.SQLITE_NOMEM } when error.Message.EndsWith(OutOfMemory, StringComparison.Ordinal) => MemoryHint,
             { SqliteErrorCode: raw.SQLITE_ERROR, Message: PatternTooLong } => PatternHint,
             _ => IsDenied(error) ? DeniedHint : ""

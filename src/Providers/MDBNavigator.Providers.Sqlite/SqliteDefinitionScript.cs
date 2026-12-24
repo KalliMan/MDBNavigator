@@ -154,7 +154,7 @@ namespace MDBNavigator.Providers.Sqlite
 
         // SQLite writes these words itself, however they were typed.
         // The white space between them is SQLite's, which a file made by hand can have differently.
-        private static bool IsVirtual(string text) => Regex.IsMatch(text, @"^CREATE[ \t\n\r\f]+VIRTUAL[ \t\n\r\f]+TABLE[ \t\n\r\f]");
+        internal static bool IsVirtual(string text) => Regex.IsMatch(text, @"^CREATE[ \t\n\r\f]+VIRTUAL[ \t\n\r\f]+TABLE[ \t\n\r\f]");
 
         // The text with its semicolon. After a -- comment that must stand on a line of its own, and a /* comment that was never closed,
         // which SQLite takes, has to be closed first. Null when the app's splitter wouldn't find exactly this one statement.

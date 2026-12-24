@@ -19,6 +19,9 @@ namespace MDBNavigator.Providers.Sqlite
         // may use the disk (SqliteFileConnection). A query that needs more is stopped.
         public long MaxMemoryBytes { get; set; } = 256 * 1024 * 1024;
 
+        // Whether the users may change the files. Off: every file is opened read-only.
+        public bool AllowWrites { get; set; }
+
         public bool Enabled => !string.IsNullOrWhiteSpace(Folder);
 
         // A number that would switch a limit off, or refuse every query, stops the app at startup.

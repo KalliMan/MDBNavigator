@@ -22,9 +22,24 @@ namespace MDBNavigator.Providers.Sqlite.Tests
 
             Assert.Equal(ServerType.SQLite, provider.ServerType);
             Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan], provider.Features.Order());
+            Assert.Equal([.. provider.Features.Order(), DatabaseFeature.EditData],
+                new SqliteProvider(_files.Open(allowWrites: true), new SqliteWorkPlaces(new SqliteOptions { AllowWrites = true })).Features.Order());
             Assert.Equal(ServerType.SQLite, client.ServerType);
             Assert.StartsWith("SQLite 3.", client.ProductName);
             Assert.Equal("a.db", client.DataSource);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task The_client_says_whether_files_can_be_changed(bool allowWrites)
+        {
+            _files.Create("a.db", "create table t(x)");
+            var provider = new SqliteProvider(_files.Open(allowWrites: allowWrites), new SqliteWorkPlaces(new SqliteOptions { AllowWrites = allowWrites }));
+
+            await using var client = await provider.ConnectAsync(new ConnectionSettings { ServerType = ServerType.SQLite, ServerName = "", UserName = "", Password = "" }, [], "a.db");
+
+            Assert.Equal(!allowWrites, client.IsReadOnly);
         }
 
         [Fact]

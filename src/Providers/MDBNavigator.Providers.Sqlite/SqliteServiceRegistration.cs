@@ -18,9 +18,9 @@ namespace MDBNavigator.Providers.Sqlite
             options.Validate();
             services.AddSingleton(new SqliteWorkPlaces(options));
             var path = Path.GetFullPath(options.Folder!.Trim(), appFolder);
-            services.AddSingleton(sp => new SqliteFolder(path, appTables, sp.GetRequiredService<ILogger<SqliteFolder>>()));
+            services.AddSingleton(sp => new SqliteFolder(path, appTables, sp.GetRequiredService<ILogger<SqliteFolder>>(), options.AllowWrites));
             services.AddScoped<IDatabaseProvider, SqliteProvider>();
-            services.AddSingleton<IProviderErrorDescriber, SqliteErrorDescriber>();
+            services.AddSingleton<IProviderErrorDescriber>(new SqliteErrorDescriber(options.AllowWrites));
             return services;
         }
     }
