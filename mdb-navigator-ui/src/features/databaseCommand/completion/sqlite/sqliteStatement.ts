@@ -1,4 +1,5 @@
 // Where a SQLite statement starts and ends, and the tables it names, read from its words (sqliteTokens.ts).
+import { afterParentheses, comparesValues } from '../tokens';
 import type { SqliteToken } from './sqliteTokens';
 import { SQLITE_KEYWORDS, SQLITE_RESERVED_WORDS, sqliteNameKey } from './sqliteWords';
 
@@ -37,18 +38,6 @@ export function isName(token: SqliteToken | undefined): token is SqliteToken {
 
 // An alias without AS: from film left join … has none.
 const isBareAlias = (token: SqliteToken | undefined) => isName(token) && !KEYWORDS.has(token.word);
-
-// The index after the ) that closes the ( at the index.
-function afterParentheses(tokens: SqliteToken[], open: number): number {
-  let depth = 0;
-  for (let index = open; index < tokens.length; index++) {
-    depth += tokens[index].symbol === '(' ? 1 : tokens[index].symbol === ')' ? -1 : 0;
-    if (depth === 0) {
-      return index + 1;
-    }
-  }
-  return tokens.length;
-}
 
 // The name at the index, with its schema, and the index after it. Not over the cursor: what follows it is not yet part of the name.
 function nameAt(tokens: SqliteToken[], index: number, cursor: number): { table: SqliteTable; next: number } | null {
@@ -159,12 +148,6 @@ export function verbOf({ tokens, cursor }: Statement): { word: string; at: numbe
   }
   const { next } = readCtes(tokens, at);
   return { word: next < cursor ? tokens[next]?.word ?? '' : '', at: next };
-}
-
-// Whether the FROM at the index belongs to IS [NOT] DISTINCT FROM, which compares two values. Not SELECT DISTINCT FROM, which is what stands
-// there while the columns are still to be typed.
-export function comparesValues(tokens: SqliteToken[], index: number): boolean {
-  return tokens[index - 1]?.word === 'DISTINCT' && ['IS', 'NOT'].includes(tokens[index - 2]?.word);
 }
 
 export interface TableReference extends SqliteTable {

@@ -1,6 +1,6 @@
 // The list for a SQLite tab: what sqliteContext.ts says fits at the cursor, filled with the file's names and SQLite's own functions.
-import type { CompletionRelation, CompletionSchema } from '../../../models/schema/completion/completionSchema';
-import { buildSuggestions, columnsOf, findRelation, suggestion, type CursorContext, type NameRules, type Suggestion } from './completionItems';
+import type { CompletionRelation, CompletionSchema } from '../../../../models/schema/completion/completionSchema';
+import { buildSuggestions, columnsOf, findRelation, suggestion, type CursorContext, type NameRules, type Suggestion } from '../completionItems';
 import type { SqliteCursor } from './sqliteContext';
 import { closingQuote } from './sqliteTokens';
 import { quoteSqliteIdentifier, SQLITE_FUNCTIONS, SQLITE_TABLE_FUNCTIONS, SQLITE_TYPES, sqliteNameKey } from './sqliteWords';

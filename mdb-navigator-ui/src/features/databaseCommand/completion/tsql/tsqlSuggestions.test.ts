@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { CompletionSchema } from '../../../models/schema/completion/completionSchema'
-import { loadEditorOrder, type EditorOrder } from './editorOrder.testing'
+import type { CompletionSchema } from '../../../../models/schema/completion/completionSchema'
+import { loadEditorOrder, type EditorOrder } from '../editorOrder.testing'
 import { readTsql } from './tsqlContext'
 import { buildTsqlSuggestions } from './tsqlSuggestions'
 

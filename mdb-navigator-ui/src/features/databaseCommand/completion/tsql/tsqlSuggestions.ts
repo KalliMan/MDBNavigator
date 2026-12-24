@@ -1,9 +1,9 @@
 // The list for a SQL Server tab: what tsqlContext.ts says fits at the cursor, filled with the database's names.
-import type { CompletionSchema } from '../../../models/schema/completion/completionSchema';
+import type { CompletionSchema } from '../../../../models/schema/completion/completionSchema';
 import {
   buildSuggestions, columnsOf, findRelation, suggestion, type CursorContext, type FittingObjects, type NameRules, type Suggestion,
-} from './completionItems';
-import type { StatementTable } from './statementTables';
+} from '../completionItems';
+import type { StatementTable } from '../statementTables';
 import type { TsqlCursor, TsqlPosition } from './tsqlContext';
 import type { TsqlTable } from './tsqlStatement';
 import { quoteTsqlIdentifier } from './tsqlWords';
@@ -39,7 +39,7 @@ function dottedHere(dotted: string[], schema: CompletionSchema): string[] | null
 // very case that was typed counts more: left to itself it puts archive.invoice_2019 before Invoice once invoice is typed,
 // and the keyword ties before the column Title. So every item that begins with what is typed is matched as if it were
 // written that way; then they all match equally well and sortText decides. That holds for these letters only, so the list is
-// asked for again at each one (incomplete in tsqlCompletionProvider.ts).
+// asked for again at each one (incomplete in completionProvider.ts).
 function inTypedOrder(items: Suggestion[], { typed, quote }: TsqlCursor, names: NameRules): Suggestion[] {
   const typedLow = typed.toLowerCase();
   return items.map(item => {

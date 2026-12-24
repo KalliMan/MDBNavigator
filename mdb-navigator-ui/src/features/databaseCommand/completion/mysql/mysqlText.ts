@@ -1,7 +1,8 @@
 // Reads MySQL text around the cursor for completion in MySQL tabs: what the parser can't see (DELIMITER, a backtick still being
 // typed) and the fallbacks for what it doesn't report (CALL, an INSERT's columns, text it can't fit into a statement). Like
 // statementTables.ts for PostgreSQL. Strings follow the server's default sql_mode: ' and " hold text, a backslash escapes.
-import type { StatementTable } from './statementTables';
+import type { StatementTable } from '../statementTables';
+import { scanTables, tableOf, type TableScan } from '../tableScan';
 import { MYSQL_RESERVED_WORDS, unquoteMySqlIdentifier } from './mysqlWords';
 
 const isBlank = (c: string) => c === ' ' || (c >= '\t' && c <= '\r');
@@ -155,62 +156,26 @@ const NOT_AN_ALIAS: ReadonlySet<string> = new Set([
   'truncate', 'xa',
 ]);
 
-// After these a table is named. An index's ON names its table too.
-const KEYWORD = new RegExp(String.raw`\b(from|join|straight_join|update|into|using|table|create\s+(?:unique\s+|fulltext\s+|spatial\s+)?index\s[^(]*?\bon)\s+(?:(?:low_priority|ignore)\s+)*`, 'gi');
-const REFERENCE = new RegExp(String.raw`(${NAME})(?:\.(${NAME}))?`, 'y');
-const ALIAS_WITH_AS = new RegExp(String.raw`\s+as\s+(${NAME})`, 'iy');
-const ALIAS_WITHOUT_AS = new RegExp(String.raw`\s+(${NAME})`, 'y');
-const COMMA = /\s*,\s*/y;
+// A name in backticks is a name whatever it says.
+const isName = (written: string) => written.startsWith('`') || !NOT_AN_ALIAS.has(written.toLowerCase());
 
-function aliasAt(statement: string, position: number): { alias: string; length: number } | null {
-  ALIAS_WITH_AS.lastIndex = position;
-  const withAs = ALIAS_WITH_AS.exec(statement);
-  if (withAs) {
-    return { alias: unquoteMySqlIdentifier(withAs[1]), length: withAs[0].length };
-  }
-  ALIAS_WITHOUT_AS.lastIndex = position;
-  const without = ALIAS_WITHOUT_AS.exec(statement);
-  if (without && (without[1].startsWith('`') || !NOT_AN_ALIAS.has(without[1].toLowerCase()))) {
-    return { alias: unquoteMySqlIdentifier(without[1]), length: without[0].length };
-  }
-  return null;
-}
+// How MySQL's tables are found in a text (tableScan.ts).
+const SCAN: TableScan = {
+  // After these a table is named. An index's ON names its table too.
+  keyword: new RegExp(String.raw`\b(from|join|straight_join|update|into|using|table|create\s+(?:unique\s+|fulltext\s+|spatial\s+)?index\s[^(]*?\bon)\s+(?:(?:low_priority|ignore)\s+)*`, 'gi'),
+  reference: new RegExp(String.raw`(${NAME})(?:\.(${NAME}))?`, 'y'),
+  aliasWithAs: new RegExp(String.raw`\s+as\s+(${NAME})`, 'iy'),
+  aliasWithoutAs: new RegExp(String.raw`\s+(${NAME})`, 'y'),
+  part: PART,
+  unquote: unquoteMySqlIdentifier,
+  canBeAlias: isName,
+  canBeTable: isName,
+};
 
 // The fallback for text the parser can't read yet, as tablesInStatement in statementTables.ts: names after FROM, JOIN, UPDATE,
 // INTO, USING, TABLE and an index's ON, with an alias when one follows; lists after FROM and USING are followed.
 export function tablesInStatement(statement: string): StatementTable[] {
-  const tables: StatementTable[] = [];
-  KEYWORD.lastIndex = 0;
-  let keyword: RegExpExecArray | null;
-  while ((keyword = KEYWORD.exec(statement)) !== null) {
-    let position = keyword.index + keyword[0].length;
-    for (;;) {
-      REFERENCE.lastIndex = position;
-      const reference = REFERENCE.exec(statement);
-      if (!reference || (!reference[1].startsWith('`') && NOT_AN_ALIAS.has(reference[1].toLowerCase()))) {
-        break;
-      }
-      const [whole, first, second] = reference;
-      position += whole.length;
-      const alias = aliasAt(statement, position);
-      if (alias) {
-        position += alias.length;
-      }
-      tables.push(second
-        ? { schema: unquoteMySqlIdentifier(first), name: unquoteMySqlIdentifier(second), alias: alias?.alias ?? null }
-        : { schema: null, name: unquoteMySqlIdentifier(first), alias: alias?.alias ?? null });
-      if (!['from', 'using'].includes(keyword[1].toLowerCase())) {
-        break;
-      }
-      COMMA.lastIndex = position;
-      const comma = COMMA.exec(statement);
-      if (!comma) {
-        break;
-      }
-      position += comma[0].length;
-    }
-  }
-  return tables;
+  return scanTables(statement, SCAN);
 }
 
 const CHANGED_TABLE = new RegExp(
@@ -219,7 +184,7 @@ const CHANGED_TABLE = new RegExp(
 // Whether the word at the end of the text stands after the table of DELETE or UPDATE, where an alias is typed.
 export function followsChangedTable(text: string): boolean {
   const match = CHANGED_TABLE.exec(text);
-  return match !== null && (match[1].startsWith('`') || !NOT_AN_ALIAS.has(match[1].toLowerCase()));
+  return match !== null && isName(match[1]);
 }
 
 // What the word being typed can be: the rest of a plain name, or of a backtick name that isn't closed yet.
@@ -234,15 +199,7 @@ export function dottedPrefix(lineBeforeCursor: string): string[] | null {
 
 // A table as the parser reports it (`film`, `sakila.film`, `` `My Table` ``), with its alias. The last two parts count.
 export function tableFromText(text: string, alias: string | null): StatementTable | null {
-  const parts = (text.match(PART) ?? []).map(unquoteMySqlIdentifier);
-  if (parts.length === 0) {
-    return null;
-  }
-  return {
-    schema: parts.length > 1 ? parts[parts.length - 2] : null,
-    name: parts[parts.length - 1],
-    alias: alias === null || alias === '' ? null : unquoteMySqlIdentifier(alias),
-  };
+  return tableOf(text, alias, SCAN);
 }
 
 // As openQuoteRange (openQuote.ts), for a backtick: inside a name still open, the range a completion replaces, from the backtick
