@@ -33,6 +33,9 @@ namespace MDBNavigator.Providers.Sqlite
         // How long a statement, or a transaction's end, waits for others that have locked the file. Another value only in a test.
         internal TimeSpan WaitForLocks { get; init; } = TimeSpan.FromSeconds(SqliteFileConnection.LockedTimeoutSeconds);
 
+        // Called on the work's thread between its end and the closing of the file. Only in a test.
+        internal Action? BeforeClosing { get; init; }
+
         // What a statement that writes must leave free on the disk of the SQLite files, which is often the one the app's own database is on. From
         // the size of the disk: 500 MB, or a tenth of a small one. Another rule only in a test.
         internal Func<long, long> MinFreeDiskBytes { get; init; } = size => Math.Min(500 * 1024 * 1024, size / 10);

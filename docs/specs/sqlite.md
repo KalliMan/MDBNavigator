@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)), 2.13f ([plan](../plans/2.13f-autocomplete-assistant.md)), 2.13g ([plan](../plans/2.13g-er-diagram.md)), 2.13h ([plan](../plans/2.13h-plan-viewer.md)) and 2.13i ([plan](../plans/2.13i-writing-edit-data.md)) are built; what they found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)), 2.13f ([plan](../plans/2.13f-autocomplete-assistant.md)), 2.13g ([plan](../plans/2.13g-er-diagram.md)), 2.13h ([plan](../plans/2.13h-plan-viewer.md)), 2.13i ([plan](../plans/2.13i-writing-edit-data.md)) and 2.13j ([plan](../plans/2.13j-import-csv.md)) are built; what they found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -127,7 +127,7 @@ All of 2026-12-23.
     - The app reads a typed value by the column's declared type, refuses what SQLite would change without a word, and binds the value with its type (2.13i). Bound as text, as first planned, a `7` typed into a column without a type would become a text.
     - `CREATE TABLE` can be rolled back in SQLite, so "nothing is written unless everything is" is one transaction, for a new table too. It takes the file's write lock at its start.
     - **One writer per file.** A second writer waits a few seconds and then gets "database is locked" (*tried*), with a hint that somebody else is writing. Readers go on reading (*tried*, in the default journal mode) until the transaction outgrows SQLite's cache, about 2 MB: from then on nobody else can begin to read the file until it ends (*tried*).
-    - **A transaction waits for others 10 seconds at most** (2.13i, *tried*): 5 for all its statements together, and 5 for its `COMMIT`. A statement outside a transaction has 5 for all that SQLite does inside it. The wait is the app's own (`SqliteLockWait`), and Stop ends it. Only while a file is being opened that is locked against reading, the driver waits, up to 5 seconds, and Stop takes effect after that. SQLite's own (`busy_timeout`) begins anew at each call, and beside a reader each one that outgrows SQLite's cache waits: 1,000 inserts of 100 KB would have taken 90 minutes, and one insert of 60,000 rows into a full-text table was still running after 40 seconds. When the wait is used up a call fails at once, and SQLite keeps the changes in memory. A transaction that has read before it writes gets "database is locked" without a wait: SQLite's own rule.
+    - **A transaction waits for others 10 seconds at most** (2.13i, *tried*): 5 for all its statements together, and 5 for its `COMMIT`. (An import repeats its commit for about 30 seconds, 2.13j.) A statement outside a transaction has 5 for all that SQLite does inside it. The wait is the app's own (`SqliteLockWait`), and Stop ends it. Only while a file is being opened that is locked against reading, the driver waits, up to 5 seconds, and Stop takes effect after that. SQLite's own (`busy_timeout`) begins anew at each call, and beside a reader each one that outgrows SQLite's cache waits: 1,000 inserts of 100 KB would have taken 90 minutes, and one insert of 60,000 rows into a full-text table was still running after 40 seconds. When the wait is used up a call fails at once, and SQLite keeps the changes in memory. A transaction that has read before it writes gets "database is locked" without a wait: SQLite's own rule.
     - The app never changes how a file keeps its journal.
 
 20. **Which features a connection has depends on the setting.** Without `Sqlite:AllowWrites`, the provider doesn't declare Edit Data, Import CSV, the copy within SQLite, and SQLite as the target of a copy from another type. So the UI never offers what would fail.
@@ -222,7 +222,11 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 ### Import CSV (2.13j)
 
 - Only with `Sqlite:AllowWrites`.
-- New columns get SQLite's few types. SQLite has no exact decimal type, and a number with many digits would lose some as a floating-point value; such a column is suggested as text **(check)**. No value changes silently, as in 2.7.
+- New columns are `text`, `integer`, `real` or `boolean` (1 and 0). Dates are `text`: a column declared `date` is one for numbers to SQLite, and compares wrongly with a text (*tried*). SQLite has no exact decimal type: a column with a number that would lose digits as a floating-point value starts as text, and so does one with phone numbers that begin with a `+`. Where the user picks a type for numbers all the same, the `+` is dropped.
+- No value changes silently: a value that SQLite would store as another one ends the import with its line and column, in an existing table by the declared type of the column.
+- The provider's own queries name the catalog's functions as `temp.pragma_table_xinfo` and the like. Without `temp.`, a table of the file with such a name would be read in the function's place, and the tree, Edit Data and the import would fail for the whole file (*tried*).
+- `CREATE TABLE` and all rows are one transaction. Each row is a statement of its own, so an error always has its line. The upload is not stored: while it arrives, the file is locked for writers, for at most 5 minutes of waiting.
+- Writing the rows (`SqliteTableFill`, `SqliteRowPipe`) is made to be used by the copy as well: [the plan](../plans/2.13j-import-csv.md#for-213k).
 
 ### Copy (2.13k)
 
@@ -329,7 +333,7 @@ A step stops and waits for the owner when:
 
 ## Facts tried
 
-More, for opening files, links, WAL mode and `PRAGMA`s, on Windows and Linux: [the 2.13a plan](../plans/2.13a-connect-tree.md#what-was-observed) and, for running scripts, [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed); for writing, [the 2.13i plan](../plans/2.13i-writing-edit-data.md#what-was-observed).
+More, for opening files, links, WAL mode and `PRAGMA`s, on Windows and Linux: [the 2.13a plan](../plans/2.13a-connect-tree.md#what-was-observed) and, for running scripts, [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed); for writing, [the 2.13i plan](../plans/2.13i-writing-edit-data.md#what-was-observed), and for many rows in one transaction, [the 2.13j plan](../plans/2.13j-import-csv.md#what-was-observed).
 
 Run on 2026-12-23 with Microsoft.Data.Sqlite 10.0.16 (SQLite 3.54.0) on Windows, .NET 10, connections opened without a pool.
 

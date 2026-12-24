@@ -82,6 +82,7 @@ namespace MDBNavigator.Providers.Sqlite
         // From SQLite's question whether it may save a change until the statement is over. Read by the thread that waits for the work.
         private volatile bool _saving;
         private volatile SqliteFileException? _savingFailed;
+        private volatile bool _hasSaved;
 
         private SqliteWork(SqliteWorkPlaces places, bool write)
         {
@@ -139,6 +140,41 @@ namespace MDBNavigator.Providers.Sqlite
             return work;
         }
 
+        // One call with an answer: starts the work, waits for its end and gives what the body gives. TimeoutException when the time is up, the wait
+        // for a place included. ChangesKeptException when the body doesn't stop then. When only the closing of the file takes too long, the body's
+        // answer counts: what it changed is saved.
+        internal static async Task<T> RunAsync<T>(SqliteWorkPlaces places, SqliteFolder folder, string database, bool write, Func<SqliteWork, T> body,
+            TimeSpan timeout, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(timeout);
+            T result = default!;
+            var hasResult = false;
+            try
+            {
+                var work = await StartAsync(places, folder, database, write, work =>
+                {
+                    result = body(work);
+                    Volatile.Write(ref hasResult, true);
+                }, null, deadline.Token);
+                await Task.WhenAny(work.Done, Task.Delay(Timeout.Infinite, deadline.Token));
+                await work.EndAsync();
+                // Over: the result, also when it came in the last moment, or the error.
+                await work.Done;
+                return result;
+            }
+            catch (ChangesKeptException) when (Volatile.Read(ref hasResult))
+            {
+                return result;
+            }
+            catch (Exception ex) when (deadline.IsCancellationRequested && ex is OperationCanceledException or SqliteFileException { SqliteErrorCode: raw.SQLITE_INTERRUPT })
+            {
+                ct.ThrowIfCancellationRequested();
+                throw new TimeoutException(null, ex);
+            }
+        }
+
         private void Run(SqliteFolder folder, string database, Action<SqliteWork> body)
         {
             Exception? error = null;
@@ -170,6 +206,7 @@ namespace MDBNavigator.Providers.Sqlite
                 {
                     SetInterruptible(null);
                 }
+                _places.BeforeClosing?.Invoke();
             }
             catch (SqliteException ex)
             {
@@ -238,6 +275,13 @@ namespace MDBNavigator.Providers.Sqlite
                 return _saving = !_stopping.IsCancellationRequested;
             }
         }
+
+        // A commit of this work went well. What the work does after that, such as closing the file, takes nothing back.
+        internal bool HasSaved => _hasSaved;
+
+        // After a ChangesKeptException: whether a change is saved or may be. If not, none will be any more: Stop came before SQLite asked MaySave.
+        // In this order, because Finish sets them in the other one.
+        internal bool MayHaveSaved => _saving || _savingFailed is not null || _hasSaved;
 
         // Stops the work if it isn't over, and waits for its end. Throws ChangesKeptException when it doesn't come, or when nobody knows whether
         // a change was saved: that message must be shown whatever else ended the run.
@@ -372,12 +416,21 @@ namespace MDBNavigator.Providers.Sqlite
             }
         }
 
+        // For a transaction of the app's own that has the file's write lock: until its COMMIT, which gets a new wait, nothing waits for those who still
+        // read. SQLite would only like to write into the file what outgrows its cache, and keeps it in memory when it can't.
+        internal void NoWaitUntilTheEnd() => _lockWait.Left = TimeSpan.Zero;
+
         // Ends a statement that went well until here. A statement that isn't read to its end commits only now, so its answer says whether the
         // change was saved: a foreign key that is checked at the end, a locked file, a full disk. Disposing would lose that answer.
         internal void Finish(sqlite3_stmt prepared)
         {
             Must(raw.sqlite3_finalize(prepared));
-            _saving = false;
+            if (_saving)
+            {
+                // Before _saving goes: another thread must never find neither (MayHaveSaved).
+                _hasSaved = true;
+                _saving = false;
+            }
             var isInTransaction = raw.sqlite3_get_autocommit(Database) == 0;
             HasWriteLock = (HasWriteLock || _takesWriteLock) && isInTransaction;
             _takesWriteLock = false;

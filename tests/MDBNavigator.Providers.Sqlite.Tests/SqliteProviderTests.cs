@@ -22,7 +22,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
 
             Assert.Equal(ServerType.SQLite, provider.ServerType);
             Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan], provider.Features.Order());
-            Assert.Equal([.. provider.Features.Order(), DatabaseFeature.EditData],
+            Assert.Equal([.. provider.Features.Order(), DatabaseFeature.EditData, DatabaseFeature.ImportCsv],
                 new SqliteProvider(_files.Open(allowWrites: true), new SqliteWorkPlaces(new SqliteOptions { AllowWrites = true })).Features.Order());
             Assert.Equal(ServerType.SQLite, client.ServerType);
             Assert.StartsWith("SQLite 3.", client.ProductName);

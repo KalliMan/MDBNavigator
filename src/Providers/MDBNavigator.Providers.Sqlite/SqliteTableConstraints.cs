@@ -20,6 +20,13 @@ namespace MDBNavigator.Providers.Sqlite
             return open >= 0 && tokens.Skip(Closing(tokens, open) + 1).Any(token => token.Is("STRICT"));
         }
 
+        // Whether a constraint says what to do with a row that breaks it (ON CONFLICT REPLACE, say).
+        internal static bool HasConflictRule(string createTable)
+        {
+            var tokens = Tokens(createTable);
+            return tokens.Zip(tokens.Skip(1)).Any(pair => pair.First.Is("ON") && pair.Second.Is("CONFLICT"));
+        }
+
         // A constraint without a name gets what it is about instead: its columns in brackets, for a foreign key also the other table,
         // for a CHECK its condition.
         internal static IReadOnlyList<TableConstraint> Read(string createTable)

@@ -320,6 +320,16 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.Equal("4 2 2 0", Dump("select (select count(*) from t), (select count(*) from rule), (select count(*) from parent), (select count(*) from log)"));
         }
 
+        // OR ABORT, for a table with a rule, would also hold for the statements of its triggers.
+        [Fact]
+        public async Task A_name_with_conflict_in_it_is_no_rule()
+        {
+            _files.Create("c.db", "create table seen(v unique); insert into seen values ('a'); create table conflict_free(id integer primary key, v); "
+                + "create trigger c_i after insert on conflict_free begin insert or ignore into seen values (new.v); end;");
+            var editor = new SqliteTableEditor(_files.Open(allowWrites: true), new SqliteWorkPlaces(new SqliteOptions { AllowWrites = true }) { MinFreeDiskBytes = _ => 0 }, "c.db");
+            Assert.Equal(1, await editor.Apply("main", "conflict_free", [Insert(("v", "'a'"))]));
+        }
+
         [Fact]
         public async Task What_a_foreign_key_changes_with_the_row_is_not_counted()
         {

@@ -1,7 +1,8 @@
 import type {
   CsvDelimiter, CsvImportColumn, CsvImportRequest, CsvPreview, CsvPreviewColumn, ImportColumnType, TableImportMode,
 } from '../../models/csvImport/csvImport';
-import type { SqlDialect } from '../../models/connect/sqlDialect';
+import { IMPORT_COLUMN_TYPES } from '../../models/csvImport/csvImport';
+import { sqlDialect, type SqlDialect } from '../../models/connect/sqlDialect';
 import { NAME_MAX_LENGTH } from '../../models/csvImport/csvImportLimits';
 
 // What the Import CSV dialog's form holds. Pure helpers, so the rules have unit tests. The schema and table lists reuse
@@ -57,15 +58,28 @@ export function defaultTargets(
   });
 }
 
+// The type a new column starts with: the guessed one, or what the server type has in its place. SQLite has one type for whole
+// numbers and none for dates.
+export function startType(column: CsvPreviewColumn, dialect: SqlDialect): ImportColumnType {
+  const offered = (type: ImportColumnType) => (dialect.importColumnTypes ?? IMPORT_COLUMN_TYPES).some(o => o.value === type);
+  if (dialect.numbersAreDoubles && column.isSafeNumber === false) {
+    return 'Text';
+  }
+  if (offered(column.type)) {
+    return column.type;
+  }
+  return column.type === 'BigInt' && offered('Integer') ? 'Integer' : 'Text';
+}
+
 // From a preview: every column included, with the suggested name and the guessed type; the targets from
 // defaultTargets (tableColumns is empty while no table is chosen, and every target is then null).
-export function initialColumns(preview: CsvPreview, tableColumns: string[]): ImportColumnChoice[] {
+export function initialColumns(preview: CsvPreview, tableColumns: string[], dialect = sqlDialect(null)): ImportColumnChoice[] {
   const targets = defaultTargets(preview.columns, tableColumns);
   return preview.columns.map((column, index) => ({
     source: index,
     include: true,
     name: column.name,
-    type: column.type,
+    type: startType(column, dialect),
     target: targets[index],
   }));
 }

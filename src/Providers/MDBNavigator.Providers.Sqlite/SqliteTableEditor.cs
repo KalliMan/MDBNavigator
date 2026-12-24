@@ -32,32 +32,14 @@ namespace MDBNavigator.Providers.Sqlite
         // Another value only in a test: the messages name the usual one.
         internal TimeSpan Timeout { get; init; } = UsualTimeout;
 
-        // Runs the body on its own thread. TimeoutException when the time is up. ChangesKeptException when the body doesn't stop then.
-        private async Task<T> RunAsync<T>(bool write, Func<SqliteWork, T> body, CancellationToken ct)
+        private Task<T> RunAsync<T>(bool write, Func<SqliteWork, T> body, CancellationToken ct)
         {
             if (!_places.Options.AllowWrites)
             {
                 throw new FeatureNotAvailableException(ServerType.SQLite, DatabaseFeature.EditData);
             }
-            ct.ThrowIfCancellationRequested();
             var database = _database ?? throw new InvalidOperationException("Editing a SQLite table needs a database.");
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(Timeout);
-            T result = default!;
-            try
-            {
-                var work = await SqliteWork.StartAsync(_places, _folder, database, write, work => result = body(work), null, deadline.Token);
-                await Task.WhenAny(work.Done, Task.Delay(System.Threading.Timeout.Infinite, deadline.Token));
-                await work.EndAsync();
-                // Over: the result, also when it came in the last moment, or the error.
-                await work.Done;
-                return result;
-            }
-            catch (Exception ex) when (deadline.IsCancellationRequested && ex is OperationCanceledException or SqliteFileException { SqliteErrorCode: raw.SQLITE_INTERRUPT })
-            {
-                ct.ThrowIfCancellationRequested();
-                throw new TimeoutException(null, ex);
-            }
+            return SqliteWork.RunAsync(_places, _folder, database, write, body, Timeout, ct);
         }
 
         // ---- Rows ----

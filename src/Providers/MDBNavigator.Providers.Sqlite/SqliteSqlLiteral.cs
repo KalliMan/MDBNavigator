@@ -14,14 +14,20 @@ namespace MDBNavigator.Providers.Sqlite
         // A quote is doubled; SQLite has no other escape. Control characters and Unicode's line separators are written with char(...): an
         // editor changes line breaks (CR LF to LF) and may offer to remove U+2028, and SQLite ends a script at a zero character. A text with
         // many of them, one with many lines, is written as a JSON text, which has escapes.
-        internal static string Text(string value)
+        internal static string Text(string value) => Text(value, false, out _);
+
+        // asJson: also a text with few of them. cost: how many values the literal adds to those that share the statement's
+        // memory, as SqliteValueLimit counts them.
+        internal static string Text(string value, bool asJson, out int cost)
         {
+            cost = 0;
             var pieces = new List<string>();
             var start = 0;
             while (start < value.Length)
             {
-                if (pieces.Count == MaxPieces)
+                if (pieces.Count == (asJson ? 1 : MaxPieces))
                 {
+                    cost = 1;
                     return "json_extract(" + Quoted("\"" + string.Concat(value.Select(InJson)) + "\"") + ", '$')";
                 }
                 var special = IsSpecial(value[start]);
@@ -31,6 +37,8 @@ namespace MDBNavigator.Providers.Sqlite
                     end++;
                 }
                 var run = value[start..end];
+                // The ||, and the call of char.
+                cost += (start > 0 ? 1 : 0) + (special ? 1 : 0);
                 pieces.Add(special ? "char(" + string.Join(", ", run.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture))) + ")" : Quoted(run));
                 start = end;
             }

@@ -42,7 +42,7 @@ namespace MDBNavigator.Providers.Sqlite
         internal IReadOnlyDictionary<string, SqliteEditColumn> ByName { get; }
         // In key order.
         internal IReadOnlyList<SqliteEditColumn> KeyColumns { get; }
-        // A constraint of the table says what to do instead of an error (ON CONFLICT REPLACE), perhaps: the word is in its text.
+        // A constraint of the table says what to do instead of an error (ON CONFLICT REPLACE).
         internal bool HasConflictRule { get; }
         // Why the rows can't be changed although the table may have a primary key; null when they can, or when only the key is missing.
         internal string? ReadOnlyReason { get; }
@@ -91,7 +91,7 @@ ORDER BY cid";
                 };
             }).ToList();
             var columns = isVirtual ? SqliteVirtualTable.WhileOff(work, ReadColumns) : ReadColumns();
-            return new SqliteEditTable(table, columns, createTable.Contains("CONFLICT", StringComparison.OrdinalIgnoreCase),
+            return new SqliteEditTable(table, columns, SqliteTableConstraints.HasConflictRule(createTable),
                 SqliteDefinitionScript.IsVirtual(createTable) ? VirtualTable : IsInner(work, table) ? InnerTable : null);
         }
 

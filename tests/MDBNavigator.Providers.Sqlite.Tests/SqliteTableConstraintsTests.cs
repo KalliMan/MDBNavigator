@@ -5,6 +5,14 @@ namespace MDBNavigator.Providers.Sqlite.Tests
         private static (string Name, string Type)[] Read(string createTable)
             => SqliteTableConstraints.Read(createTable).Select(constraint => (constraint.ConstraintName, constraint.ConstraintType)).ToArray();
 
+        [Theory]
+        [InlineData("create table t(a unique on conflict replace)", true)]
+        [InlineData("create table t(a, b, unique(a, b) ON /* so */\n-- and\nCONFLICT ignore)", true)]
+        [InlineData("create table conflict_free(a unique, conflict, \"on conflict\")", false)]
+        [InlineData("create table t(a default 'on conflict' /* on conflict */, b references p on delete cascade)", false)]
+        public void A_rule_for_conflicts_is_two_words(string createTable, bool expected)
+            => Assert.Equal(expected, SqliteTableConstraints.HasConflictRule(createTable));
+
         [Fact]
         public void Names_conditions_and_comments_are_read_from_the_text()
         {

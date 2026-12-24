@@ -3,7 +3,7 @@ import type { CsvPreview, CsvPreviewColumn } from '../../models/csvImport/csvImp
 import { sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType } from '../../types/serverTypeOptions';
 import {
-  cannotImportReason, columnLabel, defaultTargets, existingTableOf, importColumns, initialColumns, stoppedText, targetTableName, toImportRequest,
+  cannotImportReason, columnLabel, defaultTargets, existingTableOf, importColumns, initialColumns, startType, stoppedText, targetTableName, toImportRequest,
   type ImportColumnChoice, type ImportForm,
 } from './csvImportForm';
 
@@ -83,6 +83,30 @@ describe('initialColumns', () => {
 
   it('maps targets by name', () => {
     expect(initialColumns(preview, ['order_id', 'total']).map(c => c.target)).toEqual(['order_id', null]);
+  });
+});
+
+describe('startType', () => {
+  const guessed = (type: CsvPreviewColumn['type'], isSafeNumber?: boolean | null) => ({ ...column('a', 'a'), type, isSafeNumber });
+
+  it("is the guess, or SQLite's type in its place", () => {
+    const sqlite = sqlDialect(ServerType.SQLite);
+    const types = (['Text', 'Integer', 'BigInt', 'Numeric', 'Boolean', 'Date', 'Timestamp', 'TimestampTz', 'Uuid'] as const);
+
+    expect(types.map(t => startType(guessed(t), sqlite))).toEqual(['Text', 'Integer', 'Integer', 'Numeric', 'Boolean', 'Text', 'Text', 'Text', 'Text']);
+    for (const type of [ServerType.PostgreSQL, ServerType.MSSQLServer, ServerType.MySQL]) {
+      expect(types.map(t => startType(guessed(t, false), sqlDialect(type)))).toEqual(types);
+    }
+  });
+
+  it('is text for SQLite when a number would lose something', () => {
+    const sqlite = sqlDialect(ServerType.SQLite);
+
+    expect(startType(guessed('Numeric', false), sqlite)).toBe('Text');
+    expect(startType(guessed('BigInt', false), sqlite)).toBe('Text');
+    expect(startType(guessed('BigInt', true), sqlite)).toBe('Integer');
+    expect(initialColumns({ delimiter: 'Comma', hasHeader: true, suggestedTableName: 't', columns: [guessed('Date', null)], rows: [], rowCount: 0, sampleCut: false }, [], sqlite)[0].type)
+      .toBe('Text');
   });
 });
 

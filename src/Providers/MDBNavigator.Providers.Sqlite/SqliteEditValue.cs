@@ -39,7 +39,7 @@ namespace MDBNavigator.Providers.Sqlite
         private static readonly Regex BlobForm = new(@"^[xX]'((?:[0-9A-Fa-f]{2})*)'\z", RegexOptions.CultureInvariant);
         private static readonly Regex BytesForm = new(@"^CAST\(x'((?:[0-9A-Fa-f]{2})*)' AS TEXT\)\z", RegexOptions.CultureInvariant);
         private static readonly Regex QuotedForm = new(@"^'((?:[^']|'')*)'\z", RegexOptions.CultureInvariant);
-        private static readonly Regex Number = new(@"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z", RegexOptions.CultureInvariant);
+        internal static readonly Regex Number = new(@"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z", RegexOptions.CultureInvariant);
 
         // What SQLite skips around a number in a text.
         private static readonly char[] Blanks = [' ', '\t', '\n', '\v', '\f', '\r'];
@@ -137,7 +137,7 @@ namespace MDBNavigator.Providers.Sqlite
         private static string CantBeText(SqliteEditColumn column) => $"SQLite can't keep digits as a text in a column of the type {column.TypeName}";
 
         // Whether SQLite makes a number of this text in a column for numbers. It reads a text only as far as the first zero character.
-        private static bool BecomesANumber(string text) => Number.IsMatch(text.Split('\0')[0].Trim(Blanks));
+        internal static bool BecomesANumber(string text) => Number.IsMatch(text.Split('\0')[0].Trim(Blanks));
 
         // Without a type SQLite keeps what it is given, so a number must be written the way it will be shown again. 007, 5.10 or 1e5 could be meant
         // as either, and one of the two would be lost.
@@ -171,7 +171,8 @@ namespace MDBNavigator.Providers.Sqlite
                 : (value, problem);
         }
 
-        private static (SqliteValue?, string?) ReadAnyNumber(SqliteEditColumn column, string text)
+        // Also for an import (SqliteImportColumn): the number, when SQLite keeps all of its digits, or a text that isn't one.
+        internal static (SqliteValue? Value, string? Problem) ReadAnyNumber(SqliteEditColumn column, string text)
         {
             if (!Number.IsMatch(text))
             {

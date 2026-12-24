@@ -22,6 +22,11 @@ export interface SqlDialect {
   tableNameMaxLength?: number;
   // The types a CSV import can give a new column, where they don't have PostgreSQL's names (IMPORT_COLUMN_TYPES).
   importColumnTypes?: ImportColumnTypeOption[];
+  // SQLite: a number is a 64-bit whole number or a double, and a CSV import refuses a value with more digits and drops a +. So a
+  // column with such values, long numbers or phone numbers, starts as text. Missing: it has decimals of any length.
+  numbersAreDoubles?: true;
+  // SQLite: a primary key can only be given when the table is made, so nothing advises to add one later. Missing: it can.
+  primaryKeyOnlyAtStart?: true;
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
   // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
   // says so before and after.
@@ -138,6 +143,15 @@ const SQLITE: SqlDialect = {
   hasAnalyze: false,
   // SQLite's own name for the opened file (SqliteSchemaReader.MainSchema). The API wants it; the scripts don't show it.
   defaultSchema: 'main',
+  // SQLite has no limit. This one is the API's for every type (CsvImportLimits.cs, TableCopyLimits.cs).
+  tableNameMaxLength: 128,
+  // SqliteImportColumn.cs makes them. SQLite has no more: dates are texts, and true and false the numbers 1 and 0.
+  importColumnTypes: [
+    { value: 'Text', text: 'text' }, { value: 'Integer', text: 'integer' }, { value: 'Numeric', text: 'real' },
+    { value: 'Boolean', text: 'boolean (1 or 0)' },
+  ],
+  numbersAreDoubles: true,
+  primaryKeyOnlyAtStart: true,
   // Our own (monacoSetup.ts, sqliteLanguage.ts): neither Monaco nor monaco-sql-languages has one.
   editorLanguage: 'sqlite',
 };

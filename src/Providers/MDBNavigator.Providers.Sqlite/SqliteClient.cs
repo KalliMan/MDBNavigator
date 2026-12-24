@@ -22,7 +22,7 @@ namespace MDBNavigator.Providers.Sqlite
             Activity = new SqliteActivityReader();
             TableData = new SqliteTableEditor(folder, places, databaseName);
             TableCopy = new SqliteTableCopier();
-            TableImport = new SqliteTableImporter();
+            TableImport = new SqliteTableImporter(folder, places, databaseName);
             TransferReader = new SqliteTransferReader();
             TransferWriter = new SqliteTransferWriter();
         }

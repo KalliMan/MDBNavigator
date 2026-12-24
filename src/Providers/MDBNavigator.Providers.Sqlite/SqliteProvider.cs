@@ -22,7 +22,7 @@ namespace MDBNavigator.Providers.Sqlite
         // What changes a file is offered only where Sqlite:AllowWrites is on.
         public IReadOnlySet<DatabaseFeature> Features => _places.Options.AllowWrites ? Writing : Reading;
         private static readonly FrozenSet<DatabaseFeature> Reading = new[] { DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan }.ToFrozenSet();
-        private static readonly FrozenSet<DatabaseFeature> Writing = [.. Reading, DatabaseFeature.EditData];
+        private static readonly FrozenSet<DatabaseFeature> Writing = [.. Reading, DatabaseFeature.EditData, DatabaseFeature.ImportCsv];
 
         // No network, so no addresses: the folder is the guard. Of the settings only the database counts.
         public Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)
