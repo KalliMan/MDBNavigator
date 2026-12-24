@@ -3,12 +3,14 @@ using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.PostgreSQL;
 using MDBNavigator.Workbench.Application.CsvImport;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using System.Data.Common;
 using System.Text.Json;
 
 namespace MDBNavigator.API.Tests
@@ -94,6 +96,40 @@ namespace MDBNavigator.API.Tests
 
             Assert.Equal(400, status);
             Assert.Equal("42P01: relation \"x\" does not exist\nHINT: h", MessageOf(body));
+        }
+
+        [Fact]
+        public async Task An_error_of_the_apps_own_database_is_a_500_in_plain_words()
+        {
+            var log = new Recorder();
+            var (status, body) = await RunAsync(new SqliteException("SQLite Error 19: 'UNIQUE constraint failed: saved_queries.name'.", 19, 2067), log: log);
+
+            Assert.Equal(500, status);
+            Assert.Equal("The app could not use its own database. Please try again later.", MessageOf(body));
+            Assert.DoesNotContain("saved_queries", body);
+            // SQLite's number says what went wrong; its words stay out of the log too.
+            Assert.Contains("with SQLite error 2067: SqliteException", Assert.Single(log.Lines));
+            Assert.DoesNotContain("saved_queries", log.Lines[0]);
+        }
+
+        // As the SQLite provider's SqliteFileException, which only that provider can name.
+        private sealed class FileError(string message) : SqliteException(message, 1);
+
+        // As the SQLite provider's errors that its describer leaves alone (a file that changed, a folder that can't be read).
+        private sealed class FolderError(string message) : DbException(message);
+
+        [Fact]
+        public async Task An_error_with_a_users_SQLite_file_is_still_a_400_with_its_message()
+        {
+            var (status, body) = await RunAsync(new FileError("no such table: customer"));
+
+            Assert.Equal(400, status);
+            Assert.Equal("no such table: customer", MessageOf(body));
+
+            (status, body) = await RunAsync(new FolderError("The file was changed by another program."));
+
+            Assert.Equal(400, status);
+            Assert.Equal("The file was changed by another program.", MessageOf(body));
         }
 
         [Fact]
