@@ -388,7 +388,8 @@ namespace MDBNavigator.API.Tests
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RowsAsync(source, ct: stop.Token).WaitAsync(Soon));
                 Assert.True(before.HasRun);
             }
-            Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(0.5), AtOnce);
+            // The stop's timer may be a few milliseconds early.
+            Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(0.4), AtOnce);
             await transaction.RollbackAsync();
             await AssertAsBeforeAsync(client);
         }
@@ -413,7 +414,8 @@ namespace MDBNavigator.API.Tests
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RowsAsync(source, ct: stop.Token));
                 Assert.True(before.HasRun);
             }
-            Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(8));
+            // The stop's timer may be a few milliseconds early.
+            Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(0.4), TimeSpan.FromSeconds(8));
         }
 
         [Fact]
@@ -1148,7 +1150,8 @@ namespace MDBNavigator.API.Tests
                     }
                 });
             }
-            Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(8));
+            // The stop's timer may be a few milliseconds early.
+            Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(0.4), TimeSpan.FromSeconds(8));
         }
 
         [Fact]

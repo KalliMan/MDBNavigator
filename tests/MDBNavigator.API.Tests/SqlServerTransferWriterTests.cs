@@ -856,7 +856,8 @@ namespace MDBNavigator.API.Tests
             }));
 
             Assert.IsAssignableFrom<OperationCanceledException>((await CopyAsync(source, Spec("target", TableCopyMode.Append), ct: stop.Token)).Error);
-            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(15));
+            // The stop's timer may be a few milliseconds early.
+            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(15));
         }
 
         [Fact]
@@ -954,7 +955,8 @@ namespace MDBNavigator.API.Tests
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.TransferWriter.Write(source, Spec("made"), _ => Task.CompletedTask, _ => Task.CompletedTask, stop.Token));
 
-            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(8));
+            // The stop's timer may be a few milliseconds early.
+            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(8));
             Assert.False(source.IsReading);
             Assert.InRange(source.Given, 12_000, 20_000);
         }

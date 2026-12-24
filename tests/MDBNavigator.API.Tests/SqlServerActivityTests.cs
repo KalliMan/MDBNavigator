@@ -112,11 +112,11 @@ namespace MDBNavigator.API.Tests
             await using var command = new SqlCommand("print 'before'; waitfor delay '00:00:30'; print 'after';", sleeper);
             var running = command.ExecuteNonQueryAsync(stop.Token);
 
-            var found = await WaitForAsync(session, connectionId, name, s => s.GetProperty("state").GetString() == "active");
+            // The statement is listed a moment before the server says what it waits for.
+            var found = await WaitForAsync(session, connectionId, name, s => s.GetProperty("state").GetString() == "active" && s.GetProperty("waitEvent").GetString() == "WAITFOR");
 
             // The statement that runs, not its whole batch.
             Assert.Equal("waitfor delay '00:00:30';", found.GetProperty("query").GetString()?.Trim());
-            Assert.Equal("WAITFOR", found.GetProperty("waitEvent").GetString());
             Assert.Equal(sleeper.ServerProcessId, found.GetProperty("pid").GetInt32());
             Assert.Equal("smoke", found.GetProperty("database").GetString());
             Assert.Equal("sa", found.GetProperty("userName").GetString());

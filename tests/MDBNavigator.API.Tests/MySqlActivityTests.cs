@@ -143,10 +143,10 @@ namespace MDBNavigator.API.Tests
             await using var sleeper = await OpenAsync(application: name);
             var running = RunAsync(sleeper, "SELECT SLEEP(30)");
 
-            var found = await WaitForAsync(session, connectionId, sleeper.ServerThread, IsActive);
+            // The statement is listed a moment before the server says what it waits for.
+            var found = await WaitForAsync(session, connectionId, sleeper.ServerThread, s => IsActive(s) && s.GetProperty("waitEvent").GetString() == "User sleep");
 
             Assert.Equal("SELECT SLEEP(30)", found.GetProperty("query").GetString());
-            Assert.Equal("User sleep", found.GetProperty("waitEvent").GetString());
             Assert.Equal("smoke", found.GetProperty("database").GetString());
             Assert.Equal("root", found.GetProperty("userName").GetString());
             // The program name a client sends, which MariaDB shows only with performance_schema on.
