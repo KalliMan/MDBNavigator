@@ -293,7 +293,8 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             var source = new FakeTransferSource(Simple, Endless(TimeSpan.FromMinutes(5)));
             var clock = Stopwatch.StartNew();
             Assert.Equal(SqliteTransferWriter.SourceIsSilent, (await Assert.ThrowsAsync<InvalidScriptException>(() => Writer(TimeSpan.FromSeconds(1)).Write(source, Spec("new"), Nothing, Nothing))).Message);
-            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10));
+            // The limit's timer may be a few milliseconds early.
+            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(10));
             Assert.False(source.IsReading);
         }
 

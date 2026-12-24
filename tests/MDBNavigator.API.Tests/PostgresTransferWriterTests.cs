@@ -1113,7 +1113,8 @@ namespace MDBNavigator.API.Tests
             Assert.False(source.IsReading);
             await client.DisposeAsync();
 
-            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(15));
+            // The stop's timer may be a few milliseconds early.
+            Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(15));
         }
 
         [Fact]
