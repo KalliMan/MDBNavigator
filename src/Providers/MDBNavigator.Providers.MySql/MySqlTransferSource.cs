@@ -169,7 +169,10 @@ namespace MDBNavigator.Providers.MySql
                     // What went wrong first is what the user learns.
                 }
             }
-            var closing = EndAsync();
+            // On another thread, also when all rows are read. When a cancel is under way, the driver asks the server something before the
+            // reader is closed, and waits for the answer on the thread that closes it, without a time limit. With a silent server that
+            // would hold this method for ever, before it comes to its own limit.
+            var closing = Task.Run(EndAsync);
             if (await Task.WhenAny(closing, Task.Delay(MySqlSourceStop.Patience)) != closing)
             {
                 _client.DisposeAfter(closing);
