@@ -24,7 +24,7 @@ import SaveQueryDialog from "../savedQueries/SaveQueryDialog";
 import AssistantDialog from "../assistant/AssistantDialog";
 import { errorSpan, escapeMarkdown } from "./errorLocation";
 import { parseRunError } from "./runStatus";
-import { queryBarActions } from "./queryBarActions";
+import { offersAnalyze, queryBarActions } from "./queryBarActions";
 import { featuresOf, serverTypeOf } from "../connect/connectionFeatures";
 import { sqlDialect } from "../../models/connect/sqlDialect";
 import { getCompletionSchema, invalidateCompletionSchema } from "./completion/completionSchemaCache";
@@ -95,17 +95,19 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   const dialect = sqlDialect(serverType);
   const tsql = dialect.editorLanguage === 'sql';
   const analyzeReadOnly = dialect.analyzeReadOnly === true;
+  const features = featuresOf(databaseServerConnections, target.connectionId);
   // Which actions the tab offers: what its connection's server type can do (features in the connect result) hides or
   // disables them; a disconnected tab hides nothing (see queryBarActions).
   const { canExecute, executeDisabledReason, connectionDisabledReason, showPlan, showAsk, canComplete } = queryBarActions({
-    features: featuresOf(databaseServerConnections, target.connectionId),
+    features,
     serverType, isServerConnected, isHubBusy, isExecuting, assistantOn: assistant !== null, disconnectedMessage,
   });
+  const showAnalyze = offersAnalyze(features, serverType);
   // The editor's Ctrl+Enter command is bound once on mount, so it reads the current values through a ref
   // (otherwise it would keep calling the execute function and state of the first render).
-  const latest = useRef({ canExecute, showPlan, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
+  const latest = useRef({ canExecute, showPlan, showAnalyze, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
   useEffect(() => {
-    latest.current = { canExecute, showPlan, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
+    latest.current = { canExecute, showPlan, showAnalyze, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
   });
   const [sqlQuery, setSqlQuery] = useState<string>(databaseCommandQuery.cmdQuery);
   // The editor, for the selection: Explain works on the selected statement.
@@ -308,7 +310,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
 
   // Reads through `latest` like the editor's keys do, so F7 never works with an older render's state.
   function explain(plan: PlanMode) {
-    if (!latest.current.canExecute || !latest.current.showPlan) return;
+    if (!latest.current.canExecute || !(plan === 'Analyze' ? latest.current.showAnalyze : latest.current.showPlan)) return;
     const picked = explainText();
     if (plan === 'Analyze' && asksBeforeAnalyze(picked.text, latest.current.tsql, latest.current.analyzeReadOnly)) {
       setPendingAnalyze(picked);
@@ -390,19 +392,21 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
                 Explain
               </button>
             </span>
-            <span className="flex" title={executeDisabledReason ?? (analyzeReadOnly
-              ? 'Explain Analyze: runs the query to show real times, in a read-only transaction (Shift+F7)'
-              : 'Explain Analyze: runs the statement to show real times; its changes are rolled back (Shift+F7)')}>
-              <button
-                type="button"
-                onClick={() => explain('Analyze')}
-                disabled={!canExecute}
-                className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
-              >
-                <LuGauge size={14} aria-hidden="true" />
-                Analyze
-              </button>
-            </span>
+            {showAnalyze && (
+              <span className="flex" title={executeDisabledReason ?? (analyzeReadOnly
+                ? 'Explain Analyze: runs the query to show real times, in a read-only transaction (Shift+F7)'
+                : 'Explain Analyze: runs the statement to show real times; its changes are rolled back (Shift+F7)')}>
+                <button
+                  type="button"
+                  onClick={() => explain('Analyze')}
+                  disabled={!canExecute}
+                  className="flex h-7 items-center gap-1.5 rounded-[3px] px-2 font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:text-fg-faint disabled:hover:bg-transparent cursor-pointer"
+                >
+                  <LuGauge size={14} aria-hidden="true" />
+                  Analyze
+                </button>
+              </span>
+            )}
           </>
         )}
         <span className="flex" title="Save this query">

@@ -19,7 +19,7 @@ namespace MDBNavigator.Providers.Abstractions
         Assistant,
         // The ER diagram (GET databaseSchema/diagram).
         Diagram,
-        // Explain and Explain Analyze (POST databaseCommand with a plan).
+        // Explain and Explain Analyze (POST databaseCommand with a plan). SQLite has only Explain (sqlDialect.ts, hasAnalyze).
         Plan,
         // Sessions, locks, table sizes and End session (serverActivity/sessions, locks, tableSizes, terminate).
         ServerActivity,

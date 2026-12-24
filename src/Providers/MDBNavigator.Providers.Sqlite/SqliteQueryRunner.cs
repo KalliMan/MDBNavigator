@@ -7,7 +7,7 @@ namespace MDBNavigator.Providers.Sqlite
 {
     // Runs a script statement by statement (SqliteScriptSplitter) and streams its result sets, as PostgresQueryRunner does. The work is
     // SqliteScriptRun's, on a thread and a connection of its own (SqliteWork); this side only passes on what it sends.
-    // Plans follow in 2.13h.
+    // A plan (SqliteExplain) goes the same way, without a stream: it is one value.
     internal sealed class SqliteQueryRunner : IQueryRunner
     {
         private readonly SqliteFolder _folder;
@@ -82,8 +82,38 @@ namespace MDBNavigator.Providers.Sqlite
             }
         }
 
-        public IAsyncEnumerable<QueryStreamItem> StreamPlan(string script, bool analyze, int? commandTimeoutSeconds = null, int? maxRowBytes = null,
-            CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.SQLite, DatabaseFeature.Plan);
+        // Waits for a free place like a script, but without saying so: a plan run has no notices.
+        public async IAsyncEnumerable<QueryStreamItem> StreamPlan(string script, bool analyze, int? commandTimeoutSeconds = null, int? maxRowBytes = null,
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            var database = _database ?? throw new InvalidOperationException("A SQLite plan needs a database.");
+            var statement = SqliteExplain.Check(SqliteScriptSplitter.Split(script), analyze);
+            // No PrefixLength: an error's place doesn't count the prefix (SqliteWork.Prepare).
+            yield return new StatementStarted { StatementIndex = 0, StatementCount = 1, Line = statement.Line, Offset = statement.Offset };
+
+            var plan = "";
+            var work = await SqliteWork.StartAsync(_places, _folder, database,
+                work => plan = SqliteExplain.Read(work, statement, commandTimeoutSeconds, maxRowBytes), onWaiting: null, ct);
+            try
+            {
+                // The run's token ends the wait at once. EndAsync then stops the work and waits for its thread.
+                await work.Done.WaitAsync(ct);
+            }
+            finally
+            {
+                await work.EndAsync();
+            }
+            yield return new QueryBatch
+            {
+                StatementIndex = 0,
+                ResultSetIndex = 0,
+                IsFirstBatch = true,
+                IsLastBatch = true,
+                BatchIndex = 0,
+                Columns = [new ColumnInfo("QUERY PLAN", DbTypeCategory.Json, "sqlite-json")],
+                Rows = [[plan]]
+            };
+        }
     }
 }

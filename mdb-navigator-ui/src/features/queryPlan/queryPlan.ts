@@ -43,7 +43,7 @@ export interface PlanNode {
   level: ShareLevel;             // share >= HIGH_SHARE: 'high', >= MEDIUM_SHARE: 'medium'
   // The server expected far fewer ('under') or far more ('over') rows than it got. ANALYZE only, not for steps never run.
   misestimate: { factor: number; direction: 'under' | 'over' } | null;
-  // SQL Server's warnings and missing indexes; PostgreSQL's plans have none.
+  // SQL Server's warnings and missing indexes, and SQLite's scans and sorts; PostgreSQL's plans have none.
   marks?: PlanMark[];
   // The step's own properties as EXPLAIN gave them, in its order, without "Plans", formatted (formatPlanValue).
   details: [string, string][];
@@ -53,16 +53,18 @@ export interface PlanNode {
 export interface PlanTrigger { name: string; relation: string | null; ms: number; calls: number }
 
 export interface ParsedPlan {
-  server: 'PostgreSQL' | 'SQL Server' | 'MySQL' | 'MariaDB';
-  // What the server sent, and the name of the raw view and of its Copy button.
-  format: 'JSON' | 'XML';
+  server: 'PostgreSQL' | 'SQL Server' | 'MySQL' | 'MariaDB' | 'SQLite';
+  // What the server sent, and the name of the raw view and of its Copy button. SQLite: the text its own program prints.
+  format: 'JSON' | 'XML' | 'Text';
+  // SQLite: the plan has steps and nothing else, no rows, costs, times or shares, so the viewer leaves those columns out.
+  stepsOnly?: true;
   analyzed: boolean;
   root: PlanNode;
   planningMs: number | null;     // "Planning Time"
   executionMs: number | null;    // "Execution Time"
   totalCost: number;             // the root's Total Cost
   triggers: PlanTrigger[];       // "Triggers" (ANALYZE of a statement that fired triggers); [] otherwise
-  // The plan as the server gave it, indented with 2 spaces: the raw view and Copy. XML for SQL Server (format).
+  // The plan as the server gave it, indented with 2 spaces: the raw view and Copy. XML for SQL Server, text for SQLite (format).
   json: string;
 }
 

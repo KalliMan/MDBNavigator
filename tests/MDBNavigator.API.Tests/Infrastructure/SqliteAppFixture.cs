@@ -78,11 +78,11 @@ namespace MDBNavigator.API.Tests.Infrastructure
         public static Task<HubListener> ListenAsync(ApiFactory factory, HttpClient client)
             => HubListener.StartAsync(factory, client.DefaultRequestHeaders.GetValues("id").Single(), client.DefaultRequestHeaders.GetValues("Cookie").Single());
 
-        // Starts a script and answers with its execution id.
-        public static async Task<string> StartAsync(HttpClient client, string connectionId, string sql, string database = Database)
+        // Starts a script and answers with its execution id. plan: "Estimate" or "Analyze" asks for the statement's plan.
+        public static async Task<string> StartAsync(HttpClient client, string connectionId, string sql, string database = Database, string plan = "None")
         {
             var executionId = Guid.NewGuid().ToString();
-            await client.PostAsJsonAsync("/api/databaseCommand", new { connectionId, databaseName = database, cmdQuery = sql, executionId })
+            await client.PostAsJsonAsync("/api/databaseCommand", new { connectionId, databaseName = database, cmdQuery = sql, executionId, plan })
                 .ShouldBeAsync(HttpStatusCode.Accepted);
             return executionId;
         }
@@ -95,12 +95,12 @@ namespace MDBNavigator.API.Tests.Infrastructure
         }
 
         // One script of a new user, from start to end.
-        public static async Task<QueryRun> RunAsync(ApiFactory factory, string sql, string database = Database)
+        public static async Task<QueryRun> RunAsync(ApiFactory factory, string sql, string database = Database, string plan = "None")
         {
             using var client = await NewUserAsync(factory);
             var connectionId = await ConnectAsync(client);
             await using var hub = await ListenAsync(factory, client);
-            return await FinishAsync(hub, await StartAsync(client, connectionId, sql, database));
+            return await FinishAsync(hub, await StartAsync(client, connectionId, sql, database, plan));
         }
 
         public static void CreateDatabase(string path, string sql)

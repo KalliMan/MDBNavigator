@@ -4,12 +4,14 @@ import type { PlanNode } from './queryPlan';
 interface Props {
   node: PlanNode;
   analyzed: boolean;
+  // The plan has no costs and times (ParsedPlan.stepsOnly).
+  stepsOnly: boolean;
 }
 
 // The selected step: its computed values first (own time or cost, share), then every property the server
-// gave it. A group has only those.
-export default function PlanDetails({ node, analyzed }: Props) {
-  const computed: [string, string][] = node.group ? [] : [
+// gave it. A group, and a step of a plan without costs, has only those.
+export default function PlanDetails({ node, analyzed, stepsOnly }: Props) {
+  const computed: [string, string][] = node.group || stepsOnly ? [] : [
     analyzed ? ['Own time', `${formatPlanValue(node.ownMs)} ms`] : ['Own cost', formatPlanValue(node.ownCost)],
     ['Share', formatShare(node.share)],
   ];

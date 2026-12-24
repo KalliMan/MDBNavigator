@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)) and 2.13g ([plan](../plans/2.13g-er-diagram.md)) are built; what they found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)), 2.13d ([plan](../plans/2.13d-sample-database.md)), 2.13e ([plan](../plans/2.13e-scripts.md)), 2.13g ([plan](../plans/2.13g-er-diagram.md)) and 2.13h ([plan](../plans/2.13h-plan-viewer.md)) are built; what they found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -191,9 +191,11 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 ### Plan viewer (2.13h)
 
-- `EXPLAIN QUERY PLAN` gives a tree of steps ("SCAN child", "SEARCH t USING INTEGER PRIMARY KEY", *tried*) without costs, row counts or times. It doesn't run the statement.
-- Shown as a plain tree, with full table scans and sorts through a temporary structure marked.
-- **No Explain Analyze:** SQLite has nothing like it.
+- `EXPLAIN QUERY PLAN` gives a tree of steps ("SCAN child", "SEARCH t USING INTEGER PRIMARY KEY", *tried*) without costs, row counts or times. It doesn't run the statement, and changes nothing on a file that may be written either (*tried*).
+- Shown as a plain tree in SQLite's words, without the columns for rows, cost, time and share. Marked: scans of a whole table or index, indexes that SQLite builds for the one statement, sorts, and lists for `DISTINCT`. A sentence says what a step does; a text the app doesn't know is shown as it is. Instead of the JSON, the raw view has the text that the `sqlite3` program prints.
+- The steps of the triggers that a change fires, and of `ON DELETE` and `ON UPDATE`, are shown too: a switch of SQLite's lists them (*tried*). Of the foreign keys, only the search for rows that refer to the changed ones is listed, not the lookup of the row that a new key points to (*tried*).
+- `SCAN x` can also be a subquery or a WITH query, and with an alias SQLite's text doesn't tell which (*tried*). The mark's sentence says so.
+- **No Explain Analyze:** SQLite has nothing like it. The button isn't there, and the API refuses it.
 
 ### Edit data (2.13i)
 
@@ -240,8 +242,8 @@ All are additive.
 | `sqlDialect.ts` | New `usesNetwork: false` and `hasRoutines: false`; port and encryption stay, without a meaning for SQLite | 2.13a |
 | Settings | New `Sqlite:Folder` (empty: off; 2.13a), `Sqlite:MaxConcurrentQueries` (2), `Sqlite:MaxValueBytes` (10,000,000), `Sqlite:MaxMemoryBytes` (268,435,456) | 2.13a, 2.13b |
 | `Notice` | Can come before the first `StatementStarted`: waiting for a free place | 2.13b |
-| Plan column's `dataTypeName` | A new name for SQLite's plan | 2.13h |
-| `sqlDialect.ts` | A new value: no Explain Analyze | 2.13h |
+| Plan column's `dataTypeName` | `sqlite-json`: the steps as a list of `{ id, parent, detail }` | 2.13h |
+| `sqlDialect.ts` | `hasAnalyze: false`: no Explain Analyze | 2.13h |
 | Settings | New `Sqlite:AllowWrites` (`false`) | 2.13i |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for SQLite | 2.13j |
 

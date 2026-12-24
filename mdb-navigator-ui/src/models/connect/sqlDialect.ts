@@ -37,6 +37,9 @@ export interface SqlDialect {
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
   analyzeReadOnly?: true;
+  // SQLite: Explain, but no Explain Analyze: it can't measure a statement's steps. The button isn't there, and Shift+F7 does
+  // nothing. Missing: it has both, where it has the feature Plan.
+  hasAnalyze?: false;
   // A table left out of the table sizes isn't in the Locks tab either (MySQL and MariaDB: one that another session is making
   // with CREATE TABLE ... SELECT, which MariaDB counts), so the sizes don't point there. Missing: the Locks tab shows its lock.
   lockedTablesInLocks?: false;
@@ -132,19 +135,24 @@ const SQLITE: SqlDialect = {
   encryption: { label: '', defaultMode: 'prefer', options: [] },
   hasSchemas: false,
   hasRoutines: false,
+  hasAnalyze: false,
   // SQLite's own name for the opened file (SqliteSchemaReader.MainSchema). The API wants it; the scripts don't show it.
   defaultSchema: 'main',
   // Our own (monacoSetup.ts, sqliteLanguage.ts): neither Monaco nor monaco-sql-languages has one.
   editorLanguage: 'sqlite',
 };
 
-// Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next two do.
+// Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next three do.
 export function usesNetwork(dialect: SqlDialect): boolean {
   return dialect.usesNetwork !== false;
 }
 
 export function hasRoutines(dialect: SqlDialect): boolean {
   return dialect.hasRoutines !== false;
+}
+
+export function hasAnalyze(dialect: SqlDialect): boolean {
+  return dialect.hasAnalyze !== false;
 }
 
 // Whether a database has schemas inside it (PostgreSQL and SQL Server do). Hides the undefined of the optional field.

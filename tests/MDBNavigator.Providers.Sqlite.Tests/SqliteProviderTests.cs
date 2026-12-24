@@ -21,7 +21,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             await using var client = await provider.ConnectAsync(settings, [], "a.db");
 
             Assert.Equal(ServerType.SQLite, provider.ServerType);
-            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Diagram], provider.Features.Order());
+            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Diagram, DatabaseFeature.Plan], provider.Features.Order());
             Assert.Equal(ServerType.SQLite, client.ServerType);
             Assert.StartsWith("SQLite 3.", client.ProductName);
             Assert.Equal("a.db", client.DataSource);

@@ -4,10 +4,11 @@ import { parseMySqlPlan } from './mysqlPlan';
 import { parsePlan } from './queryPlan';
 import type { PlanParseResult } from './queryPlan';
 import { parseShowplan } from './showplan';
+import { parseSqlitePlan } from './sqlitePlan';
 
 // The plan cell, read by the reader of its format. The plan column's type names the format (docs/api.md, "plan"), so a plan
 // stays readable after its server is disconnected: "json" PostgreSQL's EXPLAIN, "xml" SQL Server's showplan, "mysql-json"
-// and "mariadb-json" those servers' EXPLAIN FORMAT=JSON. Any other type is read as PostgreSQL's, as before there were others.
+// and "mariadb-json" those servers' EXPLAIN FORMAT=JSON, "sqlite-json" SQLite's EXPLAIN QUERY PLAN. Any other type is read as PostgreSQL's, as before there were others.
 export function parsePlanCell(format: string | undefined, cell: CellValue): PlanParseResult {
   switch (format) {
     case 'xml':
@@ -16,6 +17,8 @@ export function parsePlanCell(format: string | undefined, cell: CellValue): Plan
       return parseMySqlPlan(cell);
     case 'mariadb-json':
       return parseMariaDbPlan(cell);
+    case 'sqlite-json':
+      return parseSqlitePlan(cell);
     default:
       return parsePlan(cell);
   }

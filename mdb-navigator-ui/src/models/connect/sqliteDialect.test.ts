@@ -4,7 +4,7 @@ import {
 } from '../../features/connect/savedConnectionForm'
 import { offeredServerTypes, ServerType, serverTypeText } from '../../types/serverTypeOptions'
 import { ConnectedResult } from './connectedResult'
-import { hasRoutines, newObjectSchema, sqlDialect, usesNetwork } from './sqlDialect'
+import { hasAnalyze, hasRoutines, newObjectSchema, sqlDialect, usesNetwork } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
   return {
@@ -30,18 +30,21 @@ describe('the SQLite dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.SQLite)).toEqual({
       usesNetwork: false, defaultPort: 0, encryption: { label: '', defaultMode: 'prefer', options: [] }, hasSchemas: false, hasRoutines: false,
-      defaultSchema: 'main', editorLanguage: 'sqlite',
+      hasAnalyze: false, defaultSchema: 'main', editorLanguage: 'sqlite',
     })
   })
 
-  it('is the only one without a network and without routines', () => {
+  it('is the only one without a network, routines and Explain Analyze', () => {
     expect(usesNetwork(sqlDialect(ServerType.SQLite))).toBe(false)
     expect(hasRoutines(sqlDialect(ServerType.SQLite))).toBe(false)
+    expect(hasAnalyze(sqlDialect(ServerType.SQLite))).toBe(false)
     for (const type of [ServerType.PostgreSQL, ServerType.MSSQLServer, ServerType.MySQL]) {
       expect(usesNetwork(sqlDialect(type))).toBe(true)
       expect(hasRoutines(sqlDialect(type))).toBe(true)
+      expect(hasAnalyze(sqlDialect(type))).toBe(true)
       expect('usesNetwork' in sqlDialect(type)).toBe(false)
       expect('hasRoutines' in sqlDialect(type)).toBe(false)
+      expect('hasAnalyze' in sqlDialect(type)).toBe(false)
     }
   })
 

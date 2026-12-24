@@ -10,7 +10,7 @@ namespace MDBNavigator.Providers.Sqlite
     // touches the connection, but for sqlite3_interrupt, which may come from any thread as long as the connection is open.
     // Stop works in two ways. The interrupt ends the statement that runs now; SQLite forgets it when none runs. The handler that SQLite
     // calls every few steps looks at the same wish, so a Stop that came between two statements ends the next one.
-    // Neither reaches into a single call of a function: SQLite looks only when it jumps from one row or part to the next. The functions that
+    // Neither reaches into a single call of a function, nor into the preparing of a statement: SQLite looks only when it jumps from one row or part to the next. The functions that
     // could take minutes are the app's own (SqliteFunctions), which do look, and SqliteScriptRun limits the others' values. If it
     // still takes more than 10 seconds, the caller goes on without the thread, which keeps its place until the call is over.
     internal sealed class SqliteWork
@@ -24,8 +24,8 @@ namespace MDBNavigator.Providers.Sqlite
         // For LIKE and GLOB, which try the whole pattern at each character of the text.
         internal const int MaxPatternBytes = 250;
 
-        internal const string GaveUp = "SQLite didn't stop the statement within 10 seconds: it is inside one long call of a function, which nothing can interrupt. "
-            + "It goes on in the background until that call is over, and until then it keeps one of this server's places for SQLite queries.";
+        internal const string GaveUp = "SQLite didn't stop the statement within 10 seconds: it is inside one long call of a function, or still preparing it, and neither can be interrupted. "
+            + "It goes on in the background until that is done, and until then it keeps one of this server's places for SQLite queries.";
 
         // Kept in a static field: SQLite calls it for as long as a connection lives, and the garbage collector must not take it.
         // It must not throw: SQLite calls it from native code.
