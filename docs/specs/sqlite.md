@@ -2,7 +2,7 @@
 
 What MDBNavigator does with SQLite files, and how the work is cut into steps. This covers roadmap step **2.13** (2.13a–2.13l). Each step gets its own plan in `docs/plans/2.13x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)) and 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)) are built; what they found is in this spec. Nothing else is.
+Status: written 2026-12-23. Decisions 1–8 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. 2.13a ([plan](../plans/2.13a-connect-tree.md)), 2.13b ([plan](../plans/2.13b-run-scripts.md)), 2.13c ([plan](../plans/2.13c-errors-messages-editor.md)) and 2.13d ([plan](../plans/2.13d-sample-database.md)) are built; what they found is in this spec. Nothing else is.
 
 **How sure the facts are.** The ones marked *tried* were run on 2026-12-23 with the driver and the SQLite the app already has (Microsoft.Data.Sqlite 10.0.16, SQLite 3.54.0, on Windows); [the list](#facts-tried) is at the end. The others come from SQLite's documentation. A point marked **(check)** is one the documents don't settle; the plan of its step tries it before it decides, and corrects this spec if needed.
 
@@ -160,8 +160,9 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 
 ### Sample database (2.13d)
 
-- Sakila as a SQLite file, with `demo.measurements` and its million rows as a table of the same file or a second file **(check)**, made when the image is built. The source and its licence are the plan's **(check)**.
-- In Compose it is there without a profile, read-only: it costs no container and no memory.
+- Two files: `sakila.db`, and `demo.db` with the table `measurements` and its million rows. Made and checked when the image `docker/sample-db-sqlite` is built. Sakila is jOOQ/sakila's SQLite port (BSD-2-Clause), at the commit of the MySQL sample, with the same rows (*tried*).
+- In Compose they are there without a profile, read-only: a container copies them into a volume at every start and ends, so no server runs and no memory is used. `MDBNAV_SQLITE_FOLDER` puts a folder of the user's own in their place.
+- The app's image has no samples in it, and the public demo's setup takes all of this out again until 2.13l (*tried*: its configuration is the same text as before).
 
 ### Scripts from the tree (2.13e)
 
@@ -190,6 +191,7 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 - A write may still use a temporary file for its own undo (the statement journal) although `temp_store` is `MEMORY` **(check)**.
 - Whether `CREATE VIRTUAL TABLE` is allowed in a file that may be written (2.13b refuses it) **(check)**.
 - The hint for "attempt to write a readonly database" (2.13c) says that this server's files can only be read. With the setting on, the reason is another one: the file system's rights.
+- Compose mounts its folder read-only, and the sample files belong to root (2.13d). The plan says whether Compose offers writing.
 - Decision 19.
 
 ### Import CSV (2.13j)
@@ -209,6 +211,7 @@ Where nothing is said, SQLite behaves as PostgreSQL does in `docs/api.md`.
 - The owner decides then (decision 6), with the measurements of 2.13b.
 - If yes: a read-only sample for guests, opened by the server as the other samples are, and a log of the statements guests run, which the other samples' servers write themselves.
 - The measurements: [the 2.13b plan](../plans/2.13b-run-scripts.md#what-was-observed). A guest could make the app's own database fail for some seconds, again and again, with a statement written to use memory (decision 15). Only a worker process would rule that out; the owner decides with that in mind. In any case `Sqlite:MaxConcurrentQueries` 1, since the demo has four workers, and a `Sqlite:MaxValueBytes` of 1 MB or less.
+- `compose.demo.yaml` and a check in CI keep SQLite out of the demo (2.13d): with a yes, both change.
 
 ## Contract changes
 
@@ -231,7 +234,7 @@ All are additive.
 | Settings | New `Sqlite:AllowWrites` (`false`) | 2.13i |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for SQLite | 2.13j |
 
-Nothing changes in the app's own database. Docker and Compose get a folder to mount (2.13d).
+Nothing changes in the app's own database. Compose mounts a folder at `/app/sqlite` and sets `Sqlite__Folder` (2.13d); the app's image stays as it is.
 
 ## Testing
 

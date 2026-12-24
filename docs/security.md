@@ -47,7 +47,7 @@ SQLite is a library inside the app, and its databases are files on the app's own
   - **A single call of a function** can't be stopped: the longest one found took about 9 seconds with the default of 10 MB per value (a `LIKE` or `GLOB` with a pattern of 240 characters, several in one row). The functions of SQLite that could take hours are replaced by the app's own.
   - **A running query locks a file that isn't in WAL mode** for the writes of its own program, until the statement is over.
 - **For an instance where strangers may sign up,** SQLite is not recommended yet. If you do offer it: `Sqlite:MaxConcurrentQueries` 1, `Sqlite:MaxValueBytes` 1 MB or less, and `QueryExecution:MaxRunSeconds`.
-- Demo guests can't open SQLite.
+- Demo guests can't open SQLite, and `compose.demo.yaml` sets no folder.
 
 ## Rate limits and CAPTCHA
 

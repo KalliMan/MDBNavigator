@@ -20,3 +20,8 @@ database when they build their sample database images. It is distributed under t
 It is not part of this repository.
 Those images are built on the official images of MySQL and MariaDB, which are under the GNU General
 Public License and are not part of this repository or of MDBNavigator's image.
+
+The Docker Compose setup also downloads the SQLite port of the same Sakila sample database when it
+builds its SQLite sample image. It is distributed under the BSD License (Copyright (c) 2021, jOOQ
+Object Oriented Querying; the port Copyright DB Software Laboratory), whose text is in that image.
+It is not part of this repository or of MDBNavigator's image.

@@ -155,6 +155,8 @@ sudo usermod -aG docker mdbnav
 
 Sign out and in again; `docker run --rm hello-world` now works without sudo. The `docker` group is as powerful as root, which is fine here: `mdbnav` is the only user.
 
+The demo needs Docker Compose 2.24.4 or later: `docker compose version`. With an older one Compose refuses `compose.demo.yaml`, and the weekly rebuild fails while the running demo stays as it is.
+
 **Automatic updates.** Ubuntu's own security updates are on by default; this adds Docker's packages (the engine is what keeps the containers apart) and a reboot when an update needs one:
 
 ```sh

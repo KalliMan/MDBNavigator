@@ -368,3 +368,4 @@ FodyWeavers.xsd
 
 # Local overrides for docker-compose.yml.
 /.env
+/docker-compose.override.yml

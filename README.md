@@ -82,7 +82,7 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 
 **Why MySQL and MariaDB share one entry.** MariaDB began in 2009 as a fork of MySQL. The two still speak the same network protocol and mostly the same SQL, so one provider serves both, and the connect dialog has one entry, MySQL / MariaDB. They are not identical: MariaDB has sequences and tables that keep their history, MySQL has indexes on expressions, and some error numbers and the query plans differ. The app recognises which one it is connected to, and the tests run against both. The public demo shows one of them, MariaDB, because it needs less memory; the [sample databases](#with-compose) have both.
 
-**SQLite files** can be browsed: databases, tables, views, and a table's columns, indexes and constraints. The administrator names one folder on the server (`Sqlite:Folder`), and every file directly in it (`.db`, `.sqlite`, `.sqlite3`) is a database of the connection "SQLite". The files are opened read-only, and every user of the instance sees the same ones. It is off until the folder is set. Scripts run on them, with the same limits and Stop as elsewhere, and a mistake is marked in the script. Editing, importing and the rest follow ([roadmap](docs/ROADMAP.md)).
+**SQLite files** can be browsed: databases, tables, views, and a table's columns, indexes and constraints. The administrator names one folder on the server (`Sqlite:Folder`), and every file directly in it (`.db`, `.sqlite`, `.sqlite3`) is a database of the connection "SQLite". The files are opened read-only, and every user of the instance sees the same ones. It is off until the folder is set; [Compose](#with-compose) comes with two sample files. Scripts run on them, with the same limits and Stop as elsewhere, and a mistake is marked in the script. Editing, importing and the rest follow ([roadmap](docs/ROADMAP.md)).
 
 With open sign-up, the [connection guard](docs/security.md#connection-guardrails)'s default mode, `Public`, refuses MS SQL Server: SQL Server can send a connection on to another server (Azure SQL Database's `Redirect` connection policy, Always On read-only routing), past the guard's address check. To offer a SQL Server you trust on such an instance, use `AllowList` and list it. A listed server's redirects are followed, wherever they lead, so list only servers you trust; for Azure SQL Database, its `Proxy` connection policy keeps connections on the listed address. Without accounts, or with closed sign-up, the guard is `Off` by default, and SQL Server connects like PostgreSQL.
 
@@ -154,6 +154,14 @@ Inside the Connections and Workbench modules:
 
   Or one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mysql up -d sample-db-mysql`, then connect to `127.0.0.1`, port 3306, as `sample` with the password `sample`. For MariaDB: `docker compose --profile mariadb up -d sample-db-mariadb`, port 3307.
 
+- Optionally, SQLite files. Docker can make sample ones (Sakila and a table of a million rows) in a folder next to the checkout:
+
+  ```sh
+  docker build --target files --output ../mdbnavigator-sqlite docker/sample-db-sqlite
+  ```
+
+  Give the API that folder's full path, `dotnet user-secrets set "Sqlite:Folder" "<full path>" --project src/MDBNavigator.API`, and restart it. Then choose SQLite in the connect dialog.
+
 ### 1. Start the API
 
 Run the `https` launch profile, either from Visual Studio or with:
@@ -213,7 +221,7 @@ To try the app with a database to look at:
 docker compose up --build
 ```
 
-The first start builds the two images and loads the sample data, which takes a few minutes. Then open http://localhost:8080 and sign in as `admin@example.com` with the password `change-this-password`.
+The first start builds the three images and loads the sample data, which takes a few minutes. Then open http://localhost:8080 and sign in as `admin@example.com` with the password `change-this-password`.
 
 Connect to the bundled PostgreSQL:
 
@@ -229,8 +237,23 @@ Connect to the bundled PostgreSQL:
 - **`demo.measurements`** has a million rows. `select * from demo.measurements` shows rows arriving while the query runs, the row limit, and Cancel.
 - **Your own databases** on this machine are at the host `host.docker.internal`.
 - **Settings:** copy `.env.example` to `.env` to change the admin's email and password, the port, or to set a key so saved connections can remember passwords.
-- **Starting over:** `docker compose down -v` removes the app's data and the sample database; the next `up` creates both again.
+- **Starting over:** `docker compose down -v` removes the app's data, the sample database and the volume with the SQLite files; the next `up` creates them again.
 - **Read-only user:** `demo_reader` (password `demo-reader`, or `MDBNAV_DEMO_READER_PASSWORD` in `.env`) may only read the sample data, as guests of the public demo do. It is created with the sample database, so an existing setup gets it after `docker compose down -v`.
+
+**SQLite is there too.** Choose `SQLite` as the server type; there is nothing to fill in. Its databases are two files, opened read-only:
+
+- **`sakila.db`** is Sakila, the sample Pagila was made from, in its SQLite port ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded when the image is built: 16 tables and 5 views.
+- **`demo.db`** has the table `measurements`, with the same million rows as on PostgreSQL. `select * from measurements` shows rows arriving while the query runs, the row limit, and Stop.
+- **No server runs for them.** The service `sample-db-sqlite` copies the files into a volume (about 90 MB) at every `up` and ends: `docker compose ps -a` shows it as `Exited (0)`.
+- **Your own files instead:** set `MDBNAV_SQLITE_FOLDER` in `.env` to the folder they are in, as a full path or one that begins with `./`. Name the folder, not a file in it: with a file the app doesn't start, and `docker compose logs app` says so. It is mounted read-only. On Linux, the app's user (number 1654) must be able to read it. If the list of databases stays empty, check the path: Docker makes an empty folder where there is none. See [SQLite files](docs/security.md#sqlite-files) for what the app shows of a folder.
+- **Without SQLite:** put this into a file `docker-compose.override.yml` next to `docker-compose.yml`; Compose reads it by itself.
+
+  ```yaml
+  services:
+    app:
+      environment:
+        Sqlite__Folder: ""
+  ```
 
 **MS SQL Server as well.** The profile `mssql` adds a SQL Server 2022 with sample data. It needs about 2 GB more memory, and its image is Microsoft's: free for development and tests (the Developer edition), but not open source and not for production. Starting it accepts [its licence](https://hub.docker.com/r/microsoft/mssql-server). The image is for x86-64 only. It is not tested on Apple silicon: Docker Desktop's Rosetta emulation is known to run it, QEMU is not.
 
@@ -412,7 +435,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql` | The app as one image, and a local try-out with sample data (PostgreSQL, and in profiles of their own MS SQL Server, MySQL and MariaDB). |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL and MariaDB). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |
