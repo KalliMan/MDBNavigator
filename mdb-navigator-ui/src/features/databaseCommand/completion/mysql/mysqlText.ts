@@ -1,7 +1,7 @@
 // Reads MySQL text around the cursor for completion in MySQL tabs: what the parser can't see (DELIMITER, a backtick still being
 // typed) and the fallbacks for what it doesn't report (CALL, an INSERT's columns, text it can't fit into a statement). Like
 // statementTables.ts for PostgreSQL. Strings follow the server's default sql_mode: ' and " hold text, a backslash escapes.
-import type { StatementTable } from './statementTables';
+import type { StatementTable } from '../statementTables';
 import { MYSQL_RESERVED_WORDS, unquoteMySqlIdentifier } from './mysqlWords';
 
 const isBlank = (c: string) => c === ' ' || (c >= '\t' && c <= '\r');

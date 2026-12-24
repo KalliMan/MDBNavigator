@@ -1,5 +1,5 @@
 import type { languages } from 'monaco-editor';
-import { SQLITE_FUNCTIONS, SQLITE_KEYWORDS, SQLITE_TYPES } from './completion/sqliteWords';
+import { SQLITE_FUNCTIONS, SQLITE_KEYWORDS, SQLITE_TYPES } from './completion/sqlite/sqliteWords';
 
 // SQLite's colours. Neither Monaco nor monaco-sql-languages has a SQLite language, and PostgreSQL's reads [name], `name`, x'00' and the
 // parameters differently and doesn't know GLOB, PRAGMA or AUTOINCREMENT. The kinds of token are those of the other languages here, so the

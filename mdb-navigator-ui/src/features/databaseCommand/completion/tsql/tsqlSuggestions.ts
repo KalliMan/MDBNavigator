@@ -1,9 +1,9 @@
 // The list for a SQL Server tab: what tsqlContext.ts says fits at the cursor, filled with the database's names.
-import type { CompletionSchema } from '../../../models/schema/completion/completionSchema';
+import type { CompletionSchema } from '../../../../models/schema/completion/completionSchema';
 import {
   buildSuggestions, columnsOf, findRelation, suggestion, type CursorContext, type FittingObjects, type NameRules, type Suggestion,
-} from './completionItems';
-import type { StatementTable } from './statementTables';
+} from '../completionItems';
+import type { StatementTable } from '../statementTables';
 import type { TsqlCursor, TsqlPosition } from './tsqlContext';
 import type { TsqlTable } from './tsqlStatement';
 import { quoteTsqlIdentifier } from './tsqlWords';

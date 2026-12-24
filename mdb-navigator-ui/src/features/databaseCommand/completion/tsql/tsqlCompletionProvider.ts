@@ -1,10 +1,10 @@
 // Completion for SQL Server tabs, whose editor language is Monaco's own `sql`. Like completionService.ts for PostgreSQL, it
 // knows Monaco and nothing else does: tsqlContext.ts reads the text, tsqlSuggestions.ts makes the list.
 import { languages, type editor, type Position } from 'monaco-editor/esm/vs/editor/edcore.main';
-import type { CompletionSchema } from '../../../models/schema/completion/completionSchema';
-import { getCompletionSchema } from './completionSchemaCache';
-import { ITEM_KIND } from './completionService';
-import { editorTargetOf } from './editorTargets';
+import type { CompletionSchema } from '../../../../models/schema/completion/completionSchema';
+import { getCompletionSchema } from '../completionSchemaCache';
+import { ITEM_KIND } from '../completionService';
+import { editorTargetOf } from '../editorTargets';
 import { readTsql } from './tsqlContext';
 import { buildTsqlSuggestions } from './tsqlSuggestions';
 

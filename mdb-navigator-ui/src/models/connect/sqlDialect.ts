@@ -5,7 +5,7 @@ import type { EncryptionMode } from './encryption';
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
 // How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
-// for pgsql, completion/tsqlWords.ts for sql, completion/mysqlWords.ts for mysql, completion/sqliteWords.ts for sqlite).
+// for pgsql, completion/tsql/tsqlWords.ts for sql, completion/mysql/mysqlWords.ts for mysql, completion/sqlite/sqliteWords.ts for sqlite).
 export interface SqlDialect {
   // SQLite: its databases are files on the app's own server, so there is no host, port, user, password or encryption: the
   // connect dialog asks for nothing and the connection can't be saved. defaultPort and encryption then mean nothing. Missing:
@@ -81,7 +81,7 @@ const MSSQLSERVER: SqlDialect = {
   defaultPort: 1433,
   defaultSchema: 'dbo',
   // Monaco's own basic SQL language, whose keywords are T-SQL's (GO, PRINT, RAISERROR, ...): monaco-sql-languages has no
-  // T-SQL mode. monacoSetup.ts imports it and adds our completion (completion/tsqlCompletionProvider.ts).
+  // T-SQL mode. monacoSetup.ts imports it and adds our completion (completion/tsql/tsqlCompletionProvider.ts).
   editorLanguage: 'sql',
   tableNameMaxLength: 128,
   // SqlServerImportColumn.cs makes them. Without Jsonb: it would be a second nvarchar(max).

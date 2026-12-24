@@ -3,17 +3,17 @@
 // MySQL's names. It knows Monaco and the parser's types; mysqlText.ts reads the text, completionItems.ts makes the list.
 import type { languages, editor, Position } from 'monaco-editor/esm/vs/editor/edcore.main';
 import type { CompletionService, EntityContext, ICompletionItem } from 'monaco-sql-languages';
-import type { CompletionFunction, CompletionSchema } from '../../../models/schema/completion/completionSchema';
-import { buildSuggestions, columnsOf, findRelation, type CursorContext, type NameRules, type Suggestion } from './completionItems';
-import { getCompletionSchema } from './completionSchemaCache';
-import { ITEM_KIND } from './completionService';
-import { editorTargetOf } from './editorTargets';
+import type { CompletionFunction, CompletionSchema } from '../../../../models/schema/completion/completionSchema';
+import { buildSuggestions, columnsOf, findRelation, type CursorContext, type NameRules, type Suggestion } from '../completionItems';
+import { getCompletionSchema } from '../completionSchemaCache';
+import { ITEM_KIND } from '../completionService';
+import { editorTargetOf } from '../editorTargets';
 import {
   dottedPrefix, followsChangedTable, inUsingList, insertTarget, namesProcedure, openBacktickRange, parserText, spaceOpensList, tableFromText,
   tablesInStatement,
 } from './mysqlText';
 import { quoteMySqlIdentifier, quoteMySqlRoutineName } from './mysqlWords';
-import { mergeTables, statementAround, type StatementTable } from './statementTables';
+import { mergeTables, statementAround, type StatementTable } from '../statementTables';
 
 // Tables, views and databases compare by case only where the server keeps them apart (lower_case_table_names 0: Linux); the
 // completion schema says so. Columns and routines never do, but two names that differ only in case can't both exist there.
