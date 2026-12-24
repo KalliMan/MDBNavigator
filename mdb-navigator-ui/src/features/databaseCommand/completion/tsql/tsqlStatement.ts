@@ -1,4 +1,5 @@
 // Where a T-SQL statement starts and ends, and the tables it names, read from its words (tsqlTokens.ts).
+import { afterParentheses, comparesValues } from '../tokens';
 import type { TsqlToken } from './tsqlTokens';
 import { TSQL_RESERVED_WORDS } from './tsqlWords';
 
@@ -139,24 +140,6 @@ const NOT_A_NAME: ReadonlySet<string> = new Set([
 
 export function isName(token: TsqlToken | undefined): token is TsqlToken {
   return token !== undefined && (token.kind === 'name' || (token.kind === 'word' && !TSQL_RESERVED_WORDS.has(token.word) && !NOT_A_NAME.has(token.word)));
-}
-
-// The index after the ) that closes the ( at the index.
-function afterParentheses(tokens: TsqlToken[], open: number): number {
-  let depth = 0;
-  for (let index = open; index < tokens.length; index++) {
-    depth += tokens[index].symbol === '(' ? 1 : tokens[index].symbol === ')' ? -1 : 0;
-    if (depth === 0) {
-      return index + 1;
-    }
-  }
-  return tokens.length;
-}
-
-// Whether the FROM at the index belongs to IS [NOT] DISTINCT FROM, which compares two values. Not SELECT DISTINCT FROM,
-// which is what stands there while the columns are still to be typed.
-export function comparesValues(tokens: TsqlToken[], index: number): boolean {
-  return tokens[index - 1]?.word === 'DISTINCT' && ['IS', 'NOT'].includes(tokens[index - 2]?.word);
 }
 
 export interface TableReference extends TsqlTable {

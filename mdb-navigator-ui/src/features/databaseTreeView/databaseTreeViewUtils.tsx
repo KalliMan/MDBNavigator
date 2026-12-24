@@ -355,23 +355,6 @@ export function hasLoaderNode(databaseNode: TreeViewNodeData): boolean {
   return databaseNode?.nodes?.length === 1 && databaseNode?.nodes?.[0].type === NodeType.Loader;
 }
 
-export function getServerNodeFromServersNode(serversNode: TreeViewNodeData, id: string): TreeViewNodeData | undefined {
-  if (serversNode?.nodes?.length) {
-    return serversNode.nodes.find(node => node.id === id);
-  }
-
-  return undefined;
-}
-
-export function getDatabaseNodeFromServerNode(serverNode: TreeViewNodeData, databaseName: string): TreeViewNodeData | undefined {
-  if (serverNode?.nodes?.length) {
-    const databasesNode = serverNode.nodes[0];
-    return databasesNode?.nodes?.find(node => node.nodeName === databaseName);
-  }
-
-  return undefined;
-}
-
 export function getServerNodeFromDatabaseNode(databaseNode: TreeViewNodeData): TreeViewNodeData | undefined {
   return findFirstParentOfType(databaseNode, NodeType.Server);
 }

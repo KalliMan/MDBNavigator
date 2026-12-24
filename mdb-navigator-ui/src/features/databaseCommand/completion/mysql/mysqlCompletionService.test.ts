@@ -2,10 +2,10 @@ import type { languages } from 'monaco-editor/esm/vs/editor/edcore.main'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 // Comes with monaco-sql-languages: the parser its mysql worker runs.
 import { MySQL } from 'dt-sql-parser/dist/parser/mysql'
-import type { CompletionSchema } from '../../../models/schema/completion/completionSchema'
+import type { CompletionSchema } from '../../../../models/schema/completion/completionSchema'
 import { mysqlCompletionService } from './mysqlCompletionService'
 import { openBacktickRange, parserText } from './mysqlText'
-import { loadEditorOrder, type EditorOrder } from './editorOrder.testing'
+import { loadEditorOrder, type EditorOrder } from '../editorOrder.testing'
 
 const state = vi.hoisted(() => {
   const table = (name: string, ...columns: string[]) =>
@@ -32,8 +32,8 @@ const state = vi.hoisted(() => {
 vi.mock('monaco-editor/esm/vs/editor/edcore.main', () => ({
   languages: { CompletionItemKind: { Field: 'column', Class: 'table', Interface: 'view', Module: 'schema', Function: 'function', Variable: 'variable', Keyword: 'keyword' } },
 }))
-vi.mock('./completionSchemaCache', () => ({ getCompletionSchema: () => Promise.resolve(state.schema) }))
-vi.mock('./editorTargets', () => ({ editorTargetOf: () => ({ connectionId: 'c1', databaseName: 'sakila' }) }))
+vi.mock('../completionSchemaCache', () => ({ getCompletionSchema: () => Promise.resolve(state.schema) }))
+vi.mock('../editorTargets', () => ({ editorTargetOf: () => ({ connectionId: 'c1', databaseName: 'sakila' }) }))
 
 let editorOrder: EditorOrder
 beforeAll(async () => { editorOrder = await loadEditorOrder() }, 60_000)

@@ -8,7 +8,9 @@ import { getCompletionSchema } from './completionSchemaCache';
 import { editorTargetOf } from './editorTargets';
 import { openQuoteRange, type OpenQuoteRange } from './openQuote';
 import { inPostgresOrder } from './postgresOrder';
-import { dottedPrefix, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables';
+import {
+  dottedPrefix, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement, type StatementTable,
+} from './statementTables';
 
 // Monaco's icons for each kind of name.
 export const ITEM_KIND: Record<SuggestionKind, languages.CompletionItemKind> = {
@@ -43,16 +45,19 @@ function toItem(suggestion: Suggestion, quote: OpenQuoteRange | null, lineNumber
 
 // The tables of the statement the cursor is in, as the parser found them (it reports every statement's entities).
 // The names are compared as strings, not through the parser's EntityContextType enum: importing that enum would pull
-// the whole parser into the main bundle, which only the worker needs.
-function tablesFromEntities(entities: EntityContext[] | null): ReturnType<typeof tablesInStatement> {
-  const tables: ReturnType<typeof tablesInStatement> = [];
+// the whole parser into the main bundle, which only the worker needs. fromText: how the database type reads a name as written
+// (tableFromText in statementTables.ts, and in mysqlText.ts for MySQL).
+export function tablesFromEntities(
+  entities: EntityContext[] | null, fromText: (text: string, alias: string | null) => StatementTable | null,
+): StatementTable[] {
+  const tables: StatementTable[] = [];
   for (const entity of entities ?? []) {
     const type: string = entity.entityContextType;
     // Missing for text the parser couldn't fit into a statement, whatever its type says; tablesInStatement covers that text.
     const statement = entity.belongStmt as EntityContext['belongStmt'] | undefined;
     const holdsCursor = statement?.isContainCaret || statement?.rootStmt?.isContainCaret;
     if ((type === 'table' || type === 'view') && holdsCursor) {
-      const table = tableFromText(entity.text, entity._alias?.text ?? null);
+      const table = fromText(entity.text, entity._alias?.text ?? null);
       if (table) {
         tables.push(table);
       }
@@ -104,7 +109,7 @@ export const completionService: CompletionService = async (
     keywords,
     dotted: dottedPrefix(lineBeforeCursor),
     // The parser can't read text that is still being typed; the pattern-based fallback covers that.
-    tables: mergeTables(tablesFromEntities(entities), tablesInStatement(statement)),
+    tables: mergeTables(tablesFromEntities(entities, tableFromText), tablesInStatement(statement)),
     openedBySpace: completionContext.triggerCharacter === ' ',
   };
   // Inside an open quote only names fit, and they replace the text from the quote on; keywords are left out.

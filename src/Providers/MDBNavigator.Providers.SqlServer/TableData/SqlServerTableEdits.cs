@@ -60,74 +60,42 @@ namespace MDBNavigator.Providers.SqlServer
     // come from the same code and differ only in how a value is written. Pure, so it has unit tests.
     internal static class SqlServerTableEdits
     {
-        // ---- Validation: PostgresTableEditor's rules and words, and those for the values ----
+        // ---- Validation: TableChangeRules' rules and words, the same for every database type, and those for the values ----
 
         // Throws InvalidScriptException for a change that can't be made as asked. Returns the values only the server can check.
         internal static IReadOnlyList<SqlServerCodePageValue> Validate(SqlServerEditTable table, IReadOnlyList<TableChange> changes)
         {
-            if (!table.IsEditable)
-            {
-                throw new InvalidScriptException(table.ReadOnlyReason ?? "The table has no primary key, so its rows can't be changed here.");
-            }
+            TableChangeRules.CheckTable(table.KeyColumns.Count, table.ReadOnlyReason);
 
             var toCheck = new List<SqlServerCodePageValue>();
             for (var i = 0; i < changes.Count; i++)
             {
                 var change = changes[i];
-                var prefix = Prefix(i);
 
-                if (change.Kind == TableChangeKind.Insert)
+                TableChangeRules.CheckKey(i, change, table.KeyColumns.Count);
+                // An insert has none.
+                if (change.Key is not null)
                 {
-                    if (change.Key is not null)
-                    {
-                        throw new InvalidScriptException(prefix + "a key is only for updates and deletes.");
-                    }
-                }
-                else
-                {
-                    if (change.Key is null)
-                    {
-                        throw new InvalidScriptException(prefix + "an update or delete needs the row's key.");
-                    }
-                    if (change.Key.Count != table.KeyColumns.Count)
-                    {
-                        throw new InvalidScriptException(prefix + $"the key has {change.Key.Count} values, the table's key has {table.KeyColumns.Count}.");
-                    }
-                    // A primary key value is never NULL, so a missing one is a mistake in the request.
-                    if (change.Key.Any(v => v is null))
-                    {
-                        throw new InvalidScriptException(prefix + "a key value can't be missing.");
-                    }
                     for (var k = 0; k < change.Key.Count; k++)
                     {
                         _ = Loaded(i, table.KeyColumns[k], change.Key[k]);
                         if (SqlServerEditValue.IsUnclear(change.Key[k]))
                         {
-                            throw new InvalidScriptException(prefix + $"the key value of \"{table.KeyColumns[k].Name}\" has a character that stands for an unknown one, so the row can't be told from others.");
+                            throw new InvalidScriptException(TableChangeRules.Prefix(i)
+                                + $"the key value of \"{table.KeyColumns[k].Name}\" has a character that stands for an unknown one, so the row can't be told from others.");
                         }
                     }
                 }
 
-                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var named = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var cell in change.Cells)
                 {
-                    if (!table.ByName.TryGetValue(cell.Column, out var column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" does not exist.");
-                    }
-                    if (column.Column.ReadOnly is { } reason)
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" can't be changed ({ReasonInWords(reason)}).");
-                    }
-                    if (!seen.Add(cell.Column))
-                    {
-                        throw new InvalidScriptException(prefix + $"the column \"{cell.Column}\" appears twice.");
-                    }
+                    var column = TableChangeRules.CheckColumn(i, cell, table.ByName, WhyReadOnly, named);
                     if (cell.Value is not null)
                     {
                         if (SqlServerEditValue.Read(column, cell.Value).Problem is { } problem)
                         {
-                            throw NotAsTyped(i, column, problem);
+                            throw TableChangeRules.NotAsTyped(i, column.Name, problem);
                         }
                         if (SqlServerEditValue.NeedsCodePageCheck(column, cell.Value))
                         {
@@ -140,24 +108,16 @@ namespace MDBNavigator.Providers.SqlServer
                     }
                 }
 
-                if (change.Kind == TableChangeKind.Update && change.Cells.Count == 0)
-                {
-                    throw new InvalidScriptException(prefix + "an update must change at least one column.");
-                }
-                if (change.Kind == TableChangeKind.Delete && change.Cells.Count > 0)
-                {
-                    throw new InvalidScriptException(prefix + "a delete has no column values.");
-                }
+                TableChangeRules.CheckCellCount(i, change);
             }
 
-            RefuseTakenKeys(table, changes);
+            TableChangeRules.RefuseTakenKeys(changes, table.KeyColumns, column => column.Name,
+                loaded: (i, column, value) => Loaded(i, column, value),
+                typed: (column, value) => SqlServerEditValue.Read(column, value).Text!);
             return toCheck;
         }
 
-        private static string Prefix(int changeIndex) => string.Create(CultureInfo.InvariantCulture, $"Change {changeIndex + 1}: ");
-
-        internal static InvalidScriptException NotAsTyped(int changeIndex, SqlServerEditColumn column, string problem)
-            => new(Prefix(changeIndex) + $"the value for \"{column.Name}\" can't be saved as it was typed: {problem}.");
+        private static string? WhyReadOnly(SqlServerEditColumn column) => column.Column.ReadOnly is { } reason ? ReasonInWords(reason) : null;
 
         private static string ReasonInWords(ColumnReadOnlyReason reason) => reason switch
         {
@@ -175,44 +135,8 @@ namespace MDBNavigator.Providers.SqlServer
             {
                 return value;
             }
-            return SqlServerEditValue.Read(column, value).Text
-                ?? throw new InvalidScriptException(Prefix(changeIndex) + $"the loaded value of \"{column.Name}\" isn't one this column can have.");
+            return SqlServerEditValue.Read(column, value).Text ?? throw TableChangeRules.NotLoaded(changeIndex, column.Name);
         }
-
-        // An update that gives its row the key another updated row was loaded with. While both rows are there, the primary
-        // key refuses it. But when someone else has deleted the other row, it goes through, and the other update would then
-        // find this row under its key. So it is refused; one after the other they work.
-        private static void RefuseTakenKeys(SqlServerEditTable table, IReadOnlyList<TableChange> changes)
-        {
-            var loadedKeys = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (var i = 0; i < changes.Count; i++)
-            {
-                if (changes[i].Kind == TableChangeKind.Update)
-                {
-                    loadedKeys.TryAdd(KeyText(table.KeyColumns.Select((column, k) => Loaded(i, column, changes[i].Key![k]))), i);
-                }
-            }
-            for (var i = 0; i < changes.Count; i++)
-            {
-                var change = changes[i];
-                if (change.Kind != TableChangeKind.Update || !change.Cells.Any(cell => table.ByName[cell.Column].Column.KeyPosition is not null))
-                {
-                    continue;
-                }
-                var newKey = KeyText(table.KeyColumns.Select((column, k) =>
-                    change.Cells.FirstOrDefault(cell => cell.Column == column.Name) is { Value: { } value }
-                        ? SqlServerEditValue.Read(column, value).Text! : Loaded(i, column, change.Key![k])));
-                if (loadedKeys.TryGetValue(newKey, out var other) && other != i)
-                {
-                    throw new InvalidScriptException(Prefix(i) + string.Create(CultureInfo.InvariantCulture,
-                        $"it gives the row the key of the row in change {other + 1}. Apply one of the two first, then the other."));
-                }
-            }
-        }
-
-        // The values' lengths keep ("ab", "c") and ("a", "bc") apart.
-        private static string KeyText(IEnumerable<string> values)
-            => string.Concat(values.Select(value => string.Create(CultureInfo.InvariantCulture, $"{value.Length}:{value}")));
 
         // For the SELECT of the rows: 1 for a row with a char or varchar key whose bytes aren't the ones SQL Server makes of
         // its text. Some code pages have two codes for one character (Japanese: 0x81E0 and 0x8790), or bytes that are none.
@@ -343,7 +267,7 @@ namespace MDBNavigator.Providers.SqlServer
                 foreach (var statement in group)
                 {
                     script.Append(statement.Sql).Append(CultureInfo.InvariantCulture,
-                        $"\nIF @@ROWCOUNT <> 1 THROW 50000, N'{Prefix(statement.ChangeIndex)}{(statement.Kind == TableChangeKind.Insert ? RowNotTaken : RowChanged)}.', 1;\n");
+                        $"\nIF @@ROWCOUNT <> 1 THROW 50000, N'{TableChangeRules.Prefix(statement.ChangeIndex)}{(statement.Kind == TableChangeKind.Insert ? RowNotTaken : RowChanged)}.', 1;\n");
                 }
             }
 

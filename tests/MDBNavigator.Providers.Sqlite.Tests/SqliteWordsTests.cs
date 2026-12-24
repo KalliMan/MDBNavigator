@@ -10,7 +10,7 @@ namespace MDBNavigator.Providers.Sqlite.Tests
     public sealed class SqliteWordsTests : IDisposable
     {
         private static readonly string Source = File.ReadAllText(Path.Combine(
-            TestFolder(), "..", "..", "mdb-navigator-ui", "src", "features", "databaseCommand", "completion", "sqliteWords.ts"));
+            TestFolder(), "..", "..", "mdb-navigator-ui", "src", "features", "databaseCommand", "completion", "sqlite", "sqliteWords.ts"));
 
         // Operators, the words of CURRENT_…, and what only SQLite itself or a test of it calls. load_extension is refused.
         private static readonly string[] NotOffered = [
