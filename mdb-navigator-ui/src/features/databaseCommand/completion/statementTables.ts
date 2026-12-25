@@ -15,6 +15,86 @@ export function statementAround(text: string, offset: number): string {
   return text.slice(start, next === -1 ? text.length : next);
 }
 
+// A run of text in which no comment, string or quoted name begins.
+const PLAIN = /[^-/'"$]+/y;
+// What opens and closes a dollar-quoted string: $$ or $tag$. Not $1, a parameter.
+const DOLLAR_QUOTE = /\$(?:[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/y;
+const IN_A_NAME = /[\w$\u0080-\uFFFF]/;
+
+// Whether the text ends inside a comment or a string, where no name is typed: the parser still reports what would fit there
+// (a table after "-- rows from ", the columns after "f." in a text), and Enter would put a name into the sentence.
+// By PostgreSQL's rules: comments nest, a quote in a string is doubled, and only E'…' knows the backslash.
+// - A quoted name that is still open is a name being typed, not a string.
+// - A dollar-quoted string that is closed is skipped whole, whatever it holds. One still open is a function's body being
+//   written, which is SQL again: what counts there is whether the body ends inside a comment or a string of its own.
+export function endsInCommentOrString(text: string): boolean {
+  let i = 0;
+  while (i < text.length) {
+    PLAIN.lastIndex = i;
+    if (PLAIN.test(text)) {
+      i = PLAIN.lastIndex;
+      continue;
+    }
+    const c = text[i];
+    if (c === '-' && text[i + 1] === '-') {
+      const lineEnd = text.indexOf('\n', i);
+      if (lineEnd < 0) {
+        return true;
+      }
+      i = lineEnd + 1;
+    } else if (c === '/' && text[i + 1] === '*') {
+      let depth = 1;
+      i += 2;
+      while (depth > 0) {
+        const open = text.indexOf('/*', i);
+        const close = text.indexOf('*/', i);
+        if (close < 0) {
+          return true;
+        }
+        depth += open >= 0 && open < close ? 1 : -1;
+        i = (open >= 0 && open < close ? open : close) + 2;
+      }
+    } else if (c === '\'') {
+      // E'…' or e'…', the E not being the end of a name (code'…' can't be written anyway).
+      const escapes = (text[i - 1] === 'E' || text[i - 1] === 'e') && !IN_A_NAME.test(text[i - 2] ?? '');
+      let closed = false;
+      i++;
+      while (i < text.length && !closed) {
+        if ((escapes && text[i] === '\\') || (text[i] === '\'' && text[i + 1] === '\'')) {
+          i += 2;
+        } else {
+          closed = text[i] === '\'';
+          i++;
+        }
+      }
+      if (!closed) {
+        return true;
+      }
+    } else if (c === '"') {
+      i++;
+      while (i < text.length && (text[i] !== '"' || text[i + 1] === '"')) {
+        i += text[i] === '"' ? 2 : 1;
+      }
+      i++;
+    } else if (c === '$' && !IN_A_NAME.test(text[i - 1] ?? '')) {
+      DOLLAR_QUOTE.lastIndex = i;
+      const tag = DOLLAR_QUOTE.exec(text)?.[0];
+      if (tag === undefined) {
+        i++;
+        continue;
+      }
+      const close = text.indexOf(tag, i + tag.length);
+      if (close < 0) {
+        return endsInCommentOrString(text.slice(i + tag.length));
+      }
+      i = close + tag.length;
+    } else {
+      i++;
+    }
+  }
+  return false;
+}
+
 // A name as written: "quoted" (a doubled quote inside stands for one) or a plain word.
 const NAME = String.raw`"(?:[^"]|"")*"|[A-Za-z_][\w$]*`;
 

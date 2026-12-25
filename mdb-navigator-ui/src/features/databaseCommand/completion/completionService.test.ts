@@ -104,6 +104,18 @@ describe('completionService', () => {
     }
   })
 
+  it('offers nothing in a comment or a string, whatever opened the list', async () => {
+    for (const text of ['select * from film f -- f.', 'select * from film f /* f.', "select * from film f where title = 'f.", '-- rows from ',
+      "select * from film where title = 'ti"]) {
+      expect(await list(text), text).toEqual([])
+      expect(await list(text, { space: text.endsWith(' ') }), text).toEqual([])
+    }
+    // After one that is closed, and in a quoted name, as anywhere else.
+    expect((await list('select * from film f /* f. */ where f.ti'))[0]).toBe('title')
+    expect((await list("select * from film f where 'f.' = f.ti"))[0]).toBe('title')
+    expect(await list('select * from "Fi')).toContain('"Film"')
+  })
+
   it('stays closed for the alias of a changed table', async () => {
     for (const text of ['delete from film a', 'update film f', 'delete from archive.film a', 'update only film f', 'merge into film f']) {
       expect(await list(text), text).toEqual([])

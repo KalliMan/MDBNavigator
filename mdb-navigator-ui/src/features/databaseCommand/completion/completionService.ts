@@ -9,7 +9,8 @@ import { editorTargetOf } from './editorTargets';
 import { openQuoteRange, type OpenQuoteRange } from './openQuote';
 import { inPostgresOrder } from './postgresOrder';
 import {
-  dottedPrefix, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement, type StatementTable,
+  dottedPrefix, endsInCommentOrString, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement,
+  type StatementTable,
 } from './statementTables';
 
 // Monaco's icons for each kind of name.
@@ -81,6 +82,12 @@ export const completionService: CompletionService = async (
   if (completionContext.triggerCharacter === ' ' && !spaceOpensList(lineBeforeCursor)) {
     return [];
   }
+  const textBeforeCursor = model.getValue().slice(0, model.getOffsetAt(position));
+  // In a comment or a string nothing is offered, as in the SQL Server and SQLite tabs. The parser doesn't say that the cursor is
+  // in one, and a . or a space typed there opens the list. (Ctrl+Space there still gets Monaco's words of the open tabs.)
+  if (endsInCommentOrString(textBeforeCursor)) {
+    return [];
+  }
 
   const target = editorTargetOf(model.uri.toString());
   let schema: CompletionSchema | null = null;
@@ -91,7 +98,6 @@ export const completionService: CompletionService = async (
 
   const syntaxTypes = new Set<string>((suggestions?.syntax ?? []).map(s => s.syntaxContextType));
   const keywords = suggestions?.keywords ?? [];
-  const textBeforeCursor = model.getValue().slice(0, model.getOffsetAt(position));
   // The parser still says that a table fits where its alias is typed: delete from film a, and Enter would insert actor. (Monaco
   // can still offer a word of the open tabs there.)
   if (syntaxTypes.has('table') && followsChangedTable(textBeforeCursor)) {

@@ -10,8 +10,8 @@ import { ITEM_KIND, tablesFromEntities } from '../completionService';
 import { editorTargetOf } from '../editorTargets';
 import { mergeTables, statementAround, type StatementTable } from '../statementTables';
 import {
-  dottedPrefix, followsChangedTable, inUsingList, insertTarget, namesProcedure, openBacktickRange, parserText, spaceOpensList, tableFromText,
-  tablesInStatement,
+  dottedPrefix, followsChangedTable, insideCommentOrString, inUsingList, insertTarget, namesProcedure, openBacktickRange, parserText,
+  spaceOpensList, tableFromText, tablesInStatement,
 } from './mysqlText';
 import { quoteMySqlIdentifier, quoteMySqlRoutineName } from './mysqlWords';
 
@@ -99,6 +99,11 @@ export const mysqlCompletionService: CompletionService = async (
   // editor's own, of now. parserText keeps its last answer, so this costs nothing when the library has just asked for the same text.
   const text = parserText(model.getValue());
   const offset = model.getOffsetAt(position);
+  // In a comment or a string nothing is offered, as in the SQL Server and SQLite tabs. The parser doesn't say that the cursor is
+  // in one, and a . or a space typed there opens the list. (Ctrl+Space there still gets Monaco's words of the open tabs.)
+  if (insideCommentOrString(model.getValue(), offset)) {
+    return [];
+  }
   const textBeforeCursor = text.slice(0, offset);
 
   const target = editorTargetOf(model.uri.toString());

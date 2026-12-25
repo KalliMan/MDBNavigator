@@ -18,7 +18,7 @@ export function parserText(code: string): string {
   // The library's preprocessCode and the completion service ask for the same text, one after the other, and each scan takes about
   // 100 ms on a 1 MB script, on the main thread: the last answer is kept.
   if (code !== lastCode) {
-    lastResult = scan(code);
+    ({ text: lastResult, silent: lastSilent } = scan(code));
     lastCode = code;
   }
   return lastResult;
@@ -26,8 +26,29 @@ export function parserText(code: string): string {
 
 let lastCode: string | null = null;
 let lastResult = '';
+let lastSilent: number[] = [];
 
-function scan(code: string): string {
+// Whether the offset of the code is inside a comment or a string, where no name is typed: the parser still reports what would fit
+// there (a table after "-- rows from ", the columns after "f." in a text), and Enter would put a name into the sentence. By the
+// scan's rules: an executable comment (/*! … */) is code. Asked with the text parserText has just read, so it costs a search in
+// the scan's list, not another walk through the script.
+export function insideCommentOrString(code: string, offset: number): boolean {
+  parserText(code);
+  // The last of the ranges that begins before the offset: they are in order and none is inside another.
+  let low = 0;
+  let high = lastSilent.length / 2 - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (lastSilent[2 * middle] < offset) {
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return high >= 0 && offset < lastSilent[2 * high + 1];
+}
+
+function scan(code: string): { text: string; silent: number[] } {
   // The changes, in order of position (the scan only moves forward), put into the text at the end: a script without a DELIMITER
   // line or an open backtick is returned as it is, and one with them isn't copied character by character.
   const positions: number[] = [];
@@ -36,6 +57,9 @@ function scan(code: string): string {
     positions.push(at);
     characters.push(character);
   };
+  // The comments and strings, as pairs of offsets: a cursor is inside one when it stands after the first and before the second.
+  // One that isn't closed reaches beyond the end of the script.
+  const silent: number[] = [];
   let delimiter = ';';
   let statementBegun = false;
   let inExecutableComment = false;
@@ -78,9 +102,12 @@ function scan(code: string): string {
     }
     // A line comment: # or -- before a blank or a control character.
     if (c === '#' || (c === '-' && code.startsWith('--', i) && (i + 2 >= code.length || code.charCodeAt(i + 2) <= 32))) {
+      const start = c === '#' ? i : i + 1;
       while (i < code.length && code[i] !== '\n') {
         i++;
       }
+      // The end of its line is still inside it.
+      silent.push(start, i + 1);
       continue;
     }
     if (!inExecutableComment && c === '/' && /^\/\*M?!/.test(code.slice(i, i + 4))) {
@@ -91,6 +118,7 @@ function scan(code: string): string {
     }
     if (c === '/' && code.startsWith('/*', i)) {
       const close = code.indexOf('*/', i + 2);
+      silent.push(i + 1, close < 0 ? code.length + 1 : close + 2);
       i = close < 0 ? code.length : close + 2;
       continue;
     }
@@ -101,6 +129,8 @@ function scan(code: string): string {
       continue;
     }
     if (c === '\'' || c === '"') {
+      const start = i;
+      let closed = false;
       i++;
       while (i < code.length) {
         if (code[i] === '\\') {
@@ -109,11 +139,13 @@ function scan(code: string): string {
           i += 2;
         } else if (code[i] === c) {
           i++;
+          closed = true;
           break;
         } else {
           i++;
         }
       }
+      silent.push(start, closed ? i : code.length + 1);
       continue;
     }
     if (c === '`') {
@@ -140,7 +172,7 @@ function scan(code: string): string {
     result += code.slice(from, at) + characters[k];
     from = at + 1;
   });
-  return (positions.length === 0 ? code : result + code.slice(from)).replace(/[\uD800-\uDFFF]/g, '_');
+  return { text: (positions.length === 0 ? code : result + code.slice(from)).replace(/[\uD800-\uDFFF]/g, '_'), silent };
 }
 
 // A name as written: `quoted` (a doubled backtick inside stands for one) or a plain word, which may begin with a digit (1film).

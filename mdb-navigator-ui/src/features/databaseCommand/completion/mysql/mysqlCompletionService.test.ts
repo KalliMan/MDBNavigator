@@ -196,6 +196,20 @@ describe('mysqlCompletionService', () => {
     expect((await list('select /*! STRAIGHT_JOIN */ ti| from film'))[0]).toBe('title')
   })
 
+  it('offers nothing in a comment or a string, whatever opened the list', async () => {
+    for (const text of ['select * from film f -- f.', 'select * from film f # f.', 'select * from film f /* f.', "select * from film f where title = 'f.",
+      'select * from film f where title = "f.', '-- rows from ', '# rows from ', "select * from film where title = 'ti", 'select 1 -- f.|\nfrom film f',
+      "select * from film f where title = 'x `ti"]) {
+      expect(await list(text), text).toEqual([])
+      expect(await list(text, { space: text.endsWith(' ') }), text).toEqual([])
+    }
+    // After one that is closed as anywhere else, and in an executable comment, which is code.
+    expect((await list('select * from film f -- f.\nwhere f.ti'))[0]).toBe('title')
+    expect((await list("select * from film f where 'f.' = f.ti"))[0]).toBe('title')
+    expect((await list('select /*! f.ti| */ 1 from film f'))[0]).toBe('title')
+    expect((await list('select * from `Fi'))[0]).toBe('Film')
+  })
+
   it('stays closed for the alias of a changed table, and after a typed space that names nothing', async () => {
     for (const text of ['delete from film a', 'update film f', 'update low_priority film f']) {
       expect(await list(text), text).toEqual([])

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { dottedPrefix, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement } from './statementTables'
+import {
+  dottedPrefix, endsInCommentOrString, followsChangedTable, mergeTables, spaceOpensList, statementAround, tableFromText, tablesInStatement,
+} from './statementTables'
 
 describe('statementAround', () => {
   it('returns the statement the offset is in', () => {
@@ -185,5 +187,50 @@ describe('spaceOpensList', () => {
     expect(spaceOpensList('   ')).toBe(false)
     expect(spaceOpensList('select * from')).toBe(false)
     expect(spaceOpensList('select * from "from" ')).toBe(false)
+  })
+})
+
+describe('endsInCommentOrString', () => {
+  it('knows a comment that is still open', () => {
+    for (const text of ['select 1 -- rows from ', '-- f.', 'select 1 /* f.', 'select /* a /* b */ f.', 'select 1 --', '/*']) {
+      expect(endsInCommentOrString(text), text).toBe(true)
+    }
+    for (const text of ['select 1 -- x\nfrom ', 'select /* x */ f.', 'select /* a /* b */ c */ f.', 'select 1 - f.', 'select 4 / f.', '']) {
+      expect(endsInCommentOrString(text), text).toBe(false)
+    }
+  })
+
+  it('knows a string that is still open', () => {
+    for (const text of ["where title = 'f.", "select 'it''s f.", String.raw`select E'a\'b f.`, String.raw`select e'\\' , 'f.`, "select U&'f.", "'"]) {
+      expect(endsInCommentOrString(text), text).toBe(true)
+    }
+    // A backslash is a character like any other, except in E'…'; and no E'…' where the E ends a name.
+    for (const text of ["where title = 'x' and f.", "select 'it''s' f.", String.raw`select 'a\' f.`, String.raw`select E'a\'b' f.`,
+      String.raw`select type'a\' f.`]) {
+      expect(endsInCommentOrString(text), text).toBe(false)
+    }
+  })
+
+  it('reads what stands in a comment, a string or a quoted name as text', () => {
+    for (const text of ["select 1 -- it's\nfrom f.", "select /* it's */ f.", "select '--' f.", "select '/*' f.", `select "it's" f.`, 'select "a--b" f.',
+      `select "a""'b" f.`]) {
+      expect(endsInCommentOrString(text), text).toBe(false)
+    }
+  })
+
+  it('takes an open quoted name for a name being typed', () => {
+    expect(endsInCommentOrString('select * from "Fi')).toBe(false)
+    expect(endsInCommentOrString(`select * from "it's`)).toBe(false)
+  })
+
+  it('skips a closed dollar-quoted string whatever it holds, and reads an open one as SQL', () => {
+    for (const text of ["select $$it's$$ f.", "select $body$ -- x $$ ' $body$ f.", 'select $1, a$b$c f.', "select $$ ' $$, $x$ ' $x$ f."]) {
+      expect(endsInCommentOrString(text), text).toBe(false)
+    }
+    // A function's body while it is written.
+    expect(endsInCommentOrString('create function f() returns int language sql as $$ select * from film f where f.')).toBe(false)
+    expect(endsInCommentOrString("do $body$ begin raise notice 'f.")).toBe(true)
+    expect(endsInCommentOrString('do $body$ begin -- rows from ')).toBe(true)
+    expect(endsInCommentOrString("do $body$ begin perform $$it's$$; select f.")).toBe(false)
   })
 })

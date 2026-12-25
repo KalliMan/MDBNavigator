@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  dottedPrefix, followsChangedTable, inUsingList, insertTarget, namesProcedure, openBacktickRange, parserText, spaceOpensList, tableFromText,
-  tablesInStatement,
+  dottedPrefix, followsChangedTable, insideCommentOrString, inUsingList, insertTarget, namesProcedure, openBacktickRange, parserText,
+  spaceOpensList, tableFromText, tablesInStatement,
 } from './mysqlText'
 
 describe('parserText', () => {
@@ -132,5 +132,49 @@ describe('the cursor', () => {
     expect(tableFromText('`sakila`.`My T`', '`m`')).toEqual({ schema: 'sakila', name: 'My T', alias: 'm' })
     expect(tableFromText('film', null)).toEqual({ schema: null, name: 'film', alias: null })
     expect(tableFromText('', null)).toBeNull()
+  })
+})
+
+describe('insideCommentOrString', () => {
+  // Where | stands (at the end when there is none).
+  const inside = (source: string) => {
+    const at = source.includes('|') ? source.indexOf('|') : source.length
+    return insideCommentOrString(source.replace('|', ''), at)
+  }
+
+  it('knows a comment, to the end of its line or to where it is closed', () => {
+    for (const text of ['select 1 -- rows from ', 'select 1 # f.', 'select 1 -- f.|\nfrom film', 'select 1 /* f.', 'select /* f.| */ 1', 'select 1 --',
+      '-- x\n# y|\nselect 1']) {
+      expect(inside(text), text).toBe(true)
+    }
+    // -- only before a blank; a comment in a comment doesn't count twice; /*! … */ is code.
+    for (const text of ['select 1 -- x\nfrom ', 'select 1 # x\nfrom ', 'select /* x */ f.', 'select 1 --f.', 'select /* a /* b */ f.',
+      'select /*! straight_join */ f.', 'select /*! f.| */ 1', 'select /*M!100100 f.| */ 1', 'select 1 - f.', 'select |/* x */ 1', '']) {
+      expect(inside(text), text).toBe(false)
+    }
+  })
+
+  it('knows a string in either quote, with its backslashes and doubled quotes', () => {
+    for (const text of ["where title = 'f.", 'where title = "f.', "select 'it''s f.", String.raw`select 'a\'b f.`, "select 'a|b'", 'select "a""|b"',
+      "select 'a' , 'f."]) {
+      expect(inside(text), text).toBe(true)
+    }
+    for (const text of ["where title = 'x' and f.", "select 'it''s' f.", String.raw`select 'a\'b' f.`, String.raw`select 'a\\' f.`, "select |'a'",
+      "select 'a'|"]) {
+      expect(inside(text), text).toBe(false)
+    }
+  })
+
+  it('reads what stands in a comment, a string or a name in backticks as text', () => {
+    for (const text of ["select 1 -- it's\nfrom f.", "select 1 # it's\nfrom f.", "select /* it's */ f.", "select '-- ' f.", "select '/*' f.",
+      "select '#' f.", "select `it's` f.", 'select `a -- b` f.', 'select * from `Fi']) {
+      expect(inside(text), text).toBe(false)
+    }
+  })
+
+  it('answers for the text it is asked with, not the one before', () => {
+    expect(inside('select 1 -- f.')).toBe(true)
+    expect(inside('select 1 +  f.')).toBe(false)
+    expect(inside('select 1 -- f.')).toBe(true)
   })
 })
