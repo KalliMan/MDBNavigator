@@ -77,6 +77,18 @@ export interface NewQueryTarget extends TreeDatabase {
   color: string;
 }
 
+// Where the + button after the tabs opens its query: the active tab's database while its server is still connected,
+// else where the empty workspace's "New query" would open. A view of a whole server has no database ('').
+export function newTabTarget(
+  active: TreeDatabase | null,
+  last: TreeDatabase | null,
+  connections: DatabaseServerConnection[],
+  schemas: DatabaseSchema[] | null,
+): NewQueryTarget | null {
+  const usable = active !== null && active.databaseName !== '' && findConnection(connections, active.connectionId) !== undefined;
+  return newQueryTarget(usable ? active : last, connections, schemas);
+}
+
 // Where the "New query" button of the empty workspace opens its tab: the database clicked last in the tree while
 // its server is still connected, else the first connected server's default database, else that server's first
 // database. null: nothing to open on yet (no server, or its database list hasn't arrived).

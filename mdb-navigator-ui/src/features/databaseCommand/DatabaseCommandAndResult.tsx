@@ -19,9 +19,10 @@ interface Props {
   databaseCommandQuery: DatabaseSQLCommandQuery;
   target: QueryTarget;
   onTargetChange: (target: QueryTarget) => void;
+  onTextChange: (text: string) => void;
 }
 
-export default function DatabaseCommandAndResult({ databaseCommandQuery, target, onTargetChange }: Props) {
+export default function DatabaseCommandAndResult({ databaseCommandQuery, target, onTargetChange, onTextChange }: Props) {
   const { command, isExecuting, error, status, stats, hubStatus, resultSets } = useDatabaseCommandSelector(databaseCommandQuery.id);
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   useRecordRun(command, target);
@@ -89,7 +90,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
     <div className="flex h-full flex-col">
       <HorisontalSidebar>
         <div className="h-full">
-          <DatabaseCommand databaseCommandQuery={databaseCommandQuery} target={target} onTargetChange={onTargetChange} goToErrorRef={goToErrorRef} suggestFixRef={suggestFixRef} />
+          <DatabaseCommand databaseCommandQuery={databaseCommandQuery} target={target} onTargetChange={onTargetChange} onTextChange={onTextChange} goToErrorRef={goToErrorRef} suggestFixRef={suggestFixRef} />
         </div>
       </HorisontalSidebar>
       {/* min-h-0: the result grid scrolls itself instead of growing the page */}

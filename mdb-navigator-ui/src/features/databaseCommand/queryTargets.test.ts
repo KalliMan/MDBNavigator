@@ -3,7 +3,7 @@ import { DatabaseSchema } from '../../contexts/databaseSchema/DatabaseSchemaRedu
 import { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer'
 import { DATABASE_FEATURES } from '../../models/connect/databaseFeature'
 import { ServerType } from '../../types/serverTypeOptions'
-import { newQueryTarget } from './queryTargets'
+import { newQueryTarget, newTabTarget } from './queryTargets'
 
 function connection(id: string, name: string, color: string, defaultDatabase: string | null): DatabaseServerConnection {
   return {
@@ -92,5 +92,19 @@ describe('newQueryTarget', () => {
 
   it('is null without connections', () => {
     expect(newQueryTarget(null, [], null)).toBeNull()
+  })
+})
+
+describe('newTabTarget', () => {
+  const last = { connectionId: 'c1', databaseName: 'main' }
+
+  it('opens on the active tab\'s database', () => {
+    expect(newTabTarget({ connectionId: 'c2', databaseName: 'sales' }, last, [first, second], null)).toMatchObject({ connectionId: 'c2', databaseName: 'sales' })
+  })
+
+  it('opens where the tree was clicked when the tab\'s server is gone, or the tab has no database', () => {
+    expect(newTabTarget({ connectionId: 'gone', databaseName: 'sales' }, last, [first, second], null)).toMatchObject(last)
+    expect(newTabTarget({ connectionId: 'c2', databaseName: '' }, last, [first, second], null)).toMatchObject(last)
+    expect(newTabTarget(null, last, [first, second], null)).toMatchObject(last)
   })
 })

@@ -11,28 +11,42 @@ import useDatabaseServerConnectContext from '../contexts/databaseServerConnect/u
 import useWorkspaceViews from '../contexts/workspaceViews/useWorkspaceViews';
 import { WorkspaceView } from '../contexts/workspaceViews/WorkspaceViewsContext';
 import { QueryTarget } from '../models/databaseCommand/query/queryTarget';
-import { queryTargetFor } from '../features/databaseCommand/queryTargets';
+import { newTabTarget, queryTargetFor } from '../features/databaseCommand/queryTargets';
 import DiscardChangesConfirm from './DiscardChangesConfirm';
+import RenameTabDialog from './RenameTabDialog';
+import TabContextMenu from './TabContextMenu';
+import {
+  activeAfterClose, arrangeTabs, closeTabsQuestion, copyTitle, moveTab, NO_ARRANGEMENT, placeAfter, TAB_MENU_SIZE,
+  TabArrangement, togglePin,
+} from './tabArrangement';
+import { clampMenuPosition } from '../ui/dataGrid/gridGeometry';
+import { CoordPosition } from '../types/coordPosition';
+import useDatabaseSchemaContext from '../contexts/databaseSchema/useDatabaseSchema';
+import { dialectOf } from '../features/connect/connectionFeatures';
+import { hasSchemas } from '../models/connect/sqlDialect';
 
 interface TabData {
   id: string;
   title: string;
   target: QueryTarget;
-  // Where the tab stands in the strip, among query tabs and views.
+  // Where the tab stands in the strip, among query tabs and views, until the user moves it.
   openedAt: number;
+  // The text the tab started with: closing several tabs asks first when the editor's text differs from it.
+  startText: string;
 
   databaseCommandQuery: DatabaseSQLCommandQuery;
 }
 
-// One strip for query tabs and views (a diagram, a server's activity), in the order they were opened.
+// One strip for query tabs and views (a diagram, a server's activity), in the order they were opened until the user moves them.
 type StripTab =
   | { kind: 'query'; id: string; openedAt: number; tab: TabData }
   | { kind: 'view'; id: string; openedAt: number; view: WorkspaceView };
 
 function Mainbar() {
-  const { databaseCommandQueries } = useCommandQueryContext();
+  const { databaseCommandQueries, lastTreeDatabase, queryForDatabase } = useCommandQueryContext();
   const { commands, removeDatabaseSQLCommand } = useDatabaseCommandContext();
   const { databaseServerConnections } = useDatabaseServerConnectContext();
+  const { databaseSchemas } = useDatabaseSchemaContext();
   const { views, lastOpened, closeWorkspaceView, dirtyKeys } = useWorkspaceViews();
 
   const [tabsData, setTabsData] = useState<TabData[]>([]);
@@ -41,8 +55,16 @@ function Mainbar() {
   const processedQueryIds = useRef<Set<string>>(new Set());
   // Keeps tab numbers unique even after tabs are closed.
   const tabCounter = useRef(0);
-  // The view tab the user asked to close while it has changes that closing would lose; waiting for their answer.
-  const [closeAsk, setCloseAsk] = useState<string | null>(null);
+  // Which tabs are pinned, and the order the user gave them.
+  const [arrangement, setArrangement] = useState<TabArrangement>(NO_ARRANGEMENT);
+  const [menu, setMenu] = useState<{ tabId: string; position: CoordPosition } | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  // The tabs the user asked to close while some have changes that closing would lose; waiting for their answer.
+  const [closeAsk, setCloseAsk] = useState<{ ids: string[]; question: string; menuTabId?: string } | null>(null);
+  // The editors' texts by tab id, for the tabs whose text changed. A ref: typing must not re-render the workspace.
+  const texts = useRef(new Map<string, string>());
+  // Set when the tab menu closed or added tabs: the focus then goes to the active tab, as the tab it came from may be gone.
+  const focusActiveTab = useRef(false);
 
   // Every new query in the CommandQuery context opens a new tab and activates it.
   useEffect(() => {
@@ -64,6 +86,7 @@ function Mainbar() {
         // Captured when the tab opens; the query bar can change it.
         target: queryTargetFor(query.connectionId, query.databaseName, databaseServerConnections),
         openedAt,
+        startText: query.cmdQuery,
         databaseCommandQuery: query
       };
     });
@@ -96,52 +119,111 @@ function Mainbar() {
       .forEach(v => closeWorkspaceView(v.id));
   }, [databaseServerConnections, views, closeWorkspaceView]);
 
-  const strip: StripTab[] = [
+  const openTabs: StripTab[] = [
     ...tabsData.map((tab): StripTab => ({ kind: 'query', id: tab.id, openedAt: tab.openedAt, tab })),
     ...views.map((view): StripTab => ({ kind: 'view', id: view.id, openedAt: view.openedAt, view })),
   ].sort((a, b) => a.openedAt - b.openedAt);
+  const arranged = arrangeTabs(openTabs.map(t => t.id), arrangement);
+  const strip = arranged.ids.map(id => openTabs.find(t => t.id === id)!);
 
   // A view can close by itself (its server was disconnected), which leaves the remembered id pointing nowhere.
   const activeId = strip.some(t => t.id === activeTabId)
     ? activeTabId
     : (strip.length > 0 ? strip[strip.length - 1].id : null);
 
+  // After the menu and the dialogs have given the focus back (their clean-up runs before this effect).
+  useEffect(() => {
+    if (!focusActiveTab.current) return;
+    focusActiveTab.current = false;
+    document.getElementById(`tab-${activeId}`)?.focus();
+  });
+
   // The query bar changed where this tab runs (1.2d). The tab's query object stays as it is, so its editor text is kept.
   function handleTargetChange(tabId: string, target: QueryTarget) {
     setTabsData(prev => prev.map(t => (t.id === tabId ? { ...t, target } : t)));
   }
 
-  // The close button, the Delete key. A view with unsaved changes asks first.
-  function requestCloseTab(id: string): void {
-    const view = views.find(v => v.id === id);
-    if (view && dirtyKeys.has(view.key)) {
-      setCloseAsk(id);
-      return;
-    }
-    handleCloseTab(id);
+  function titleOf(t: StripTab): string {
+    return t.kind === 'query' ? t.tab.title : t.view.title;
   }
 
-  function handleCloseTab (id: string): void {
-    const index = strip.findIndex(t => t.id === id);
-    if (index === -1) {
+  // One tab: the close button, the Delete key, the middle button, Close in the menu. A view with unsaved changes asks
+  // first; a query's text doesn't (as before). Several tabs at once: edited texts ask too, as one click could lose many.
+  function requestClose(ids: string[], several: boolean, menuTabId?: string): void {
+    const changed = strip.filter(t => ids.includes(t.id) && (t.kind === 'view'
+      ? dirtyKeys.has(t.view.key)
+      : several && (texts.current.get(t.id) ?? t.tab.startText) !== t.tab.startText));
+    if (changed.length > 0) {
+      setCloseAsk({ ids, question: closeTabsQuestion(ids.length, changed.map(titleOf)), menuTabId });
       return;
     }
+    closeTabs(ids, menuTabId);
+  }
 
-    const closed = strip[index];
-    if (closed.kind === 'query') {
-      // Free the tab's results (and cancel its query if it is still running).
-      removeDatabaseSQLCommand(closed.tab.databaseCommandQuery.id);
-      setTabsData(prev => prev.filter(t => t.id !== id));
-    } else {
-      closeWorkspaceView(id);
-    }
-
+  function closeTabs(ids: string[], menuTabId?: string): void {
     // Closing the active tab activates its left neighbour (or the new first tab).
-    if (activeId === id) {
-      const rest = strip.filter(t => t.id !== id);
-      setActiveTabId(rest.length === 0 ? null : rest[Math.max(0, index - 1)].id);
+    setActiveTabId(activeAfterClose(arranged.ids, ids, activeId, menuTabId));
+    for (const closed of strip.filter(t => ids.includes(t.id))) {
+      if (closed.kind === 'query') {
+        // Free the tab's results (and cancel its query if it is still running).
+        removeDatabaseSQLCommand(closed.tab.databaseCommandQuery.id);
+        texts.current.delete(closed.id);
+      } else {
+        closeWorkspaceView(closed.id);
+      }
     }
+    setTabsData(prev => prev.filter(t => !ids.includes(t.id)));
+    focusActiveTab.current = menuTabId !== undefined;
   }
+
+  // A new query tab with the same text on the same database, next to the original. It is made here and not through the
+  // CommandQuery context, whose queries always open at the end of the strip.
+  function duplicateTab(original: TabData): void {
+    const id = uuidv4();
+    const text = texts.current.get(original.id) ?? original.startText;
+    setTabsData(prev => [...prev, {
+      ...original,
+      id,
+      title: copyTitle(original.title, tabsData.map(t => t.title)),
+      openedAt: Date.now(),
+      databaseCommandQuery: {
+        id: uuidv4(),
+        name: original.databaseCommandQuery.name,
+        connectionId: original.target.connectionId,
+        databaseName: original.target.databaseName,
+        cmdQuery: text,
+        // Not even when the original ran by itself (Select Top 100): copying a text runs nothing.
+        executeImmediately: false,
+      },
+    }]);
+    // The editor reports only changes, and the copy starts with a text that may differ from startText.
+    texts.current.set(id, text);
+    setArrangement(placeAfter(arranged, original.id, id));
+    setActiveTabId(id);
+    focusActiveTab.current = true;
+  }
+
+  function openMenu(tabId: string, position: CoordPosition): void {
+    setMenu({
+      tabId,
+      position: clampMenuPosition(position.x, position.y, TAB_MENU_SIZE, {
+        scrollX: window.scrollX,
+        scrollY: window.scrollY,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+      }),
+    });
+  }
+
+  const activeTab = strip.find(t => t.id === activeId);
+  const activeDatabase = !activeTab ? null : activeTab.kind === 'query'
+    ? { connectionId: activeTab.tab.target.connectionId, databaseName: activeTab.tab.target.databaseName }
+    : { connectionId: activeTab.view.connectionId, databaseName: activeTab.view.databaseName ?? '' };
+  const newTarget = newTabTarget(activeDatabase, lastTreeDatabase, databaseServerConnections, databaseSchemas);
+
+  // Both can lose their tab while open: a view closes with its server.
+  const menuTab = menu && strip.find(t => t.id === menu.tabId);
+  const renamingTab = tabsData.find(t => t.id === renamingId);
 
   function renderViewTab(view: WorkspaceView) {
     const target = queryTargetFor(view.connectionId, view.databaseName ?? '', databaseServerConnections);
@@ -154,6 +236,7 @@ function Mainbar() {
         sublabel={where}
         color={target.color}
         title={`${view.title}\n${where}`}
+        pinned={arranged.ids.indexOf(view.id) < arranged.pinnedCount}
       >
         {view.content}
       </Tabs.Tab>
@@ -169,11 +252,13 @@ function Mainbar() {
         sublabel={`${t.target.serverName} · ${t.target.databaseName}`}
         color={t.target.color}
         title={`${t.title}\n${t.target.address || t.target.serverName} · ${t.target.databaseName}`}
+        pinned={arranged.ids.indexOf(t.id) < arranged.pinnedCount}
       >
         <DatabaseCommandAndResult
           databaseCommandQuery={t.databaseCommandQuery}
           target={t.target}
           onTargetChange={target => handleTargetChange(t.id, target)}
+          onTextChange={text => texts.current.set(t.id, text)}
           key={t.id}
         />
       </Tabs.Tab>
@@ -185,18 +270,54 @@ function Mainbar() {
       {strip.length > 0 ? (
         <Tabs activeId={activeId}
           onSetActiveTab={setActiveTabId}
-          onClose={requestCloseTab} >
+          onClose={id => requestClose([id], false)}
+          onMove={(id, gap) => setArrangement(moveTab(arranged, id, gap))}
+          onUnpin={id => setArrangement(togglePin(arranged, id))}
+          onRename={id => setRenamingId(id)}
+          onOpenMenu={openMenu}
+          newTab={{
+            title: newTarget ? `New query on ${newTarget.serverName} · ${newTarget.databaseName}` : 'Connect to a server first.',
+            disabled: !newTarget,
+            onClick: () => newTarget && queryForDatabase(newTarget.connectionId, newTarget.databaseName, '',
+              hasSchemas(dialectOf(databaseServerConnections, newTarget.connectionId))),
+          }}
+        >
           {strip.map(t => (t.kind === 'query' ? renderQueryTab(t.tab) : renderViewTab(t.view)))}
         </Tabs>
       ) : (
         <NoQueryOpen />
       )}
+      {menu && menuTab && (
+        <TabContextMenu
+          // A right-click on another tab while the menu is open: a new menu, which takes the focus again.
+          key={menu.tabId}
+          tabId={menu.tabId}
+          label={titleOf(menuTab)}
+          isQuery={menuTab.kind === 'query'}
+          tabs={arranged}
+          position={menu.position}
+          onClose={() => setMenu(null)}
+          onTogglePin={() => setArrangement(togglePin(arranged, menu.tabId))}
+          onRename={() => setRenamingId(menu.tabId)}
+          onDuplicate={() => menuTab.kind === 'query' && duplicateTab(menuTab.tab)}
+          onMove={gap => setArrangement(moveTab(arranged, menu.tabId, gap))}
+          onCloseTab={() => requestClose([menu.tabId], false, menu.tabId)}
+          onCloseTabs={ids => requestClose(ids, true, menu.tabId)}
+        />
+      )}
+      {renamingTab && (
+        <RenameTabDialog
+          title={renamingTab.title}
+          onRename={title => setTabsData(prev => prev.map(t => (t.id === renamingTab.id ? { ...t, title } : t)))}
+          onClose={() => setRenamingId(null)}
+        />
+      )}
       {closeAsk && (
         <DiscardChangesConfirm
-          text="Close this tab? Its pending changes will be lost."
-          confirmLabel="Close tab"
+          text={closeAsk.question}
+          confirmLabel={closeAsk.ids.length === 1 ? 'Close tab' : 'Close tabs'}
           onConfirm={() => {
-            handleCloseTab(closeAsk);
+            closeTabs(closeAsk.ids, closeAsk.menuTabId);
             setCloseAsk(null);
           }}
           onClose={() => setCloseAsk(null)}

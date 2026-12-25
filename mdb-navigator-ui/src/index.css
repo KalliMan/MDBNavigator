@@ -125,6 +125,13 @@ body.is-resizing-row * {
   user-select: none !important;
 }
 
+/* Set on <body> while a workspace tab is dragged (ui/tabs/Tabs.tsx). */
+body.is-dragging-tab,
+body.is-dragging-tab * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 /* The place the database reported for a failed run: in the editor (DatabaseCommand.tsx) and in the Error tab's
    line (ResultError.tsx). Filled, so it can be told from the wavy line of the editor's own syntax check. */
 .run-error-mark {

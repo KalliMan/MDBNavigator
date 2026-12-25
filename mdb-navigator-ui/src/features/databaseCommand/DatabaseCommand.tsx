@@ -34,6 +34,8 @@ interface Props {
   databaseCommandQuery: DatabaseSQLCommandQuery;
   target: QueryTarget;
   onTargetChange: (target: QueryTarget) => void;
+  // Every change of the editor's text; the workspace needs it to duplicate the tab.
+  onTextChange: (text: string) => void;
   // Set here once the editor is mounted: puts the cursor on the failed run's mark (the Error tab's "Go to error").
   goToErrorRef: RefObject<(() => void) | null>;
   // Set here once the editor is mounted: opens the AI assistant in Fix mode for the failed run (the Error tab's
@@ -71,7 +73,7 @@ const ERROR_MARK: editor.IModelDecorationOptions = {
   stickiness: editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
 };
 
-export default function DatabaseCommand({ databaseCommandQuery, target, onTargetChange, goToErrorRef, suggestFixRef }: Props) {
+export default function DatabaseCommand({ databaseCommandQuery, target, onTargetChange, onTextChange, goToErrorRef, suggestFixRef }: Props) {
   const { executeDatabaseSQLCommand, cancelDatabaseSQLCommand } = useDatabaseCommandContext();
   const { command, isExecuting, error, hubStatus } = useDatabaseCommandSelector(databaseCommandQuery.id);
   const { databaseServerConnections } = useDatabaseServerConnectContext();
@@ -210,6 +212,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
 
   function handleEditorChange(value: string | undefined) {
     setSqlQuery(value || "");
+    onTextChange(value || "");
   }
 
   // Runs the editor text where the tab now points (1.2d); the query object in context state is never modified.

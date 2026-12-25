@@ -7,6 +7,8 @@ export interface TabProps {
   color?: string;
   // Tooltip.
   title?: string;
+  // Pinned tabs come first in the strip, and have an unpin button instead of the close button.
+  pinned?: boolean;
 }
 
 export default function Tab({ label, id, children }: React.PropsWithChildren<TabProps>) {

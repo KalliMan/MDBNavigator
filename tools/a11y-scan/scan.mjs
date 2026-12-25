@@ -1,4 +1,4 @@
-// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K10). See README.md.
+// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K13). See README.md.
 // Exit code 1 when a scan has a violation or a check fails, 0 otherwise. Results and screenshots of failed steps go
 // into out/ (git-ignored).
 import fs from 'node:fs';
@@ -345,6 +345,28 @@ try {
   await page.getByRole('menuitem', { name: 'Show diagram' }).click();
   await sleep(3000);
   await scan(page, 'diagram');
+
+  // The workspace tabs: the menu, pinning and moving, by keyboard. Afterwards the strip is as it was before.
+  step = 'tabs';
+  const focusActiveTab = () => page.locator('[role=tab][aria-selected=true][id^="tab-"]').first().focus();
+  // The place of the focused tab in the strip, -1 when the focus is elsewhere.
+  const focusedTabIs = (index, pinned) => eventually(page, ([at, isPinned]) => {
+    const tabs = [...document.querySelectorAll('[role=tablist][aria-label="Open tabs"] [role=tab]')];
+    return tabs.indexOf(document.activeElement) === at && document.activeElement.textContent.includes('pinned') === isPinned;
+  }, [index, pinned]);
+  await focusActiveTab();
+  await page.keyboard.press('Shift+F10');
+  record('K11 Shift+F10 on a tab opens its menu on Pin',
+    await eventually(page, () => document.activeElement?.getAttribute('role') === 'menuitem' && document.activeElement.textContent === 'Pin'),
+    await describeFocus(page));
+  await page.keyboard.press('Enter');
+  record('K12 the pinned tab is first and has the focus', await focusedTabIs(0, true), await describeFocus(page));
+  await scan(page, 'tabs-pinned');
+  await page.keyboard.press('Shift+F10');
+  await page.keyboard.press('Enter');        // Unpin: it stays first
+  await focusedTabIs(0, false);
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  record('K13 Ctrl+Shift+Right moves the tab and keeps the focus', await focusedTabIs(1, false), await describeFocus(page));
 
   // 9. The review of a copy to another database type.
   step = 'copy-review';
