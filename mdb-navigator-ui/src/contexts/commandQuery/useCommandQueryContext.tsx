@@ -7,6 +7,7 @@ import { newQueryText } from "./newQueryText";
 import useDatabaseServerConnectContext from "../databaseServerConnect/useDatabaseServerConnect";
 import { scriptTitle } from "./scriptTitle";
 import { dialectOf } from "../../features/connect/connectionFeatures";
+import { changesDocuments } from "../../models/connect/sqlDialect";
 
 export const CommandQueryContext = createContext<CommandQueryContextType | null>(null);
 
@@ -41,7 +42,8 @@ export default function useCommandQueryContext(){
   }
 
   async function queryCommandCreateNewTableScript(connectionId: string, databaseName: string, schema: string) {
-    openQueryTab(connectionId, databaseName, title(connectionId, schema, 'TableName'), await api.getCreateNewTableScript(connectionId, databaseName, schema));
+    const name = changesDocuments(dialectOf(databaseServerConnections, connectionId)) ? 'CollectionName' : 'TableName';
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getCreateNewTableScript(connectionId, databaseName, schema));
   }
 
   async function queryCommandCreateTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
@@ -54,6 +56,27 @@ export default function useCommandQueryContext(){
 
   async function queryCommandDropTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
     openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getDropTableScript(connectionId, databaseName, schema, table));
+  }
+
+  // Collections
+  async function queryCommandCountDocuments(connectionId: string, databaseName: string, schema: string, table: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getCountDocumentsScript(connectionId, databaseName, schema, table), true);
+  }
+
+  async function queryCommandRenameTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getRenameTableScript(connectionId, databaseName, schema, table));
+  }
+
+  async function queryCommandCreateNewIndexScript(connectionId: string, databaseName: string, schema: string, table: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getCreateNewIndexScript(connectionId, databaseName, schema, table));
+  }
+
+  async function queryCommandIndexDefinition(connectionId: string, databaseName: string, schema: string, table: string, name: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getIndexDefinition(connectionId, databaseName, schema, table, name));
+  }
+
+  async function queryCommandDropIndexScript(connectionId: string, databaseName: string, schema: string, table: string, name: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getDropIndexScript(connectionId, databaseName, schema, table, name));
   }
 
   // Procedures and functions
@@ -109,6 +132,11 @@ export default function useCommandQueryContext(){
     queryCommandCreateTableScript: catchErrors(queryCommandCreateTableScript),
     queryCommandInsertTableScript: catchErrors(queryCommandInsertTableScript),
     queryCommandDropTableScript: catchErrors(queryCommandDropTableScript),
+    queryCommandCountDocuments: catchErrors(queryCommandCountDocuments),
+    queryCommandRenameTableScript: catchErrors(queryCommandRenameTableScript),
+    queryCommandCreateNewIndexScript: catchErrors(queryCommandCreateNewIndexScript),
+    queryCommandIndexDefinition: catchErrors(queryCommandIndexDefinition),
+    queryCommandDropIndexScript: catchErrors(queryCommandDropIndexScript),
     queryCommandDropProcedureScript: catchErrors(queryCommandDropProcedureScript),
     queryCommandDropViewScript: catchErrors(queryCommandDropViewScript),
   };

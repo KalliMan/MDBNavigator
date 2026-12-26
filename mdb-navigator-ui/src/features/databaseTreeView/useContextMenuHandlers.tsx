@@ -6,7 +6,7 @@ import { getDatabaseParentNode, getNodeHierarchy, getServerNodeFromDatabaseNode,
 import { NodeType } from "./NodeType";
 import { treeMenuItems } from "./menuItems";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
-import { newObjectSchema } from "../../models/connect/sqlDialect";
+import { changesDocuments, newObjectSchema } from "../../models/connect/sqlDialect";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
@@ -67,7 +67,12 @@ export default function useContextMenuHandlers({
     queryCommandCreateFunctionScript,
     queryCommandCreateViewScript,
     queryCommandDropProcedureScript,
-    queryCommandDropViewScript
+    queryCommandDropViewScript,
+    queryCommandCountDocuments,
+    queryCommandRenameTableScript,
+    queryCommandCreateNewIndexScript,
+    queryCommandIndexDefinition,
+    queryCommandDropIndexScript
   } = useCommandQueryContext();
 
   const { openWorkspaceView } = useWorkspaceViews();
@@ -78,12 +83,13 @@ export default function useContextMenuHandlers({
   function handleOnNodeClick(node: TreeViewNodeData, e: CoordPosition) {
     setCurrentNode(node);
     // The menu opens only when the node has an item. For a node without any (a folder such as Databases or Columns, a
-    // column, an index, a constraint, a loading or error row, and for a server type without the Scripts feature also a
+    // column, an index of a table, a constraint, a loading or error row, and for a server type without the Scripts feature also a
     // table, view, procedure or function) no position is kept: an empty menu would take the focus and offer nothing, and a
     // position kept with nothing shown would open a menu there later, when the connection's features change (a
     // disconnected connection hides nothing). The same call as DatabaseContextMenu's.
     const connectionId = findFirstParentOfType(node, NodeType.Server)?.id ?? '';
-    const hasItems = treeMenuItems(node.type as NodeType, featuresOf(databaseServerConnections, connectionId), !!user?.guest).length > 0;
+    const hasDocuments = changesDocuments(dialectOf(databaseServerConnections, connectionId));
+    const hasItems = treeMenuItems(node.type as NodeType, featuresOf(databaseServerConnections, connectionId), !!user?.guest, false, false, hasDocuments).length > 0;
     setContextMenuTarget(hasItems ? e : EmptyPosition);
 
     // A click on a database or anything inside it: the empty workspace's "New query" opens there (NoQueryOpen).
@@ -434,6 +440,51 @@ export default function useContextMenuHandlers({
     }
   }
 
+  // A collection's fields and indexes, read again in their place.
+  async function handleRefreshTable(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, fetchTableDefinition);
+  }
+
+  // Of a view too.
+  async function handleCountDocuments(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, queryCommandCountDocuments);
+  }
+
+  async function handleRenameTableScript(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, queryCommandRenameTableScript);
+  }
+
+  async function handleCreateNewIndex(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, queryCommandCreateNewIndexScript);
+  }
+
+  async function withTable(targetNode: TreeViewNodeData | undefined,
+    act: (connectionId: string, databaseName: string, schema: string, table: string) => Promise<void>) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes && targetNode) {
+      await act(nodes.serverNode.id, nodes.databaseNode.nodeName, targetNode.metaData || "", targetNode.nodeName);
+    }
+  }
+
+  async function handleIndexDefinition(targetNode: TreeViewNodeData | undefined) {
+    await withIndex(targetNode, queryCommandIndexDefinition);
+  }
+
+  async function handleDropIndexScript(targetNode: TreeViewNodeData | undefined) {
+    await withIndex(targetNode, queryCommandDropIndexScript);
+  }
+
+  async function withIndex(targetNode: TreeViewNodeData | undefined,
+    act: (connectionId: string, databaseName: string, schema: string, table: string, index: string) => Promise<void>) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    const table = targetNode && findFirstParentOfType(targetNode, NodeType.Table);
+    if (nodes && table) {
+      await act(nodes.serverNode.id, nodes.databaseNode.nodeName, table.metaData || "", table.nodeName, targetNode.nodeName);
+    }
+  }
+
   async function handleDropTable(targetNode: TreeViewNodeData | undefined) {
     setContextMenuTarget(EmptyPosition);
 
@@ -508,6 +559,12 @@ export default function useContextMenuHandlers({
     handleRefreshViews,
     handleQueryDropProcedureScript,
     handleQueryDropViewScript,
+    handleRefreshTable,
+    handleCountDocuments,
+    handleRenameTableScript,
+    handleCreateNewIndex,
+    handleIndexDefinition,
+    handleDropIndexScript,
     handleCloseContextMenu
   };
 }

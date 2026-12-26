@@ -221,6 +221,18 @@ const databaseCommandApi = {
     requests.get<string>(`/databaseCommand/dropTableScript/${id(connectionId)}`, { database, schema, table }),
   getInsertTableScript: (connectionId: string, database: string, schema: string, table: string): Promise<string> =>
     requests.get<string>(`/databaseCommand/insertTableScript/${id(connectionId)}`, { database, schema, table }),
+
+  // Only of collections (MongoDB). The other server types answer 400.
+  getCountDocumentsScript: (connectionId: string, database: string, schema: string, table: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/countDocumentsScript/${id(connectionId)}`, { database, schema, table }),
+  getRenameTableScript: (connectionId: string, database: string, schema: string, table: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/renameTableScript/${id(connectionId)}`, { database, schema, table }),
+  getCreateNewIndexScript: (connectionId: string, database: string, schema: string, table: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/createNewIndexScript/${id(connectionId)}`, { database, schema, table }),
+  getIndexDefinition: (connectionId: string, database: string, schema: string, table: string, name: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/indexDefinition/${id(connectionId)}`, { database, schema, table, name }),
+  getDropIndexScript: (connectionId: string, database: string, schema: string, table: string, name: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/dropIndexScript/${id(connectionId)}`, { database, schema, table, name }),
 }
 
 // What a server is doing (2.3). Not for demo guests: the API answers 403. A failed call toasts once through the

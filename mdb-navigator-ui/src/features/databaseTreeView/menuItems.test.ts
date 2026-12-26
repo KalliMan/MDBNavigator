@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { DATABASE_FEATURES, DatabaseFeature } from '../../models/connect/databaseFeature'
 import { NodeType } from './NodeType'
-import { treeMenuItems } from './menuItems'
+import { tableItemText, treeMenuItems } from './menuItems'
 
-// PostgreSQL has every feature; a server type that is still being built has none (MongoDB after 2.15a); the third lacks only Copy Table.
+// PostgreSQL has every feature; a server type that is still being built has none; the third lacks only Copy Table.
 const ALL = new Set<DatabaseFeature>(DATABASE_FEATURES)
 const NONE = new Set<DatabaseFeature>()
 const NO_COPY = new Set<DatabaseFeature>(DATABASE_FEATURES.filter(f => f !== 'CopyTable'))
@@ -106,5 +106,54 @@ describe('treeMenuItems', () => {
     expect(treeMenuItems(NodeType.TableColumn, ALL, false)).toEqual([])
     expect(treeMenuItems(NodeType.Loader, ALL, false)).toEqual([])
     expect(treeMenuItems(undefined, ALL, false)).toEqual([])
+    // An index of a table has none, only one of a collection.
+    expect(treeMenuItems(NodeType.TableIndex, ALL, false)).toEqual([])
+  })
+})
+
+describe('the menus of a server with collections', () => {
+  // What MongoProvider.cs declares.
+  const MONGODB = new Set<DatabaseFeature>(['RunQueries', 'Scripts'])
+  const items = (type: NodeType, isGuest = false, features = MONGODB) => treeMenuItems(type, features, isGuest, false, false, true)
+
+  it('have scripts for a collection, a view and an index, and nothing that MongoDB lacks', () => {
+    expect(items(NodeType.Server)).toEqual(['Disconnect', 'Reconnect'])
+    expect(items(NodeType.Database)).toEqual(['NewQuery'])
+    expect(items(NodeType.Tables)).toEqual(['CreateNewTable', 'NewQuery', 'Refresh'])
+    expect(items(NodeType.Table)).toEqual([
+      'SelectTop100', 'SelectAll', 'CountDocuments',
+      'Separator', 'CreateTableScript', 'DropTableScript', 'RenameScript',
+      'Separator', 'InsertRowsScript', 'CreateNewIndex',
+      'Separator', 'Refresh',
+    ])
+    expect(items(NodeType.Views)).toEqual(['CreateNewView', 'Refresh'])
+    expect(items(NodeType.View)).toEqual(['SelectTop100', 'SelectAll', 'CountDocuments', 'Separator', 'QueryDefinition', 'DropScript'])
+    expect(items(NodeType.TableIndex)).toEqual(['CreateIndexScript', 'DropIndexScript'])
+    for (const type of [NodeType.TableColumn, NodeType.TableColumns, NodeType.TableIndexes]) {
+      expect(items(type)).toEqual([])
+    }
+  })
+
+  it('are the same for a guest, who gets the text and may not run it', () => {
+    for (const type of [NodeType.Tables, NodeType.Table, NodeType.Views, NodeType.View, NodeType.TableIndex]) {
+      expect(items(type, true)).toEqual(items(type))
+    }
+  })
+
+  it('are left to browsing without the feature', () => {
+    expect(items(NodeType.Table, false, NONE)).toEqual(['Refresh'])
+    expect(items(NodeType.View, false, NONE)).toEqual([])
+    expect(items(NodeType.TableIndex, false, NONE)).toEqual([])
+  })
+
+  it('speak of collections and documents, and the others of tables and rows', () => {
+    const words = ['CreateNewTable', 'SelectTop100', 'SelectAll', 'CreateTableScript', 'DropTableScript', 'InsertRowsScript'] as const
+
+    expect(words.map(item => tableItemText(item, false))).toEqual([
+      'Create New Table', 'Select TOP 100 Records', 'Select All Records', 'Create Table Script', 'Drop Table Script', 'Insert Table Rows Script',
+    ])
+    expect(words.map(item => tableItemText(item, true))).toEqual([
+      'Create New Collection', 'Find First 100 Documents', 'Find All Documents', 'Create Collection Script', 'Drop Collection Script', 'Insert Document Script',
+    ])
   })
 })

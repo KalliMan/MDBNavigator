@@ -7,14 +7,15 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuCopy, LuFileSpreadsheet, LuFileUp, LuNetwork, LuTableProperties } from "react-icons/lu";
+import { LuActivity, LuCopy, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPencil, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
-import { featuresOf } from "../connect/connectionFeatures";
+import { dialectOf, featuresOf } from "../connect/connectionFeatures";
+import { changesDocuments } from "../../models/connect/sqlDialect";
 import type { ImportFileKind } from "../../models/csvImport/csvImport";
 import { copyTargetConnections } from "../tableCopy/tableCopyForm";
-import { treeMenuItems, TreeMenuItem } from "./menuItems";
+import { tableItemText, treeMenuItems, TreeMenuItem } from "./menuItems";
 
 interface DatabaseContextMenuProps {
   targetPosition: CoordPosition;
@@ -49,6 +50,12 @@ interface DatabaseContextMenuProps {
     handleQueryCreateViewScript: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleQueryDropProcedureScript: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleQueryDropViewScript: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleRefreshTable: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleCountDocuments: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleRenameTableScript: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleCreateNewIndex: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleIndexDefinition: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleDropIndexScript: (node: TreeViewNodeData | undefined) => Promise<void>;
   };
 }
 
@@ -61,8 +68,10 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   // The server node's id is the connection's id.
   const connectionId = currentNode ? findFirstParentOfType(currentNode, NodeType.Server)?.id ?? '' : '';
   // Only what the connection's server type can do (features in the connect result) and the user may do.
+  const hasDocuments = changesDocuments(dialectOf(databaseServerConnections, connectionId));
+  const queryIcon = hasDocuments ? <LuFileCode /> : <BsFiletypeSql />;
   const hasCopyTarget = copyTargetConnections(databaseServerConnections, connectionId, isGuest).length > 0;
-  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, isGuest && hasCopyTarget, !isGuest && hasCopyTarget);
+  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, isGuest && hasCopyTarget, !isGuest && hasCopyTarget, hasDocuments);
 
   // A node without any item has no menu. handleOnNodeClick already keeps no position for it; this covers the moment
   // the features change while a menu is open.
@@ -101,7 +110,7 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
           <Menus.MenuItem
             key={item}
             disabled={isLoading}
-            icon={<BsFiletypeSql />}
+            icon={queryIcon}
             onClick={() => currentNodeType === NodeType.Database
               ? handlers.handleNewQueryForDatabase(currentNode)
               : handlers.handleNewQueryForTables(currentNode)}>
@@ -117,7 +126,7 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
       case 'CreateNewTable':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<GrTableAdd />} onClick={() => handlers.handleCreateNewTable(currentNode)}>
-            Create New Table
+            {tableItemText(item, hasDocuments)}
           </Menus.MenuItem>
         );
       case 'ImportCsv':
@@ -141,6 +150,7 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
             onClick={() => {
               switch (currentNodeType) {
                 case NodeType.Tables: return handlers.handleRefreshTables(currentNode);
+                case NodeType.Table: return handlers.handleRefreshTable(currentNode);
                 case NodeType.StoredProcedures: return handlers.handleRefreshProcedures(currentNode);
                 case NodeType.Functions: return handlers.handleRefreshFunctions(currentNode);
                 default: return handlers.handleRefreshViews(currentNode);
@@ -152,13 +162,13 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
       case 'SelectTop100':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<PiRows />} onClick={() => handlers.handleSelectTop100Records(currentNode)}>
-            Select TOP 100 Records
+            {tableItemText(item, hasDocuments)}
           </Menus.MenuItem>
         );
       case 'SelectAll':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<PiRows />} onClick={() => handlers.handleSelectAllRecords(currentNode)}>
-            Select All Records
+            {tableItemText(item, hasDocuments)}
           </Menus.MenuItem>
         );
       case 'EditData':
@@ -176,19 +186,19 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
       case 'CreateTableScript':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<TbTablePlus />} onClick={() => handlers.handleCreateTableScript(currentNode)}>
-            Create Table Script
+            {tableItemText(item, hasDocuments)}
           </Menus.MenuItem>
         );
       case 'DropTableScript':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<TbTrash />} onClick={() => handlers.handleDropTable(currentNode)}>
-            Drop Table Script
+            {tableItemText(item, hasDocuments)}
           </Menus.MenuItem>
         );
       case 'InsertRowsScript':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<TbRowInsertBottom />} onClick={() => handlers.handleInsertTableScript(currentNode)}>
-            Insert Table Rows Script
+            {tableItemText(item, hasDocuments)}
           </Menus.MenuItem>
         );
       case 'CreateNewProcedure':
@@ -214,7 +224,7 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
           <Menus.MenuItem
             key={item}
             disabled={isLoading}
-            icon={<BsFiletypeSql />}
+            icon={queryIcon}
             onClick={() => currentNodeType === NodeType.View
               ? handlers.handleQueryViewDefinition(currentNode)
               : handlers.handleQueryProcedureDefinition(currentNode)}>
@@ -231,6 +241,36 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
               ? handlers.handleQueryDropViewScript(currentNode)
               : handlers.handleQueryDropProcedureScript(currentNode)}>
             Drop {currentNodeType === NodeType.View ? 'View' : currentNodeType === NodeType.StoredProcedure ? 'Procedure' : 'Function'} Script
+          </Menus.MenuItem>
+        );
+      case 'CountDocuments':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuHash />} onClick={() => handlers.handleCountDocuments(currentNode)}>
+            Count Documents
+          </Menus.MenuItem>
+        );
+      case 'RenameScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuPencil />} onClick={() => handlers.handleRenameTableScript(currentNode)}>
+            Rename Collection Script
+          </Menus.MenuItem>
+        );
+      case 'CreateNewIndex':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuListPlus />} onClick={() => handlers.handleCreateNewIndex(currentNode)}>
+            Create New Index
+          </Menus.MenuItem>
+        );
+      case 'CreateIndexScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuListPlus />} onClick={() => handlers.handleIndexDefinition(currentNode)}>
+            Create Index Script
+          </Menus.MenuItem>
+        );
+      case 'DropIndexScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuListX />} onClick={() => handlers.handleDropIndexScript(currentNode)}>
+            Drop Index Script
           </Menus.MenuItem>
         );
     }

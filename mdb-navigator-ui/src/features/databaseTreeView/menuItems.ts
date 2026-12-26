@@ -12,7 +12,9 @@ export type TreeMenuItem =
   | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable'
   | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript'
   | 'CreateNewProcedure' | 'CreateNewFunction' | 'CreateNewView'
-  | 'QueryDefinition' | 'DropScript';
+  | 'QueryDefinition' | 'DropScript'
+  // Only of collections and their indexes.
+  | 'CountDocuments' | 'RenameScript' | 'CreateNewIndex' | 'CreateIndexScript' | 'DropIndexScript';
 
 export type TreeMenuEntry = TreeMenuItem | 'Separator';
 
@@ -20,13 +22,15 @@ export type TreeMenuEntry = TreeMenuItem | 'Separator';
 // user (isGuest) allow, in their groups, with a Separator only between two groups that both kept an item. Empty for a
 // node without a menu (a column, an index, ...). guestCanReview: there is a server that a guest can review a copy to.
 // canCopyElsewhere: for others, there is a server of another type that takes the table, though its own type can't copy it: the SQLite files that may only
-// be read.
+// be read. hasDocuments: the tables are collections (changesDocuments of the dialect). Their indexes have a menu too, and what can be asked of a
+// collection can be asked of a view.
 export function treeMenuItems(
   nodeType: NodeType | undefined,
   features: ReadonlySet<DatabaseFeature> | null,
   isGuest: boolean,
   guestCanReview = false,
-  canCopyElsewhere = false
+  canCopyElsewhere = false,
+  hasDocuments = false
 ): TreeMenuEntry[] {
   const has = (feature: DatabaseFeature) => offersFeature(features, feature);
 
@@ -63,6 +67,7 @@ export function treeMenuItems(
         [
           ['SelectTop100', has('Scripts') && has('RunQueries')],
           ['SelectAll', has('Scripts') && has('RunQueries')],
+          ['CountDocuments', hasDocuments && has('Scripts') && has('RunQueries')],
           // Off for demo guests, as Server activity is: the API refuses too, and the demo's database role can't write.
           ['EditData', !isGuest && has('EditData')],
           // Demo guests get the review of a copy to another database type, and nothing within one type, which has no review.
@@ -71,9 +76,14 @@ export function treeMenuItems(
           ['ImportCsv', has('ImportCsv')],
           ['ImportExcel', has('ImportCsv')],
         ],
-        [['CreateTableScript', has('Scripts')], ['DropTableScript', has('Scripts')]],
-        [['InsertRowsScript', has('Scripts')]],
+        [['CreateTableScript', has('Scripts')], ['DropTableScript', has('Scripts')], ['RenameScript', hasDocuments && has('Scripts')]],
+        [['InsertRowsScript', has('Scripts')], ['CreateNewIndex', hasDocuments && has('Scripts')]],
+        // A collection's fields come from a sample, so they change without anything in this app.
+        [['Refresh', hasDocuments]],
       ];
+      break;
+    case NodeType.TableIndex:
+      groups = [[['CreateIndexScript', hasDocuments && has('Scripts')], ['DropIndexScript', hasDocuments && has('Scripts')]]];
       break;
     case NodeType.StoredProcedures:
       groups = [[['CreateNewProcedure', has('Scripts')], ['Refresh', true]]];
@@ -86,9 +96,14 @@ export function treeMenuItems(
       break;
     case NodeType.StoredProcedure:
     case NodeType.Function:
-    case NodeType.View:
-      groups = [[['QueryDefinition', has('Scripts')], ['DropScript', has('Scripts')]]];
+    case NodeType.View: {
+      const isAsked = hasDocuments && nodeType === NodeType.View && has('Scripts') && has('RunQueries');
+      groups = [
+        [['SelectTop100', isAsked], ['SelectAll', isAsked], ['CountDocuments', isAsked]],
+        [['QueryDefinition', has('Scripts')], ['DropScript', has('Scripts')]],
+      ];
       break;
+    }
     default:
       groups = [];
   }
@@ -96,4 +111,29 @@ export function treeMenuItems(
   // A group whose items are all hidden leaves no separator behind.
   const shown = groups.map(group => group.filter(([, visible]) => visible).map(([item]) => item)).filter(group => group.length > 0);
   return shown.flatMap<TreeMenuEntry>((group, i) => (i === 0 ? group : ['Separator', ...group]));
+}
+
+// The entries that are named after tables and rows. The others are called the same everywhere (DatabaseContextMenu).
+export type TableWordItem = 'CreateNewTable' | 'SelectTop100' | 'SelectAll' | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript';
+
+const TABLE_WORDS: Record<TableWordItem, string> = {
+  CreateNewTable: 'Create New Table',
+  SelectTop100: 'Select TOP 100 Records',
+  SelectAll: 'Select All Records',
+  CreateTableScript: 'Create Table Script',
+  DropTableScript: 'Drop Table Script',
+  InsertRowsScript: 'Insert Table Rows Script',
+};
+
+const COLLECTION_WORDS: Record<TableWordItem, string> = {
+  CreateNewTable: 'Create New Collection',
+  SelectTop100: 'Find First 100 Documents',
+  SelectAll: 'Find All Documents',
+  CreateTableScript: 'Create Collection Script',
+  DropTableScript: 'Drop Collection Script',
+  InsertRowsScript: 'Insert Document Script',
+};
+
+export function tableItemText(item: TableWordItem, hasDocuments: boolean): string {
+  return (hasDocuments ? COLLECTION_WORDS : TABLE_WORDS)[item];
 }
