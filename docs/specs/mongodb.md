@@ -2,7 +2,7 @@
 
 What MDBNavigator does with MongoDB, and how the work is cut into steps. This covers roadmap step **2.15** (2.15a–2.15h, and 2.15r for fixes). Each step gets its own plan in `docs/plans/2.15x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-26. Decisions 1–5 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Built: 2.15a (connect and tree), 2.15b (the reader of commands), 2.15c (reading), 2.15r (fixes after a review of 2.15a), 2.15d (writing), 2.15e (errors, messages, the editor's language).
+Status: written 2026-12-26. Decisions 1–5 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Built: 2.15a (connect and tree), 2.15b (the reader of commands), 2.15c (reading), 2.15r (fixes after a review of 2.15a), 2.15d (writing), 2.15e (errors, messages, the editor's language), 2.15f (scripts from the tree).
 
 **How sure the facts are.** What 2.15a needed was tried on 2026-12-26 on MongoDB 8.0 and FerretDB 2.7 (`docs/plans/2.15a-connect-tree.md`, "What was observed") and corrected here. What mongosh 2.14 makes of the literals and methods was tried for 2.15b (`docs/plans/2.15b-parser.md`), and what the servers do with cursors, time limits, Stop, collations and `explain` for 2.15c (`docs/plans/2.15c-reading.md`). What a server can do to the app that isn't a real one was tried for 2.15r with a fake one (`docs/plans/2.15r-review-fixes.md`). What both servers do with every writing command, in the middle of an error, a time limit and a Stop too, was tried for 2.15d (`docs/plans/2.15d-writing.md`). Which errors both servers give, and with which words, was tried for 2.15e (`docs/plans/2.15e-errors-editor.md`). The rest was not tried yet: those facts come from MongoDB's and FerretDB's documentation as the planner remembers it. A point marked **(check)** is one the plan of its step must try before it decides, and it corrects this spec if needed. The driver's and FerretDB's current versions, image names and licences are such points: look them up, don't trust this text.
 
@@ -155,8 +155,21 @@ Where nothing is said, MongoDB behaves as PostgreSQL does in `docs/api.md`.
 
 ### Scripts from the tree (2.15f)
 
-- A collection's menu: **Find first 100** (`db.films.find({}).limit(100)`, runs at once), **Find all** (the row limit applies), **Count documents**, **Insert document…** (a template with the sampled fields), **Create index…**, **Drop collection…** (templates, never run by themselves). The Collections node: **Create collection…**, New query, Refresh. A view: its definition (`createView` with its pipeline), and a drop script.
-- Names that are not plain words are written with `db.getCollection("…")`.
+- The menus, in the words of the SQL types' menus ("Script" for a text that only opens; "…" would mean a dialog). The first three entries of a collection or a view run at once, the others never by themselves:
+
+| Node | Entries |
+|---|---|
+| Database | New Query for this database |
+| Collections | Create New Collection, New Query for this database, Refresh |
+| Collection | Find First 100 Documents, Find All Documents (the row limit applies), Count Documents; Create, Drop and Rename Collection Script; Insert Document Script, Create New Index; Refresh (the fields and indexes) |
+| Index | Create Index Script, Drop Index Script |
+| Views | Create New View, Refresh |
+| View | Find First 100 Documents, Find All Documents, Count Documents; Query Definition, Drop View Script |
+
+- The texts are made on the server, as for the SQL types ([Generated scripts](../api.md#generated-scripts)), and each is read by the reader of commands before it goes out. One that can't run here is a comment with the reason.
+- There is no template to update or delete documents: the SQL types have none either.
+- Names that are not plain words are written with `db.getCollection("…")`. So are names that are methods in mongosh (`stats`), because the texts are taken along to it.
+- Guests get the same menus, as with the SQL types. Running a script that writes is refused (decision 17).
 
 ### Autocomplete and the assistant (2.15g)
 
@@ -185,6 +198,7 @@ All are additive.
 | `QueryBatch.Columns` and the hub's batch message | May come again on a later batch, longer or with other types (decision 14) | c |
 | `IQueryRunner.LimitRun` | Tells a provider how long the run may take; only MongoDB's uses it (decision 16) | c |
 | `ConnectionSettings.IsReadOnly`, `IConnectionAccess` | A connection that may only read, for the providers whose servers can't be told; only MongoDB's looks at it (decision 17) | d |
+| `ICollectionScriptGenerator`, five script routes (`countDocumentsScript`, `renameTableScript`, `createNewIndexScript`, `indexDefinition`, `dropIndexScript`) | The scripts that only collections have; the SQL types answer `400` "Not available for …" | f |
 | `QueryStreamStats.ChangedObjects` and `changedObjects` of `CommandFinished` | What a run may have changed in the tree; only MongoDB's provider says it | d |
 | `sqlDialect.ts` | `changesDocuments`: the texts of a run count documents | d |
 | `sqlDialect.ts` | The editor's language `mongodb`, and `lineComment` (`//`) | e |
