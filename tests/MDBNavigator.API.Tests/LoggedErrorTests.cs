@@ -28,6 +28,11 @@ namespace MDBNavigator.API.Tests
                 LoggedError.Summary(new MongoDatabaseException("Failed to connect to secret:27017", inner: new SocketException((int)SocketError.ConnectionRefused))));
         }
 
+        // A mistake in a command's text: the message quotes the text, which can hold data.
+        [Fact]
+        public void A_mistake_in_a_MongoDB_command_is_its_kind_alone()
+            => Assert.Equal("MongoScriptException", LoggedError.Summary(MongoScript.Read("db.people.find({ email: secret })").Failure!.Error));
+
         [Fact]
         public void Only_the_apps_own_text_is_logged()
         {

@@ -24,6 +24,26 @@ namespace MDBNavigator.Providers.MongoDb.Tests
 
         internal static MongoScriptException ValueError(string marked) => ArgumentsError($"({{ v: {marked} }})");
 
+        internal static MongoCommand Command(string text)
+        {
+            var script = MongoScript.Read(text);
+            Assert.True(script.Failure is null, $"{text}: {script.Failure?.Error.Message}");
+            return Assert.Single(script.Statements).Command;
+        }
+
+        internal static T Command<T>(string text) where T : MongoCommand => Assert.IsType<T>(Command(text));
+
+        // As ArgumentsError, for a script.
+        internal static MongoScriptException Error(string marked)
+        {
+            var (text, offset) = WithoutHere(marked);
+            var script = MongoScript.Read(text);
+            Assert.True(script.Failure is not null, $"Was read: {text}");
+            Assert.Empty(script.Statements);
+            Assert.True(script.Failure.Error.Offset == offset, $"{marked}: at {script.Failure.Error.Offset} and not {offset}: {script.Failure.Error.Message}");
+            return script.Failure.Error;
+        }
+
         private static (string Text, int Offset) WithoutHere(string marked)
         {
             var offset = marked.IndexOf(Here);
