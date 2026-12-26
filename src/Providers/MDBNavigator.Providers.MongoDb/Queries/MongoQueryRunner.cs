@@ -25,6 +25,10 @@ namespace MDBNavigator.Providers.MongoDb
         // shown, or belongs to the next batch, must not be read yet. HasMore: another answer follows.
         private sealed record Answer(IEnumerable<RowReader> Rows, bool HasMore = false);
 
+        // How long the app looks whether a collection is there. Nobody waits longer for a word that only helps.
+        private const int LookTimeMs = 1000;
+        private static readonly TimeSpan LookTime = TimeSpan.FromSeconds(3);
+
         // A batch is sent before it has all its rows when it is this large.
         private const int BatchTargetBytes = 1024 * 1024;
 
@@ -34,6 +38,8 @@ namespace MDBNavigator.Providers.MongoDb
         private readonly bool _isFerretDb;
         private readonly TimeProvider _clock;
         private readonly MongoTimeLimit _time;
+        // The collections this run has looked for, and whether they are there.
+        private readonly Dictionary<string, bool> _looked = new(StringComparer.Ordinal);
 
         public MongoQueryRunner(IMongoDatabase database, MongoWriter? writer, MongoServerInfo server, TimeProvider clock)
         {
@@ -67,6 +73,8 @@ namespace MDBNavigator.Providers.MongoDb
                 if (statement.Command.Writes)
                 {
                     var write = MongoWriteCommand.From(statement.Command, _writer!.DatabaseName);
+                    // It may make one.
+                    _looked.Clear();
                     _time.StartStatement(write.MaxTimeMs, commandTimeoutSeconds);
                     var writing = Stopwatch.StartNew();
                     var answer = await WriteAsync(write, started, stats, ct);
@@ -103,15 +111,21 @@ namespace MDBNavigator.Providers.MongoDb
                 _time.StartStatement(command.MaxTimeMs, commandTimeoutSeconds);
                 var stopwatch = Stopwatch.StartNew();
                 long rowCount = 0;
+                var hasFound = false;
                 await foreach (var batch in StreamResultAsync(command, index, batchSize, maxRowsPerResultSet, maxRowBytes ?? long.MaxValue, ct))
                 {
                     rowCount += batch.Rows.Count;
+                    hasFound |= batch.Rows.Any(row => !command.IsCount || row[0] is not 0L);
                     if (stats is not null)
                     {
                         stats.RowCount += batch.Rows.Count;
                         stats.Truncated |= batch.Truncated;
                     }
                     yield return batch;
+                }
+                if (!hasFound && command.Collection is { } name && !await IsThereAsync(name, ct))
+                {
+                    onNotice?.Invoke(new QueryNotice(index, "INFO", NoSuchCollection(name), null, null));
                 }
                 yield return new StatementFinished
                 {
@@ -173,7 +187,8 @@ namespace MDBNavigator.Providers.MongoDb
             }
             catch (Exception ex) when (ex is MongoDatabaseException or OperationCanceledException)
             {
-                var error = ex as MongoDatabaseException;
+                var error = ex is MongoDatabaseException { Hint: MongoErrorHints.DuplicatesInTheWay } duplicates && write.DuplicatesHint is { } hint ? duplicates.WithHint(hint)
+                    : ex as MongoDatabaseException;
                 // Nobody waits any more, or no answer came: whether it was done, nobody knows.
                 if (!write.IsPlan && (ct.IsCancellationRequested || error is null or { Code: 0, Message: not (MongoErrors.TooBusy or MongoErrors.TooOld) }))
                 {
@@ -235,6 +250,30 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // ---- Reading ----
+
+        internal static string NoSuchCollection(string name)
+            => $"There is no collection {MongoWords.Quoted(name)} in this database, so nothing was found. Capital and small letters count in its name.";
+
+        // Asked only after a command that found nothing: for both servers a collection that isn't there is an empty one, and a slip of the
+        // pen in its name shows nowhere else. One small question, once for each name. True also when there is no answer.
+        private async Task<bool> IsThereAsync(string collection, CancellationToken ct)
+        {
+            if (!_looked.TryGetValue(collection, out var isThere))
+            {
+                var command = MongoSchemaReader.ListCommand(new BsonDocument("name", collection)).Add("maxTimeMS", LookTimeMs);
+                try
+                {
+                    isThere = await MongoPatience.WithinAsync(LookTime, _clock,
+                        limited => MongoErrors.Run(async () => (await MongoCursor.ReadAllAsync(_database, command, _isFerretDb, limited)).Count > 0), ct);
+                }
+                catch (MongoDatabaseException)
+                {
+                    isThere = true;
+                }
+                _looked.Add(collection, isThere);
+            }
+            return isThere;
+        }
 
         // The one result set of a statement, so its number in the run is the statement's.
         // A batch goes out when it is full and another row comes, and at the end of each answer of the server: the next one can take long.

@@ -176,7 +176,10 @@ namespace MDBNavigator.Providers.MongoDb
 
         // Names and types only, of the collections the user may read: that needs no right to list them.
         private Task<List<BsonDocument>> ListAsync(CancellationToken ct, BsonDocument? filter = null)
-            => FirstToLastAsync(new BsonDocument { { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true }, { "filter", filter, filter is not null } }, ct);
+            => FirstToLastAsync(ListCommand(filter), ct);
+
+        internal static BsonDocument ListCommand(BsonDocument? filter = null)
+            => new() { { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true }, { "filter", filter, filter is not null } };
 
         // The newest documents: from the end in the order they are stored. MongoDB reads only those; FerretDB reads the whole collection to
         // sort it. So on a collection too large for that the first documents are taken, which both find at once.

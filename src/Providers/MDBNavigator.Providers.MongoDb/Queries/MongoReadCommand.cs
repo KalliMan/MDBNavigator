@@ -23,8 +23,13 @@ namespace MDBNavigator.Providers.MongoDb
             Whole
         }
 
+        // The collection it reads, where the server says nothing about one that isn't there.
+        internal string? Collection { get; init; }
+
         // The column of Values.
         internal string? Field { get; init; }
+
+        internal bool IsCount => Answer is Kind.Count or Kind.CountedDocuments;
 
         internal const string CountColumn = "count";
         internal const string NameColumn = "name";
@@ -34,7 +39,7 @@ namespace MDBNavigator.Providers.MongoDb
         internal static MongoReadCommand From(MongoCommand command, int batchSize, int? maxRows)
         {
             var first = maxRows is { } most && most < batchSize ? most + 1 : batchSize;
-            return command switch
+            var read = command switch
             {
                 MongoFind { Explain: { } verbosity } find => Explained(Find(find), verbosity, find.MaxTimeMs, find.Collation is not null),
                 MongoFind find => new(Batched(Find(find), find.Limit, maxRows, first), Kind.Documents, find.MaxTimeMs, find.Collation is not null),
@@ -49,6 +54,18 @@ namespace MDBNavigator.Providers.MongoDb
                 MongoGetCollectionInfos => new(new BsonDocument("listCollections", 1), Kind.Documents),
                 MongoDatabaseStats => new(new BsonDocument("dbStats", 1), Kind.Whole),
                 _ => throw new ArgumentOutOfRangeException(nameof(command))
+            };
+            return read with
+            {
+                Collection = command switch
+                {
+                    MongoFind { Explain: null } find => find.Collection,
+                    MongoAggregate { Explain: null } aggregate => aggregate.Collection,
+                    MongoCount count => count.Collection,
+                    MongoEstimatedCount count => count.Collection,
+                    MongoDistinct distinct => distinct.Collection,
+                    _ => null
+                }
             };
         }
 

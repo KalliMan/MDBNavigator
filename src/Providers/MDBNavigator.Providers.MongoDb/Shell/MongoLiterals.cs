@@ -89,6 +89,9 @@ namespace MDBNavigator.Providers.MongoDb
             }
         }
 
+        // For a command in a message, whatever its length.
+        internal static string InOneLine(BsonValue value) => OneLine(value, int.MaxValue)!;
+
         // Each part in a line of its own.
         internal static void WriteLines(char open, char close, int count, Func<int, (string Before, BsonValue Value)> part, StringBuilder text, int indent, int depth = 0)
         {

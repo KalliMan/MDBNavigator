@@ -31,5 +31,8 @@ namespace MDBNavigator.Providers.MongoDb
         // The same error with more to say about it.
         internal MongoDatabaseException With(string rest)
             => new($"{(Message.EndsWith('.') ? Message : Message + ".")} {rest}", Code, CodeName) { Detail = Detail, Hint = Hint };
+
+        // The same error with another hint, for one that needs to know the command.
+        internal MongoDatabaseException WithHint(string hint) => new(Message, Code, CodeName) { Detail = Detail, Hint = hint };
     }
 }

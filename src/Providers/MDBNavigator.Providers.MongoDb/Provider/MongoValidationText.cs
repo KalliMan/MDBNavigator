@@ -81,7 +81,7 @@ namespace MDBNavigator.Providers.MongoDb
         private static string Reason(BsonDocument rule, string? description)
         {
             var text = new StringBuilder(description is null ? "" : MongoText.Shorten(description, MaxLength) + ": ");
-            text.Append(Text(rule, "reason") ?? $"breaks the rule {Text(rule, "operatorName") ?? "of the collection"}");
+            text.Append(Short(rule, "reason") ?? $"breaks the rule {Short(rule, "operatorName") ?? "of the collection"}");
             var parts = new List<string>();
             if (rule.TryGetValue("specifiedAs", out var specified))
             {
@@ -110,6 +110,9 @@ namespace MDBNavigator.Providers.MongoDb
             => rule.GetValue(name, BsonNull.Value) is BsonArray { Count: > 0 } names ? MongoText.Shorten(string.Join(", ", names.Take(MaxLength)), MaxLength) : null;
 
         private static string? Text(BsonDocument holder, string name) => holder.GetValue(name, BsonNull.Value) is BsonString { Value.Length: > 0 } text ? text.Value : null;
+
+        // The server's own words, which nothing but this keeps short.
+        private static string? Short(BsonDocument holder, string name) => Text(holder, name) is { } text ? MongoText.Shorten(text, MaxLength) : null;
 
         // As a cell shows it.
         private static string Json(BsonValue value)

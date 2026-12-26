@@ -29,6 +29,8 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         [InlineData(27, "text index required for $text query", MongoErrorHints.NoTextIndex)]
         [InlineData(291, "error processing query: ns=trial.films batchSize=500Tree: GEONEAR\nSort: {}\n planner returned error :: caused by :: unable to find index for $geoNear query", MongoErrorHints.NoPlaceIndex)]
         [InlineData(2, "index specified by index hint is not found: hint provided does not correspond to an existing index", MongoErrorHints.NoSuchIndex)]
+        [InlineData(27, "$geoNear requires a 2d or 2dsphere index, but none were found", MongoErrorHints.NoPlaceIndex)]
+        [InlineData(40603, "$geoNear was not the first stage in the pipeline.", MongoErrorHints.NotFirstPlaceStage)]
         [InlineData(115, "createIndex.collation is not implemented yet", MongoErrorHints.NoCollation)]
         // Clear as they are.
         [InlineData(11000, "E11000 duplicate key error collection: trial.users index: email_1 dup key: { email: \"ada@example.org\" }", null)]

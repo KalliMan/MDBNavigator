@@ -48,6 +48,18 @@ namespace MDBNavigator.Providers.MongoDb.Tests
                 }
                 """));
 
+        // A hostile server's words: nothing else keeps them short.
+        [Theory]
+        [InlineData("reason", "")]
+        [InlineData("operatorName", "breaks the rule ")]
+        public void The_servers_own_words_are_kept_short(string name, string before)
+        {
+            var text = Read($"{{ {name}: '{new string('x', 100_000)}' }}")!;
+
+            Assert.StartsWith(before + "xxx", text);
+            Assert.InRange(text.Length, 100, 300);
+        }
+
         [Theory]
         [InlineData("{ operatorName: '$and', clausesNotSatisfied: [{ index: 0, details: { operatorName: '$gte', specifiedAs: { year: { $gte: 1900 } }, reason: 'comparison failed', consideredValue: 3 } }, "
             + "{ index: 1, details: { operatorName: '$type', specifiedAs: { name: { $type: 'string' } }, reason: 'field was missing' } }] }",

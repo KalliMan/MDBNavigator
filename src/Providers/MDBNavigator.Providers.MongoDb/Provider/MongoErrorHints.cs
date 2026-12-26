@@ -11,8 +11,8 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal const string NoReplicaSetYet = "This server belongs to a replica set that has no primary: the set is still starting, or was never set up (rs.initiate() in mongosh does that).";
 
-        internal const string DuplicatesInTheWay = "The index wasn't made, because several documents have the same value already. "
-            + "This lists such values: db.films.aggregate([{ $group: { _id: \"$title\", count: { $sum: 1 } } }, { $match: { count: { $gt: 1 } } }]).";
+        // MongoDuplicates adds the command that lists them.
+        internal const string DuplicatesInTheWay = "The index wasn't made, because several documents have the same value already.";
 
         internal const string DuplicateInFerretDb = "A document with the same value is there already, and an index allows each value only once. FerretDB doesn't say here which index; db.films.getIndexes() lists them.";
 
@@ -31,6 +31,8 @@ namespace MDBNavigator.Providers.MongoDb
         internal const string NoTextIndex = "This makes one: db.films.createIndex({ title: \"text\" }).";
 
         internal const string NoPlaceIndex = "It needs an index of its own kind: db.films.createIndex({ place: \"2dsphere\" }).";
+
+        internal const string NotFirstPlaceStage = "$geoNear must be the first stage of the pipeline. What the documents have to fulfil goes into its own option query: { $geoNear: { …, query: { year: 2006 } } }.";
 
         internal const string NoSuchIndex = "db.films.getIndexes() lists the indexes.";
 
@@ -75,9 +77,11 @@ namespace MDBNavigator.Providers.MongoDb
                 MongoErrors.NamespaceNotFound => NoSuchCollection,
                 48 when Has("target namespace exists") => NewNameTaken,
                 27 when Has("$text") => NoTextIndex,
+                27 when Has("$geoNear") => NoPlaceIndex,
                 _ when Has("unable to find index for $geoNear") => NoPlaceIndex,
                 2 when Has("hint provided does not correspond to an existing index") => NoSuchIndex,
                 115 when Has("collation") => NoCollation,
+                40603 => NotFirstPlaceStage,
                 _ => ForUnknownName(message)
             };
 
@@ -86,7 +90,7 @@ namespace MDBNavigator.Providers.MongoDb
 
         // An error that a server finds before it begins, so nothing was changed. Not all of them: those a user really meets.
         internal static bool IsFoundBeforeWork(MongoDatabaseException error) => error.Code is MongoErrors.Unauthorized or 10107 or 10058 or 13435 or 13436
-                or 72 or 73 or 168 or 15952 or 31325 or 40323 or 40324 or 40601
+                or 72 or 73 or 168 or 15952 or 31325 or 40323 or 40324 or 40601 or 40603
             || error.Message.StartsWith("Unknown modifier: ", StringComparison.Ordinal);
 
         private static string? ForUnknownName(string message)

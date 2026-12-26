@@ -80,7 +80,8 @@ namespace MDBNavigator.API.Tests
         [InlineData("db.films.find({ place: { $near: [1, 2] } })", MongoErrorHints.NoPlaceIndex)]
         [InlineData("db.films.find({ $text: { $search: 'x' } })", MongoErrorHints.NoTextIndex)]
         [InlineData("db.nothing.getIndexes()", MongoErrorHints.NoSuchCollection)]
-        [InlineData("db.films.createIndex({ year: 1 }, { unique: true })", MongoErrorHints.DuplicatesInTheWay)]
+        [InlineData("db.films.aggregate([{ $match: { year: 1979 } }, { $geoNear: { near: { type: 'Point', coordinates: [1, 2] }, distanceField: 'd' } }])", MongoErrorHints.NotFirstPlaceStage)]
+        [InlineData("db.films.aggregate([{ $geoNear: { near: { type: 'Point', coordinates: [1, 2] }, distanceField: 'd' } }])", MongoErrorHints.NoPlaceIndex)]
         public async Task An_error_of_the_server_comes_with_a_hint(string command, string hint)
         {
             await CompletedAsync("db.films.insertMany([{ year: 1979 }, { year: 1979 }])");
@@ -91,6 +92,31 @@ namespace MDBNavigator.API.Tests
             Assert.EndsWith($"\nHINT: {hint}", Error(run));
             Assert.DoesNotContain("caused by", Error(run));
             Assert.DoesNotContain("stays changed", Error(run));
+        }
+
+        // The hint has the command that lists them, for the keys of the index. The user copies it into the editor.
+        [Theory]
+        [InlineData("{ year: 1 }", "_id=1979, count=2")]
+        // A document without a field, and one with null in it, are the same to an index.
+        [InlineData("{ 'person.name': 1, age: 1 }", "_id=\"{\\\"person_name\\\": null, \\\"age\\\": null}\", count=3")]
+        public async Task The_duplicates_in_the_way_of_a_unique_index_can_be_listed(string keys, string expected)
+        {
+            await CompletedAsync("db.films.insertMany([{ year: 1979 }, { year: 1979, age: null }, { year: 1986, person: { name: null } }])");
+
+            var error = Error(await RunAsync($"db.films.createIndex({keys}, {{ unique: true }})"));
+
+            Assert.Contains($"\nHINT: {MongoErrorHints.DuplicatesInTheWay} ", error);
+            var run = await CompletedAsync(error[error.IndexOf("db.films.aggregate(", StringComparison.Ordinal)..]);
+            Assert.Equal(expected, Row(run));
+        }
+
+        // For both servers a collection that isn't there is an empty one.
+        [Fact]
+        public async Task A_command_that_finds_nothing_says_when_there_is_no_such_collection()
+        {
+            var run = await CompletedAsync("db.films.find(); db.films.insertOne({ year: 1979 }); db.films.find({ year: 5 }); db.Films.count(); db.films.find()");
+
+            Assert.Equal([MongoQueryRunner.NoSuchCollection("films"), MongoQueryRunner.NoSuchCollection("Films")], run.Notices!.Select(notice => notice.GetProperty("message").GetString()!));
         }
 
         [Fact]

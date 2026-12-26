@@ -23,6 +23,9 @@ namespace MDBNavigator.Providers.MongoDb
         // (MongoAggregate.FerretDbRefusal).
         internal bool IsPlan { get; init; }
 
+        // For createIndex: what helps when several documents have the same value.
+        internal string? DuplicatesHint { get; init; }
+
         // What the tree has to look at again, also when the command fails.
         internal IReadOnlyList<ChangedObject> Changes { get; init; } = [];
 
@@ -129,7 +132,7 @@ namespace MDBNavigator.Providers.MongoDb
             {
                 var isNew = answer.GetValue("numIndexesBefore", 0) != answer.GetValue("numIndexesAfter", 1);
                 return new(Row(new("index", name), new("created", isNew)), -1) { Notice = isNew ? null : IndexIsThere };
-            }) { Changes = [new(index.Collection, ObjectChange.Definition)] };
+            }) { Changes = [new(index.Collection, ObjectChange.Definition)], DuplicatesHint = MongoDuplicates.Hint(index) };
         }
 
         // The name that mongosh and every driver give an index: year_-1_title_1.
