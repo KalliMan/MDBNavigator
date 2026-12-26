@@ -151,7 +151,8 @@ export async function openWorkbook(file: Blob, signal?: AbortSignal): Promise<Ex
   const declared: { name: string; hidden: boolean; relationshipId: string }[] = [];
   await read(part(workbookPart), {
     open: (name, a, parents) => {
-      if (name === 'workbookPr') {
+      // Only the workbook's own: Excel's extLst holds an x15:workbookPr too.
+      if (name === 'workbookPr' && parents.join('/') === 'workbook') {
         date1904 = a.date1904 === '1' || a.date1904 === 'true';
       } else if (name === 'sheet' && parents.join('/') === 'workbook/sheets') {
         declared.push({ name: a.name ?? '', hidden: a.state === 'hidden' || a.state === 'veryHidden', relationshipId: a['r:id'] ?? '' });

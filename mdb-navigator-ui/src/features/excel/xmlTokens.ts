@@ -28,7 +28,14 @@ function decodeEntity(body: string): string {
   return String.fromCodePoint(code);
 }
 
-function decodeText(text: string): string {
+// As every XML reader must: a CR LF or a lone CR in the file is a line end, which is LF. Excel writes the line breaks of
+// a cell as CR LF; a CR that is part of a value is written as &#13; or _x000D_.
+function normalizeLineEnds(text: string): string {
+  return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
+}
+
+function decodeText(source: string): string {
+  const text = normalizeLineEnds(source);
   if (!text.includes('&')) {
     return text;
   }
@@ -140,7 +147,7 @@ export class XmlTokenizer {
         return -1;
       }
       if (end > at + CDATA_START.length) {
-        this.onToken({ kind: 'text', text: this.buffer.slice(at + CDATA_START.length, end) });
+        this.onToken({ kind: 'text', text: normalizeLineEnds(this.buffer.slice(at + CDATA_START.length, end)) });
       }
       return end + 3;
     }

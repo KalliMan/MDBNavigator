@@ -58,7 +58,7 @@ export function testWorkbook(book: TestWorkbook): Blob {
   });
 
   parts['xl/workbook.xml'] = `<?xml version="1.0"?><x:workbook><x:workbookPr${book.date1904 ? ' date1904="1"' : ''}/>`
-    + `<x:sheets>${sheetElements}</x:sheets></x:workbook>`;
+    + `<x:sheets>${sheetElements}</x:sheets><x:extLst><x:ext><x15:workbookPr/></x:ext></x:extLst></x:workbook>`;
   parts['xl/_rels/workbook.xml.rels'] = relationships(workbookRelationships);
   const numFmts = Object.entries(book.numFmts ?? {}).map(([id, code]) => `<numFmt numFmtId="${id}" formatCode="${code}"/>`).join('');
   parts['xl/styles.xml'] = `<styleSheet><numFmts>${numFmts}</numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs>`

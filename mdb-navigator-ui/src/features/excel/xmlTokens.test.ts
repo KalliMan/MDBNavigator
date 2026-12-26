@@ -60,6 +60,12 @@ describe('XmlTokenizer', () => {
     expectTokens('<a><![CDATA[]]></a>', [open('a'), close('a')]);
   });
 
+  it('turns the file\'s line ends into LF, but keeps a CR written as a number', () => {
+    expectTokens('<a t="1\r\n2">x\r\ny\rz&#13;<![CDATA[\r\n]]></a>', [
+      open('a', { t: '1\n2' }), text('x\ny\nz\r'), text('\n'), close('a'),
+    ]);
+  });
+
   it('refuses a DOCTYPE, unknown entities and unfinished text', () => {
     for (const document of [
       '<!DOCTYPE a [<!ENTITY x "y">]><a/>', '<!ELEMENT a>', '<a>&nbsp;</a>', '<a>x &amp y</a>', '<a t="&x;"/>', '<a>&#x110000;</a>',
@@ -70,7 +76,7 @@ describe('XmlTokenizer', () => {
   });
 
   it('gives the text after the last tag at the end', () => {
-    expectTokens('<a/>\r\n', [open('a', {}, true), text('\r\n')]);
+    expectTokens('<a/>\n', [open('a', {}, true), text('\n')]);
   });
 });
 
