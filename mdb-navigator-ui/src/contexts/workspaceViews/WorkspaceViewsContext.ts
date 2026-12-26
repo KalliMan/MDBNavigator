@@ -1,4 +1,5 @@
 import { createContext, ReactNode } from 'react';
+import type { ViewSource } from '../../features/workspace/storedWorkspace';
 
 // A workspace tab that is not a query: a diagram, a server's activity. MainBar shows it in the strip of query tabs.
 export interface WorkspaceView {
@@ -12,6 +13,8 @@ export interface WorkspaceView {
   // Where the tab stands in the strip, among query tabs and other views.
   openedAt: number;
   content: ReactNode;
+  // What it shows, without the content: what is stored to bring the view back after a reload.
+  source: ViewSource;
 }
 
 export type WorkspaceViewInput = Omit<WorkspaceView, 'id' | 'openedAt'>;

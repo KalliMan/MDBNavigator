@@ -12,10 +12,7 @@ import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseS
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
 import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
-import ErDiagramView from "../erDiagram/ErDiagramView";
-import ServerActivityView from "../serverActivity/ServerActivityView";
-import TableDataView from "../tableData/TableDataView";
-import { tableDataViewKey } from "../tableData/tableDataViewKey";
+import { viewInputFor } from "../workspace/viewSources";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
 import type { ImportCsvTarget, ImportFileKind } from "../../models/csvImport/csvImport";
 
@@ -162,13 +159,7 @@ export default function useContextMenuHandlers({
     setContextMenuTarget(EmptyPosition);
     if (targetNode) {
       const connectionId = targetNode.id;
-      openWorkspaceView({
-        key: `activity:${connectionId}`,
-        title: 'Activity',
-        connectionId,
-        databaseName: null,
-        content: <ServerActivityView connectionId={connectionId} />,
-      });
+      openWorkspaceView(viewInputFor({ kind: 'activity', connectionId }));
     }
   }
 
@@ -194,13 +185,7 @@ export default function useContextMenuHandlers({
       if (serverNode) {
         const connectionId = serverNode.id;
         const databaseName = targetNode.nodeName;
-        openWorkspaceView({
-          key: `diagram:${connectionId}:${databaseName}`,
-          title: `Diagram · ${databaseName}`,
-          connectionId,
-          databaseName,
-          content: <ErDiagramView connectionId={connectionId} databaseName={databaseName} />,
-        });
+        openWorkspaceView(viewInputFor({ kind: 'diagram', connectionId, databaseName }));
       }
     }
   }
@@ -229,13 +214,7 @@ export default function useContextMenuHandlers({
       const databaseName = nodes.databaseNode.nodeName;
       const schema = targetNode.metaData || "";
       const table = targetNode.nodeName;
-      openWorkspaceView({
-        key: tableDataViewKey(connectionId, databaseName, schema, table),
-        title: `Edit · ${table}`,
-        connectionId,
-        databaseName,
-        content: <TableDataView connectionId={connectionId} databaseName={databaseName} schema={schema} table={table} />,
-      });
+      openWorkspaceView(viewInputFor({ kind: 'tableData', connectionId, databaseName, schema, table }));
     }
   }
 
