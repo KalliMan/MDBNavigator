@@ -27,6 +27,9 @@ namespace MDBNavigator.SharedKernel.Errors
         // SqliteException, which has none.
         private const string SqliteNumber = "SQLite Error Code";
 
+        // And the MongoDB provider here (MongoDatabaseException).
+        private const string MongoNumber = "MongoDB Error Code";
+
         // "InvalidScriptException < SqlException 2627"; an AggregateException with several inner ones names them all:
         // "AggregateException < (SocketException ConnectionRefused, TimeoutException)".
         public static string Summary(Exception exception)
@@ -48,7 +51,8 @@ namespace MDBNavigator.SharedKernel.Errors
         }
 
         private static object? Number(DbException exception)
-            => exception.Data[MySqlNumber] is int number and not 0 ? number : exception.SqlState ?? exception.Data[SqlServerNumber] ?? exception.Data[SqliteNumber];
+            => exception.Data[MySqlNumber] is int number and not 0 ? number : exception.SqlState ?? exception.Data[SqlServerNumber] ?? exception.Data[SqliteNumber]
+                ?? exception.Data[MongoNumber];
 
         // With where it happened, for an error nobody expected.
         public static string Details(Exception exception)

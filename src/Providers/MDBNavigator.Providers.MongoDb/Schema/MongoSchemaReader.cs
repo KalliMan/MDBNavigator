@@ -1,0 +1,200 @@
+using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.Abstractions.Schema;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
+namespace MDBNavigator.Providers.MongoDb
+{
+    // What the tree shows. Collections are what ISchemaReader calls tables. MongoDB has no schemas: DatabaseSchema is the database's name,
+    // as MySQL's provider has it, and the UI hides it.
+    internal sealed class MongoSchemaReader : ISchemaReader
+    {
+        // How many documents a collection's fields are read from.
+        internal const int SampleSize = 100;
+
+        // For each command, on the server: a click in the tree must not keep it busy.
+        private const int MaxTimeMs = 10_000;
+
+        // MongoDB's own databases, listed last.
+        private static readonly string[] OwnDatabases = ["admin", "config", "local"];
+
+        private readonly IMongoClient _client;
+        private readonly IMongoDatabase _database;
+        private readonly string _name;
+        private readonly string? _connectionDatabase;
+
+        // connectionDatabase: the Database field of the connection, for a user who may not list the databases.
+        public MongoSchemaReader(IMongoClient client, string databaseName, string? connectionDatabase)
+        {
+            _client = client;
+            _database = client.GetDatabase(databaseName);
+            _name = databaseName;
+            _connectionDatabase = string.IsNullOrWhiteSpace(connectionDatabase) ? null : connectionDatabase;
+        }
+
+        public async Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default)
+        {
+            List<string> names;
+            try
+            {
+                // MongoDB answers a user without the right to list them all with those the user has rights in. "authorizedDatabases", which
+                // asks for that, isn't sent: FerretDB refuses it.
+                var answer = await RunAsync(_client.GetDatabase(MongoClusters.DefaultSignInDatabase), new BsonDocument { { "listDatabases", 1 }, { "nameOnly", true } }, ct);
+                names = answer["databases"].AsBsonArray.Select(database => database["name"].AsString).ToList();
+            }
+            catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.Unauthorized && _connectionDatabase is not null)
+            {
+                names = [];
+            }
+            if (names.Count == 0 && _connectionDatabase is not null)
+            {
+                names.Add(_connectionDatabase);
+            }
+            return names
+                .OrderBy(name => OwnDatabases.Contains(name))
+                .ThenBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .Select(name => new DbDatabase { InternalId = name, Name = name })
+                .ToList();
+        }
+
+        public async Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default)
+            => (await ListAsync(ct))
+                .Where(collection => collection.GetValue("type", "collection") != "view")
+                .Select(NameOf)
+                .Order(ByName)
+                .Select(name => new DbTable { DatabaseSchema = _name, Name = name })
+                .ToList();
+
+        public async Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default)
+        {
+            var filter = new BsonDocument("type", "view");
+            List<BsonDocument> views;
+            try
+            {
+                views = await FirstToLastAsync(new BsonDocument { { "listCollections", 1 }, { "filter", filter } }, ct);
+            }
+            // Whoever may not list the collections still gets the names of those they may read, without how a view is made.
+            catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.Unauthorized)
+            {
+                views = (await ListAsync(ct)).Where(collection => collection.GetValue("type", "") == "view").ToList();
+            }
+            return views.OrderBy(NameOf, ByName).Select(view =>
+            {
+                var options = view.GetValue("options", new BsonDocument()).AsBsonDocument;
+                return new DbView
+                {
+                    DatabaseSchema = _name,
+                    Name = NameOf(view),
+                    ViewOn = options.TryGetValue("viewOn", out var source) ? source.AsString : null,
+                    Pipeline = options.TryGetValue("pipeline", out var pipeline) ? MongoText.Stages(pipeline.AsBsonArray) : null
+                };
+            }).ToList();
+        }
+
+        // Indexes is null when the user may not list them, although they may read the collection.
+        public async Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default)
+        {
+            var found = await FirstToLastAsync(new BsonDocument
+            {
+                { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true }, { "filter", new BsonDocument("name", table) }
+            }, ct);
+            if (found.Count == 0)
+            {
+                // A collection that isn't there looks like an empty one to find.
+                throw new DatabaseObjectNotFoundException($"The collection {table} doesn't exist, or you may not read it.");
+            }
+            var sample = await SampleAsync(table, ct);
+            return new TableDefinition
+            {
+                Columns = MongoFields.From(sample),
+                SampleSize = sample.Count,
+                Indexes = await IndexesAsync(table, ct)
+            };
+        }
+
+        public Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default) => Task.FromResult<IEnumerable<DbProcedure>>([]);
+
+        public Task<IEnumerable<DbProcedure>> GetFunctions(CancellationToken ct = default) => Task.FromResult<IEnumerable<DbProcedure>>([]);
+
+        // Documents have no foreign keys, so this never becomes available.
+        public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
+            => throw new FeatureNotAvailableException(ServerType.MongoDB, DatabaseFeature.Diagram);
+
+        // Refuses until the step that completes names (2.15g).
+        public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
+            => throw new FeatureNotAvailableException(ServerType.MongoDB, DatabaseFeature.Autocomplete);
+
+        // Names and types only, of the collections the user may read: that needs no right to list them.
+        private Task<List<BsonDocument>> ListAsync(CancellationToken ct)
+            => FirstToLastAsync(new BsonDocument { { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true } }, ct);
+
+        // The newest documents: from the end in the order they are stored. MongoDB reads only those; FerretDB reads the whole collection to
+        // sort it. So on a collection too large for that the first documents are taken, which both find at once.
+        private async Task<List<BsonDocument>> SampleAsync(string collection, CancellationToken ct)
+        {
+            var newest = new BsonDocument
+            {
+                { "find", collection }, { "sort", new BsonDocument("$natural", -1) }, { "limit", SampleSize }, { "projection", MongoFields.Projection }, { "maxTimeMS", MaxTimeMs }
+            };
+            try
+            {
+                return await FirstToLastAsync(newest, ct);
+            }
+            catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired)
+            {
+                newest.Remove("sort");
+                return await FirstToLastAsync(newest, ct);
+            }
+        }
+
+        private async Task<List<TableIndex>?> IndexesAsync(string collection, CancellationToken ct)
+        {
+            try
+            {
+                return (await FirstToLastAsync(new BsonDocument { { "listIndexes", collection }, { "maxTimeMS", MaxTimeMs } }, ct)).Select(MongoText.Index).ToList();
+            }
+            catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.Unauthorized)
+            {
+                return null;
+            }
+        }
+
+        // "system." collections last.
+        private static readonly Comparer<string> ByName = Comparer<string>.Create((a, b) =>
+        {
+            var own = IsOwn(a).CompareTo(IsOwn(b));
+            var name = own != 0 ? own : StringComparer.OrdinalIgnoreCase.Compare(a, b);
+            // Two names that differ only in case are two collections.
+            return name != 0 ? name : string.CompareOrdinal(a, b);
+        });
+
+        private static bool IsOwn(string name) => name.StartsWith("system.", StringComparison.Ordinal);
+
+        private static string NameOf(BsonDocument collection) => collection["name"].AsString;
+
+        private static Task<BsonDocument> RunAsync(IMongoDatabase database, BsonDocument command, CancellationToken ct)
+            => MongoErrors.Run(() => MongoCommands.RunAsync(database, command, ct));
+
+        // All of a command's documents: a long list of collections comes in several batches.
+        private async Task<List<BsonDocument>> FirstToLastAsync(BsonDocument command, CancellationToken ct)
+        {
+            var answer = await RunAsync(_database, command, ct);
+            var documents = new List<BsonDocument>();
+            var batch = "firstBatch";
+            while (true)
+            {
+                var cursor = answer["cursor"].AsBsonDocument;
+                documents.AddRange(cursor[batch].AsBsonArray.Select(document => document.AsBsonDocument));
+                var id = cursor["id"].ToInt64();
+                if (id == 0)
+                {
+                    return documents;
+                }
+                // "smoke.$cmd.listCollections": the part behind the database is what getMore asks for.
+                var collection = cursor["ns"].AsString[(_name.Length + 1)..];
+                answer = await RunAsync(_database, new BsonDocument { { "getMore", id }, { "collection", collection } }, ct);
+                batch = "nextBatch";
+            }
+        }
+    }
+}

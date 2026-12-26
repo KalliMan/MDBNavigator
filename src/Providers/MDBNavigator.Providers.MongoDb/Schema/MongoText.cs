@@ -1,0 +1,61 @@
+using MDBNavigator.Providers.Abstractions.Schema;
+using MongoDB.Bson;
+using MongoDB.Bson.IO;
+
+namespace MDBNavigator.Providers.MongoDb
+{
+    // Indexes and the stages of a view, as text for the tree.
+    internal static class MongoText
+    {
+        internal const int MaxStages = 50;
+        internal const int MaxLength = 1000;
+
+        private static readonly JsonWriterSettings Json = new() { OutputMode = JsonOutputMode.RelaxedExtendedJson };
+
+        // What every index has, or what is shown elsewhere, or what the server adds by itself.
+        private static readonly HashSet<string> NotShown = ["v", "key", "name", "ns", "unique", "background", "weights", "textIndexVersion", "2dsphereIndexVersion"];
+
+        internal static TableIndex Index(BsonDocument index)
+        {
+            var name = index["name"].AsString;
+            // _id_ is unique too, but the server doesn't say so.
+            var isId = name == "_id_";
+            var isUnique = isId || index.GetValue("unique", false).ToBoolean();
+            // A text index names its fields only in "weights"; its key is the server's own (_fts, _ftsx).
+            var keys = index["key"].AsBsonDocument.Where(key => key.Name != "_ftsx")
+                .SelectMany(key => key.Name == "_fts" ? index.GetValue("weights", new BsonDocument()).AsBsonDocument.Names.Select(field => $"{field}: text") : [Pair(key)]);
+            var options = index.Where(option => !NotShown.Contains(option.Name)).Select(Pair).ToList();
+            return new TableIndex
+            {
+                IndexName = name,
+                IsUnique = isUnique,
+                IndexType = isId ? IndexType.PrimaryKey : isUnique ? IndexType.Unique : IndexType.Regular,
+                Detail = Shorten(string.Join(", ", keys) + (options.Count == 0 ? "" : $" ({string.Join(", ", options)})"))
+            };
+        }
+
+        internal static List<string> Stages(BsonArray pipeline)
+        {
+            var stages = pipeline.Take(MaxStages).Select(stage => Shorten(stage.ToJson(Json))).ToList();
+            if (pipeline.Count > MaxStages)
+            {
+                stages.Add($"… and {pipeline.Count - MaxStages} more");
+            }
+            return stages;
+        }
+
+        // Without quotes around a plain text: "title: 1", "loc: 2dsphere", "expireAfterSeconds: 3600".
+        private static string Pair(BsonElement element)
+            => $"{element.Name}: {(element.Value.IsString ? element.Value.AsString : element.Value.ToJson(Json))}";
+
+        private static string Shorten(string text)
+        {
+            if (text.Length <= MaxLength)
+            {
+                return text;
+            }
+            // Not in the middle of a character.
+            return text[..(char.IsHighSurrogate(text[MaxLength - 1]) ? MaxLength - 1 : MaxLength)] + "…";
+        }
+    }
+}
