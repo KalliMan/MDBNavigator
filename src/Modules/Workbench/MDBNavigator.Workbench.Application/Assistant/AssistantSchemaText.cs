@@ -12,7 +12,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
     {
         // Kept free (the whole lines stop short of it) for the names-only header and the cut line, so they always fit.
         private const int ReservedChars = 120;
-        private const string NamesOnlyHeader = "-- more tables and views, names only:";
+        private static string NamesOnlyHeader(CompletionSchema schema) => $"-- more {(schema.Relations.Any(HasFields) ? "collections" : "tables")} and views, names only:";
         private const string CutLine = "-- the list is cut here: the database has more";
 
         // searchPathLabel: what the first line calls the schemas a name without one is looked up in (AssistantPrompts,
@@ -24,6 +24,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
             var used = lines[0].Length + 1;
 
             var relations = Order(schema, focusText);
+            var namesOnlyHeader = NamesOnlyHeader(schema);
             var next = 0;
 
             // Whole lines (with columns) while they fit.
@@ -42,12 +43,12 @@ namespace MDBNavigator.Workbench.Application.Assistant
             if (next < relations.Count)
             {
                 var names = new StringBuilder();
-                var namesUsed = used + NamesOnlyHeader.Length + 1;
+                var namesUsed = used + namesOnlyHeader.Length + 1;
                 // The names may use the reserve too, except the room for the cut line that follows.
                 var namesLimit = maxChars - (CutLine.Length + 1);
                 for (; next < relations.Count; next++)
                 {
-                    var name = relations[next].Schema + "." + relations[next].Name;
+                    var name = NameOf(relations[next]);
                     var added = (names.Length == 0 ? 0 : 2) + name.Length;
                     if (namesUsed + names.Length + added + 1 > namesLimit)
                     {
@@ -63,7 +64,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
                 // A header with no names under it would only be noise.
                 if (names.Length > 0)
                 {
-                    lines.Add(NamesOnlyHeader);
+                    lines.Add(namesOnlyHeader);
                     lines.Add(names.ToString());
                 }
             }
@@ -77,17 +78,28 @@ namespace MDBNavigator.Workbench.Application.Assistant
             return new SchemaText(string.Join("\n", lines), truncated);
         }
 
+        // MongoDB's: they are collections, and have fields.
+        private static bool HasFields(CompletionRelation relation) => relation.Written is not null;
+
+        // As it is written in SQL, without quotes; of MongoDB as a command begins.
+        private static string NameOf(CompletionRelation relation) => relation.Written ?? $"{relation.Schema}.{relation.Name}";
+
         // TrimEnd: a SQLite column can have no type.
         private static string Describe(CompletionRelation relation)
         {
-            var name = $"{relation.Kind} {relation.Schema}.{relation.Name}";
+            var hasFields = HasFields(relation);
+            var name = $"{(hasFields && relation.Kind == "table" ? "collection" : relation.Kind)} {NameOf(relation)}";
+            var word = hasFields ? "fields" : "columns";
             if (relation.ColumnsUnknown)
             {
-                return name + " (columns not known)";
+                return $"{name} ({word} not known)";
             }
             var columns = relation.Columns.Where(c => !c.NotForAssistant).Select(c => $"{c.Name} {c.DataType}".TrimEnd()).ToList();
-            var more = columns.Count == relation.Columns.Count ? "" : columns.Count == 0 ? "columns without a plain name" : "; more columns without a plain name";
-            return $"{name}({string.Join(", ", columns)}{more})";
+            var more = columns.Count == relation.Columns.Count ? "" : columns.Count == 0 ? $"{word} without a plain name" : $"; more {word} without a plain name";
+            // db.films(title string) would look like a call.
+            return !hasFields ? $"{name}({string.Join(", ", columns)}{more})"
+                : relation.Columns.Count == 0 ? $"{name} (no documents)"
+                : $"{name}: {string.Join(", ", columns)}{more}";
         }
 
         // Relations named in the user's text first, then those the search path reaches, then the rest. Within a group by

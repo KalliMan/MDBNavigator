@@ -21,12 +21,16 @@ namespace MDBNavigator.Providers.MongoDb
             Schema = schema;
             Scripts = new MongoScriptGenerator(database, schema, lease.Server.IsFerretDb);
             var own = lease.Client.GetDatabase(database);
+            IsReadOnly = settings.IsReadOnly;
+            Language = new MongoCommandLanguage(settings.IsReadOnly, lease.Server.IsFerretDb);
             Queries = new MongoQueryRunner(own, MongoWriter.For(settings, own), lease.Server, TimeProvider.System);
         }
 
         public string DataSource { get; }
         public ServerType ServerType => ServerType.MongoDB;
         public string ProductName => _lease.Server.ProductName;
+        public bool IsReadOnly { get; }
+        public ICommandLanguage Language { get; }
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }

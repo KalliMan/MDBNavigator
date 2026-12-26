@@ -50,6 +50,9 @@ namespace MDBNavigator.Providers.MongoDb
         // "updateOne.upsert". For the test that compares them with the editor's words (mongoWords.ts in the UI).
         internal static IEnumerable<string> Names => ByMethod.SelectMany(method => method.Value.Keys.Select(option => $"{method.Key}.{option}"));
 
+        // For the assistant.
+        internal static IReadOnlyDictionary<string, IEnumerable<string>> ByMethodNames => ByMethod.ToDictionary(method => method.Key, method => method.Value.Keys.AsEnumerable());
+
         // argument: null when the user gave none.
         internal static BsonDocument Read(string method, MongoArgument? argument)
         {

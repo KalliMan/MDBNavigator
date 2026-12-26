@@ -57,7 +57,7 @@ namespace MDBNavigator.Providers.MongoDb
         {
             ct.ThrowIfCancellationRequested();
             var read = MongoScript.Read(script);
-            if ((read.Failure ?? Refusal(read.Statements)) is { } failure)
+            if ((read.Failure ?? Refusal(read.Statements, mayWrite: _writer is not null, _isFerretDb)) is { } failure)
             {
                 yield return failure.Statement;
                 throw failure.Error;
@@ -148,10 +148,10 @@ namespace MDBNavigator.Providers.MongoDb
             => new() { StatementIndex = index, StatementCount = statements.Count, Line = statements[index].Line, Offset = statements[index].Offset };
 
         // Before anything runs, as a mistake in the text. What may not be written comes first: the public demo counts that.
-        private MongoScriptFailure? Refusal(IReadOnlyList<MongoStatement> statements)
+        internal static MongoScriptFailure? Refusal(IReadOnlyList<MongoStatement> statements, bool mayWrite, bool isFerretDb)
         {
-            return (_writer is null ? First(command => !command.Writes ? null : command is MongoAggregate ? OnlyReadingPipeline : OnlyReading, isRefusal: true) : null)
-                ?? (_isFerretDb ? First(command => command.FerretDbRefusal, isRefusal: false) : null);
+            return (!mayWrite ? First(command => !command.Writes ? null : command is MongoAggregate ? OnlyReadingPipeline : OnlyReading, isRefusal: true) : null)
+                ?? (isFerretDb ? First(command => command.FerretDbRefusal, isRefusal: false) : null);
 
             MongoScriptFailure? First(Func<MongoCommand, string?> refusalOf, bool isRefusal)
             {

@@ -82,6 +82,16 @@ namespace MDBNavigator.Providers.MongoDb
         internal static IEnumerable<string> FindMethods => AfterFind.Keys;
         internal static IEnumerable<string> AggregateMethods => AfterAggregate.Keys;
 
+        // For the assistant: each with its brackets.
+        internal static IEnumerable<string> DatabaseUsages => OfDatabase.Values.Select(method => method.Usage);
+        internal static IEnumerable<string> CollectionUsages => OfCollection.Values.Select(method => method.Usage);
+        internal static IEnumerable<string> FindUsages => AfterFind.Keys.Select(UsageOfNext);
+        internal static IEnumerable<string> AggregateUsages => AfterAggregate.Keys.Select(UsageOfNext);
+
+        private static string UsageOfNext(string name) => HasNoArgument(name) ? $"{name}()" : UsageAfterFind(name);
+
+        private static bool HasNoArgument(string name) => name is "pretty" or "count" or "toArray";
+
         private static readonly HashSet<string> EndsCommand = ["count", "explain", "toArray"];
 
         private readonly MongoTokens _tokens;
@@ -259,8 +269,8 @@ namespace MDBNavigator.Providers.MongoDb
                 {
                     throw _tokens.Unexpected($"{name} needs brackets: {name}(…).");
                 }
-                var hasNoArgument = name is "pretty" or "count" or "toArray";
-                var result = apply(command, Call(name, hasNoArgument ? $"{name}()" : UsageAfterFind(name), hasNoArgument || name == "explain" ? 0 : 1, hasNoArgument ? 0 : 1, token.Start));
+                var hasNoArgument = HasNoArgument(name);
+                var result = apply(command, Call(name, UsageOfNext(name), hasNoArgument || name == "explain" ? 0 : 1, hasNoArgument ? 0 : 1, token.Start));
                 if (EndsCommand.Contains(name))
                 {
                     return _tokens.Current.Is('.') ? throw new MongoScriptException($"Nothing can follow {name}(…).", _tokens.Current.Start) : result;

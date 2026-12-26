@@ -46,6 +46,9 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal static IEnumerable<string> Names => All.Keys;
 
+        // For the assistant. Two names of one type are one there.
+        internal static IEnumerable<string> Usages => All.Values.Select(constructor => constructor.Usage).Distinct();
+
         internal static bool IsKnown(string name) => All.ContainsKey(name);
 
         internal static string UsageOf(string name) => All[name].Usage;
