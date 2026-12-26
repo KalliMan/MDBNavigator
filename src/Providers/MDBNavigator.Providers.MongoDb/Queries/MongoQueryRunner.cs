@@ -26,12 +26,14 @@ namespace MDBNavigator.Providers.MongoDb
 
         private readonly IMongoDatabase _database;
         private readonly bool _isFerretDb;
+        private readonly TimeProvider _clock;
         private readonly MongoTimeLimit _time;
 
         public MongoQueryRunner(IMongoDatabase database, MongoServerInfo server, TimeProvider clock)
         {
             _database = database;
             _isFerretDb = server.IsFerretDb;
+            _clock = clock;
             _time = new MongoTimeLimit(server.IsFerretDb, clock);
         }
 
@@ -173,15 +175,15 @@ namespace MDBNavigator.Providers.MongoDb
             switch (command.Answer)
             {
                 case MongoReadCommand.Kind.Count:
-                    var estimate = await CallAsync(async () =>
+                    var estimate = await CallAsync(async limited =>
                     {
-                        using var answer = await MongoCommands.RunRawAsync(_database, null, command.Command, ct);
+                        using var answer = await MongoCommands.RunRawAsync(_database, null, command.Command, limited);
                         return answer["n"].ToInt64();
-                    });
+                    }, ct);
                     yield return new([columns.ReadValue(MongoReadCommand.CountColumn, estimate)]);
                     break;
                 case MongoReadCommand.Kind.Values or MongoReadCommand.Kind.Whole:
-                    using (var answer = await CallAsync(() => MongoCommands.RunRawAsync(_database, null, command.Command, ct)))
+                    using (var answer = await CallAsync(limited => MongoCommands.RunRawAsync(_database, null, command.Command, limited), ct))
                     {
                         yield return new(command.Answer == MongoReadCommand.Kind.Values
                             ? Read(ValuesOf(answer, columns, command.Field!, maxRowBytes))
@@ -189,19 +191,19 @@ namespace MDBNavigator.Providers.MongoDb
                     }
                     break;
                 case MongoReadCommand.Kind.CollectionNames:
-                    var names = await CallAsync(async () => (await MongoCursor.ReadAllAsync(_database, command.Command, ct)).Select(MongoSchemaReader.NameOf).ToList());
+                    var names = await CallAsync(async limited => (await MongoCursor.ReadAllAsync(_database, command.Command, limited)).Select(MongoSchemaReader.NameOf).ToList(), ct);
                     yield return new(names.Order(MongoSchemaReader.ByName).Select(name => columns.ReadValue(MongoReadCommand.NameColumn, name)));
                     break;
                 case MongoReadCommand.Kind.CountedDocuments:
-                    var count = await CallAsync(async () =>
+                    var count = await CallAsync(async limited =>
                     {
-                        var counted = await MongoCursor.ReadAllAsync(_database, command.Command, ct);
+                        var counted = await MongoCursor.ReadAllAsync(_database, command.Command, limited);
                         return counted.Count == 0 ? 0L : counted[0]["n"].ToInt64();
-                    });
+                    }, ct);
                     yield return new([columns.ReadValue(MongoReadCommand.CountColumn, count)]);
                     break;
                 default:
-                    await using (var cursor = await CallAsync(() => MongoCursor.OpenAsync(_database, command.Command, ct)))
+                    await using (var cursor = await CallAsync(limited => MongoCursor.OpenAsync(_database, command.Command, limited), ct))
                     {
                         while (true)
                         {
@@ -212,22 +214,23 @@ namespace MDBNavigator.Providers.MongoDb
                             }
                             ct.ThrowIfCancellationRequested();
                             var nextMaxTimeMs = _isFerretDb ? _time.Next() : null;
-                            await CallAsync(async () =>
+                            await CallAsync(async limited =>
                             {
-                                await cursor.FetchAsync(batchSize, nextMaxTimeMs, ct);
+                                await cursor.FetchAsync(batchSize, nextMaxTimeMs, limited);
                                 return true;
-                            });
+                            }, ct);
                         }
                     }
                     break;
             }
         }
 
-        private async Task<T> CallAsync<T>(Func<Task<T>> call)
+        // Every call to the server: its time counted and limited, and its errors in this provider's words.
+        private async Task<T> CallAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct)
         {
             try
             {
-                return await _time.Measure(() => MongoErrors.Run(call));
+                return await _time.Measure(() => MongoPatience.WithinAsync(_time.Patience(), _clock, limited => MongoErrors.Run(() => call(limited)), ct));
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired)
             {

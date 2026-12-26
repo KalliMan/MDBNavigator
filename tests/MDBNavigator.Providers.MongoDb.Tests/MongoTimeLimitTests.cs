@@ -33,6 +33,52 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal(600_000, ferret.Next());
         }
 
+        // Half a minute more than the server may take, for the way of its answer.
+        [Theory]
+        [InlineData(null, 0, null, null)]
+        [InlineData(500, 0, null, 30.5)]
+        [InlineData(null, 20, null, 50.0)]
+        [InlineData(60_000, 20, null, 50.0)]
+        // The run's limit has one second more, as for the server.
+        [InlineData(null, 0, 5.0, 36.0)]
+        public void The_app_waits_a_little_longer_than_the_server_may_take(int? own, int commandTimeout, double? runLeft, double? expected)
+        {
+            var limit = Limit();
+            if (runLeft is { } left)
+            {
+                limit.StartRun(TimeSpan.FromSeconds(left));
+            }
+            limit.StartStatement(own, commandTimeout);
+
+            Assert.Equal(expected, limit.Patience()?.TotalSeconds);
+        }
+
+        [Fact]
+        public async Task The_app_never_waits_less_than_that()
+        {
+            var limit = Limit();
+            limit.StartStatement(null, 20);
+            await Call(limit, 12);
+            Assert.Equal(38, limit.Patience()?.TotalSeconds);
+            await Call(limit, 100);
+            Assert.Equal(30, limit.Patience()?.TotalSeconds);
+        }
+
+        // Asking for it must not change what an error is explained with: MongoDB gets no new time with a getMore.
+        [Fact]
+        public async Task Waiting_does_not_change_what_ran_out()
+        {
+            var limit = Limit();
+            limit.StartRun(TimeSpan.FromSeconds(100));
+            limit.StartStatement(null, 30);
+            Assert.Equal(30_000, limit.Next());
+            await Call(limit, 5);
+            _clock.Pass(90);
+
+            Assert.Equal(36, limit.Patience()?.TotalSeconds);
+            Assert.StartsWith("Stopped after 30 seconds", limit.Explain(new MongoDatabaseException("x", 50)).Message);
+        }
+
         [Theory]
         [InlineData(500, 30, 500)]
         [InlineData(60_000, 30, 30_000)]

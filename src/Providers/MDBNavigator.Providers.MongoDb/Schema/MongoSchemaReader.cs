@@ -22,23 +22,30 @@ namespace MDBNavigator.Providers.MongoDb
         private readonly IMongoDatabase _database;
         private readonly string _name;
         private readonly string? _connectionDatabase;
+        private readonly TimeProvider _clock;
 
         // connectionDatabase: the Database field of the connection, for a user who may not list the databases.
-        public MongoSchemaReader(IMongoClient client, string databaseName, string? connectionDatabase)
+        public MongoSchemaReader(IMongoClient client, string databaseName, string? connectionDatabase, TimeProvider clock)
         {
             _client = client;
             _database = client.GetDatabase(databaseName);
             _name = databaseName;
             _connectionDatabase = string.IsNullOrWhiteSpace(connectionDatabase) ? null : connectionDatabase;
+            _clock = clock;
         }
 
-        public Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default) => MongoErrors.Run(() => DatabasesAsync(ct));
+        public Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default) => RequestAsync(DatabasesAsync, ct);
 
-        public Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default) => MongoErrors.Run(() => TablesAsync(ct));
+        public Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default) => RequestAsync(TablesAsync, ct);
 
-        public Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default) => MongoErrors.Run(() => ViewsAsync(ct));
+        public Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default) => RequestAsync(ViewsAsync, ct);
 
-        public Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default) => MongoErrors.Run(() => DefinitionAsync(table, ct));
+        public Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default)
+            => RequestAsync(limited => DefinitionAsync(table, limited), ct);
+
+        // Every request of the tree: with one time limit for all its commands, and its errors in this provider's words.
+        private Task<T> RequestAsync<T>(Func<CancellationToken, Task<T>> request, CancellationToken ct)
+            => MongoPatience.WithinAsync(MongoPatience.Answer, _clock, limited => MongoErrors.Run(() => request(limited)), ct);
 
         private async Task<IEnumerable<DbDatabase>> DatabasesAsync(CancellationToken ct)
         {

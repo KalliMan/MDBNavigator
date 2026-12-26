@@ -23,6 +23,15 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         internal static Task<IDatabaseClient> ConnectAsync(FakeMongoServer server, string? database = null, CancellationToken ct = default)
             => new MongoProvider().ConnectAsync(Settings(server.Port), [IPAddress.Loopback], database, ct).WaitAsync(Limit, CancellationToken.None);
 
+        // For what the app waits for much longer than a test should: a minute of the app's passes in half a second.
+        internal sealed class HastyClock : TimeProvider
+        {
+            private const int Haste = 120;
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+                => System.CreateTimer(callback, state, dueTime > TimeSpan.Zero ? dueTime / Haste : dueTime, period);
+        }
+
         // Ends the clients nobody has a hold on, and says how many are left: 0, unless a hold was lost.
         internal static int ClientsInUse()
         {

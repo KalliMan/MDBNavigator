@@ -226,12 +226,20 @@ namespace MDBNavigator.Providers.MongoDb
             {
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var first = FirstCommandsAsync(settings, client, stop.Token);
-                if (await Task.WhenAny(first, refused.Task) == refused.Task && !first.IsCompletedSuccessfully)
+                // Not MongoPatience.WithinAsync: the driver computes the sign-in's hash without looking at a token, as long as the server
+                // wants it to. Nobody waits for that here.
+                var limit = Task.Delay(MongoPatience.Connect, stop.Token);
+                var ended = await Task.WhenAny(first, refused.Task, limit);
+                await stop.CancelAsync();
+                if (ended != first && !first.IsCompletedSuccessfully)
                 {
-                    await stop.CancelAsync();
                     // Its own end is of no interest any more.
                     _ = first.ContinueWith(task => task.Exception, TaskScheduler.Default);
                     ct.ThrowIfCancellationRequested();
+                    if (ended == limit)
+                    {
+                        throw new MongoDatabaseException(MongoPatience.NoAnswer(MongoPatience.Connect));
+                    }
                     throw MongoErrors.InnerOf<ServerCertificateException>(await refused.Task) as Exception ?? new MongoDatabaseException(tls ? TlsRefused : NotMongoDb);
                 }
                 return new Cluster(client, await first);

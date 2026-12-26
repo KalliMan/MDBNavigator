@@ -17,7 +17,7 @@ namespace MDBNavigator.Providers.MongoDb
         {
             _lease = lease;
             DataSource = $"{settings.ServerName}:{settings.Port}";
-            Schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName);
+            Schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName, TimeProvider.System);
             Queries = new MongoQueryRunner(lease.Client.GetDatabase(database), lease.Server, TimeProvider.System);
         }
 

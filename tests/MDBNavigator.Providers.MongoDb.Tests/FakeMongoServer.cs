@@ -40,6 +40,9 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         // As MongoDB 8.0.
         internal Func<byte[]> Hello { get; set; } = () => HelloOf(25);
 
+        // Sends its answers byte by byte, with a pause after each: never silent, and never done.
+        internal bool Drips { get; set; }
+
         internal Func<byte[]> BuildInfo { get; init; } = () => new BsonDocument { { "version", "8.0.4" }, { "ok", 1.0 } }.ToBson();
 
         // The names of the commands that arrived, without hello.
@@ -105,7 +108,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
                         }
                         if (answer != Silence)
                         {
-                            await stream.WriteAsync(Message(header.AsSpan(4, 4), opcode, answer), _stop.Token);
+                            await SendAsync(stream, Message(header.AsSpan(4, 4), opcode, answer));
                         }
                     }
                 }
@@ -113,6 +116,20 @@ namespace MDBNavigator.Providers.MongoDb.Tests
                 {
                     // The driver has gone, or this server was disposed.
                 }
+            }
+        }
+
+        private async Task SendAsync(NetworkStream stream, byte[] message)
+        {
+            if (!Drips)
+            {
+                await stream.WriteAsync(message, _stop.Token);
+                return;
+            }
+            foreach (var part in message.Chunk(1))
+            {
+                await stream.WriteAsync(part, _stop.Token);
+                await Task.Delay(50, _stop.Token);
             }
         }
 

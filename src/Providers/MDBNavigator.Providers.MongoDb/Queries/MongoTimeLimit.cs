@@ -49,8 +49,19 @@ namespace MDBNavigator.Providers.MongoDb
         // For the next call; null when nothing limits it. At least 1: 0 would be "no limit" to the server.
         internal int? Next()
         {
+            (var limit, _source) = Shortest();
+            return limit is { } left ? (int)Math.Clamp(Math.Ceiling(left.TotalMilliseconds), 1, int.MaxValue) : null;
+        }
+
+        // How long the app itself waits for the next answer: a server that ends its work in time has sent it by then. Null when nothing
+        // limits the command, for MongoDB may work on it for hours. A server that is gone is noticed all the same: the driver asks it for a
+        // sign of life every 30 seconds, and ends its commands when none comes within five.
+        internal TimeSpan? Patience() => Shortest().Limit is { } left ? (left > TimeSpan.Zero ? left : TimeSpan.Zero) + MongoPatience.Answer : null;
+
+        private (TimeSpan? Limit, Source Source) Shortest()
+        {
             TimeSpan? limit = null;
-            _source = Source.None;
+            var shortest = Source.None;
             Consider(_command - _spent, Source.Command);
             Consider(_statement - _spent, Source.Statement);
             Consider(_runStart is { } start ? _runLeft - clock.GetElapsedTime(start) : null, Source.Run);
@@ -58,13 +69,13 @@ namespace MDBNavigator.Providers.MongoDb
             {
                 Consider(FerretDbDefault - _spent, Source.FerretDb);
             }
-            return limit is { } left ? (int)Math.Clamp(Math.Ceiling(left.TotalMilliseconds), 1, int.MaxValue) : null;
+            return (limit, shortest);
 
             void Consider(TimeSpan? candidate, Source source)
             {
                 if (candidate is { } time && (limit is null || time < limit))
                 {
-                    (limit, _source) = (time, source);
+                    (limit, shortest) = (time, source);
                 }
             }
         }
