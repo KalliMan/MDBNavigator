@@ -17,7 +17,9 @@ namespace MDBNavigator.Providers.MongoDb
         {
             _lease = lease;
             DataSource = $"{settings.ServerName}:{settings.Port}";
-            Schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName, lease.Server.IsFerretDb, TimeProvider.System);
+            var schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName, lease.Server.IsFerretDb, TimeProvider.System);
+            Schema = schema;
+            Scripts = new MongoScriptGenerator(database, schema, lease.Server.IsFerretDb);
             var own = lease.Client.GetDatabase(database);
             Queries = new MongoQueryRunner(own, MongoWriter.For(settings, own), lease.Server, TimeProvider.System);
         }
@@ -26,7 +28,7 @@ namespace MDBNavigator.Providers.MongoDb
         public ServerType ServerType => ServerType.MongoDB;
         public string ProductName => _lease.Server.ProductName;
         public ISchemaReader Schema { get; }
-        public IScriptGenerator Scripts { get; } = new MongoScriptGenerator();
+        public IScriptGenerator Scripts { get; }
         public IQueryRunner Queries { get; }
         public IActivityReader Activity { get; } = new MongoActivityReader();
         public ITableEditor TableData { get; } = new MongoTableEditor();

@@ -81,6 +81,14 @@ namespace MDBNavigator.Providers.MongoDb
             return options;
         }
 
+        // An option as a server keeps it, in the kind it is written: there unique can be 1, and a whole number a double.
+        // Null for one that the method doesn't take.
+        internal static BsonValue? FromServer(string method, string name, BsonValue value)
+            => !ByMethod[method].TryGetValue(name, out var kind) ? null
+                : kind == Kind.Flag && value.IsNumeric ? value.ToBoolean()
+                : kind == Kind.Number && value is BsonDouble number ? MongoNumbers.FromDouble(number.Value)
+                : Checked(kind, value) ?? value;
+
         private static void Add(BsonDocument options, string name, BsonValue value)
         {
             switch (name)

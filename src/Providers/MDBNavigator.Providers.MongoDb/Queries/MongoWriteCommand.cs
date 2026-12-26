@@ -133,7 +133,7 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // The name that mongosh and every driver give an index: year_-1_title_1.
-        private static string NameOf(BsonDocument keys)
+        internal static string NameOf(BsonDocument keys)
             => string.Join('_', keys.Select(key => $"{key.Name}_{(key.Value.IsString ? key.Value.AsString : Convert.ToString(key.Value.ToDouble(), CultureInfo.InvariantCulture))}"));
 
         private static MongoWriteCommand Aggregate(MongoAggregate aggregate, string database)

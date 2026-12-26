@@ -51,6 +51,35 @@ namespace MDBNavigator.Providers.MongoDb
         public Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default)
             => RequestAsync(limited => DefinitionAsync(table, limited), ct);
 
+        // What the scripts are made from: a collection or a view as the server describes it. Options: how it was made; null when the user may
+        // not see that. Indexes: null when the user may not list them, and for a view, which has none.
+        internal sealed record Description(bool IsView, BsonDocument? Options, List<BsonDocument>? Indexes);
+
+        internal Task<Description> DescribeAsync(string name, CancellationToken ct) => RequestAsync(async limited =>
+        {
+            BsonDocument? options = null;
+            var filter = new BsonDocument("name", name);
+            List<BsonDocument> found;
+            try
+            {
+                found = await FirstToLastAsync(new BsonDocument { { "listCollections", 1 }, { "filter", filter } }, limited);
+                options = found.FirstOrDefault()?.GetValue("options", new BsonDocument()).AsBsonDocument;
+            }
+            catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.Unauthorized)
+            {
+                found = await ListAsync(limited, filter);
+            }
+            var isView = FoundOne(found, name).GetValue("type", "") == "view";
+            return new Description(isView, options, isView ? null : await ListIndexesAsync(name, limited));
+        }, ct);
+
+        // Of a collection only: nothing can be inserted into a view.
+        internal Task<List<MongoFields.Field>> SampledFieldsAsync(string collection, CancellationToken ct) => RequestAsync(async limited =>
+        {
+            var found = FoundOne(await ListAsync(limited, new BsonDocument("name", collection)), collection);
+            return found.GetValue("type", "") == "view" ? throw NotFound(collection) : MongoFields.Read(await SampleAsync(collection, limited));
+        }, ct);
+
         // Every request of the tree: with one time limit for all its commands, and its errors in this provider's words.
         private Task<T> RequestAsync<T>(Func<CancellationToken, Task<T>> request, CancellationToken ct)
             => MongoPatience.WithinAsync(MongoPatience.Answer, _clock, limited => MongoErrors.Run(() => request(limited)), ct);
@@ -118,23 +147,20 @@ namespace MDBNavigator.Providers.MongoDb
         // Indexes is null when the user may not list them, although they may read the collection.
         private async Task<TableDefinition> DefinitionAsync(string table, CancellationToken ct)
         {
-            var found = await FirstToLastAsync(new BsonDocument
-            {
-                { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true }, { "filter", new BsonDocument("name", table) }
-            }, ct);
-            if (found.Count == 0)
-            {
-                // A collection that isn't there looks like an empty one to find.
-                throw new DatabaseObjectNotFoundException($"The collection {table} doesn't exist, or you may not read it.");
-            }
+            FoundOne(await ListAsync(ct, new BsonDocument("name", table)), table);
             var sample = await SampleAsync(table, ct);
             return new TableDefinition
             {
                 Columns = MongoFields.From(sample),
                 SampleSize = sample.Count,
-                Indexes = await IndexesAsync(table, ct)
+                Indexes = await ListIndexesAsync(table, ct) is { } indexes ? MongoText.Indexes(indexes) : null
             };
         }
+
+        // A collection that isn't there looks like an empty one to find.
+        private static BsonDocument FoundOne(List<BsonDocument> found, string name) => found.Count > 0 ? found[0] : throw NotFound(name);
+
+        internal static DatabaseObjectNotFoundException NotFound(string name) => new($"The collection {name} doesn't exist, or you may not read it.");
 
         public Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default) => Task.FromResult<IEnumerable<DbProcedure>>([]);
 
@@ -149,8 +175,8 @@ namespace MDBNavigator.Providers.MongoDb
             => throw new FeatureNotAvailableException(ServerType.MongoDB, DatabaseFeature.Autocomplete);
 
         // Names and types only, of the collections the user may read: that needs no right to list them.
-        private Task<List<BsonDocument>> ListAsync(CancellationToken ct)
-            => FirstToLastAsync(new BsonDocument { { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true } }, ct);
+        private Task<List<BsonDocument>> ListAsync(CancellationToken ct, BsonDocument? filter = null)
+            => FirstToLastAsync(new BsonDocument { { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true }, { "filter", filter, filter is not null } }, ct);
 
         // The newest documents: from the end in the order they are stored. MongoDB reads only those; FerretDB reads the whole collection to
         // sort it. So on a collection too large for that the first documents are taken, which both find at once.
@@ -178,11 +204,12 @@ namespace MDBNavigator.Providers.MongoDb
             }
         }
 
-        private async Task<List<TableIndex>?> IndexesAsync(string collection, CancellationToken ct)
+        // Null when the user may not list them.
+        private async Task<List<BsonDocument>?> ListIndexesAsync(string collection, CancellationToken ct)
         {
             try
             {
-                return MongoText.Indexes(await FirstToLastAsync(new BsonDocument("listIndexes", collection), ct));
+                return await FirstToLastAsync(new BsonDocument("listIndexes", collection), ct);
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.Unauthorized)
             {
