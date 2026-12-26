@@ -7,6 +7,8 @@ export interface CompletionColumn {
 export interface CompletionRelation {
   schema: string;
   name: string;
+  // Only from MongoDB: how a command begins that is about it, db.films or db.getCollection("my-films").
+  written?: string;
   // Tables include partitioned and foreign tables; views include materialized views.
   kind: 'table' | 'view';
   columns: CompletionColumn[];

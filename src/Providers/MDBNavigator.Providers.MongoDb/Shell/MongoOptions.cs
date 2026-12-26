@@ -47,6 +47,9 @@ namespace MDBNavigator.Providers.MongoDb
             ["createCollection"] = new(StringComparer.Ordinal) { ["collation"] = Kind.Document }
         };
 
+        // "updateOne.upsert". For the test that compares them with the editor's words (mongoWords.ts in the UI).
+        internal static IEnumerable<string> Names => ByMethod.SelectMany(method => method.Value.Keys.Select(option => $"{method.Key}.{option}"));
+
         // argument: null when the user gave none.
         internal static BsonDocument Read(string method, MongoArgument? argument)
         {

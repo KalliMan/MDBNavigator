@@ -7,6 +7,7 @@ import { NodeType } from "./NodeType";
 import { treeMenuItems } from "./menuItems";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
 import { changesDocuments, newObjectSchema } from "../../models/connect/sqlDialect";
+import { invalidateCompletionSchema } from "../databaseCommand/completion/completionSchemaCache";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
@@ -436,13 +437,17 @@ export default function useContextMenuHandlers({
     const nodes = getNodeHierarchy(targetNode);
     if (nodes) {
       resetTables(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      invalidateCompletionSchema(nodes.serverNode.id, nodes.databaseNode.nodeName);
       await fetchTables(nodes.serverNode.id, nodes.databaseNode.nodeName);
     }
   }
 
-  // A collection's fields and indexes, read again in their place.
+  // A collection's fields and indexes, read again in their place. As every Refresh of names here, also for the editor's list.
   async function handleRefreshTable(targetNode: TreeViewNodeData | undefined) {
-    await withTable(targetNode, fetchTableDefinition);
+    await withTable(targetNode, (connectionId, databaseName, schema, table) => {
+      invalidateCompletionSchema(connectionId, databaseName);
+      return fetchTableDefinition(connectionId, databaseName, schema, table);
+    });
   }
 
   // Of a view too.
@@ -508,6 +513,7 @@ export default function useContextMenuHandlers({
     const nodes = getNodeHierarchy(targetNode);
     if (nodes) {
       resetViews(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      invalidateCompletionSchema(nodes.serverNode.id, nodes.databaseNode.nodeName);
       await fetchViews(nodes.serverNode.id, nodes.databaseNode.nodeName);
     }
   }

@@ -39,9 +39,6 @@ namespace MDBNavigator.Providers.Abstractions.Schema
     {
         public required string Name { get; init; }
         public required string DataType { get; init; }
-        // MongoDB only: the name as a key in a command, where it needs quotes: "\"address.city\"".
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? Written { get; init; }
         // The name can hold a value (SQLite calls a view's column by its expression), so it stays on this server and in the user's editor.
         // Not in the API's answer.
         [JsonIgnore]

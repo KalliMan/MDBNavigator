@@ -104,10 +104,7 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         private static CompletionColumn ColumnOf(MongoFieldPaths.Field field)
-        {
-            var written = MongoLiterals.Key(field.Path);
-            return new() { Name = field.Path, DataType = field.Type, Written = written == field.Path ? null : written, NotForAssistant = !MongoFieldPaths.IsName(field.Path) };
-        }
+            => new() { Name = field.Path, DataType = field.Type, NotForAssistant = !MongoFieldPaths.IsName(field.Path) };
 
         private sealed record Sample(List<MongoFieldPaths.Field> Fields, bool IsCut);
 

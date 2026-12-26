@@ -15,6 +15,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             { "MONGO_COLLECTION_METHODS", [.. MongoCommandReader.CollectionMethods] },
             { "MONGO_FIND_METHODS", [.. MongoCommandReader.FindMethods] },
             { "MONGO_AGGREGATE_METHODS", [.. MongoCommandReader.AggregateMethods] },
+            { "MONGO_OPTIONS", [.. MongoOptions.Names] },
             { "MONGO_CONSTRUCTORS", [.. MongoConstructors.Names] },
             { "MONGO_JSON_KEYS", [.. MongoExtendedJson.Keys] },
             { "MONGO_STAGES", MongoOperators.Stages },

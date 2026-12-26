@@ -1,5 +1,5 @@
-// The words of MongoDB's commands, for the editor's colours (mongoLanguage.ts). MongoWordsTests, in the server's tests, reads this file and
-// compares it with what the server reads: MongoCommandReader (the methods), MongoConstructors, MongoExtendedJson and MongoOperators. Change
+// The words of MongoDB's commands, for the editor's colours (mongoLanguage.ts) and its list (mongoShapes.ts). MongoWordsTests, in the server's tests, reads this file and
+// compares it with what the server reads: MongoCommandReader (the methods), MongoOptions, MongoConstructors, MongoExtendedJson and MongoOperators. Change
 // both together.
 // A name that isn't here has no colour: a slip of the pen, or something newer than MongoDB 8.0.
 const words = (list: string): readonly string[] => list.trim().split(/\s+/);
@@ -17,6 +17,20 @@ export const MONGO_FIND_METHODS = words('sort limit skip projection hint collati
 
 // After aggregate(…).
 export const MONGO_AGGREGATE_METHODS = words('pretty explain toArray');
+
+// What a method takes in its last argument: { upsert: true }.
+export const MONGO_OPTIONS = words(`
+aggregate.allowDiskUse aggregate.maxTimeMS aggregate.collation aggregate.hint aggregate.let insertMany.ordered
+updateOne.upsert updateOne.arrayFilters updateOne.collation updateOne.hint updateMany.upsert updateMany.arrayFilters updateMany.collation updateMany.hint
+replaceOne.upsert replaceOne.collation replaceOne.hint
+findOneAndUpdate.projection findOneAndUpdate.sort findOneAndUpdate.collation findOneAndUpdate.hint findOneAndUpdate.maxTimeMS findOneAndUpdate.upsert
+findOneAndUpdate.returnDocument findOneAndUpdate.returnNewDocument findOneAndUpdate.returnOriginal findOneAndUpdate.arrayFilters
+findOneAndReplace.projection findOneAndReplace.sort findOneAndReplace.collation findOneAndReplace.hint findOneAndReplace.maxTimeMS findOneAndReplace.upsert
+findOneAndReplace.returnDocument findOneAndReplace.returnNewDocument findOneAndReplace.returnOriginal
+findOneAndDelete.projection findOneAndDelete.sort findOneAndDelete.collation findOneAndDelete.hint findOneAndDelete.maxTimeMS
+createIndex.name createIndex.unique createIndex.sparse createIndex.hidden createIndex.background createIndex.expireAfterSeconds
+createIndex.partialFilterExpression createIndex.collation createIndex.weights createIndex.default_language createIndex.language_override
+createIndex.wildcardProjection createIndex.bits createIndex.min createIndex.max createCollection.collation`);
 
 // ObjectId("…"), the types that JavaScript has no literal for.
 export const MONGO_CONSTRUCTORS = words(`

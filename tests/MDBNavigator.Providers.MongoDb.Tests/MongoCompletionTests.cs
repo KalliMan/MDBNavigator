@@ -40,8 +40,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.True(schema.CaseSensitive);
             Assert.Equal([("films", "db.films"), ("my-films", "db.getCollection(\"my-films\")"), ("stats", "db.getCollection(\"stats\")")], schema.Relations.Select(relation => (relation.Name, relation.Written)));
             Assert.All(schema.Relations, relation => Assert.Equal(("shop", "table", false), (relation.Schema, relation.Kind, relation.ColumnsUnknown)));
-            Assert.Equal([("_id", "int", null), ("address", "document", null), ("address.city", "string", "\"address.city\"")],
-                schema.Relations[0].Columns.Select(field => (field.Name, field.DataType, field.Written)));
+            Assert.Equal([("_id", "int"), ("address", "document"), ("address.city", "string")], schema.Relations[0].Columns.Select(field => (field.Name, field.DataType)));
         }
 
         [Fact]

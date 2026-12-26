@@ -48,7 +48,13 @@ describe("the colours of MongoDB's commands", () => {
   })
 
   it('know every word of the lists', () => {
-    const { MONGO_DATABASE_METHODS, MONGO_COLLECTION_METHODS, MONGO_FIND_METHODS, MONGO_AGGREGATE_METHODS, MONGO_CONSTRUCTORS, MONGO_JSON_KEYS, ...operators } = words
+    const {
+      MONGO_DATABASE_METHODS, MONGO_COLLECTION_METHODS, MONGO_FIND_METHODS, MONGO_AGGREGATE_METHODS, MONGO_CONSTRUCTORS, MONGO_JSON_KEYS,
+      // "updateOne.upsert": a name like any other, without a colour.
+      MONGO_OPTIONS,
+      ...operators
+    } = words
+    expect(MONGO_OPTIONS.every(option => option.includes('.'))).toBe(true)
     for (const method of [MONGO_DATABASE_METHODS, MONGO_COLLECTION_METHODS, MONGO_FIND_METHODS, MONGO_AGGREGATE_METHODS].flat()) {
       expect(tokens(`${method}(`)[0]).toBe(`${method}:predefined`)
     }

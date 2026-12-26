@@ -17,6 +17,7 @@ import 'monaco-sql-languages/esm/languages/mysql/mysql.contribution';
 import 'monaco-editor/esm/vs/basic-languages/sql/sql.contribution.js';
 import { LanguageIdEnum, loadLanguage, setupLanguageFeatures } from 'monaco-sql-languages';
 import { completionService } from './completion/completionService';
+import { registerMongoCompletion } from './completion/mongodb/mongoCompletionProvider';
 import { mysqlCompletionService } from './completion/mysql/mysqlCompletionService';
 import { parserText } from './completion/mysql/mysqlText';
 import { registerSqliteCompletion } from './completion/sqlite/sqliteCompletionProvider';
@@ -135,7 +136,8 @@ monaco.languages.onLanguage('sqlite', () => {
   void import('./sqliteLanguage').then(({ sqliteConfiguration }) => monaco.languages.setLanguageConfiguration('sqlite', sqliteConfiguration));
 });
 
-// MongoDB: a language of our own too (mongoLanguage.ts), for the same things. It has no completion yet.
+// MongoDB: a language of our own too (mongoLanguage.ts), for the same things. Its completion is ours as
+// well (mongoCompletionProvider.ts).
 monaco.languages.register({ id: 'mongodb', aliases: ['MongoDB'] });
 monaco.languages.registerTokensProviderFactory('mongodb', {
   create: async () => (await import('./mongoLanguage')).mongoLanguage,
@@ -146,5 +148,6 @@ monaco.languages.onLanguage('mongodb', () => {
 
 registerTsqlCompletion();
 registerSqliteCompletion();
+registerMongoCompletion();
 
 loader.config({ monaco });

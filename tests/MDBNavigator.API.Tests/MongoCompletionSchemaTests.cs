@@ -52,8 +52,7 @@ namespace MDBNavigator.API.Tests
         // "kind name written(field type, …)"
         private protected static string[] Relations(JsonElement completion) => [.. completion.GetProperty("relations").EnumerateArray().Select(relation =>
             $"{relation.GetProperty("kind").GetString()} {relation.GetProperty("name").GetString()} {relation.GetProperty("written").GetString()}("
-            + string.Join(", ", relation.GetProperty("columns").EnumerateArray().Select(field => (field.TryGetProperty("written", out var written) ? written.GetString() : field.GetProperty("name").GetString())
-                + " " + field.GetProperty("dataType").GetString())) + ")")];
+            + string.Join(", ", relation.GetProperty("columns").EnumerateArray().Select(field => $"{field.GetProperty("name").GetString()} {field.GetProperty("dataType").GetString()}")) + ")")];
 
         [Fact]
         public async Task The_names_are_the_collections_with_their_fields_and_how_a_command_writes_them()
@@ -65,8 +64,8 @@ namespace MDBNavigator.API.Tests
             Assert.True(completion.GetProperty("caseSensitive").GetBoolean());
             Assert.False(completion.GetProperty("truncated").GetBoolean());
             // MongoDB reads the newest document first, FerretDB the first one.
-            Assert.Equal(["_id int", "\"cast.name\" string", "\"cast.odd\" int", "\"cast.role\" document", "\"cast.role.name\" string", "\"my note\" int", "\"studio.address\" document",
-                "\"studio.address.city\" string", "\"studio.address.geo\" document", "\"studio.name\" string", "cast mixed", "none array", "nothing null", "studio mixed", "title string"],
+            Assert.Equal(["_id int", "cast mixed", "cast.name string", "cast.odd int", "cast.role document", "cast.role.name string", "my note int", "none array", "nothing null", "studio mixed",
+                "studio.address document", "studio.address.city string", "studio.address.geo document", "studio.name string", "title string"],
                 Relations(completion)[0]["table films db.films(".Length..^1].Split(", ").OrderBy(field => field != "_id int").ThenBy(field => field, StringComparer.Ordinal));
             Assert.StartsWith("table films db.films(_id int, title string, studio mixed, ", Relations(completion)[0]);
             Assert.Equal("table my-films db.getCollection(\"my-films\")()", Relations(completion)[1]);
@@ -97,7 +96,7 @@ namespace MDBNavigator.API.Tests
 
             Assert.Contains("view new_films db.new_films(_id int, title string, seen date)", relations);
             var measured = Assert.Single(relations, relation => relation.StartsWith("table measured"));
-            Assert.All(new[] { "at date", "where document", "\"where.room\" int", "value double" }, field => Assert.Contains(field, measured));
+            Assert.All(new[] { "at date", "where document", "where.room int", "value double" }, field => Assert.Contains(field, measured));
             Assert.DoesNotContain(relations, relation => relation.Contains("system."));
         }
 
