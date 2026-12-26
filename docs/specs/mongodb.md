@@ -2,9 +2,9 @@
 
 What MDBNavigator does with MongoDB, and how the work is cut into steps. This covers roadmap step **2.15** (2.15a–2.15h). Each step gets its own plan in `docs/plans/2.15x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-26. Decisions 1–5 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Built: 2.15a (connect and tree), 2.15b (the reader of commands).
+Status: written 2026-12-26. Decisions 1–5 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Built: 2.15a (connect and tree), 2.15b (the reader of commands), 2.15c (reading).
 
-**How sure the facts are.** What 2.15a needed was tried on 2026-12-26 on MongoDB 8.0 and FerretDB 2.7 (`docs/plans/2.15a-connect-tree.md`, "What was observed") and corrected here. What mongosh 2.14 makes of the literals and methods was tried for 2.15b (`docs/plans/2.15b-parser.md`). The rest was not tried yet: those facts come from MongoDB's and FerretDB's documentation as the planner remembers it. A point marked **(check)** is one the plan of its step must try before it decides, and it corrects this spec if needed. The driver's and FerretDB's current versions, image names and licences are such points: look them up, don't trust this text.
+**How sure the facts are.** What 2.15a needed was tried on 2026-12-26 on MongoDB 8.0 and FerretDB 2.7 (`docs/plans/2.15a-connect-tree.md`, "What was observed") and corrected here. What mongosh 2.14 makes of the literals and methods was tried for 2.15b (`docs/plans/2.15b-parser.md`), and what the servers do with cursors, time limits, Stop, collations and `explain` for 2.15c (`docs/plans/2.15c-reading.md`). The rest was not tried yet: those facts come from MongoDB's and FerretDB's documentation as the planner remembers it. A point marked **(check)** is one the plan of its step must try before it decides, and it corrects this spec if needed. The driver's and FerretDB's current versions, image names and licences are such points: look them up, don't trust this text.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -64,11 +64,11 @@ All of 2026-12-26.
 
 13. **Server-side JavaScript is refused by the app:** `$where`, `$function`, `$accumulator`, `$code` and every key that begins with `$_internal` (`$_internalJsEmit` runs JavaScript too), at any depth of any argument and however the key is written (`"\u0024where"`), and `mapReduce`, `eval` and `Code(…)`. They run a program in the database server that Stop and the limits don't reach.
 
-14. **A result set is one command's documents, flattened one level.** Each top-level field is a column, `_id` first, then the fields in the order they first appear. Nested documents and arrays are cells of the category `Json`. The columns of the first batch come from its documents; when a later document has a field that is new, the batch that brings it carries the whole, longer column list, and the grid adds the columns at the right. This is the one widening of the stream contract (`QueryBatch.Columns` on a later batch), and it is additive: the other providers never send it. A field that a document doesn't have is shown as `NULL`, like a field that is null (a known limit of the table form; `$exists` tells them apart).
+14. **A result set is one command's documents, flattened one level.** Each top-level field is a column, in the order the fields first appear (a server puts `_id` first by itself). Nested documents and arrays are cells of the category `Json`. The columns of the first batch come from its documents; when a later document has a field that is new, or a value of another type than its column had so far, the batch that brings it carries the whole column list again, and the grid adds new columns at the right. At most 1,000 columns; the fields after them stand together as one document in a last column `(more fields)`. This is the one widening of the stream contract (`QueryBatch.Columns` on a later batch), and it is additive: the other providers never send it. A field that a document doesn't have is shown as `NULL`, like a field that is null (a known limit of the table form; `$exists` tells them apart).
 
-15. **Values as the grid's cell forms** (`MongoCellValue.cs` ↔ `cellValue.ts`, added to the list in CLAUDE.md): numbers as numbers where a double holds them, `Long` beyond 2^53 and `Decimal128` as strings, `ObjectId` as its 24 hexadecimal characters, dates as ISO 8601 text in UTC, binary as `0x` hex, a nested document or array as an object or array whose inner values use MongoDB's relaxed Extended JSON (`{ "$oid": … }`). A column's `DataTypeName` is the BSON type of its values in the first batch (`objectId`, `string`, `int`, `long`, `double`, `decimal`, `bool`, `date`, `document`, `array`, …) or `mixed`; its category follows from it.
+15. **Values as the grid's cell forms** (`MongoCellValue.cs` ↔ `cellValue.ts`, added to the list in CLAUDE.md): numbers as numbers where a double holds them, `Long` beyond 2^53 and `Decimal128` as strings, `ObjectId` as its 24 hexadecimal characters, dates as ISO 8601 text in UTC, always with milliseconds (so that they sort as text), binary as `0x` hex and a UUID as such, a nested document or array as JSON text whose inner values use MongoDB's relaxed Extended JSON (`{ "$oid": … }`); the reader of commands takes that text back. A column's `DataTypeName` is the BSON type of its values so far (`objectId`, `string`, `int`, `long`, `double`, `decimal`, `bool`, `date`, `document`, `array`, …) or `mixed`; its category is what they have in common. The forms are listed in `docs/api.md`.
 
-16. **Limits and Stop as for the other types:** the row limit per result set, the bytes per row (longer values cut), `MaxRunSeconds` as the command's `maxTimeMS` and as the app's own timeout. Stop cancels the driver's call **(check: what the server does with the operation then; if it runs on, the provider ends it with `killOp` or `killCursors` where it may, and for a write says through `ChangesKeptException` that changes may have been saved, as MySQL's provider does)**. A stopped or failed `updateMany` has no rollback: what was changed stays, and the message says so.
+16. **Limits and Stop as for the other types:** the row limit per result set, the bytes per row (longer values cut), `MaxRunSeconds` as the command's `maxTimeMS` (and a second more) and as the app's own timeout. Stop cancels the driver's call, which closes its connection. MongoDB then ends the operation (within 0.7 s when tried). FerretDB 2.7 doesn't: it has no `killOp`, its `killSessions` does nothing, and only `maxTimeMS` ends the work, which each `getMore` needs again. So on FerretDB every command has a `maxTimeMS`, 10 minutes when nothing else limits it. A stopped write there may still be finished: 2.15d says so through `ChangesKeptException`, as MySQL's provider does. A stopped or failed `updateMany` has no rollback: what was changed stays, and the message says so.
 
 17. **Demo guests can't write, and the app says so before the server does.** The parser knows which commands write (and `$out` and `$merge` in a pipeline, at any depth, also with `explain`); for a guest they are refused with the usual 403, and count as a refused action. The sample's database user can't be read-only: FerretDB 2.7 gives every user the right to read and write everything, whatever roles are asked for. So the app's refusal is the only one unless 2.15h finds another way (a PostgreSQL user without write rights under FerretDB, for example; not tried).
 
@@ -135,7 +135,8 @@ Where nothing is said, MongoDB behaves as PostgreSQL does in `docs/api.md`.
 ### Running commands (2.15b parser, 2.15c reading, 2.15d writing)
 
 - Decisions 12 to 17 and [The query language](#the-query-language).
-- **Several result sets,** one per statement that returns documents; a write gives one row.
+- **Several result sets,** one per statement that returns documents; a write gives one row. A count is a row too, with the column `count`.
+- FerretDB 2.7 drops a `collation` without a word, in every command. The app says so with a notice.
 - A `find` without `limit` streams until the row limit, in batches as the others do.
 - `findOne` is a `find` with `limit(1)`.
 - The reader's result is a `MongoScript` of `MongoCommand`s (`docs/plans/2.15b-parser.md`, "Contracts"); the steps that run them never look at the text again.
@@ -179,7 +180,8 @@ All are additive.
 | `TableDefinition`, `TableColumn`, `TableIndex` and the `tableDefinition` answer | `sampleSize`, `sampleCount` and `detail`, only there for MongoDB | a |
 | `DbView` and the `views` answer | `viewOn` and `pipeline`, only there for MongoDB | a |
 | CLAUDE.md | The licence exception (decision 2), `MongoCellValue.cs` in the list of values kept in sync | a, c |
-| `QueryBatch.Columns` and the hub's batch message | May come again on a later batch with a longer list (decision 14) | c |
+| `QueryBatch.Columns` and the hub's batch message | May come again on a later batch, longer or with other types (decision 14) | c |
+| `IQueryRunner.LimitRun` | Tells a provider how long the run may take; only MongoDB's uses it (decision 16) | c |
 | `DatabaseFeature` | Nothing new; MongoDB declares a subset (decision 18) | b–g |
 | Assistant | A prompt for MongoDB | g |
 | Compose, `compose.demo.yaml`, CI | The profile `ferretdb`; MongoDB and FerretDB containers in the API tests | a, h |
@@ -223,9 +225,9 @@ A step stops and waits for the owner when a question touches decisions 1–5, a 
 |---|---|
 | A parser of our own for a language people know from a real shell: something they type every day is missing. | The list above is taken from what the tree's scripts and the docs' first chapters use; an unknown method says so by name. More methods are cheap to add: each is one entry with its arguments. |
 | The driver follows a replica set to an unchecked host. | Decision 9, with a test; otherwise refused in `Public` mode. |
-| A command that Stop doesn't end keeps the server busy. | `maxTimeMS` on every command, and decision 16. |
+| A command that Stop doesn't end keeps the server busy: on FerretDB every one. | `maxTimeMS` on every command, and decision 16. Stopped commands of one user can still pile up until their time is over; 2.15h decides whether the demo needs more (a `statement_timeout` for FerretDB's PostgreSQL user, a limit of its container's CPU). |
 | FerretDB differs from MongoDB in a command we use. | Both run in the tests; differences are skipped by name and documented. The demo shows FerretDB, so its failures matter most there. |
-| A huge document (16 MB) in a row. | The bytes-per-row limit cuts values, as for the others. |
+| A huge document (16 MB) in a row. | The bytes-per-row limit cuts values, as for the others, but only after the server's batch of up to 16 MB is in the app's memory. |
 | The demo server's memory with one more sample. | Measured in 2.15h before anything is deployed; the profile is off by default. |
 
 ## Later
