@@ -11,6 +11,7 @@ export interface HistoryEntry {
   rowCount: number | null;
   recordsAffected: number | null;
   plan: boolean;              // an Explain or Explain Analyze run
+  documents?: true;           // what it changed are documents (MongoDB); missing: records
 }
 
 export const HISTORY_MAX_ENTRIES = 200;

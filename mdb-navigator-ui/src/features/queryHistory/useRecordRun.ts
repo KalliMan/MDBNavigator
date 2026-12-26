@@ -3,6 +3,8 @@ import { v4 as uuidv4 } from 'uuid';
 import type { DatabaseCommand } from '../../contexts/databaseCommand/DatabaseCommandReducer';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { QueryTarget } from '../../models/databaseCommand/query/queryTarget';
+import { changesDocuments } from '../../models/connect/sqlDialect';
+import { dialectOf } from '../connect/connectionFeatures';
 import { queryTargetFor } from '../databaseCommand/queryTargets';
 import { HistoryEntry } from './historyEntry';
 import { addEntry, loadHistory, saveHistory } from './historyStore';
@@ -41,6 +43,7 @@ export default function useRecordRun(command: DatabaseCommand | undefined, targe
         ? { ...target, databaseName: ranOn.databaseName }
         : resolved;
 
+      const documents = changesDocuments(dialectOf(databaseServerConnections, ranOn?.connectionId ?? target.connectionId));
       const entry: HistoryEntry = {
         id: uuidv4(),
         text,
@@ -53,6 +56,7 @@ export default function useRecordRun(command: DatabaseCommand | undefined, targe
         rowCount: command.stats.rowCount,
         recordsAffected: command.stats.recordsAffected,
         plan: command.plan !== null,
+        ...(documents ? { documents } : {}),
       };
       // Read, change, write every time: another browser tab of the app may have added entries since.
       const entries = addEntry(loadHistory(history.storage, history.key), entry);

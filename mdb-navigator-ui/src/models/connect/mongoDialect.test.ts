@@ -4,7 +4,7 @@ import {
 } from '../../features/connect/savedConnectionForm'
 import { offeredServerTypes, ServerType, serverTypeText } from '../../types/serverTypeOptions'
 import { ConnectedResult } from './connectedResult'
-import { changesDocuments, hasAnalyze, hasRoutines, hasSchemas, isSignInOptional, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
+import { changesDocuments, hasAnalyze, hasRoutines, hasSchemas, isSignInOptional, lineComment, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
   return {
@@ -29,7 +29,7 @@ describe('the MongoDB dialect', () => {
     expect(sqlDialect(ServerType.MongoDB)).toEqual({
       defaultPort: 27017, signInOptional: true, databaseHint: "Optional: the user's database (admin)",
       objectNames: { table: 'collection', tables: 'Collections', columns: 'Fields' }, changesDocuments: true,
-      hasSchemas: false, hasRoutines: false, hasAnalyze: false, defaultSchema: '', editorLanguage: 'plaintext', newQueryText: 'db.{collection}.find({})',
+      hasSchemas: false, hasRoutines: false, hasAnalyze: false, defaultSchema: '', editorLanguage: 'plaintext', lineComment: '//', newQueryText: 'db.{collection}.find({})',
       encryption: expect.any(Object) as unknown,
     })
     const dialect = sqlDialect(ServerType.MongoDB)
@@ -49,10 +49,13 @@ describe('the MongoDB dialect', () => {
     expect(isSignInOptional(sqlDialect(ServerType.MongoDB))).toBe(true)
     expect(objectNames(sqlDialect(ServerType.MongoDB)).tables).toBe('Collections')
     expect(changesDocuments(sqlDialect(ServerType.MongoDB))).toBe(true)
+    expect(lineComment(sqlDialect(ServerType.MongoDB))).toBe('//')
     for (const type of OTHERS) {
       expect(isSignInOptional(sqlDialect(type))).toBe(false)
       expect(objectNames(sqlDialect(type))).toEqual({ table: 'table', tables: 'Tables', columns: 'Columns' })
       expect(changesDocuments(sqlDialect(type))).toBe(false)
+      expect(lineComment(sqlDialect(type))).toBe('--')
+      expect('lineComment' in sqlDialect(type)).toBe(false)
       expect('changesDocuments' in sqlDialect(type)).toBe(false)
       expect('signInOptional' in sqlDialect(type)).toBe(false)
       expect('objectNames' in sqlDialect(type)).toBe(false)

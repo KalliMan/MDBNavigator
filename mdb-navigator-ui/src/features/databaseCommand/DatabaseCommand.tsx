@@ -26,7 +26,7 @@ import { errorSpan, escapeMarkdown } from "./errorLocation";
 import { parseRunError } from "./runStatus";
 import { offersAnalyze, queryBarActions } from "./queryBarActions";
 import { featuresOf, serverTypeOf } from "../connect/connectionFeatures";
-import { sqlDialect } from "../../models/connect/sqlDialect";
+import { lineComment, sqlDialect } from "../../models/connect/sqlDialect";
 import { getCompletionSchema, invalidateCompletionSchema } from "./completion/completionSchemaCache";
 import { clearEditorTarget, setEditorTarget } from "./completion/editorTargets";
 
@@ -456,7 +456,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
         <Editor
           defaultLanguage={dialect.editorLanguage}
           language={dialect.editorLanguage}
-          defaultValue="-- Put your query here"
+          defaultValue={`${lineComment(dialect)} Put your query here`}
           value={sqlQuery}
           onChange={handleEditorChange}
           theme={theme === 'dark' ? MONACO_THEMES.dark : MONACO_THEMES.light}

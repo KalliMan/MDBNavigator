@@ -61,6 +61,8 @@ export interface SqlDialect {
   // A table left out of the table sizes isn't in the Locks tab either (MySQL and MariaDB: one that another session is making
   // with CREATE TABLE ... SELECT, which MariaDB counts), so the sizes don't point there. Missing: the Locks tab shows its lock.
   lockedTablesInLocks?: false;
+  // MongoDB: its commands are written as JavaScript, so a comment is too. Missing: SQL's two dashes. Ask lineComment, not this.
+  lineComment?: string;
   // What "New query" starts with. Missing: a select (contexts/commandQuery/newQueryText.ts).
   newQueryText?: string;
   // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
@@ -192,8 +194,8 @@ const MONGODB: SqlDialect = {
   hasRoutines: false,
   hasAnalyze: false,
   defaultSchema: '',
-  // Its commands have a language of their own, which comes later (docs/specs/mongodb.md, 2.15e). Until then they have no colours.
   editorLanguage: 'plaintext',
+  lineComment: '//',
   newQueryText: 'db.{collection}.find({})',
   // MongoDB's drivers and tools only know "TLS" on or off. These are PostgreSQL's three choices, in its words, which the API's messages use too.
   encryption: {
@@ -222,6 +224,11 @@ export function objectNames(dialect: SqlDialect): ObjectNames {
 
 export function changesDocuments(dialect: SqlDialect): boolean {
   return dialect.changesDocuments === true;
+}
+
+// What begins a comment that goes to the end of its line.
+export function lineComment(dialect: SqlDialect): string {
+  return dialect.lineComment ?? '--';
 }
 
 export function hasRoutines(dialect: SqlDialect): boolean {
