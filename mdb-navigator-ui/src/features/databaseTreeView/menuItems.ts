@@ -45,7 +45,7 @@ export function treeMenuItems(
       ]];
       break;
     case NodeType.Database:
-      groups = [[['NewQuery', true], ['ShowDiagram', has('Diagram')]]];
+      groups = [[['NewQuery', has('RunQueries')], ['ShowDiagram', has('Diagram')]]];
       break;
     case NodeType.Tables:
       groups = [[
@@ -54,7 +54,7 @@ export function treeMenuItems(
         ['ImportCsv', has('ImportCsv')],
         // The same import: the browser turns the sheet into CSV, so the server can't tell the two apart.
         ['ImportExcel', has('ImportCsv')],
-        ['NewQuery', true],
+        ['NewQuery', has('RunQueries')],
         ['Refresh', true],
       ]];
       break;

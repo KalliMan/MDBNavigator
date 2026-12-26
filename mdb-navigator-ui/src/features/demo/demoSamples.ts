@@ -10,6 +10,8 @@ const NAMES: Record<ServerType, string> = {
   [ServerType.MySQL]: 'MySQL / MariaDB',
   // Never a sample: guests don't get SQLite (docs/specs/sqlite.md, 2.13l).
   [ServerType.SQLite]: 'SQLite',
+  // Not a sample yet (docs/specs/mongodb.md, 2.15h).
+  [ServerType.MongoDB]: 'MongoDB',
 };
 
 // ['PostgreSQL', 'SQL Server', 'MySQL / MariaDB']: the servers a guest is connected to.

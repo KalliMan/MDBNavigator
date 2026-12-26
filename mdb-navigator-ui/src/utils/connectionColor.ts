@@ -37,10 +37,10 @@ export function autoConnectionColor(connection: ServerAddress): string {
   return pickConnectionColor(connection, []);
 }
 
-// user@host:port, as shown in the query bar; "SQLite" for the server's folder of files, which has neither.
+// user@host:port, as shown in the query bar; host:port without a sign-in (MongoDB); "SQLite" for the server's folder of files, which has neither.
 export function connectionAddress(connection: ServerAddress): string {
   if (!usesNetwork(sqlDialect(connection.serverType))) {
     return serverTypeText(connection.serverType);
   }
-  return `${connection.userName}@${connection.serverName}${connection.port ? `:${connection.port}` : ''}`;
+  return `${connection.userName ? `${connection.userName}@` : ''}${connection.serverName}${connection.port ? `:${connection.port}` : ''}`;
 }

@@ -11,6 +11,12 @@ export interface SqlDialect {
   // connect dialog asks for nothing and the connection can't be saved. defaultPort and encryption then mean nothing. Missing:
   // it is a server on a network.
   usesNetwork?: false;
+  // MongoDB runs without users unless its administrator switched them on: the user, and with it the password, may stay empty.
+  // Missing: both are needed.
+  signInOptional?: true;
+  // MongoDB: a user belongs to a database, so the connect dialog's Database is also where the server looks the user up. Missing:
+  // it is only the database opened first.
+  databaseHint?: string;
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;
   // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object. Ask newObjectSchema, not this.
@@ -39,7 +45,9 @@ export interface SqlDialect {
   tablesWithoutTransactions?: true;
   // MySQL: a database has no schemas inside it, the two are the same, so nothing shows or asks for one. Missing: it has them.
   hasSchemas?: false;
-  // SQLite: no procedures and no functions of the user's, so the tree has no folders for them. Missing: it has them.
+  // MongoDB: what the tree calls its tables and their columns. Missing: tables and columns. Ask objectNames, not this.
+  objectNames?: ObjectNames;
+  // SQLite and MongoDB: no procedures and no functions of the user's, so the tree has no folders for them. Missing: it has them.
   hasRoutines?: false;
   // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
@@ -56,6 +64,15 @@ export interface SqlDialect {
   // and what each one does.
   encryption: { label: string; defaultMode: EncryptionMode; options: { value: EncryptionMode; text: string; hint: string }[] };
 }
+
+// What a server type calls the things of its tree: one of them in a sentence, their folder, and the folder of what each is made of.
+export interface ObjectNames {
+  table: string;
+  tables: string;
+  columns: string;
+}
+
+const TABLE_NAMES: ObjectNames = { table: 'table', tables: 'Tables', columns: 'Columns' };
 
 const POSTGRESQL: SqlDialect = {
   defaultPort: 5432,
@@ -160,9 +177,42 @@ const SQLITE: SqlDialect = {
   editorLanguage: 'sqlite',
 };
 
+const MONGODB: SqlDialect = {
+  defaultPort: 27017,
+  signInOptional: true,
+  databaseHint: "Optional: the user's database (admin)",
+  objectNames: { table: 'collection', tables: 'Collections', columns: 'Fields' },
+  // The API gives the database's name as the schema, as MySQL's does.
+  hasSchemas: false,
+  hasRoutines: false,
+  hasAnalyze: false,
+  defaultSchema: '',
+  // The editor's own language comes with the commands (docs/specs/mongodb.md, 2.15e). Until then nothing opens a query on MongoDB; a tab
+  // that is switched over to it shows its text without colours.
+  editorLanguage: 'plaintext',
+  // MongoDB's drivers and tools only know "TLS" on or off. These are PostgreSQL's three choices, in its words, which the API's messages use too.
+  encryption: {
+    label: 'SSL mode',
+    defaultMode: 'prefer',
+    options: [
+      { value: 'prefer', text: 'prefer', hint: 'Encrypted if the server offers it. The certificate is not checked.' },
+      { value: 'require', text: 'require', hint: 'Always encrypted. The certificate is not checked.' },
+      { value: 'verify-full', text: 'verify-full', hint: 'Always encrypted. The certificate and its host name are checked.' },
+    ],
+  },
+};
+
 // Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next three do.
 export function usesNetwork(dialect: SqlDialect): boolean {
   return dialect.usesNetwork !== false;
+}
+
+export function isSignInOptional(dialect: SqlDialect): boolean {
+  return dialect.signInOptional === true;
+}
+
+export function objectNames(dialect: SqlDialect): ObjectNames {
+  return dialect.objectNames ?? TABLE_NAMES;
 }
 
 export function hasRoutines(dialect: SqlDialect): boolean {
@@ -192,6 +242,8 @@ export function sqlDialect(serverType: ServerType | null | undefined): SqlDialec
       return MYSQL;
     case ServerType.SQLite:
       return SQLITE;
+    case ServerType.MongoDB:
+      return MONGODB;
     case ServerType.MSSQLServer:
       return MSSQLSERVER;
     case ServerType.PostgreSQL:

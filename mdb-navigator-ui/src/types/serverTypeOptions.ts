@@ -3,7 +3,8 @@ export enum ServerType {
   PostgreSQL = 'PostgreSQL',
   MSSQLServer = 'MS SQL Server',
   MySQL = 'MySQL',
-  SQLite = 'SQLite'
+  SQLite = 'SQLite',
+  MongoDB = 'MongoDB'
 }
 
 // The server types the connect dialog offers: those with a provider on the API. What a connection then offers depends
@@ -14,6 +15,7 @@ export const serverTypeOptions = [
   { text: 'MS SQL Server', value: ServerType.MSSQLServer },
   { text: 'MySQL / MariaDB', value: ServerType.MySQL },
   { text: 'SQLite', value: ServerType.SQLite },
+  { text: 'MongoDB', value: ServerType.MongoDB },
 ];
 
 // The entries of the connect dialog. SQLite only where the server has a folder for its files (AuthSettings.sqliteEnabled);

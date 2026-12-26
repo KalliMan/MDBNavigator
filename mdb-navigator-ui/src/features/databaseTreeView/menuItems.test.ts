@@ -3,7 +3,7 @@ import { DATABASE_FEATURES, DatabaseFeature } from '../../models/connect/databas
 import { NodeType } from './NodeType'
 import { treeMenuItems } from './menuItems'
 
-// PostgreSQL has every feature; MS SQL Server after 2.8b has none yet; the third lacks only Copy Table.
+// PostgreSQL has every feature; MongoDB after 2.15a has none yet; the third lacks only Copy Table.
 const ALL = new Set<DatabaseFeature>(DATABASE_FEATURES)
 const NONE = new Set<DatabaseFeature>()
 const NO_COPY = new Set<DatabaseFeature>(DATABASE_FEATURES.filter(f => f !== 'CopyTable'))
@@ -59,8 +59,8 @@ describe('treeMenuItems', () => {
 
   it('offers a server type without features only browsing', () => {
     expect(treeMenuItems(NodeType.Server, NONE, false)).toEqual(['Disconnect', 'Reconnect'])
-    expect(treeMenuItems(NodeType.Database, NONE, false)).toEqual(['NewQuery'])
-    expect(treeMenuItems(NodeType.Tables, NONE, false)).toEqual(['NewQuery', 'Refresh'])
+    expect(treeMenuItems(NodeType.Database, NONE, false)).toEqual([])
+    expect(treeMenuItems(NodeType.Tables, NONE, false)).toEqual(['Refresh'])
     // No separator is left over.
     expect(treeMenuItems(NodeType.Table, NONE, false)).toEqual([])
     for (const type of [NodeType.StoredProcedures, NodeType.Functions, NodeType.Views]) {
@@ -68,6 +68,12 @@ describe('treeMenuItems', () => {
     }
     expect(treeMenuItems(NodeType.StoredProcedure, NONE, false)).toEqual([])
     expect(treeMenuItems(NodeType.View, NONE, false)).toEqual([])
+  })
+
+  it('offers a new query where queries run', () => {
+    const queries = new Set<DatabaseFeature>(['RunQueries'])
+    expect(treeMenuItems(NodeType.Database, queries, false)).toEqual(['NewQuery'])
+    expect(treeMenuItems(NodeType.Tables, queries, false)).toEqual(['NewQuery', 'Refresh'])
   })
 
   it("hides only Copy Table when the server type can't copy", () => {

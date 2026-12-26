@@ -11,7 +11,7 @@ import useDatabaseServerConnectContext from '../contexts/databaseServerConnect/u
 import useWorkspaceViews from '../contexts/workspaceViews/useWorkspaceViews';
 import { WorkspaceView } from '../contexts/workspaceViews/WorkspaceViewsContext';
 import { QueryTarget } from '../models/databaseCommand/query/queryTarget';
-import { newTabTarget, queryTargetFor } from '../features/databaseCommand/queryTargets';
+import { newTabTarget, noQueryTargetText, queryTargetFor } from '../features/databaseCommand/queryTargets';
 import DiscardChangesConfirm from './DiscardChangesConfirm';
 import RenameTabDialog from './RenameTabDialog';
 import TabContextMenu from './TabContextMenu';
@@ -368,7 +368,7 @@ function Mainbar() {
           onRename={id => setRenamingId(id)}
           onOpenMenu={openMenu}
           newTab={{
-            title: newTarget ? `New query on ${newTarget.serverName} · ${newTarget.databaseName}` : 'Connect to a server first.',
+            title: newTarget ? `New query on ${newTarget.serverName} · ${newTarget.databaseName}` : noQueryTargetText(databaseServerConnections),
             disabled: !newTarget,
             onClick: () => newTarget && queryForDatabase(newTarget.connectionId, newTarget.databaseName, '',
               hasSchemas(dialectOf(databaseServerConnections, newTarget.connectionId))),

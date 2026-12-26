@@ -3,7 +3,7 @@ import { DatabaseSchema } from '../../contexts/databaseSchema/DatabaseSchemaRedu
 import { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer'
 import { DATABASE_FEATURES } from '../../models/connect/databaseFeature'
 import { ServerType } from '../../types/serverTypeOptions'
-import { newQueryTarget, newTabTarget } from './queryTargets'
+import { newQueryTarget, newTabTarget, noQueryTargetText } from './queryTargets'
 
 function connection(id: string, name: string, color: string, defaultDatabase: string | null): DatabaseServerConnection {
   return {
@@ -53,6 +53,12 @@ function schema(connectionId: string, databaseNames: string[] | null): DatabaseS
   }
 }
 
+// MongoDB after 2.15a: connected, but without any feature.
+function withoutQueries(id: string): DatabaseServerConnection {
+  const c = connection(id, 'Mongo', '#333333', null)
+  return { ...c, connectedResult: { ...c.connectedResult!, serverType: ServerType.MongoDB, features: [] } }
+}
+
 const first = connection('c1', 'First', '#111111', 'main')
 const second = connection('c2', 'Second', '#222222', 'other')
 
@@ -93,6 +99,15 @@ describe('newQueryTarget', () => {
   it('is null without connections', () => {
     expect(newQueryTarget(null, [], null)).toBeNull()
   })
+
+  it('skips a server that runs no queries', () => {
+    const mongo = withoutQueries('m')
+    const inMongo = { connectionId: 'm', databaseName: 'sakila' }
+
+    expect(newQueryTarget(inMongo, [mongo, first], null)).toMatchObject({ connectionId: 'c1', databaseName: 'main' })
+    expect(newQueryTarget(null, [mongo], [schema('m', ['sakila'])])).toBeNull()
+    expect(newTabTarget(inMongo, null, [mongo, first], null)).toMatchObject({ connectionId: 'c1' })
+  })
 })
 
 describe('newTabTarget', () => {
@@ -106,5 +121,13 @@ describe('newTabTarget', () => {
     expect(newTabTarget({ connectionId: 'gone', databaseName: 'sales' }, last, [first, second], null)).toMatchObject(last)
     expect(newTabTarget({ connectionId: 'c2', databaseName: '' }, last, [first, second], null)).toMatchObject(last)
     expect(newTabTarget(null, last, [first, second], null)).toMatchObject(last)
+  })
+})
+
+describe('noQueryTargetText', () => {
+  it('says why no query can be opened', () => {
+    expect(noQueryTargetText([])).toBe('Connect to a server first.')
+    expect(noQueryTargetText([withoutQueries('m')])).toBe("Queries aren't available for the connected server.")
+    expect(noQueryTargetText([withoutQueries('m'), connection('c1', 'First', '#111111', null)])).toBe('Waiting for the list of databases…')
   })
 })

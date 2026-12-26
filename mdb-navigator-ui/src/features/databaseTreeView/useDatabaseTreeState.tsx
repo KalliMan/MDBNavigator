@@ -18,13 +18,14 @@ import {
   createTableColumnsFolderNode,
   createTableIndexesFolderNode,
   createTableColumnNode,
+  createCollectionFieldNode,
   createTableIndexNode,
   createTableConstraintsFolderNode,
   createTableConstraintNode,
 } from "./databaseTreeViewUtils";
 import { DatabaseServerConnection } from "../../contexts/databaseServerConnect/DatabaseServerConnectReducer";
 import TableDefinition from "../../models/schema/table/tableDefinitionDetails";
-import { hasRoutines, hasSchemas, sqlDialect } from "../../models/connect/sqlDialect";
+import { hasSchemas, objectNames, ObjectNames, sqlDialect } from "../../models/connect/sqlDialect";
 
 export default function useDatabaseTreeState(
   databaseSchemas: DatabaseSchema[] | null,
@@ -48,9 +49,10 @@ export default function useDatabaseTreeState(
     }
 
     const { connectionId } = connectedResult;
-    // MySQL and MariaDB: the schema of an object is its database, which the tree already shows.
+    // MySQL, MariaDB and MongoDB: the schema of an object is its database, which the tree already shows.
     const dialect = sqlDialect(connectedResult.serverType);
     const showSchema = hasSchemas(dialect);
+    const names = objectNames(dialect);
     const serverNode = createServerNode(connectionId, connection.name, true, connection.color);
     serversRoot.nodes!.push(serverNode);
 
@@ -67,7 +69,7 @@ export default function useDatabaseTreeState(
 
     schema.databasesDetails.databases?.forEach((db) => {
       // The connection's default database starts expanded; mergeTreeState keeps the user's choice after that.
-      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === connectedResult.databaseName, hasRoutines(dialect));
+      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === connectedResult.databaseName, dialect);
       databasesFolder.nodes!.push(dbNode);
 
       // Tables --> TODDO Add the definition loading state
@@ -80,10 +82,10 @@ export default function useDatabaseTreeState(
               const recreateTableNode = createTableNode(t.databaseSchema, t.name, tablesFolder, tableDefinitionDetails === null, showSchema);
 
               if (tableDefinitionDetails && !tableDefinitionDetails.tableDefinitionError) {
-                const definitionNodes = createTableDefinitionNodes(tableDefinitionDetails, recreateTableNode);
+                const definitionNodes = createTableDefinitionNodes(tableDefinitionDetails, recreateTableNode, names);
                 recreateTableNode.nodes!.push(...definitionNodes);
               } else { if (tableDefinitionDetails && tableDefinitionDetails.tableDefinitionError) {
-                const errorNode = createErrorNode(recreateTableNode, `Error loading table definition: ${tableDefinitionDetails.tableDefinitionError}`);
+                const errorNode = createErrorNode(recreateTableNode, `Error loading ${names.table} definition: ${tableDefinitionDetails.tableDefinitionError}`);
                 recreateTableNode.nodes = [errorNode];
               }}
               return recreateTableNode;
@@ -91,7 +93,7 @@ export default function useDatabaseTreeState(
 
         } else if (db.tablesError) {
           tablesFolder.nodes = [
-            createErrorNode(tablesFolder, `Error loading tables: ${db.tablesError}`),
+            createErrorNode(tablesFolder, `Error loading ${names.tables.toLowerCase()}: ${db.tablesError}`),
           ];
         }
       }
@@ -138,7 +140,7 @@ export default function useDatabaseTreeState(
         if (db.viewsDetails?.views) {
           viewsFolder.nodes =
             db.viewsDetails.views.map((v) =>
-              createViewNode(v.databaseSchema, v.name, viewsFolder, showSchema)
+              createViewNode(v.databaseSchema, v.name, viewsFolder, showSchema, v)
             ) ?? [];
         } else if (db.viewsError) {
           viewsFolder.nodes = [
@@ -153,18 +155,26 @@ export default function useDatabaseTreeState(
 }, [databaseServerConnections, databaseSchemas]);
 
 
-  function createTableDefinitionNodes(tableDefinitionDetails: TableDefinition, tableNode: TreeViewNodeData): TreeViewNodeData[] {
-    const columnsNode: TreeViewNodeData = createTableColumnsFolderNode(tableNode);
+  function createTableDefinitionNodes(tableDefinitionDetails: TableDefinition, tableNode: TreeViewNodeData, names: ObjectNames): TreeViewNodeData[] {
+    // Only a MongoDB collection has a sample size.
+    const { sampleSize } = tableDefinitionDetails;
+    const columnsNode: TreeViewNodeData = createTableColumnsFolderNode(tableNode, names.columns, sampleSize);
     if (tableDefinitionDetails.columns) {
-      columnsNode.nodes = tableDefinitionDetails.columns.map((col) =>
-        createTableColumnNode(col.columnName, col.dataType, col.maxLength, col.isNullable, col, columnsNode));
+      columnsNode.nodes = tableDefinitionDetails.columns.map((col) => sampleSize !== undefined
+        ? createCollectionFieldNode(col, sampleSize, columnsNode)
+        : createTableColumnNode(col.columnName, col.dataType, col.maxLength, col.isNullable, col, columnsNode));
     }
 
     const indexesNode: TreeViewNodeData = createTableIndexesFolderNode(tableNode);
     if (tableDefinitionDetails.indexes) {
       indexesNode.nodes = tableDefinitionDetails.indexes.map((idx) =>
-        createTableIndexNode(idx.indexName, idx.isUnique, idx.indexType, idx, indexesNode));
+        createTableIndexNode(idx.indexName, idx.isUnique, idx.indexType, idx, indexesNode, idx.detail));
     };
+
+    // No constraints there, and no empty folder for indexes that the user may not list.
+    if (sampleSize !== undefined) {
+      return tableDefinitionDetails.indexes ? [columnsNode, indexesNode] : [columnsNode];
+    }
 
     const constraintsNode: TreeViewNodeData = createTableConstraintsFolderNode(tableNode);
     if (tableDefinitionDetails.constraints) {

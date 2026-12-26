@@ -1,9 +1,13 @@
 import { TreeViewNodeData } from "../../ui/treeView/TreeViewNodeData";
 import { NodeType } from "./NodeType";
-import { LuBraces, LuCircleAlert, LuColumns2, LuDatabase, LuEye, LuFolder, LuFolderOpen, LuList, LuServer, LuShieldCheck, LuSquareFunction, LuTable } from "react-icons/lu";
+import { LuBraces, LuCircleAlert, LuColumns2, LuDatabase, LuEye, LuFilter, LuFolder, LuFolderOpen, LuList, LuServer, LuShieldCheck, LuSquareFunction, LuTable } from "react-icons/lu";
 import { findFirstParentOfType, findNodeOfType } from "../../ui/treeView/treeViewUtils";
 import { fullTypeName, shortTypeName } from "./columnTypeText";
 import { objectText } from "./objectText";
+import { columnsFolderText, columnsFolderTitle, fieldShareText, fieldTitle } from "./collectionText";
+import { hasRoutines, objectNames, SqlDialect } from "../../models/connect/sqlDialect";
+import { TableColumn } from "../../models/schema/table/tableDefinitionDetails";
+import { View } from "../../models/schema/view/view";
 
 export function createLoaderNode(parentNode: TreeViewNodeData): TreeViewNodeData {
   return {
@@ -68,9 +72,9 @@ export function createDatabasesFolderNode(parentNode: TreeViewNodeData, isExpand
   };
 }
 
-// showRoutines: false for SQLite, which has no procedures and functions: Views is then next to Tables, since a "Programmability"
-// folder with nothing else in it would only be one more click.
-export function createDatabaseNode(name: string, parentNode: TreeViewNodeData, isExpanded: boolean, showRoutines: boolean): TreeViewNodeData {
+// SQLite and MongoDB have no procedures and functions: Views is then next to Tables, since a "Programmability" folder with nothing else
+// in it would only be one more click.
+export function createDatabaseNode(name: string, parentNode: TreeViewNodeData, isExpanded: boolean, dialect: SqlDialect): TreeViewNodeData {
 
   const dbNode: TreeViewNodeData = {
     id: `${parentNode.id}::db::${name}`,
@@ -84,16 +88,16 @@ export function createDatabaseNode(name: string, parentNode: TreeViewNodeData, i
     parentNode
   };
 
-  const tableFoldersNode = createTableFoldersNode(dbNode);
-  dbNode.nodes!.push(tableFoldersNode, showRoutines ? createProgrammabilityFoldersNode(dbNode) : createViewsNode(dbNode));
+  const tableFoldersNode = createTableFoldersNode(dbNode, objectNames(dialect).tables);
+  dbNode.nodes!.push(tableFoldersNode, hasRoutines(dialect) ? createProgrammabilityFoldersNode(dbNode) : createViewsNode(dbNode));
 
   return dbNode;
 }
 
-function createTableFoldersNode(parentNode: TreeViewNodeData): TreeViewNodeData {
+function createTableFoldersNode(parentNode: TreeViewNodeData, name: string): TreeViewNodeData {
   const result: TreeViewNodeData = {
     id: `${parentNode.id}::tables`,
-    nodeName: 'Tables',
+    nodeName: name,
     isExpanded: false,
     Icon: <LuFolder size={14} />,
     IconExpanded: <LuFolderOpen size={14} />,
@@ -126,10 +130,12 @@ export function createTableNode(databaseSchema: string, name: string, parentNode
   return result;
 }
 
-export function createTableColumnsFolderNode(parentNode: TreeViewNodeData): TreeViewNodeData {
+// name: the dialect's word. sampleSize: only for a MongoDB collection.
+export function createTableColumnsFolderNode(parentNode: TreeViewNodeData, name: string, sampleSize?: number): TreeViewNodeData {
   return {
     id: `${parentNode.id}::columns`,
-    nodeName: 'Columns',
+    nodeName: columnsFolderText(name, sampleSize),
+    nodeTitle: columnsFolderTitle(sampleSize),
     isExpanded: false,
     Icon: <LuFolder size={14} />,
     IconExpanded: <LuFolderOpen size={14} />,
@@ -167,6 +173,32 @@ export function createTableColumnNode(columnName: string, dataType: string, maxL
   };
 }
 
+// A field of a MongoDB collection. Its type is MongoDB's own name, whose case matters (objectId). Whether it can be null isn't known, but
+// how many of the sampled documents have it is.
+export function createCollectionFieldNode(field: TableColumn, sampleSize: number, parentNode: TreeViewNodeData): TreeViewNodeData {
+  const { columnName, dataType, sampleCount = 0 } = field;
+  const share = fieldShareText(sampleCount, sampleSize);
+  return {
+    id: `${parentNode.id}::column::${columnName}`,
+    nodeName: columnName,
+    nodeText: [columnName, dataType, share].filter(Boolean).join(' '),
+    nodeTextElement: (
+      <>
+        {columnName}{' '}
+        <span className="text-fg-muted">{dataType}</span>
+        {share && <span className="text-fg-faint">{` ${share}`}</span>}
+      </>
+    ),
+    nodeTitle: fieldTitle(columnName, dataType, sampleCount, sampleSize),
+    isExpanded: false,
+    Icon: <LuColumns2 size={14} />,
+    nodes: [],
+    type: NodeType.TableColumn,
+    metaData: JSON.stringify(field),
+    parentNode
+  };
+}
+
 export function createTableIndexesFolderNode(parentNode: TreeViewNodeData): TreeViewNodeData {
   return {
     id: `${parentNode.id}::indexes`,
@@ -180,7 +212,8 @@ export function createTableIndexesFolderNode(parentNode: TreeViewNodeData): Tree
   };
 }
 
-export function createTableIndexNode(indexName: string, isUnique: boolean, indexType: number, parentMetaData: object,  parentNode: TreeViewNodeData): TreeViewNodeData {
+// detail: a MongoDB index's keys and options.
+export function createTableIndexNode(indexName: string, isUnique: boolean, indexType: number, parentMetaData: object,  parentNode: TreeViewNodeData, detail?: string): TreeViewNodeData {
   const tags: string[] = [];
   if (indexType === 2) tags.push('PK');
   else if (indexType === 3) tags.push('UK');
@@ -189,6 +222,7 @@ export function createTableIndexNode(indexName: string, isUnique: boolean, index
   const nodeTextElement = (
     <>
       {indexName}
+      {detail && <span className="text-fg-muted">{` ${detail}`}</span>}
       {badge && <span className="text-fg-muted">{` (${badge})`}</span>}
     </>
   );
@@ -198,6 +232,8 @@ export function createTableIndexNode(indexName: string, isUnique: boolean, index
     nodeName: indexName,
     nodeText: undefined,
     nodeTextElement,
+    // Keys and options can be long.
+    nodeTitle: detail && `${indexName}: ${detail}${badge && ` (${badge})`}`,
     isExpanded: false,
     Icon: <LuList size={14} />,
     nodes: [],
@@ -337,16 +373,40 @@ export function createViewsNode(parentNode: TreeViewNodeData): TreeViewNodeData 
   return result;
 }
 
-export function createViewNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, showSchema: boolean): TreeViewNodeData {
-  return {
+// source: a MongoDB view's collection and pipeline, which are shown under it. Another view has nothing under it.
+export function createViewNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, showSchema: boolean, source?: Pick<View, 'viewOn' | 'pipeline'>): TreeViewNodeData {
+  const result: TreeViewNodeData = {
     id: `${parentNode.id}::view::${databaseSchema}::${name}`,
     nodeName: name,
     nodeText: objectText(databaseSchema, name, showSchema),
-    isExpanded: true,
+    isExpanded: !source?.viewOn,
     Icon: <LuEye size={14} />,
     nodes: [],
     type: NodeType.View,
     metaData: databaseSchema,
+    parentNode
+  };
+  if (source?.viewOn) {
+    result.nodes!.push(createViewSourceNode(source.viewOn, result), ...(source.pipeline ?? []).map((stage, i) => createViewStageNode(stage, i, result)));
+  }
+  return result;
+}
+
+function createViewSourceNode(viewOn: string, parentNode: TreeViewNodeData): TreeViewNodeData {
+  const text = `Source: ${viewOn}`;
+  return { id: `${parentNode.id}::source`, nodeName: text, isExpanded: false, Icon: <LuTable size={14} />, nodes: [], type: NodeType.ViewSource, parentNode };
+}
+
+// The place is in the id: a pipeline can have the same stage twice.
+function createViewStageNode(stage: string, index: number, parentNode: TreeViewNodeData): TreeViewNodeData {
+  return {
+    id: `${parentNode.id}::stage::${index}`,
+    nodeName: stage,
+    nodeTitle: `Stage ${index + 1} of the pipeline: ${stage}`,
+    isExpanded: false,
+    Icon: <LuFilter size={14} />,
+    nodes: [],
+    type: NodeType.ViewStage,
     parentNode
   };
 }
