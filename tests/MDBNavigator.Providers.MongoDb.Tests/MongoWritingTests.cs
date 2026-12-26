@@ -118,6 +118,31 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal("Cannot increment", (await RunAsync(server, "db.films.updateMany({}, { $inc: { a: 1 } })", FerretDb)).Error!.Message);
         }
 
+        // Nothing was changed then, so nobody has to look.
+        [Theory]
+        [InlineData("db.films.deleteMany({})", 13, "not authorized on shop to execute command delete")]
+        [InlineData("db.films.aggregate([{ $merge: 'copy' }])", 13435, "not primary and secondaryOk=false")]
+        [InlineData("db.films.aggregate([{ $mach: {} }, { $merge: 'copy' }])", 40324, "Unrecognized pipeline stage name: '$mach'")]
+        [InlineData("db.films.updateMany({}, { $sett: { a: 1 } })", 9, "Unknown modifier: $sett. Expected a valid update modifier")]
+        public async Task An_error_found_before_the_work_leaves_no_doubt(string command, int code, string message)
+        {
+            await using var server = new FakeMongoServer { Answer = _ => FakeMongoServer.Error(code, message) };
+
+            Assert.Equal(message, Assert.IsType<MongoDatabaseException>((await RunAsync(server, command)).Error).Message);
+        }
+
+        [Fact]
+        public async Task A_document_that_breaks_the_rules_of_its_collection_says_which_and_where_it_was()
+        {
+            await using var server = Answering("{ n: 1, ok: 1, writeErrors: [{ index: 1, code: 121, errmsg: 'Document failed validation', errInfo: { failingDocumentId: 1, details: "
+                + "{ operatorName: '$gte', specifiedAs: { year: { $gte: 1900 } }, reason: 'comparison failed', consideredValue: 3 } } }] }");
+
+            var error = (await RunAsync(server, "db.films.insertMany([{ year: 1979 }, { year: 3 }])")).Error!;
+
+            Assert.Equal("Document failed validation. This is about document 2 of the 2 in the list. The one before it was inserted and stays."
+                + "\nDETAIL: comparison failed (rule: {\"year\": {\"$gte\": 1900}}, value: 3)\nHINT: " + MongoErrorHints.ValidatorHint, new MongoErrorDescriber().Describe(error));
+        }
+
         [Fact]
         public async Task A_change_that_the_replica_set_did_not_confirm_is_an_error_that_says_it_was_made()
         {

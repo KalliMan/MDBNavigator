@@ -1,4 +1,5 @@
 using MDBNavigator.API.Tests.Infrastructure;
+using MDBNavigator.Providers.MongoDb;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using System.Diagnostics;
@@ -66,6 +67,31 @@ namespace MDBNavigator.API.Tests
             => string.Join(' ', (await Database.GetCollection<BsonDocument>(collection).Find(BsonDocument.Parse(filter)).Sort("{ _id: 1 }").ToListAsync()).Select(document => document.ToJson()));
 
         private protected async Task<string[]> CollectionsAsync() => [.. (await (await Database.ListCollectionNamesAsync()).ToListAsync()).Order()];
+
+        // By the words of the servers of today. When one fails after an update of a server, its words have changed: see MongoErrorHints.
+        [Theory]
+        [InlineData("db.films.aggregate([{ $mach: {} }])", "Did you mean $match?")]
+        [InlineData("db.films.find({ year: { $gtr: 1 } })", "Did you mean $gt?")]
+        [InlineData("db.films.find({ $match: { year: 1 } })", "$match is a stage of a pipeline: db.films.aggregate([{ $match: … }]).")]
+        [InlineData("db.films.aggregate([{ $project: { y: { $divid: [1, 2] } } }])", "Did you mean $divide?")]
+        [InlineData("db.films.aggregate([{ $group: { _id: null, c: { $summ: 1 } } }])", "Did you mean $sum?")]
+        [InlineData("db.films.updateMany({}, { $sett: { a: 1 } })", "Did you mean $set?")]
+        [InlineData("db.films.find().hint('nope')", MongoErrorHints.NoSuchIndex)]
+        [InlineData("db.films.find({ place: { $near: [1, 2] } })", MongoErrorHints.NoPlaceIndex)]
+        [InlineData("db.films.find({ $text: { $search: 'x' } })", MongoErrorHints.NoTextIndex)]
+        [InlineData("db.nothing.getIndexes()", MongoErrorHints.NoSuchCollection)]
+        [InlineData("db.films.createIndex({ year: 1 }, { unique: true })", MongoErrorHints.DuplicatesInTheWay)]
+        public async Task An_error_of_the_server_comes_with_a_hint(string command, string hint)
+        {
+            await CompletedAsync("db.films.insertMany([{ year: 1979 }, { year: 1979 }])");
+
+            var run = await RunAsync(command);
+
+            Assert.Equal("Failed", Status(run));
+            Assert.EndsWith($"\nHINT: {hint}", Error(run));
+            Assert.DoesNotContain("caused by", Error(run));
+            Assert.DoesNotContain("stays changed", Error(run));
+        }
 
         [Fact]
         public async Task Inserting()
@@ -314,6 +340,22 @@ namespace MDBNavigator.API.Tests
 
             Assert.Contains("stages=", Row(run));
             Assert.Equal(["films"], await CollectionsAsync());
+        }
+
+        // FerretDB takes a validator and doesn't look at it.
+        [Fact]
+        public async Task A_document_that_breaks_the_rules_of_its_collection_says_which()
+        {
+            await Database.CreateCollectionAsync("films", new CreateCollectionOptions<BsonDocument>
+            {
+                Validator = BsonDocument.Parse("{ $jsonSchema: { required: ['title'], properties: { year: { bsonType: 'int', minimum: 1900 } } } }")
+            });
+
+            var inserted = await RunAsync("db.films.insertOne({ year: 1800 })");
+            var changed = await RunAsync("db.films.insertOne({ title: 'Alien' }); db.films.findOneAndUpdate({}, { $set: { year: 'x' } })");
+
+            Assert.Equal("Document failed validation\nDETAIL: year: comparison failed (rule: {\"minimum\": 1900}, value: 1800)\nmissing: title\nHINT: " + MongoErrorHints.ValidatorHint, Error(inserted));
+            Assert.Contains("Document failed validation (DocumentValidationFailure).\nDETAIL: year: type did not match", Error(changed));
         }
 
         // MongoDB counts 0 after such an error, whatever was changed before it.

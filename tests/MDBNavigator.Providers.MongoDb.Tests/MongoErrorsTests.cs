@@ -95,7 +95,12 @@ namespace MDBNavigator.Providers.MongoDb.Tests
 
         [Theory]
         [InlineData(13, DatabaseErrorKind.PermissionDenied)]
-        [InlineData(18, DatabaseErrorKind.PermissionDenied)]
+        // Nobody was kept from anything: the app signs in, not its user.
+        [InlineData(18, DatabaseErrorKind.Other)]
+        // Nor is a rule of the collection a refusal, or a server that can't take changes.
+        [InlineData(121, DatabaseErrorKind.Other)]
+        [InlineData(10107, DatabaseErrorKind.Other)]
+        [InlineData(292, DatabaseErrorKind.Other)]
         [InlineData(50, DatabaseErrorKind.LimitReached)]
         [InlineData(26, DatabaseErrorKind.Other)]
         [InlineData(0, DatabaseErrorKind.Other)]

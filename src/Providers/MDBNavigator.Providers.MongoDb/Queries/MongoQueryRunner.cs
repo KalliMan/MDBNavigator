@@ -186,8 +186,8 @@ namespace MDBNavigator.Providers.MongoDb
                     throw;
                 }
                 // $merge writes while it reads, and its error says no more than that of a command that did nothing.
-                throw write.InParts && !_isFerretDb && write.Command.Contains("aggregate") && error.Code != MongoErrors.Unauthorized
-                    ? With(error, MongoWriteTexts.PartStays) : Explained(error)!;
+                throw write.InParts && !_isFerretDb && write.Command.Contains("aggregate") && !MongoErrorHints.IsFoundBeforeWork(error)
+                    ? error.With(MongoWriteTexts.PartStays) : Explained(error)!;
             }
             if (stats is not null && answer.RecordsAffected >= 0)
             {
@@ -196,7 +196,8 @@ namespace MDBNavigator.Providers.MongoDb
             return answer.Error is not { } failure ? answer
                 // FerretDB says here that the time was up, and has taken everything back.
                 : throw (IsTimeLimit(failure) ? _time.Explain(new MongoDatabaseException(failure.Message, MongoErrors.MaxTimeMSExpired, failure.CodeName))
-                    : With(failure, answer.Rest ?? (write.InParts && !_isFerretDb ? MongoWriteTexts.PartStays : null)));
+                    : answer.Rest is { } rest ? failure.With(rest)
+                    : write.InParts && !_isFerretDb && !MongoErrorHints.IsFoundBeforeWork(failure) ? failure.With(MongoWriteTexts.PartStays) : failure);
         }
 
         // Reads the answer too: one that can't be read says nothing about the work either.
@@ -220,9 +221,6 @@ namespace MDBNavigator.Providers.MongoDb
             => error.Code == MongoErrors.MaxTimeMSExpired || (_isFerretDb && error.Message.Contains("statement timeout", StringComparison.Ordinal));
 
         private MongoDatabaseException? Explained(MongoDatabaseException? error) => error is { Code: MongoErrors.MaxTimeMSExpired } ? _time.Explain(error) : error;
-
-        private static MongoDatabaseException With(MongoDatabaseException error, string? rest)
-            => rest is null ? error : new($"{(error.Message.EndsWith('.') ? error.Message : error.Message + ".")} {rest}", error.Code, error.CodeName);
 
         // The one row of a write; none when no document was found.
         private static QueryBatch RowOf(MongoWriteAnswer answer, int index, long maxRowBytes)

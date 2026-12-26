@@ -32,6 +32,15 @@ namespace MDBNavigator.Providers.MongoDb
         // Nobody reads more of an error, and a server can send megabytes.
         internal const int MaxMessageLength = 10_000;
 
+        // Where in the server's own code an error came from. MongoDB puts it before the reason, some of it several lines long with the whole
+        // query, and " :: caused by :: " between the two.
+        private const string CausedBy = " :: caused by :: ";
+        private static readonly string[] Wrappers =
+        [
+            "PlanExecutor error during ", "Plan executor error during ", "Executor error during ", "Failed to optimize pipeline", "error processing query: ",
+            "planner returned error", "Index build failed: ", "collection scan stopped"
+        ];
+
         private const string ExecuteCommand = " to execute command { ";
 
         internal static async Task<T> Run<T>(Func<Task<T>> call)
@@ -84,8 +93,9 @@ namespace MDBNavigator.Providers.MongoDb
         internal static MongoDatabaseException FromServer(BsonDocument answer)
         {
             var codeName = answer.GetValue("codeName", BsonNull.Value) is BsonString { Value: { Length: > 0 and <= 100 } name } ? name : null;
-            var message = answer.GetValue("errmsg", BsonNull.Value) is BsonString { Value: { Length: > 0 } text } ? Describe(text, codeName) : NoReason;
-            return new MongoDatabaseException(message, answer.GetValue("code", BsonNull.Value) is BsonInt32 code ? code.Value : -1, codeName);
+            var number = answer.GetValue("code", BsonNull.Value) is BsonInt32 code ? code.Value : -1;
+            return answer.GetValue("errmsg", BsonNull.Value) is not BsonString { Value: { Length: > 0 } text } ? new MongoDatabaseException(NoReason, number, codeName)
+                : new MongoDatabaseException(Describe(text, codeName), number, codeName) { Detail = MongoValidationText.Read(answer), Hint = MongoErrorHints.For(number, text) };
         }
 
         internal static MongoCommandException? CommandError(Exception exception) => InnerOf<MongoCommandException>(exception);
@@ -113,8 +123,20 @@ namespace MDBNavigator.Providers.MongoDb
                 var end = name.IndexOf(':');
                 message = string.Concat(message.AsSpan(0, command), " to execute command ", end < 0 ? name : name[..end]);
             }
-            message = MongoText.Shorten(message, MaxMessageLength);
+            message = MongoText.Shorten(Reason(message), MaxMessageLength);
             return string.IsNullOrEmpty(codeName) ? message : $"{message.TrimEnd('.')} ({codeName}).";
+        }
+
+        // "PlanExecutor error during aggregation :: caused by :: Invalid $project :: caused by :: Unknown expression $divid": what comes after the
+        // wrappers, as "Invalid $project: Unknown expression $divid".
+        private static string Reason(string message)
+        {
+            while (Wrappers.Any(wrapper => message.StartsWith(wrapper, StringComparison.Ordinal)) && message.IndexOf(CausedBy, StringComparison.Ordinal) is > 0 and var at
+                && at + CausedBy.Length < message.Length)
+            {
+                message = message[(at + CausedBy.Length)..].TrimStart();
+            }
+            return message.EndsWith(CausedBy, StringComparison.Ordinal) ? message : message.Replace(CausedBy, ": ", StringComparison.Ordinal);
         }
     }
 }

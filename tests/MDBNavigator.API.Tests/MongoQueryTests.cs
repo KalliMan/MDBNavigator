@@ -1,4 +1,7 @@
 using MDBNavigator.API.Tests.Infrastructure;
+using MDBNavigator.Providers.MongoDb;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
@@ -336,6 +339,31 @@ namespace MDBNavigator.API.Tests
             var run = await Fixture.RunAsync("db.many.find({ secret: 1 })", "smoke", body: Fixture.ConnectBody(MongoAppFixture.OneUser, MongoAppFixture.UserPassword));
 
             Assert.Equal(("Failed", "not authorized on smoke to execute command find (Unauthorized)."), (Status(run), Error(run)));
+        }
+
+        // The names the hints and the editor's colours go by (MongoOperators). Each is asked for without what it needs: the server complains
+        // about that, and not about the name. FerretDB doesn't know them all.
+        [Fact]
+        public async Task The_server_knows_every_operator_of_the_lists()
+        {
+            using var client = Fixture.Client();
+            var database = client.GetDatabase("smoke");
+            string Aggregate(string name, string stage) => $"{{ aggregate: 'films', cursor: {{}}, pipeline: [{stage.Replace("NAME", name)}] }}";
+            var commands = MongoOperators.Stages.Where(name => name != "$out").Select(name => (name, Aggregate(name, "{ NAME: {} }")))
+                .Concat(MongoOperators.FieldConditions.Select(name => (name, $"{{ find: 'films', filter: {{ a: {{ {name}: 1 }} }} }}")))
+                .Concat(MongoOperators.FilterConditions.Select(name => (name, $"{{ find: 'films', filter: {{ {name}: 1 }} }}")))
+                .Concat(MongoOperators.Updates.Select(name => (name, $"{{ explain: {{ update: 'films', updates: [{{ q: {{ _id: -1 }}, u: {{ {name}: {{ a: 1 }} }} }}] }} }}")))
+                .Concat(MongoOperators.Accumulators.Select(name => (name, Aggregate(name, "{ $group: { _id: null, a: { NAME: 1 } } }"))))
+                .Concat(MongoOperators.WindowFunctions.Select(name => (name, Aggregate(name, "{ $setWindowFields: { sortBy: { a: 1 }, output: { a: { NAME: 1 } } } }"))))
+                .Concat(MongoOperators.Expressions.Select(name => (name, Aggregate(name, "{ $match: { _id: -1 } }, { $project: { a: { NAME: 1 } } }"))));
+
+            foreach (var (name, command) in commands)
+            {
+                var error = await Record.ExceptionAsync(() => database.RunCommandAsync<BsonDocument>(BsonDocument.Parse(command)));
+                Assert.DoesNotMatch($"(?i)(unknown|unrecognized) .*{System.Text.RegularExpressions.Regex.Escape(name)}", error?.Message ?? "");
+            }
+            var unknown = await Record.ExceptionAsync(() => database.RunCommandAsync<BsonDocument>(BsonDocument.Parse(Aggregate("$nope", "{ NAME: {} }"))));
+            Assert.Matches("(?i)unrecognized .*nope", unknown!.Message);
         }
 
         // FerretDB's PostgreSQL stores no such text.
