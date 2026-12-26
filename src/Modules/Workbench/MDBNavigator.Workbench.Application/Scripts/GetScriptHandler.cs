@@ -27,12 +27,24 @@ namespace MDBNavigator.Workbench.Application.Scripts
                 ScriptKind.ViewDefinition => scripts.GetViewDefinition(schema, NameOf(request), cancellationToken),
                 ScriptKind.CreateView => Task.FromResult(scripts.GetCreateViewScript(schema)),
                 ScriptKind.DropView => Task.FromResult(scripts.GetDropViewScript(schema, NameOf(request))),
+                ScriptKind.CountDocuments => Task.FromResult(CollectionScripts(database).GetCountDocumentsScript(schema, NameOf(request))),
+                ScriptKind.RenameTable => Task.FromResult(CollectionScripts(database).GetRenameCollectionScript(schema, NameOf(request))),
+                ScriptKind.CreateNewIndex => Task.FromResult(CollectionScripts(database).GetCreateNewIndexScript(schema, NameOf(request))),
+                ScriptKind.IndexDefinition => CollectionScripts(database).GetIndexDefinition(schema, NameOf(request), IndexOf(request), cancellationToken),
+                ScriptKind.DropIndex => Task.FromResult(CollectionScripts(database).GetDropIndexScript(schema, NameOf(request), IndexOf(request))),
                 _ => throw new ArgumentOutOfRangeException(nameof(request), request.Kind, "Unknown script kind.")
             };
         }
 
+        // The SQL types have none of these scripts.
+        private static ICollectionScriptGenerator CollectionScripts(IDatabaseClient database)
+            => database.Scripts as ICollectionScriptGenerator ?? throw new FeatureNotAvailableException(database.ServerType, DatabaseFeature.Scripts);
+
         // The controller always sends the name; a request without one is a caller's mistake (400 through the middleware).
         private static string NameOf(GetScriptQuery request)
             => request.Name ?? throw new ArgumentException("Name is required for this script.", nameof(request));
+
+        private static string IndexOf(GetScriptQuery request)
+            => request.Index ?? throw new ArgumentException("The name of the index is required for this script.", nameof(request));
     }
 }

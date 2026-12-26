@@ -34,7 +34,7 @@ namespace MDBNavigator.API.Tests
             Assert.False(string.IsNullOrEmpty(connection.GetProperty("connectionId").GetString()));
             Assert.Equal("MongoDB", connection.GetProperty("serverType").GetString());
             Assert.Equal("prefer", connection.GetProperty("encryption").GetString());
-            Assert.Equal(["RunQueries"], connection.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts"], connection.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]

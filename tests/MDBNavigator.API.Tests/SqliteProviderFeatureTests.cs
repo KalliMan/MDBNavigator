@@ -29,6 +29,12 @@ namespace MDBNavigator.API.Tests
         [InlineData("databaseCommand/createFunctionScript/{0}?database=shop.db&schema=main")]
         [InlineData("databaseCommand/procedureDefinition/{0}?database=shop.db&schema=main&name=customer")]
         [InlineData("databaseCommand/dropProcedureScript/{0}?database=shop.db&schema=main&name=customer")]
+        // Only of collections.
+        [InlineData("databaseCommand/countDocumentsScript/{0}?database=shop.db&schema=main&table=customer")]
+        [InlineData("databaseCommand/renameTableScript/{0}?database=shop.db&schema=main&table=customer")]
+        [InlineData("databaseCommand/createNewIndexScript/{0}?database=shop.db&schema=main&table=customer")]
+        [InlineData("databaseCommand/indexDefinition/{0}?database=shop.db&schema=main&table=customer&name=a")]
+        [InlineData("databaseCommand/dropIndexScript/{0}?database=shop.db&schema=main&table=customer&name=a")]
         public async Task What_is_not_built_is_refused(string route)
         {
             using var client = await _fixture.NewUserAsync();
