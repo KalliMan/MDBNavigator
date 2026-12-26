@@ -172,25 +172,33 @@ namespace MDBNavigator.Providers.MongoDb
             }
             switch (command.Answer)
             {
-                case MongoReadCommand.Kind.Count or MongoReadCommand.Kind.Values or MongoReadCommand.Kind.Whole:
-                    using (var answer = await CallAsync(() => MongoErrors.Run(() => MongoCommands.RunRawAsync(_database, null, command.Command, ct))))
+                case MongoReadCommand.Kind.Count:
+                    var estimate = await CallAsync(async () =>
                     {
-                        yield return new(command.Answer switch
-                        {
-                            MongoReadCommand.Kind.Count => [columns.ReadValue(MongoReadCommand.CountColumn, answer["n"].ToInt64())],
-                            MongoReadCommand.Kind.Values => Read(columns.ReadValues(command.Field!, ((RawBsonArray)answer["values"]).Slice, maxRowBytes)),
-                            _ => Read([answer], document => columns.Read(document.Slice, maxRowBytes, isAnswer: true))
-                        });
+                        using var answer = await MongoCommands.RunRawAsync(_database, null, command.Command, ct);
+                        return answer["n"].ToInt64();
+                    });
+                    yield return new([columns.ReadValue(MongoReadCommand.CountColumn, estimate)]);
+                    break;
+                case MongoReadCommand.Kind.Values or MongoReadCommand.Kind.Whole:
+                    using (var answer = await CallAsync(() => MongoCommands.RunRawAsync(_database, null, command.Command, ct)))
+                    {
+                        yield return new(command.Answer == MongoReadCommand.Kind.Values
+                            ? Read(ValuesOf(answer, columns, command.Field!, maxRowBytes))
+                            : Read([answer], document => columns.Read(document.Slice, maxRowBytes, isAnswer: true)));
                     }
                     break;
                 case MongoReadCommand.Kind.CollectionNames:
-                    var collections = await CallAsync(() => MongoCursor.ReadAllAsync(_database, command.Command, ct));
-                    yield return new(collections.Select(collection => collection["name"].AsString).Order(MongoSchemaReader.ByName)
-                        .Select(name => columns.ReadValue(MongoReadCommand.NameColumn, name)));
+                    var names = await CallAsync(async () => (await MongoCursor.ReadAllAsync(_database, command.Command, ct)).Select(MongoSchemaReader.NameOf).ToList());
+                    yield return new(names.Order(MongoSchemaReader.ByName).Select(name => columns.ReadValue(MongoReadCommand.NameColumn, name)));
                     break;
                 case MongoReadCommand.Kind.CountedDocuments:
-                    var counted = await CallAsync(() => MongoCursor.ReadAllAsync(_database, command.Command, ct));
-                    yield return new([columns.ReadValue(MongoReadCommand.CountColumn, counted.Count == 0 ? 0L : counted[0]["n"].ToInt64())]);
+                    var count = await CallAsync(async () =>
+                    {
+                        var counted = await MongoCursor.ReadAllAsync(_database, command.Command, ct);
+                        return counted.Count == 0 ? 0L : counted[0]["n"].ToInt64();
+                    });
+                    yield return new([columns.ReadValue(MongoReadCommand.CountColumn, count)]);
                     break;
                 default:
                     await using (var cursor = await CallAsync(() => MongoCursor.OpenAsync(_database, command.Command, ct)))
@@ -219,11 +227,20 @@ namespace MDBNavigator.Providers.MongoDb
         {
             try
             {
-                return await _time.Measure(call);
+                return await _time.Measure(() => MongoErrors.Run(call));
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired)
             {
                 throw _time.Explain(ex);
+            }
+        }
+
+        // Lazy, so that a list that isn't one is found where the rows are read.
+        private static IEnumerable<(object?[] Row, long Bytes)> ValuesOf(RawBsonDocument answer, MongoColumns columns, string field, long maxRowBytes)
+        {
+            foreach (var row in columns.ReadValues(field, ((RawBsonArray)answer["values"]).Slice, maxRowBytes))
+            {
+                yield return row;
             }
         }
 
@@ -243,7 +260,7 @@ namespace MDBNavigator.Providers.MongoDb
                         yield break;
                     }
                 }
-                catch (Exception ex) when (ex is FormatException or BsonException or EndOfStreamException or ArgumentException)
+                catch (Exception ex) when (MongoErrors.IsBroken(ex))
                 {
                     throw new MongoDatabaseException(Unreadable);
                 }

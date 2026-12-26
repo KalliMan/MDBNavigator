@@ -1,5 +1,4 @@
 using MongoDB.Bson;
-using MongoDB.Bson.IO;
 using MongoDB.Driver;
 
 namespace MDBNavigator.Providers.MongoDb
@@ -62,12 +61,15 @@ namespace MDBNavigator.Providers.MongoDb
             Batch = [];
             _answer?.Dispose();
             _answer = null;
-            _answer = await MongoErrors.Run(() => MongoCommands.RunRawAsync(_database, _session, command, ct));
-            var cursor = _answer["cursor"].AsBsonDocument;
-            _id = cursor["id"].ToInt64();
-            // "smoke.films", "smoke.$cmd.listCollections": the part behind the database is what the next calls ask for.
-            _collection = cursor["ns"].AsString[(_database.DatabaseNamespace.DatabaseName.Length + 1)..];
-            Batch = cursor[batch].AsBsonArray.Cast<RawBsonDocument>();
+            Batch = await MongoErrors.Run(async () =>
+            {
+                _answer = await MongoCommands.RunRawAsync(_database, _session, command, ct);
+                var cursor = _answer["cursor"].AsBsonDocument;
+                // "smoke.films", "smoke.$cmd.listCollections": the part behind the database is what the next calls ask for.
+                _collection = cursor["ns"].AsString[(_database.DatabaseNamespace.DatabaseName.Length + 1)..];
+                _id = cursor["id"].ToInt64();
+                return cursor[batch].AsBsonArray.Cast<RawBsonDocument>();
+            });
         }
 
         // Also after Stop, when the server doesn't know yet that nobody wants the rest.
@@ -84,7 +86,7 @@ namespace MDBNavigator.Providers.MongoDb
                     var command = new BsonDocument { { "killCursors", _collection }, { "cursors", new BsonArray { _id } } };
                     (await MongoCommands.RunRawAsync(_database, _session, command, timeout.Token)).Dispose();
                 }
-                catch (Exception ex) when (ex is MongoException or TimeoutException or OperationCanceledException)
+                catch (Exception ex) when (ex is OperationCanceledException || MongoErrors.From(ex) is not null)
                 {
                     // The result is complete, or its own error is on the way to the user.
                 }
@@ -100,7 +102,7 @@ namespace MDBNavigator.Providers.MongoDb
             var documents = new List<BsonDocument>();
             while (true)
             {
-                documents.AddRange(cursor.Batch.Select(document => document.Materialize(BsonBinaryReaderSettings.Defaults)));
+                documents.AddRange(cursor.Batch.Select(document => document.Materialize(MongoColumns.Lenient)));
                 if (!cursor.HasMore)
                 {
                     return documents;

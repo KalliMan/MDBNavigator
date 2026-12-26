@@ -32,7 +32,15 @@ namespace MDBNavigator.Providers.MongoDb
             _connectionDatabase = string.IsNullOrWhiteSpace(connectionDatabase) ? null : connectionDatabase;
         }
 
-        public async Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default)
+        public Task<IEnumerable<DbDatabase>> GetDatabases(CancellationToken ct = default) => MongoErrors.Run(() => DatabasesAsync(ct));
+
+        public Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default) => MongoErrors.Run(() => TablesAsync(ct));
+
+        public Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default) => MongoErrors.Run(() => ViewsAsync(ct));
+
+        public Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default) => MongoErrors.Run(() => DefinitionAsync(table, ct));
+
+        private async Task<IEnumerable<DbDatabase>> DatabasesAsync(CancellationToken ct)
         {
             List<string> names;
             try
@@ -57,7 +65,7 @@ namespace MDBNavigator.Providers.MongoDb
                 .ToList();
         }
 
-        public async Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default)
+        private async Task<IEnumerable<DbTable>> TablesAsync(CancellationToken ct)
             => (await ListAsync(ct))
                 .Where(collection => collection.GetValue("type", "collection") != "view")
                 .Select(NameOf)
@@ -65,7 +73,7 @@ namespace MDBNavigator.Providers.MongoDb
                 .Select(name => new DbTable { DatabaseSchema = _name, Name = name })
                 .ToList();
 
-        public async Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default)
+        private async Task<IEnumerable<DbView>> ViewsAsync(CancellationToken ct)
         {
             var filter = new BsonDocument("type", "view");
             List<BsonDocument> views;
@@ -92,7 +100,7 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // Indexes is null when the user may not list them, although they may read the collection.
-        public async Task<TableDefinition> GetTableDefinition(string schema, string table, CancellationToken ct = default)
+        private async Task<TableDefinition> DefinitionAsync(string table, CancellationToken ct)
         {
             var found = await FirstToLastAsync(new BsonDocument
             {
@@ -170,7 +178,7 @@ namespace MDBNavigator.Providers.MongoDb
 
         private static bool IsOwn(string name) => name.StartsWith("system.", StringComparison.Ordinal);
 
-        private static string NameOf(BsonDocument collection) => collection["name"].AsString;
+        internal static string NameOf(BsonDocument collection) => collection["name"].AsString;
 
         private static Task<BsonDocument> RunAsync(IMongoDatabase database, BsonDocument command, CancellationToken ct)
             => MongoErrors.Run(() => MongoCommands.RunAsync(database, command, ct));

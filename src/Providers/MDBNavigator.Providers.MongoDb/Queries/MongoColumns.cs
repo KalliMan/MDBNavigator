@@ -19,7 +19,8 @@ namespace MDBNavigator.Providers.MongoDb
         internal const int MaxNameLength = 1000;
 
         // Bytes that aren't UTF-8 become U+FFFD. A server keeps such texts without a word, and one of them must not hide a whole collection.
-        private static readonly BsonBinaryReaderSettings Lenient = new() { Encoding = new UTF8Encoding(false, throwOnInvalidBytes: false) };
+        // The tree reads names and views in the same way (MongoCursor.ReadAllAsync).
+        internal static readonly BsonBinaryReaderSettings Lenient = new() { Encoding = new UTF8Encoding(false, throwOnInvalidBytes: false) };
 
         private sealed class Column(string name)
         {

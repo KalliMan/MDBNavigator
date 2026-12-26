@@ -1,9 +1,14 @@
 using MDBNavigator.Providers.Abstractions;
+using MongoDB.Bson;
 using MongoDB.Driver;
+using System.Net.Sockets;
+using System.Security.Authentication;
 
 namespace MDBNavigator.Providers.MongoDb
 {
-    // The driver's exceptions in this provider's own. Every call of the driver goes through Run.
+    // The driver's exceptions in this provider's own. Every call of the driver, and what reads its answer, goes through Run.
+    // The driver's own texts never reach the user: many name the server's address, which the app doesn't tell (ConnectionGuard), and some a
+    // value. Only what the server itself says does (errmsg), as from every database.
     internal static class MongoErrors
     {
         internal const int Unauthorized = 13;
@@ -15,6 +20,17 @@ namespace MDBNavigator.Providers.MongoDb
         internal const string ConnectionLost = "The connection to the server was lost.";
 
         internal const string TooBusy = "Too many commands are waiting for this server. Try again in a moment.";
+
+        internal const string TooOld = "This app can't talk to this server's version. It needs MongoDB 4.4 or later.";
+
+        internal const string NotProven = "The sign-in failed: the server's part of it was wrong. It may not be the server you expect.";
+
+        internal const string Unreadable = "The server's answer can't be read. It holds something that this app doesn't know.";
+
+        internal const string NoReason = "The server refused the command without saying why.";
+
+        // Nobody reads more of an error, and a server can send megabytes.
+        internal const int MaxMessageLength = 10_000;
 
         private const string ExecuteCommand = " to execute command { ";
 
@@ -31,18 +47,41 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // Null for an exception that isn't the driver's: a cancelled call, or one of this provider's own.
+        // Without the inner exception: ConnectionOpener would append its text.
         internal static MongoDatabaseException? From(Exception exception) => exception switch
         {
-            // Without the inner exception: ConnectionOpener would append its text, which says the same in the driver's words.
-            MongoAuthenticationException when CommandError(exception) is { } command => From(command),
-            MongoCommandException command => new MongoDatabaseException(Describe(command.ErrorMessage, command.CodeName), command.Code, command.CodeName),
-            MongoExecutionTimeoutException timeout => new MongoDatabaseException(Describe(timeout.Message, "MaxTimeMSExpired"), MaxTimeMSExpired, "MaxTimeMSExpired"),
-            // The driver's own messages have the server's address, one of them the driver's whole state.
-            TimeoutException or MongoConnectionException or MongoConnectionPoolPausedException => new MongoDatabaseException(ConnectionLost),
+            // The server's own words, also when they came during the sign-in.
+            MongoAuthenticationException when CommandError(exception) is { } command => FromServer(command.Result),
+            // The connection broke during the sign-in.
+            MongoAuthenticationException { InnerException: MongoException inner } => From(inner),
+            MongoAuthenticationException => new MongoDatabaseException(NotProven),
+            MongoCommandException command => FromServer(command.Result),
+            // The driver makes this one of a server's error, and drops the server's words.
+            MongoExecutionTimeoutException => new MongoDatabaseException("Operation exceeded time limit (MaxTimeMSExpired).", MaxTimeMSExpired, "MaxTimeMSExpired"),
+            MongoIncompatibleDriverException => new MongoDatabaseException(TooOld),
             MongoWaitQueueFullException => new MongoDatabaseException(TooBusy),
-            MongoException other => new MongoDatabaseException(other.Message),
+            // The end of the stream is here the end of the connection.
+            MongoConnectionException { InnerException: { } inner } when inner is not EndOfStreamException && IsBroken(inner) => new MongoDatabaseException(Unreadable),
+            TimeoutException or MongoConnectionException or MongoConnectionPoolPausedException => new MongoDatabaseException(ConnectionLost),
+            // Its kind only: that is a name in the driver's code, and says more to whoever looks for the reason than nothing.
+            MongoException other => new MongoDatabaseException($"The MongoDB driver reported an error that this app has no words for ({other.GetType().Name})."),
+            _ when IsBroken(exception) => new MongoDatabaseException(Unreadable),
+            // The client was ended meanwhile, or the network failed outside the driver's own handling.
+            ObjectDisposedException or IOException or SocketException or AuthenticationException => new MongoDatabaseException(ConnectionLost),
             _ => null
         };
+
+        // What the driver, and our reading of an answer, throw for bytes and documents that aren't what they should be.
+        internal static bool IsBroken(Exception exception) => exception is FormatException or BsonException or EndOfStreamException or ArgumentException or InvalidCastException
+            or KeyNotFoundException or IndexOutOfRangeException or OverflowException or InvalidOperationException and not ObjectDisposedException;
+
+        // Not the exception's own properties: they throw for an answer whose parts have other types than they should.
+        private static MongoDatabaseException FromServer(BsonDocument answer)
+        {
+            var codeName = answer.GetValue("codeName", BsonNull.Value) is BsonString { Value: { Length: > 0 and <= 100 } name } ? name : null;
+            var message = answer.GetValue("errmsg", BsonNull.Value) is BsonString { Value: { Length: > 0 } text } ? Describe(text, codeName) : NoReason;
+            return new MongoDatabaseException(message, answer.GetValue("code", BsonNull.Value) is BsonInt32 code ? code.Value : -1, codeName);
+        }
 
         internal static MongoCommandException? CommandError(Exception exception) => InnerOf<MongoCommandException>(exception);
 
@@ -69,6 +108,7 @@ namespace MDBNavigator.Providers.MongoDb
                 var end = name.IndexOf(':');
                 message = string.Concat(message.AsSpan(0, command), " to execute command ", end < 0 ? name : name[..end]);
             }
+            message = MongoText.Shorten(message, MaxMessageLength);
             return string.IsNullOrEmpty(codeName) ? message : $"{message.TrimEnd('.')} ({codeName}).";
         }
     }

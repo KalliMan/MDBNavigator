@@ -263,7 +263,7 @@ namespace MDBNavigator.Providers.MongoDb
             }
             catch (MongoCommandException ex) when (ex.Code == MongoErrors.Unauthorized && settings.UserName.Length == 0)
             {
-                throw new MongoDatabaseException(NeedsSignIn, ex.Code, ex.CodeName);
+                throw new MongoDatabaseException(NeedsSignIn, MongoErrors.Unauthorized, "Unauthorized");
             }
             catch (Exception ex) when (MongoErrors.InnerOf<ServerCertificateException>(ex) is null && MongoErrors.From(ex) is { } error)
             {

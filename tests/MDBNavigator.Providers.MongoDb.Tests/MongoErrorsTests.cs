@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
 using MongoDB.Driver.Core.Connections;
@@ -22,14 +23,71 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         public void A_time_out_of_the_driver_is_a_lost_connection()
             => Assert.Equal(MongoErrors.ConnectionLost, MongoErrors.From(new TimeoutException("A timeout occurred after 5000ms selecting a server ..."))?.Message);
 
-        // Both name the server's address in their own text.
-        [Fact]
-        public void A_connection_that_is_not_to_be_had_is_said_without_an_address()
-        {
-            var server = new ServerId(new ClusterId(), new DnsEndPoint("db.internal.example", 27017));
+        private const string Address = "10.1.2.3:27017";
+        private static readonly ConnectionId Connection = new(new ServerId(new ClusterId(), new DnsEndPoint("10.1.2.3", 27017)));
 
-            Assert.Equal(MongoErrors.ConnectionLost, MongoErrors.From(new MongoConnectionException(new ConnectionId(server), "db.internal.example:27017"))?.Message);
-            Assert.Equal(MongoErrors.TooBusy, MongoErrors.From(new MongoWaitQueueFullException("The wait queue for db.internal.example:27017 is full."))?.Message);
+        // Everything the driver can throw while a command runs, each with the server's address in its text, and what the user reads.
+        public static TheoryData<string, Exception> DriverErrors => new()
+        {
+            { MongoErrors.ConnectionLost, new MongoConnectionException(Connection, Address) },
+            { MongoErrors.ConnectionLost, new MongoConnectionException(Connection, Address, new EndOfStreamException(Address)) },
+            { MongoErrors.ConnectionLost, new MongoConnectionException(Connection, Address, new IOException(Address)) },
+            { MongoErrors.ConnectionLost, new MongoConnectionClosedException(Connection) },
+            { MongoErrors.ConnectionLost, new TimeoutException(Address) },
+            { MongoErrors.ConnectionLost, new ObjectDisposedException(Address) },
+            { MongoErrors.ConnectionLost, new IOException(Address) },
+            { MongoErrors.ConnectionLost, new System.Net.Sockets.SocketException(10061, Address) },
+            { MongoErrors.ConnectionLost, new System.Security.Authentication.AuthenticationException(Address) },
+            { MongoErrors.ConnectionLost, new MongoAuthenticationException(Connection, Address, new MongoConnectionException(Connection, Address)) },
+            { MongoErrors.NotProven, new MongoAuthenticationException(Connection, Address) },
+            { MongoErrors.TooBusy, new MongoWaitQueueFullException(Address) },
+            { MongoErrors.Unreadable, new MongoConnectionException(Connection, Address, new FormatException(Address)) },
+            { MongoErrors.Unreadable, new FormatException(Address) },
+            { MongoErrors.Unreadable, new BsonSerializationException(Address) },
+            { MongoErrors.Unreadable, new EndOfStreamException(Address) },
+            { MongoErrors.Unreadable, new InvalidCastException(Address) },
+            { MongoErrors.Unreadable, new KeyNotFoundException(Address) },
+            { MongoErrors.Unreadable, new InvalidOperationException(Address) },
+            { MongoErrors.Unreadable, new ArgumentOutOfRangeException(Address) },
+            { MongoErrors.Unreadable, new OverflowException(Address) },
+            { "The MongoDB driver reported an error that this app has no words for (MongoInternalException).", new MongoInternalException(Address) },
+            { "The MongoDB driver reported an error that this app has no words for (MongoClientException).", new MongoClientException(Address) },
+            { "The MongoDB driver reported an error that this app has no words for (MongoConfigurationException).", new MongoConfigurationException(Address) }
+        };
+
+        [Theory]
+        [MemberData(nameof(DriverErrors))]
+        public void An_error_of_the_driver_is_said_in_the_apps_own_words(string expected, Exception exception)
+        {
+            var error = MongoErrors.From(exception);
+
+            Assert.Equal(expected, error?.Message);
+            // ConnectionOpener would append its text.
+            Assert.Null(error?.InnerException);
+        }
+
+        // What the server says is for its user, as with every other database.
+        [Theory]
+        [InlineData("{ ok: 0, errmsg: 'no such thing', code: 26, codeName: 'NamespaceNotFound' }", 26, "no such thing (NamespaceNotFound).")]
+        [InlineData("{ ok: 0, errmsg: 'no such thing' }", -1, "no such thing")]
+        [InlineData("{ ok: 0, code: 26 }", 26, MongoErrors.NoReason)]
+        // The driver's own properties throw for these.
+        [InlineData("{ ok: 0, errmsg: 5, code: 'x', codeName: [] }", -1, MongoErrors.NoReason)]
+        [InlineData("{ ok: 0, errmsg: null, code: null, codeName: null }", -1, MongoErrors.NoReason)]
+        public void A_servers_own_words_are_kept(string answer, int code, string expected)
+        {
+            var command = new MongoCommandException(Connection, Address, new BsonDocument("find", "films"), BsonDocument.Parse(answer));
+
+            Assert.Equal((expected, code), (MongoErrors.From(command)!.Message, MongoErrors.From(command)!.Code));
+            Assert.Equal((expected, code), (MongoErrors.From(new MongoAuthenticationException(Connection, Address, command))!.Message, MongoErrors.From(command)!.Code));
+        }
+
+        [Fact]
+        public void A_servers_endless_words_are_cut()
+        {
+            var command = new MongoCommandException(Connection, "x", new BsonDocument("find", "films"), new BsonDocument { { "ok", 0 }, { "errmsg", new string('x', 1_000_000) }, { "codeName", "Odd" } });
+
+            Assert.Equal(new string('x', MongoErrors.MaxMessageLength) + "… (Odd).", MongoErrors.From(command)!.Message);
         }
 
         [Fact]

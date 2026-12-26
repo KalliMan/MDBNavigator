@@ -48,14 +48,15 @@ namespace MDBNavigator.Providers.MongoDb
         private static string Pair(BsonElement element)
             => $"{element.Name}: {(element.Value.IsString ? element.Value.AsString : element.Value.ToJson(Json))}";
 
-        private static string Shorten(string text)
+        // The mark at the end says that there was more.
+        internal static string Shorten(string text, int length = MaxLength)
         {
-            if (text.Length <= MaxLength)
+            if (text.Length <= length)
             {
                 return text;
             }
             // Not in the middle of a character.
-            return text[..(char.IsHighSurrogate(text[MaxLength - 1]) ? MaxLength - 1 : MaxLength)] + "…";
+            return text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)] + "…";
         }
     }
 }
