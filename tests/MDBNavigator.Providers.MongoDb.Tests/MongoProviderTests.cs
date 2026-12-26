@@ -36,6 +36,6 @@ namespace MDBNavigator.Providers.MongoDb.Tests
 
         // Each step that builds one changes this.
         [Fact]
-        public void No_feature_is_declared_yet() => Assert.Empty(new MongoProvider().Features);
+        public void The_features_are_those_that_are_built() => Assert.Equal([DatabaseFeature.RunQueries], new MongoProvider().Features);
     }
 }

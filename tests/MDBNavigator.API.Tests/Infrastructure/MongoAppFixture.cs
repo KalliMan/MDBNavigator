@@ -66,6 +66,10 @@ namespace MDBNavigator.API.Tests.Infrastructure
             {
                 await database.RunCommandAsync<BsonDocument>(BsonDocument.Parse(command));
             }
+            // A text whose bytes aren't UTF-8, which a client can store and the driver itself won't write.
+            var bytes = new BsonDocument { { "_id", 1 }, { "v", "a?b" } }.ToBson();
+            bytes[Array.IndexOf(bytes, (byte)'?')] = 0xFF;
+            await client.GetDatabase(RunDatabase).GetCollection<RawBsonDocument>("odd_text").InsertOneAsync(new RawBsonDocument(bytes));
         }
 
         // The key and the certificate in one file, as mongod reads them.

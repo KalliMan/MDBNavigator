@@ -11,5 +11,10 @@ namespace MDBNavigator.Providers.MongoDb
         // The driver's exceptions come through as they are (MongoErrors.Run).
         internal static Task<BsonDocument> RunAsync(IMongoDatabase database, BsonDocument command, CancellationToken ct)
             => database.RunCommandAsync<BsonDocument>(command, ReadPreference.PrimaryPreferred, ct);
+
+        // The answer in its bytes, for the result of a user's command. To be disposed.
+        internal static Task<RawBsonDocument> RunRawAsync(IMongoDatabase database, IClientSessionHandle? session, BsonDocument command, CancellationToken ct)
+            => session is null ? database.RunCommandAsync<RawBsonDocument>(command, ReadPreference.PrimaryPreferred, ct)
+                : database.RunCommandAsync<RawBsonDocument>(session, command, ReadPreference.PrimaryPreferred, ct);
     }
 }

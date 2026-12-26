@@ -23,7 +23,7 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
-        public async Task Connect_returns_the_connection_without_features()
+        public async Task Connect_returns_the_connection_with_its_features()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -34,7 +34,7 @@ namespace MDBNavigator.API.Tests
             Assert.False(string.IsNullOrEmpty(connection.GetProperty("connectionId").GetString()));
             Assert.Equal("MongoDB", connection.GetProperty("serverType").GetString());
             Assert.Equal("prefer", connection.GetProperty("encryption").GetString());
-            Assert.Empty(connection.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], connection.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]

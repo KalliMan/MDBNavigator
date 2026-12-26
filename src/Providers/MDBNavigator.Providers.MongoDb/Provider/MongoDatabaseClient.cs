@@ -16,7 +16,9 @@ namespace MDBNavigator.Providers.MongoDb
         {
             _lease = lease;
             DataSource = $"{settings.ServerName}:{settings.Port}";
-            Schema = new MongoSchemaReader(lease.Client, string.IsNullOrEmpty(databaseName) ? DefaultDatabase : databaseName, settings.DatabaseName);
+            var database = string.IsNullOrEmpty(databaseName) ? DefaultDatabase : databaseName;
+            Schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName);
+            Queries = new MongoQueryRunner(lease.Client.GetDatabase(database), lease.Server, TimeProvider.System);
         }
 
         public string DataSource { get; }
@@ -24,7 +26,7 @@ namespace MDBNavigator.Providers.MongoDb
         public string ProductName => _lease.Server.ProductName;
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; } = new MongoScriptGenerator();
-        public IQueryRunner Queries { get; } = new MongoQueryRunner();
+        public IQueryRunner Queries { get; }
         public IActivityReader Activity { get; } = new MongoActivityReader();
         public ITableEditor TableData { get; } = new MongoTableEditor();
         public ITableCopier TableCopy { get; } = new MongoTableCopier();

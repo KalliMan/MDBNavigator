@@ -121,6 +121,26 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal([3, 2], _columns.Row(document));
         }
 
+        [Fact]
+        public void The_values_of_a_list_are_rows_of_one_column()
+        {
+            var list = new BsonDocument { { "0", "Fox" }, { "1", BsonNull.Value }, { "2", 5 }, { "3", new BsonDocument("a", 1) } }.ToBson();
+
+            var rows = _columns.ReadValues("studio.name", new ByteArrayBuffer(list, isReadOnly: true), long.MaxValue).Select(row => Assert.Single(row.Row));
+
+            Assert.Equal(["Fox", null, 5, """{"a": 1}"""], rows);
+            Assert.Equal("studio.name: mixed (Other)", _columns.Changes());
+        }
+
+        [Fact]
+        public void An_answer_is_shown_without_what_every_answer_has()
+        {
+            var answer = new BsonDocument { { "db", "smoke" }, { "ok", 1.0 }, { "$clusterTime", new BsonDocument() }, { "operationTime", new BsonTimestamp(5) } };
+
+            Assert.Equal(["smoke"], _columns.Read(new ByteArrayBuffer(answer.ToBson(), isReadOnly: true), long.MaxValue, isAnswer: true).Row);
+            Assert.Equal("db: string (Text)", _columns.Changes());
+        }
+
         // The server keeps a text whose bytes aren't UTF-8, and the driver's own reading throws for it.
         [Fact]
         public void Bytes_that_are_no_UTF8_are_shown_as_such()

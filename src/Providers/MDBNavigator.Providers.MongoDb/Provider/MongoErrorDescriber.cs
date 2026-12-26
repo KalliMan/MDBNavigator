@@ -3,8 +3,7 @@ using MDBNavigator.Providers.Abstractions.Queries;
 
 namespace MDBNavigator.Providers.MongoDb
 {
-    // The messages of both exceptions are for the user as they are. Which errors of the server are refusals, for the public demo's count,
-    // comes with the step that runs commands.
+    // The messages of both exceptions are for the user as they are. A command's own maxTimeMS has no code (MongoTimeLimit), so it isn't a limit reached.
     public sealed class MongoErrorDescriber : IProviderErrorDescriber
     {
         public bool Recognises(Exception exception) => exception is MongoDatabaseException or MongoScriptException;

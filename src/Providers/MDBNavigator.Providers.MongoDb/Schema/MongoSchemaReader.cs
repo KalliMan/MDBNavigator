@@ -159,8 +159,8 @@ namespace MDBNavigator.Providers.MongoDb
             }
         }
 
-        // "system." collections last.
-        private static readonly Comparer<string> ByName = Comparer<string>.Create((a, b) =>
+        // "system." collections last. Also for getCollectionNames.
+        internal static readonly Comparer<string> ByName = Comparer<string>.Create((a, b) =>
         {
             var own = IsOwn(a).CompareTo(IsOwn(b));
             var name = own != 0 ? own : StringComparer.OrdinalIgnoreCase.Compare(a, b);
@@ -175,26 +175,6 @@ namespace MDBNavigator.Providers.MongoDb
         private static Task<BsonDocument> RunAsync(IMongoDatabase database, BsonDocument command, CancellationToken ct)
             => MongoErrors.Run(() => MongoCommands.RunAsync(database, command, ct));
 
-        // All of a command's documents: a long list of collections comes in several batches.
-        private async Task<List<BsonDocument>> FirstToLastAsync(BsonDocument command, CancellationToken ct)
-        {
-            var answer = await RunAsync(_database, command, ct);
-            var documents = new List<BsonDocument>();
-            var batch = "firstBatch";
-            while (true)
-            {
-                var cursor = answer["cursor"].AsBsonDocument;
-                documents.AddRange(cursor[batch].AsBsonArray.Select(document => document.AsBsonDocument));
-                var id = cursor["id"].ToInt64();
-                if (id == 0)
-                {
-                    return documents;
-                }
-                // "smoke.$cmd.listCollections": the part behind the database is what getMore asks for.
-                var collection = cursor["ns"].AsString[(_name.Length + 1)..];
-                answer = await RunAsync(_database, new BsonDocument { { "getMore", id }, { "collection", collection } }, ct);
-                batch = "nextBatch";
-            }
-        }
+        private Task<List<BsonDocument>> FirstToLastAsync(BsonDocument command, CancellationToken ct) => MongoCursor.ReadAllAsync(_database, command, ct);
     }
 }

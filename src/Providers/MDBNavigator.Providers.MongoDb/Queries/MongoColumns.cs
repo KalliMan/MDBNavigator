@@ -49,22 +49,23 @@ namespace MDBNavigator.Providers.MongoDb
             return [.. _columns.Select(column => column.Info)];
         }
 
+        // isAnswer: the document is a server's whole answer, without what every answer has.
         // Throws what the driver throws for bytes that aren't a document, and FormatException.
-        internal (object?[] Row, long Bytes) Read(IByteBuffer document, long maxRowBytes)
+        internal (object?[] Row, long Bytes) Read(IByteBuffer document, long maxRowBytes, bool isAnswer = false)
         {
-            using var stream = new ByteBufferStream(document, ownsBuffer: false);
-            using var reader = new BsonBinaryReader(stream, Lenient);
-            var row = new List<object?>(_columns.Count + 1);
-            for (var i = 0; i < _columns.Count; i++)
-            {
-                row.Add(null);
-            }
+            using var reader = Open(document);
+            var row = NewRow();
             long bytes = 0;
             StringBuilder? more = null;
             reader.ReadStartDocument();
             while (reader.ReadBsonType() is var type && type != BsonType.EndOfDocument)
             {
                 var name = reader.ReadName();
+                if (isAnswer && (name is "ok" or "operationTime" || name.StartsWith('$')))
+                {
+                    reader.SkipValue();
+                    continue;
+                }
                 if (PlaceOf(name) is not { } place)
                 {
                     more = more is null ? new StringBuilder("{") : more.Append(", ");
@@ -90,6 +91,44 @@ namespace MDBNavigator.Providers.MongoDb
                 bytes += text.Length;
             }
             return ([.. row], bytes);
+        }
+
+        // A list, each of its values as a row of one column.
+        internal IEnumerable<(object?[] Row, long Bytes)> ReadValues(string column, IByteBuffer list, long maxRowBytes)
+        {
+            using var reader = Open(list);
+            // In its bytes a list is a document with the names 0, 1, 2.
+            reader.ReadStartDocument();
+            while (reader.ReadBsonType() is var type && type != BsonType.EndOfDocument)
+            {
+                reader.SkipName();
+                yield return Single(column, MongoCellValue.Read(reader, type, maxRowBytes));
+            }
+        }
+
+        internal (object?[] Row, long Bytes) ReadValue(string column, string value) => Single(column, new(value, BsonType.String, DbTypeCategory.Text, value.Length));
+
+        internal (object?[] Row, long Bytes) ReadValue(string column, long value) => Single(column, new(value, BsonType.Int64, DbTypeCategory.Number, sizeof(long)));
+
+        private (object?[] Row, long Bytes) Single(string name, MongoCell cell)
+        {
+            var place = PlaceOf(name) ?? (_moreFields ??= Add(MoreFields));
+            var row = NewRow();
+            Set(row, place, cell.Value);
+            Learn(_columns[place], cell.Type, cell.Category);
+            return ([.. row], cell.Bytes);
+        }
+
+        private static BsonBinaryReader Open(IByteBuffer document) => new(new ByteBufferStream(document, ownsBuffer: false), Lenient);
+
+        private List<object?> NewRow()
+        {
+            var row = new List<object?>(_columns.Count + 1);
+            for (var i = 0; i < _columns.Count; i++)
+            {
+                row.Add(null);
+            }
+            return row;
         }
 
         private int? _moreFields;

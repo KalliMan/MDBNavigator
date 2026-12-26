@@ -14,6 +14,8 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal const string ConnectionLost = "The connection to the server was lost.";
 
+        internal const string TooBusy = "Too many commands are waiting for this server. Try again in a moment.";
+
         private const string ExecuteCommand = " to execute command { ";
 
         internal static async Task<T> Run<T>(Func<Task<T>> call)
@@ -35,8 +37,9 @@ namespace MDBNavigator.Providers.MongoDb
             MongoAuthenticationException when CommandError(exception) is { } command => From(command),
             MongoCommandException command => new MongoDatabaseException(Describe(command.ErrorMessage, command.CodeName), command.Code, command.CodeName),
             MongoExecutionTimeoutException timeout => new MongoDatabaseException(Describe(timeout.Message, "MaxTimeMSExpired"), MaxTimeMSExpired, "MaxTimeMSExpired"),
-            // The driver's own message lists its whole state, addresses included.
-            TimeoutException or MongoConnectionException => new MongoDatabaseException(ConnectionLost),
+            // The driver's own messages have the server's address, one of them the driver's whole state.
+            TimeoutException or MongoConnectionException or MongoConnectionPoolPausedException => new MongoDatabaseException(ConnectionLost),
+            MongoWaitQueueFullException => new MongoDatabaseException(TooBusy),
             MongoException other => new MongoDatabaseException(other.Message),
             _ => null
         };

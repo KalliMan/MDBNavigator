@@ -1,4 +1,9 @@
 using MDBNavigator.Providers.Abstractions;
+using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Connections;
+using MongoDB.Driver.Core.Servers;
+using System.Net;
 
 namespace MDBNavigator.Providers.MongoDb.Tests
 {
@@ -16,6 +21,16 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         [Fact]
         public void A_time_out_of_the_driver_is_a_lost_connection()
             => Assert.Equal(MongoErrors.ConnectionLost, MongoErrors.From(new TimeoutException("A timeout occurred after 5000ms selecting a server ..."))?.Message);
+
+        // Both name the server's address in their own text.
+        [Fact]
+        public void A_connection_that_is_not_to_be_had_is_said_without_an_address()
+        {
+            var server = new ServerId(new ClusterId(), new DnsEndPoint("db.internal.example", 27017));
+
+            Assert.Equal(MongoErrors.ConnectionLost, MongoErrors.From(new MongoConnectionException(new ConnectionId(server), "db.internal.example:27017"))?.Message);
+            Assert.Equal(MongoErrors.TooBusy, MongoErrors.From(new MongoWaitQueueFullException("The wait queue for db.internal.example:27017 is full."))?.Message);
+        }
 
         [Fact]
         public void A_cancelled_call_stays_what_it_is() => Assert.Null(MongoErrors.From(new OperationCanceledException()));

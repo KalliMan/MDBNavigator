@@ -31,9 +31,9 @@ namespace MDBNavigator.API.Tests
         {
             var names = (await GetAsync(id => $"databases/{id}")).GetProperty("databases").Strings("name");
 
-            Assert.Equal(["smoke", "wide"], names.Take(2));
+            Assert.Equal(["run", "smoke", "wide"], names.Take(3));
             // FerretDB lists none of these.
-            Assert.All(names.Skip(2), name => Assert.Contains(name, new[] { "admin", "config", "local" }));
+            Assert.All(names.Skip(3), name => Assert.Contains(name, new[] { "admin", "config", "local" }));
         }
 
         [Fact]
