@@ -9,6 +9,7 @@ import {
   DatabaseConnectState,
   DatabaseServerConnection,
   initialDatabaseConnectState,
+  restoredConnectState,
 } from './DatabaseServerConnectReducer'
 
 function connected(overrides: Partial<ConnectedResult> = {}): ConnectedResult {
@@ -395,5 +396,19 @@ describe('Error', () => {
 
     expect(next.captchaRequired).toBe(true)
     expect(next.error).toBe('wrong password')
+  })
+})
+
+describe('restoredConnectState', () => {
+  it('shows the stored connections as open, without settings or errors', () => {
+    const state = restoredConnectState([{ result: connected(), name: 'Mine', color: CONNECTION_COLORS[1], demo: true }])
+    expect(state).toEqual({
+      ...initialDatabaseConnectState,
+      databaseServerConnections: [connection({ name: 'Mine', color: CONNECTION_COLORS[1], demo: true })],
+    })
+  })
+
+  it('is the initial state without connections', () => {
+    expect(restoredConnectState([])).toEqual(initialDatabaseConnectState)
   })
 })

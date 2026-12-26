@@ -15,6 +15,8 @@ import useDatabaseCommandContext from "./contexts/databaseCommand/useDatabaseCom
 import useCommandBatchResultNotifications from "./common/sharedHooks/useCommandBatchResultNotifications";
 import ExpiredConnectionsBanner from "./features/connect/ExpiredConnectionsBanner";
 import { setNotConnectedHandler } from "./services/connectionExpiry";
+import useWorkspaceStore from "./contexts/workspaceStore/useWorkspaceStore";
+import { needsDemoConnect } from "./features/workspace/guestWorkspace";
 
 interface Props {
   // False while another page (sign-in, account) is shown. The workspace then stays mounted but hidden, and its
@@ -46,15 +48,18 @@ function App({ active }: Props) {
   const hasConnections = databaseServerConnections.length > 0;
 
   // A demo guest starts connected to the sample database, opened by the server. Only if that fails does the connect
-  // dialog show (with the error). The workspace is mounted once per page load, and a guest's session is a page load.
+  // dialog show (with the error). The workspace is mounted once per page load, and a guest's session is a page load,
+  // except after a reload, when the connection comes back with the workspace (1.13).
   const isGuest = !!user?.guest;
-  const [demoConnect, setDemoConnect] = useState<'none' | 'pending' | 'done'>(isGuest ? 'pending' : 'none');
+  const { restored } = useWorkspaceStore();
+  const [connectsDemo] = useState(() => needsDemoConnect(isGuest, restored));
+  const [demoConnect, setDemoConnect] = useState<'none' | 'pending' | 'done'>(connectsDemo ? 'pending' : 'none');
   const demoConnectStarted = useRef(false);
   const demoConnectionName = settings?.demo?.connectionName ?? 'Sample database';
   const demoOtherSamples = settings?.demo?.otherSamples;
   useEffect(() => {
     // Once, even when React runs effects twice in development.
-    if (!isGuest || demoConnectStarted.current) {
+    if (!connectsDemo || demoConnectStarted.current) {
       return;
     }
     demoConnectStarted.current = true;
@@ -66,7 +71,7 @@ function App({ active }: Props) {
         void connectDemoSample(sample);
       }
     });
-  }, [isGuest, connectDemo, connectDemoSample, demoConnectionName, demoOtherSamples]);
+  }, [connectsDemo, connectDemo, connectDemoSample, demoConnectionName, demoOtherSamples]);
 
   // The API layer and the query tabs report connections the server no longer has; this is where they land. The handler
   // is registered once and calls the latest connectionExpired through a ref. Registering it again on every render would

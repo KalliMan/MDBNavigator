@@ -24,6 +24,9 @@ import { CoordPosition } from '../types/coordPosition';
 import useDatabaseSchemaContext from '../contexts/databaseSchema/useDatabaseSchema';
 import { dialectOf } from '../features/connect/connectionFeatures';
 import { hasSchemas } from '../models/connect/sqlDialect';
+import useWorkspaceStore from '../contexts/workspaceStore/useWorkspaceStore';
+import { toast } from 'react-toastify';
+import { lostTextsWarning, restoredTabs } from '../features/workspace/restoredTabs';
 
 interface TabData {
   id: string;
@@ -33,6 +36,8 @@ interface TabData {
   openedAt: number;
   // The text the tab started with: closing several tabs asks first when the editor's text differs from it.
   startText: string;
+  // Edited before a reload (1.13): the restored text is the start text, so the difference alone wouldn't say so.
+  restoredEdited: boolean;
 
   databaseCommandQuery: DatabaseSQLCommandQuery;
 }
@@ -49,14 +54,18 @@ function Mainbar() {
   const { databaseSchemas } = useDatabaseSchemaContext();
   const { views, lastOpened, closeWorkspaceView, dirtyKeys } = useWorkspaceViews();
 
-  const [tabsData, setTabsData] = useState<TabData[]>([]);
+  // What was open before a reload (1.13).
+  const { restored } = useWorkspaceStore();
+
+  const [tabsData, setTabsData] = useState<TabData[]>(() => restoredTabs(restored));
   // Single source of truth for the active tab (Tabs is controlled).
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [activeTabId, setActiveTabId] = useState<string | null>(restored?.activeId ?? null);
   const processedQueryIds = useRef<Set<string>>(new Set());
   // Keeps tab numbers unique even after tabs are closed.
-  const tabCounter = useRef(0);
+  const tabCounter = useRef(restored?.tabCounter ?? 0);
   // Which tabs are pinned, and the order the user gave them.
-  const [arrangement, setArrangement] = useState<TabArrangement>(NO_ARRANGEMENT);
+  const [arrangement, setArrangement] = useState<TabArrangement>(
+    () => (restored ? { order: restored.order, pinned: restored.pinned } : NO_ARRANGEMENT));
   const [menu, setMenu] = useState<{ tabId: string; position: CoordPosition } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   // The tabs the user asked to close while some have changes that closing would lose; waiting for their answer.
@@ -87,6 +96,7 @@ function Mainbar() {
         target: queryTargetFor(query.connectionId, query.databaseName, databaseServerConnections),
         openedAt,
         startText: query.cmdQuery,
+        restoredEdited: false,
         databaseCommandQuery: query
       };
     });
@@ -94,6 +104,17 @@ function Mainbar() {
     setTabsData(prev => [...prev, ...newTabs]);
     setActiveTabId(newTabs[newTabs.length - 1].id);
   }, [databaseCommandQueries, databaseServerConnections]);
+
+  // Once: the tabs whose text was too long to keep over the reload come back empty, and say so.
+  const warnedAboutTexts = useRef(false);
+  useEffect(() => {
+    if (warnedAboutTexts.current) return;
+    warnedAboutTexts.current = true;
+    const warning = lostTextsWarning(restored);
+    if (warning) {
+      toast.warn(warning);
+    }
+  }, [restored]);
 
   // A view was opened, or asked for again while open: show its tab.
   useEffect(() => {
@@ -152,7 +173,7 @@ function Mainbar() {
   function requestClose(ids: string[], several: boolean, menuTabId?: string): void {
     const changed = strip.filter(t => ids.includes(t.id) && (t.kind === 'view'
       ? dirtyKeys.has(t.view.key)
-      : several && (texts.current.get(t.id) ?? t.tab.startText) !== t.tab.startText));
+      : several && (t.tab.restoredEdited || (texts.current.get(t.id) ?? t.tab.startText) !== t.tab.startText)));
     if (changed.length > 0) {
       setCloseAsk({ ids, question: closeTabsQuestion(ids.length, changed.map(titleOf)), menuTabId });
       return;
@@ -186,6 +207,7 @@ function Mainbar() {
       id,
       title: copyTitle(original.title, tabsData.map(t => t.title)),
       openedAt: Date.now(),
+      restoredEdited: false,
       databaseCommandQuery: {
         id: uuidv4(),
         name: original.databaseCommandQuery.name,

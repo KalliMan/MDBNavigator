@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { WorkspaceView, WorkspaceViewInput, WorkspaceViewsContext } from './WorkspaceViewsContext';
+import useWorkspaceStore from '../workspaceStore/useWorkspaceStore';
+import { viewInputFor } from '../../features/workspace/viewSources';
 
 interface State {
   views: WorkspaceView[];
@@ -10,7 +12,13 @@ interface State {
 }
 
 export default function WorkspaceViewsProvider({ children }: React.PropsWithChildren) {
-  const [state, setState] = useState<State>({ views: [], lastOpened: null, dirtyKeys: new Set() });
+  // The views that were open before a reload (1.13).
+  const { restored } = useWorkspaceStore();
+  const [state, setState] = useState<State>(() => ({
+    views: (restored?.views ?? []).map(v => ({ ...viewInputFor(v.source), id: v.id, openedAt: v.openedAt })),
+    lastOpened: null,
+    dirtyKeys: new Set(),
+  }));
 
   const openWorkspaceView = useCallback((view: WorkspaceViewInput) => {
     // Made here and not in the updater, which React may run twice and must give the same result both times.

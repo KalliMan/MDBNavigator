@@ -2,6 +2,7 @@ import { ConnectedResult } from "../../models/connect/connectedResult";
 import { ConnectionSettings } from "../../models/connect/connectionSettings";
 import { DatabaseConnectActions, DatabaseServerConnectActionTypes } from "./DatabaseServerConnectActionTypes";
 import { pickConnectionColor } from "../../utils/connectionColor";
+import type { StoredConnection } from "../../features/workspace/storedWorkspace";
 
 export type DatabaseServerConnection = {
   isConnectedToDB: boolean;
@@ -65,6 +66,26 @@ export const initialDatabaseConnectState: DatabaseConnectState = {
   captchaRequired: false,
   databaseServerConnections: []
 };
+
+// The connections of a restored workspace (1.13), shown as open. Whether the server still has them, the first request
+// tells (1.9).
+export function restoredConnectState(connections: StoredConnection[]): DatabaseConnectState {
+  return {
+    ...initialDatabaseConnectState,
+    databaseServerConnections: connections.map(({ result, name, color, demo }) => ({
+      isConnectedToDB: true,
+      isConnecting: false,
+      name,
+      color,
+      connectionSettings: null,
+      connectedResult: result,
+      error: null,
+      expired: false,
+      autoReconnecting: false,
+      demo,
+    })),
+  };
+}
 
 export type DatabaseServerConnectContextType = {
   state: DatabaseConnectState,
