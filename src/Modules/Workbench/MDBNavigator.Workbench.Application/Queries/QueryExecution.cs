@@ -286,7 +286,8 @@ namespace MDBNavigator.Workbench.Application.Queries
                 Truncated = stats.Truncated,
                 Error = error,
                 ErrorOffset = errorOffset,
-                ErrorCode = errorCode
+                ErrorCode = errorCode,
+                ChangedObjects = stats.ChangedObjects.Count > 0 ? [.. stats.ChangedObjects] : null
             }, command.SessionId);
         }
 

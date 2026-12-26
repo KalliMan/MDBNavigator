@@ -1,3 +1,5 @@
+using MDBNavigator.Providers.Abstractions.Queries;
+
 namespace MDBNavigator.Workbench.Application.Queries
 {
     public enum CommandExecutionStatus
@@ -21,5 +23,8 @@ namespace MDBNavigator.Workbench.Application.Queries
         public int? ErrorOffset { get; init; }
         // NotConnected when the run could not start because the server no longer has the connection; otherwise null.
         public string? ErrorCode { get; init; }
+        // What the run may have changed in the tree, in every outcome. null when the provider doesn't say (only MongoDB's does) or
+        // nothing was.
+        public IReadOnlyList<ChangedObject>? ChangedObjects { get; init; }
     }
 }

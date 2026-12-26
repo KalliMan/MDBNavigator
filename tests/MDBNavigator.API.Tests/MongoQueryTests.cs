@@ -164,17 +164,6 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
-        public async Task A_command_that_changes_something_is_refused_and_nothing_ran()
-        {
-            var run = await Fixture.RunAsync("db.films.find(); db.films.deleteMany({})", "smoke");
-
-            Assert.Equal("Failed", Status(run));
-            Assert.Contains("Commands that change something can't be run yet.", Error(run));
-            Assert.Equal(17, run.Finished.GetProperty("errorOffset").GetInt32());
-            Assert.Empty(run.Batches);
-        }
-
-        [Fact]
         public async Task An_error_of_the_server_ends_the_run_and_keeps_what_came_before()
         {
             var run = await Fixture.RunAsync("db.films.countDocuments(); db.films.find({ year: { $nope: 1 } }); db.films.find()", "smoke");
