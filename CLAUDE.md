@@ -9,6 +9,7 @@ What the project is, its layout and settings: [README.md](README.md). Endpoints 
   A second one, decided 2026-12-19: the steps of 2.10 (MySQL and MariaDB), in the same way, on the branch `2.10-mysql` only.
   A third one, decided 2026-12-23: the steps of 2.11 (copying a table across database types), in the same way, on the branch `2.11-copy-across-types` only.
   A fourth one, decided 2026-12-23: the steps of 2.13 (SQLite), in the same way, on the branch `2.13-sqlite` only.
+  A fifth one, decided 2026-12-26: the steps of 2.17 (Excel import and export), of 1.13 (restoring the workspace tabs) and of 2.15 (MongoDB), in the same way, on the branches `2.17-excel`, `1.13-restore-tabs` and `2.15-mongodb` only.
 - **Discuss bigger changes first:** options, a recommendation, a short plan. That includes anything that changes how the app is deployed or configured. Small fixes can go straight in.
 - Explain the *why* of non-obvious changes, in code comments and in the summary.
 - Keep README.md, `docs/api.md`, `docs/security.md` and the spec in step with behavior changes, in the same change.
