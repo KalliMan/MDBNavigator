@@ -194,7 +194,8 @@ const MONGODB: SqlDialect = {
   hasRoutines: false,
   hasAnalyze: false,
   defaultSchema: '',
-  editorLanguage: 'plaintext',
+  // Our own (monacoSetup.ts, mongoLanguage.ts): the commands are read as data, so JavaScript's words would promise too much.
+  editorLanguage: 'mongodb',
   lineComment: '//',
   newQueryText: 'db.{collection}.find({})',
   // MongoDB's drivers and tools only know "TLS" on or off. These are PostgreSQL's three choices, in its words, which the API's messages use too.

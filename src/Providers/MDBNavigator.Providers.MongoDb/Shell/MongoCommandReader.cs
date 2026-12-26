@@ -76,6 +76,12 @@ namespace MDBNavigator.Providers.MongoDb
             ["toArray"] = (aggregate, _) => aggregate
         };
 
+        // For the test that compares them with the editor's words (mongoWords.ts in the UI). getCollection isn't in the table: a command goes on after it.
+        internal static IEnumerable<string> DatabaseMethods => OfDatabase.Keys.Append("getCollection");
+        internal static IEnumerable<string> CollectionMethods => OfCollection.Keys;
+        internal static IEnumerable<string> FindMethods => AfterFind.Keys;
+        internal static IEnumerable<string> AggregateMethods => AfterAggregate.Keys;
+
         private static readonly HashSet<string> EndsCommand = ["count", "explain", "toArray"];
 
         private readonly MongoTokens _tokens;

@@ -50,7 +50,13 @@ monaco.editor.defineTheme(MONACO_THEMES.light, {
   base: 'vs',
   inherit: true,
   // The default number colour is 4.33:1 on the current-line colour below; this one is 5.05:1. Light theme only.
-  rules: [{ token: 'number', foreground: '0a7a4f' }],
+  rules: [
+    { token: 'number', foreground: '0a7a4f' },
+    // MongoDB's commands: the methods, operators and types in the colours that VS Code gives JavaScript. Monaco's themes have none for them.
+    { token: 'predefined.mongodb', foreground: '795e26' },
+    { token: 'operator.mongodb', foreground: 'af00db' },
+    { token: 'type.mongodb', foreground: '1f6f86' },
+  ],
   colors: {
     'editor.background': '#ffffff',
     'editorGutter.background': '#ffffff',
@@ -64,7 +70,13 @@ monaco.editor.defineTheme(MONACO_THEMES.light, {
 monaco.editor.defineTheme(MONACO_THEMES.dark, {
   base: 'vs-dark',
   inherit: true,
-  rules: [],
+  rules: [
+    { token: 'predefined.mongodb', foreground: 'dcdcaa' },
+    { token: 'operator.mongodb', foreground: 'c586c0' },
+    { token: 'type.mongodb', foreground: '4ec9b0' },
+    // Monaco's own is 3.71:1 on the current-line colour.
+    { token: 'regexp.mongodb', foreground: 'd98ca8' },
+  ],
   colors: {
     'editor.background': '#1e1f22',
     'editorGutter.background': '#1e1f22',
@@ -121,6 +133,15 @@ monaco.languages.registerTokensProviderFactory('sqlite', {
 });
 monaco.languages.onLanguage('sqlite', () => {
   void import('./sqliteLanguage').then(({ sqliteConfiguration }) => monaco.languages.setLanguageConfiguration('sqlite', sqliteConfiguration));
+});
+
+// MongoDB: a language of our own too (mongoLanguage.ts), for the same things. It has no completion yet.
+monaco.languages.register({ id: 'mongodb', aliases: ['MongoDB'] });
+monaco.languages.registerTokensProviderFactory('mongodb', {
+  create: async () => (await import('./mongoLanguage')).mongoLanguage,
+});
+monaco.languages.onLanguage('mongodb', () => {
+  void import('./mongoLanguage').then(({ mongoConfiguration }) => monaco.languages.setLanguageConfiguration('mongodb', mongoConfiguration));
 });
 
 registerTsqlCompletion();

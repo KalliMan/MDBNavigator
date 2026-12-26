@@ -34,6 +34,9 @@ namespace MDBNavigator.Providers.MongoDb
             ["$dbPointer"] = ("", _ => null)
         };
 
+        // Without the old types, which are only here to be refused.
+        internal static IEnumerable<string> Keys => Types.Where(type => type.Value.Example.Length > 0).Select(type => type.Key);
+
         internal static bool IsKey(string key) => Types.ContainsKey(key);
 
         // document: has such a key. offset: the first one's place.
