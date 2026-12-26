@@ -12,9 +12,10 @@ namespace MDBNavigator.Workbench.Application.Queries
         public int StatementIndex { get; init; }
         public bool IsFirstBatch { get; init; }
         public bool IsLastBatch { get; init; }
+        // With the first batch, and again, whole, with a later one that brings new or changed columns (MongoDB: QueryBatch.Columns).
         public IEnumerable<DatabaseCommandResultFieldDto>? Fields { get; init; }
         // Row values, already JSON-friendly: the provider converts every cell (PostgreSQL: JsonCellValue.From, MS SQL
-        // Server: SqlServerCellValue.From, MySQL and MariaDB: MySqlCellValue.From, SQLite: SqliteCellValue.Read);
+        // Server: SqlServerCellValue.From, MySQL and MariaDB: MySqlCellValue.From, SQLite: SqliteCellValue.Read, MongoDB: MongoCellValue.Read);
         // the UI's CellValue type describes the possible shapes.
         public required IReadOnlyList<object?[]> Rows { get; init; }
         // Last batch only: the result set stopped at the row limit.

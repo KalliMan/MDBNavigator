@@ -88,6 +88,11 @@ namespace MDBNavigator.Workbench.Application.Queries
                 await using var database = await _connector
                     .OpenAsync(command.SessionId, command.ConnectionId, command.DatabaseName, linkedCts.Token);
 
+                if (_options.MaxRunSeconds > 0)
+                {
+                    database.Queries.LimitRun(TimeSpan.FromSeconds(_options.MaxRunSeconds) - stopwatch.Elapsed);
+                }
+
                 // A plan run asks the provider for the plan of one statement; everything after this (limits, the
                 // stream, the outcome) is the same as for any run.
                 var stream = command.Plan == QueryPlanMode.None
@@ -344,15 +349,13 @@ namespace MDBNavigator.Workbench.Application.Queries
             StatementIndex = batch.StatementIndex,
             IsFirstBatch = batch.IsFirstBatch,
             IsLastBatch = batch.IsLastBatch,
-            Fields = batch.IsFirstBatch
-                ? batch.Columns?.Select((c, i) => new DatabaseCommandResultFieldDto
-                {
-                    Index = i,
-                    FieldName = c.Name,
-                    Category = c.Category,
-                    DataTypeName = c.DataTypeName
-                })
-                : null,
+            Fields = batch.Columns?.Select((c, i) => new DatabaseCommandResultFieldDto
+            {
+                Index = i,
+                FieldName = c.Name,
+                Category = c.Category,
+                DataTypeName = c.DataTypeName
+            }),
             Rows = batch.Rows,
             Truncated = batch.Truncated,
             SkippingRest = batch.SkippingRest

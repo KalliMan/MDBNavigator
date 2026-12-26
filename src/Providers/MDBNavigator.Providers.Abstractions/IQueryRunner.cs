@@ -4,6 +4,11 @@ namespace MDBNavigator.Providers.Abstractions
 {
     public interface IQueryRunner
     {
+        // How long the run may still take (QueryExecution:MaxRunSeconds), told once, before StreamQuery. The caller ends the run through ct
+        // when that is over, so a provider whose server stops what nobody waits for any more ignores this. Only MongoDB's hands it on with
+        // every command: FerretDB finishes a command whatever its client does, and stops only at a time that it was given with it.
+        void LimitRun(TimeSpan timeLeft) { }
+
         // Runs the script statement by statement on this provider's connection. Each statement commits on its own
         // unless the script opens a transaction. The first failing statement ends the stream with its exception.
         // commandTimeoutSeconds: per statement; null keeps the provider default, 0 means no timeout.
@@ -12,6 +17,7 @@ namespace MDBNavigator.Providers.Abstractions
         // stats is filled while the stream is consumed (row count, records affected, truncated).
         // A StatementFinished follows each statement that ran to its end (a failed one has none).
         // Result sets are numbered per run (QueryBatch.ResultSetIndex), from 0, without gaps.
+        // The columns come with a result set's first batch. MongoDB's may come again, longer or changed (QueryBatch.Columns).
         // onNotice: called for what the server says while a statement runs, on the thread that reads the connection, so it
         // must not block, await or throw. Not called after the enumeration has ended.
         // Throws ChangesKeptException when a stopped statement may still be running in the server (MySQL): the caller must show its
