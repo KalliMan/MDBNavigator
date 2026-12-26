@@ -103,11 +103,12 @@ export default function ResultToolbar({
         disabled={!enabled}
         title={enabled ? undefined : 'Available when the query finishes'}
         minWidth={240}
-        // The keys are the two ExportFormat literals below.
+        // The keys are the ExportFormat literals below.
         onSelect={key => onExport(key as ExportFormat)}
         options={[
           { key: 'csv', content: <span className="flex items-center justify-between gap-6">Download as CSV<span className="text-xs text-fg-muted">.csv</span></span> },
           { key: 'json', content: <span className="flex items-center justify-between gap-6">Download as JSON<span className="text-xs text-fg-muted">.json</span></span> },
+          { key: 'xlsx', content: <span className="flex items-center justify-between gap-6">Download as Excel<span className="text-xs text-fg-muted">.xlsx</span></span> },
         ]}
         footer={() => <div className="max-w-[280px] px-3 py-1.5 text-xs text-fg-muted">{exportNote}</div>}
       />

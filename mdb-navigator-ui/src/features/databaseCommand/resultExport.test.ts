@@ -123,6 +123,10 @@ describe('exportFileName', () => {
     expect(exportFileName('postgres', 1, at, 'json')).toBe('postgres_result1_20261113_090507.json')
   })
 
+  it('writes an Excel workbook\'s extension', () => {
+    expect(exportFileName('postgres', 3, at, 'xlsx')).toBe('postgres_result3_20261113_090507.xlsx')
+  })
+
   it('falls back to "query" when no database name is left', () => {
     expect(exportFileName('', 1, at, 'csv')).toBe('query_result1_20261113_090507.csv')
   })

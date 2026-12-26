@@ -5,10 +5,11 @@ import DataGrid, { DataGridColumn } from "../../ui/dataGrid/DataGrid";
 import { buildSearchText, buildView, SortState } from "../../ui/dataGrid/rowView";
 import { SelectionSize } from "../../ui/dataGrid/selection";
 import { copyText } from "../../utils/clipboard";
-import { downloadText } from "../../utils/download";
+import { downloadBlob, downloadText } from "../../utils/download";
 import ResultCsvView from "./ResultCsvView";
 import { exportFileName, ExportFormat, toCsv, toJson } from "./resultExport";
 import ResultToolbar, { ResultMode } from "./ResultToolbar";
+import { cutWarning, toXlsx } from "./resultXlsx";
 
 interface Props {
   resultSet: ResultSet;
@@ -101,14 +102,33 @@ export function DatabaseCommandSingleResultView({
     void copyText(text).catch(() => toast.error("Couldn't copy to the clipboard. It needs HTTPS or localhost."));
   }
 
+  async function downloadExcel(fileName: string) {
+    if (typeof CompressionStream === 'undefined') {
+      toast.error("This browser can't write Excel files. Update it, or download CSV.");
+      return;
+    }
+    try {
+      const result = await toXlsx(exportColumns, resultSet.rows, view, new Date());
+      downloadBlob(fileName, result.blob);
+      const warning = cutWarning(result);
+      if (warning) {
+        toast.warn(warning);
+      }
+    } catch {
+      toast.error("Couldn't write the Excel file.");
+    }
+  }
+
   // Export uses the rows already in the browser: the loaded ones, with the current sort and filter.
   function handleExport(format: ExportFormat) {
     const fileName = exportFileName(databaseName, resultNumber, new Date(), format);
     if (format === 'csv') {
       // The byte order mark makes Excel read the file as UTF-8.
       downloadText(fileName, '\uFEFF' + toCsv(columnNames, resultSet.rows, view), 'text/csv;charset=utf-8');
-    } else {
+    } else if (format === 'json') {
       downloadText(fileName, toJson(exportColumns, resultSet.rows, view), 'application/json');
+    } else {
+      void downloadExcel(fileName);
     }
   }
 
