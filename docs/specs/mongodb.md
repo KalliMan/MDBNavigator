@@ -2,9 +2,9 @@
 
 What MDBNavigator does with MongoDB, and how the work is cut into steps. This covers roadmap step **2.15** (2.15a–2.15h). Each step gets its own plan in `docs/plans/2.15x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-26. Decisions 1–5 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Built: 2.15a (connect and tree).
+Status: written 2026-12-26. Decisions 1–5 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Built: 2.15a (connect and tree), 2.15b (the reader of commands).
 
-**How sure the facts are.** What 2.15a needed was tried on 2026-12-26 on MongoDB 8.0 and FerretDB 2.7 (`docs/plans/2.15a-connect-tree.md`, "What was observed") and corrected here. The rest was not tried yet: those facts come from MongoDB's and FerretDB's documentation as the planner remembers it. A point marked **(check)** is one the plan of its step must try before it decides, and it corrects this spec if needed. The driver's and FerretDB's current versions, image names and licences are such points: look them up, don't trust this text.
+**How sure the facts are.** What 2.15a needed was tried on 2026-12-26 on MongoDB 8.0 and FerretDB 2.7 (`docs/plans/2.15a-connect-tree.md`, "What was observed") and corrected here. What mongosh 2.14 makes of the literals and methods was tried for 2.15b (`docs/plans/2.15b-parser.md`). The rest was not tried yet: those facts come from MongoDB's and FerretDB's documentation as the planner remembers it. A point marked **(check)** is one the plan of its step must try before it decides, and it corrects this spec if needed. The driver's and FerretDB's current versions, image names and licences are such points: look them up, don't trust this text.
 
 - [Goals](#goals) and [non-goals](#non-goals)
 - [Decisions](#decisions)
@@ -62,7 +62,7 @@ All of 2026-12-26.
 
 12. **The commands are mongosh's syntax, read by our own parser.** See [The query language](#the-query-language). Why not JSON command documents (`{ "find": "films", … }`): nobody types those. Why not a JavaScript engine: it would run a stranger's program inside the app.
 
-13. **Server-side JavaScript is refused by the app:** `$where`, `$function`, `$accumulator` anywhere in a filter or pipeline, and `mapReduce`. They run a program in the database server that Stop and the limits don't reach.
+13. **Server-side JavaScript is refused by the app:** `$where`, `$function`, `$accumulator`, `$code` and every key that begins with `$_internal` (`$_internalJsEmit` runs JavaScript too), at any depth of any argument and however the key is written (`"\u0024where"`), and `mapReduce`, `eval` and `Code(…)`. They run a program in the database server that Stop and the limits don't reach.
 
 14. **A result set is one command's documents, flattened one level.** Each top-level field is a column, `_id` first, then the fields in the order they first appear. Nested documents and arrays are cells of the category `Json`. The columns of the first batch come from its documents; when a later document has a field that is new, the batch that brings it carries the whole, longer column list, and the grid adds the columns at the right. This is the one widening of the stream contract (`QueryBatch.Columns` on a later batch), and it is additive: the other providers never send it. A field that a document doesn't have is shown as `NULL`, like a field that is null (a known limit of the table form; `$exists` tells them apart).
 
@@ -70,7 +70,7 @@ All of 2026-12-26.
 
 16. **Limits and Stop as for the other types:** the row limit per result set, the bytes per row (longer values cut), `MaxRunSeconds` as the command's `maxTimeMS` and as the app's own timeout. Stop cancels the driver's call **(check: what the server does with the operation then; if it runs on, the provider ends it with `killOp` or `killCursors` where it may, and for a write says through `ChangesKeptException` that changes may have been saved, as MySQL's provider does)**. A stopped or failed `updateMany` has no rollback: what was changed stays, and the message says so.
 
-17. **Demo guests can't write, and the app says so before the server does.** The parser knows which commands write (and `$out` and `$merge` in a pipeline); for a guest they are refused with the usual 403, and count as a refused action. The sample's database user can't be read-only: FerretDB 2.7 gives every user the right to read and write everything, whatever roles are asked for. So the app's refusal is the only one unless 2.15h finds another way (a PostgreSQL user without write rights under FerretDB, for example; not tried).
+17. **Demo guests can't write, and the app says so before the server does.** The parser knows which commands write (and `$out` and `$merge` in a pipeline, at any depth, also with `explain`); for a guest they are refused with the usual 403, and count as a refused action. The sample's database user can't be read-only: FerretDB 2.7 gives every user the right to read and write everything, whatever roles are asked for. So the app's refusal is the only one unless 2.15h finds another way (a PostgreSQL user without write rights under FerretDB, for example; not tried).
 
 18. **Each feature is declared in the step that builds it.** After this step MongoDB declares `RunQueries`, `Scripts`, `Autocomplete` and `Assistant`; not `Diagram`, `Plan`, `ServerActivity`, `CancelQuery`, `EditData`, `CopyTable`, `ImportCsv`, `CopyToOtherTypes`, `CopyFromOtherTypes`.
 
@@ -78,24 +78,47 @@ All of 2026-12-26.
 
 ## The query language
 
-One command per statement. A statement ends at a `;` outside brackets and strings, or at a line end where every bracket is closed and the next line doesn't start with a `.` (so a chain can go over several lines). Comments: `//` to the line end and `/* … */`.
+One command per statement. A statement ends at a `;` outside brackets and strings, or at a line end where every bracket is closed, unless the next line starts with a `.`, a `(` or a `[`, or this one ends with a `.` (so a chain can go over several lines, with comments and empty lines between them; JavaScript has the same rule). Comments: `//` to the line end and `/* … */`.
+
+The whole text is read before anything of it runs: a mistake in the last command means that none is sent. MongoDB has no transaction here that would take back what the first ones wrote. Limits: 1,000,000 characters, 10,000 commands, 90 brackets inside each other (the driver sends at most 100 levels).
 
 ```
 db.<collection>.<method>(<arguments>)[.<modifier>(<arguments>)]…
 db.getCollection("<name>").<method>(…)        // names that are not plain words
+db["<name>"].<method>(…)                      // the same
 db.<method>(<arguments>)                        // the database's own methods
 ```
 
-**Reading:** `find(filter?, projection?)`, `findOne(filter?, projection?)`, `aggregate(pipeline, options?)`, `countDocuments(filter?)`, `estimatedDocumentCount()`, `distinct(field, filter?)`, `getIndexes()`; on the database: `getCollectionNames()`, `getCollectionInfos()`, `stats()`.
-Modifiers of `find`: `sort`, `limit`, `skip`, `projection`, `hint`, `collation`, `maxTimeMS`, `count()` (deprecated in mongosh, still typed), and `explain(verbosity?)` on `find` and `aggregate`, which returns the plan as one document (the plan viewer comes later).
+A name with dots is one collection (`db.system.profile.find()`). An empty name and one with a `$` are refused, as MongoDB and mongosh do.
 
-**Writing:** `insertOne(doc)`, `insertMany(docs, options?)`, `updateOne(filter, update, options?)`, `updateMany(…)`, `replaceOne(filter, doc, options?)`, `deleteOne(filter)`, `deleteMany(filter)`, `findOneAndUpdate`, `findOneAndReplace`, `findOneAndDelete`, `createIndex(keys, options?)`, `dropIndex(name)`, `drop()`, `renameCollection(newName)`; on the database: `createCollection(name, options?)`, `createView(name, source, pipeline)` (on FerretDB 2.7 the app must refuse it: the server says ok and makes an ordinary collection). A write answers with one row: what the driver reports (`insertedId`, `matchedCount`, `modifiedCount`, `deletedCount`, `upsertedId`, …), and its count is the statement's "rows changed".
+**Reading:** `find(filter?, projection?)`, `findOne(filter?, projection?)`, `aggregate(pipeline, options?)` (or the stages as arguments of their own), `countDocuments(filter?)`, `estimatedDocumentCount()`, `count(filter?)` (deprecated in mongosh, still typed: without a filter the estimate), `distinct(field, filter?)`, `getIndexes()`; on the database: `getCollectionNames()`, `getCollectionInfos()`, `stats()`.
+Modifiers of `find`: `sort`, `limit`, `skip`, `projection`, `hint`, `collation`, `maxTimeMS`, and `count()`, which counts with the `limit` and `skip` before it, as mongosh does. After `find` and `aggregate`: `explain(verbosity?)`, which returns the plan as one document (the plan viewer comes later), and `pretty()` and `toArray()`, which are typed out of habit and change nothing here. Nothing can follow `count`, `explain` and `toArray`, nor any other method.
 
-**Not there, with a message that says what to do instead:** `use <db>` (the query bar chooses the database), `show …`, `db.runCommand`, `db.adminCommand`, `db.getSiblingDB`, `dropDatabase`, `mapReduce`, `bulkWrite`, `watch`, variables and anything else that is JavaScript. An unknown method names the nearest known one.
+**Writing:** `insertOne(doc)`, `insertMany(docs, options?)`, `updateOne(filter, update, options?)`, `updateMany(…)`, `replaceOne(filter, doc, options?)`, `deleteOne(filter)`, `deleteMany(filter)`, `findOneAndUpdate`, `findOneAndReplace`, `findOneAndDelete`, `createIndex(keys, options?)`, `dropIndex(name or keys)`, `drop()`, `renameCollection(newName)`; on the database: `createCollection(name, options?)`, `createView(name, source, pipeline)` (on FerretDB 2.7 the app must refuse it: the server says ok and makes an ordinary collection). The filter of a delete is a must, and an update without operators is refused, as in mongosh. An unknown option is an error, where mongosh drops it without a word. `createCollection` takes only `collation` (the rest is a non-goal). A write answers with one row: what the driver reports (`insertedId`, `matchedCount`, `modifiedCount`, `deletedCount`, `upsertedId`, …), and its count is the statement's "rows changed".
 
-**Arguments** are MongoDB's shell literals, read as data, never run: documents with quoted or plain keys, arrays, strings in `"…"` or `'…'`, numbers, `true`, `false`, `null`, regular expressions `/…/flags`, and the constructors `ObjectId("…")`, `ObjectId()` (a new one), `ISODate("…")`, `new Date("…")`, `new Date()` (now), `NumberLong(…)`, `NumberInt(…)`, `NumberDecimal("…")`, `UUID("…")`, `BinData(sub, "base64")`, `Timestamp(t, i)`, `MinKey()`, `MaxKey()`. Strict Extended JSON (`{ "$oid": "…" }`) is read as what it means. A trailing comma is allowed. Anything else (`undefined`, an operator, a function call, a template string, an identifier as a value) is an error with its line and column.
+**Not there, with a message that says what to do instead:** `use <db>` (the query bar chooses the database), `show …`, `db.runCommand`, `db.adminCommand`, `db.getSiblingDB`, `dropDatabase`, `mapReduce`, `bulkWrite`, `watch`, the methods for users, roles and the server's administration, the old `insert`, `update`, `remove`, `save` and `ensureIndex`, `forEach` and `map`, variables and anything else that is JavaScript. An unknown method names the nearest known one, or lists those there are.
 
-A parse error never reaches the server. It has a place, which the Error tab marks as it marks a SQL error's.
+What counts as a refused action for a demo guest: server-side JavaScript, `runCommand`, `adminCommand`, `getSiblingDB`, `getMongo`, `dropDatabase`, `rs`, `sh` and the administration. The others are only mistakes.
+
+**Arguments** are MongoDB's shell literals, read as data, never run: documents with quoted or plain keys, arrays, strings in `"…"` or `'…'`, numbers, `true`, `false`, `null`, regular expressions `/…/flags`, and the constructors `ObjectId("…")`, `ObjectId()` (a new one), `ISODate("…")`, `new Date("…")`, `new Date()` (now), `NumberLong(…)`, `NumberInt(…)`, `NumberDecimal("…")`, `UUID("…")`, `BinData(sub, "base64")`, `Timestamp(t, i)`, `MinKey()`, `MaxKey()`, and further `Double(…)`, `RegExp("…", "flags")`, `UUID()` (a new one) and the names mongosh prints its results with: `Long`, `Int32`, `Decimal128`, `Timestamp({ t: …, i: … })`. Strict Extended JSON (`{ "$oid": "…" }`, version 2) is read as what it means; mongosh would take it for a document. A trailing comma is allowed. Anything else (`undefined`, an operator, a function call, a template string, an identifier as a value) is an error with its place.
+
+**Numbers** become what mongosh makes of them: a whole number of 32 bits an int (`1.0` and `1e3` too), every other one a double; `5n` is a long.
+
+**Where we differ from mongosh, on purpose:** it changes or drops these without a word, and a `deleteMany` could then hit other documents.
+
+| Text | mongosh 2.14 | Here |
+|---|---|---|
+| `9007199254740993`, a whole number no double holds | the double next to it | a long, or an error when it is too large for one |
+| `{ year: 1, year: 2 }` | the last one | an error |
+| `NumberLong("abc")`, `BinData(0, "***")`, `UUID("x")`, `new Date("abc")`, `ISODate("2020-02-30")` | 0, nothing, nothing, 1970, March 1 | an error |
+| `new Date("2026-01-31T10:00:00")`, without a time zone | the time zone of the computer | UTC |
+| `new Date("Jan 2 2020")`, `new Date(2020, 0, 2)` | read | an error that shows the form of a date |
+| `/a/s` | the `s` is dropped | the `s` is sent |
+| `010` | 8 | an error |
+| `{ b: 1, 10: 2 }` | `10` moves to the front | the order as written |
+| `"\ud800"`, half a character | another character | an error |
+
+A parse error never reaches the server. It has a place, which the Error tab marks as it marks a SQL error's: a 0-based index into the whole text, of which the browser makes the line and column, as for the other types. For a bracket, text or comment that isn't closed, the place is where it opens.
 
 ## Behaviour by feature
 
@@ -115,6 +138,7 @@ Where nothing is said, MongoDB behaves as PostgreSQL does in `docs/api.md`.
 - **Several result sets,** one per statement that returns documents; a write gives one row.
 - A `find` without `limit` streams until the row limit, in batches as the others do.
 - `findOne` is a `find` with `limit(1)`.
+- The reader's result is a `MongoScript` of `MongoCommand`s (`docs/plans/2.15b-parser.md`, "Contracts"); the steps that run them never look at the text again.
 - The tab's database is the query bar's; `db` always means it.
 - After `createCollection`, `drop`, `renameCollection`, `createView`, `createIndex` and `dropIndex` the tree and the completion cache are refreshed, as after DDL elsewhere.
 
