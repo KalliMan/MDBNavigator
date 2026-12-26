@@ -80,7 +80,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         {
             await using var server = new FakeMongoServer { Answer = _ => FakeMongoServer.Silence };
             using var client = Client(server);
-            var runner = new MongoQueryRunner(client.GetDatabase("shop"), MongoDb, Clock);
+            var runner = new MongoQueryRunner(client.GetDatabase("shop"), null, MongoDb, Clock);
 
             Assert.Equal($"The server didn't answer within {expected} seconds, so the app stopped waiting.", await ErrorOf(DrainAsync(runner, command, commandTimeoutSeconds)));
         }
@@ -92,7 +92,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             await using var server = new FakeMongoServer { Answer = command => command.Contains("getMore") ? FakeMongoServer.Silence : FakeMongoServer.Cursor(command, 7, [new BsonDocument("a", 1)]) };
             using var client = Client(server);
 
-            Assert.StartsWith("The server didn't answer within ", await ErrorOf(DrainAsync(new MongoQueryRunner(client.GetDatabase("shop"), MongoDb, Clock), "db.films.find()", 5)));
+            Assert.StartsWith("The server didn't answer within ", await ErrorOf(DrainAsync(new MongoQueryRunner(client.GetDatabase("shop"), null, MongoDb, Clock), "db.films.find()", 5)));
         }
 
         // Without any time limit a command may take hours. One whose server is gone altogether ends when the driver's next sign of life
@@ -102,7 +102,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         {
             await using var server = new FakeMongoServer { Answer = _ => FakeMongoServer.Silence };
             using var client = Client(server, heartbeat: TimeSpan.FromSeconds(1));
-            var run = DrainAsync(new MongoQueryRunner(client.GetDatabase("shop"), MongoDb, TimeProvider.System), "db.films.find()", null);
+            var run = DrainAsync(new MongoQueryRunner(client.GetDatabase("shop"), null, MongoDb, TimeProvider.System), "db.films.find()", null);
             await WaitForAsync(() => server.Commands.Contains("find"));
 
             // As long as it answers those, the command goes on.
@@ -132,7 +132,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
 
             var connect = MongoServerTesting.ConnectAsync(server, ct: stop.Token);
             var request = new MongoSchemaReader(client, "shop", null, TimeProvider.System).GetTables(stop.Token);
-            var command = DrainAsync(new MongoQueryRunner(client.GetDatabase("shop"), MongoDb, TimeProvider.System), "db.films.find()", 5, stop.Token);
+            var command = DrainAsync(new MongoQueryRunner(client.GetDatabase("shop"), null, MongoDb, TimeProvider.System), "db.films.find()", 5, stop.Token);
 
             foreach (var work in new[] { connect, request, command })
             {

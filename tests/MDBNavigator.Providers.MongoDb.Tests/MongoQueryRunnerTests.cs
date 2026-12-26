@@ -6,8 +6,8 @@ namespace MDBNavigator.Providers.MongoDb.Tests
     // What ends before a server is asked. The rest is in the API tests.
     public class MongoQueryRunnerTests
     {
-        // There is no database, so a test fails when anything is sent.
-        private readonly MongoQueryRunner _runner = new(null!, new MongoServerInfo(IsFerretDb: false, new Version(8, 0)), TimeProvider.System);
+        // There is no database, so a test fails when anything is sent; and no writer, so this connection may only read.
+        private readonly MongoQueryRunner _runner = new(null!, null, new MongoServerInfo(IsFerretDb: false, new Version(8, 0)), TimeProvider.System);
 
         private async Task<(List<QueryStreamItem> Items, Exception? Error)> Run(string script)
         {
@@ -33,19 +33,20 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         }
 
         [Theory]
-        [InlineData("db.films.insertOne({ a: 1 })")]
-        [InlineData("db.films.aggregate([{ $out: 'copy' }])")]
-        [InlineData("db.films.aggregate([{ $merge: 'copy' }]).explain()")]
-        [InlineData("db.films.drop()")]
-        [InlineData("db.createCollection('new')")]
-        public async Task A_command_that_changes_something_is_refused_before_anything_runs(string command)
+        [InlineData("db.films.insertOne({ a: 1 })", MongoQueryRunner.OnlyReading)]
+        [InlineData("db.films.aggregate([{ $out: 'copy' }])", MongoQueryRunner.OnlyReadingPipeline)]
+        [InlineData("db.films.aggregate([{ $merge: 'copy' }]).explain()", MongoQueryRunner.OnlyReadingPipeline)]
+        [InlineData("db.films.drop()", MongoQueryRunner.OnlyReading)]
+        [InlineData("db.createCollection('new')", MongoQueryRunner.OnlyReading)]
+        public async Task A_connection_that_may_only_read_refuses_a_write_before_anything_runs(string command, string message)
         {
             var (items, error) = await Run("db.films.find();\n" + command);
 
             var started = Assert.IsType<StatementStarted>(Assert.Single(items));
             Assert.Equal(1, started.StatementIndex);
             var refusal = Assert.IsType<MongoScriptException>(error);
-            Assert.Equal((MongoQueryRunner.NoWriting, 17, false), (refusal.Message, refusal.Offset, refusal.IsRefusal));
+            // Counted against a guest of the demo.
+            Assert.Equal((message, 17, true), (refusal.Message, refusal.Offset, refusal.IsRefusal));
         }
 
         [Theory]

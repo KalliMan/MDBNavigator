@@ -75,8 +75,13 @@ namespace MDBNavigator.Providers.MongoDb
         internal static bool IsBroken(Exception exception) => exception is FormatException or BsonException or EndOfStreamException or ArgumentException or InvalidCastException
             or KeyNotFoundException or IndexOutOfRangeException or OverflowException or InvalidOperationException and not ObjectDisposedException;
 
+        // Something other than the command itself ended it in the server: the time limit, an administrator, the server's end or its new role in
+        // a replica set. MongoDB's numbers.
+        internal static bool IsInterruption(int code) => code is MaxTimeMSExpired or 91 or 189 or 262 or 11600 or 11601 or 11602;
+
+        // answer: also one of the errors inside an answer (MongoWriteAnswer).
         // Not the exception's own properties: they throw for an answer whose parts have other types than they should.
-        private static MongoDatabaseException FromServer(BsonDocument answer)
+        internal static MongoDatabaseException FromServer(BsonDocument answer)
         {
             var codeName = answer.GetValue("codeName", BsonNull.Value) is BsonString { Value: { Length: > 0 and <= 100 } name } ? name : null;
             var message = answer.GetValue("errmsg", BsonNull.Value) is BsonString { Value: { Length: > 0 } text } ? Describe(text, codeName) : NoReason;

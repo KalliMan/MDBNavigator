@@ -75,14 +75,14 @@ namespace MDBNavigator.Providers.MongoDb
             return command;
         }
 
-        private static BsonDocument Aggregate(MongoAggregate aggregate, BsonDocument cursor)
+        internal static BsonDocument Aggregate(MongoAggregate aggregate, BsonDocument cursor)
         {
             var command = new BsonDocument { { "aggregate", aggregate.Collection }, { "pipeline", new BsonArray(aggregate.Pipeline) }, { "cursor", cursor } };
             command.AddRange(aggregate.Options.Where(option => option.Name != "maxTimeMS"));
             return command;
         }
 
-        private static int? MaxTimeOf(MongoAggregate aggregate) => aggregate.Options.TryGetValue("maxTimeMS", out var time) ? time.AsInt32 : null;
+        internal static int? MaxTimeOf(MongoAggregate aggregate) => aggregate.Options.TryGetValue("maxTimeMS", out var time) ? time.AsInt32 : null;
 
         // As mongosh's countDocuments. The "count" command would answer from its notes after a crash, and wrongly in a sharded cluster.
         private static BsonDocument Count(MongoCount count)

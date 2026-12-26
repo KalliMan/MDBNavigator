@@ -233,8 +233,19 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             var command = Command(text);
 
             Assert.Equal(writes, command.Writes);
-            Assert.Equal(command is MongoCreateView, command.FerretDbRefusal is not null);
+            // An explained $out empties its collection on FerretDB.
+            Assert.Equal(command is MongoCreateView or MongoAggregate { Writes: true, Explain: not null }, command.FerretDbRefusal is not null);
         }
+
+        // FerretDB leaves the collation of these out without a word. It refuses it by itself in an update, a delete and an index.
+        [Theory]
+        [InlineData("db.films.aggregate([{ $out: 'x' }], { collation: { locale: 'en' } })", true)]
+        [InlineData("db.films.aggregate([{ $merge: 'x' }], { collation: { locale: 'en' } })", true)]
+        [InlineData("db.createCollection('x', { collation: { locale: 'en' } })", true)]
+        [InlineData("db.films.aggregate([{ $limit: 1 }], { collation: { locale: 'en' } })", false)]
+        [InlineData("db.films.aggregate([{ $limit: 1 }]).explain()", false)]
+        [InlineData("db.films.updateMany({}, { $set: { a: 1 } }, { collation: { locale: 'en' } })", false)]
+        public void What_FerretDB_must_not_get(string text, bool isRefused) => Assert.Equal(isRefused, Command(text).FerretDbRefusal is not null);
 
         // A new command changes the number here, and belongs into the table above.
         [Fact]

@@ -52,6 +52,11 @@ namespace MDBNavigator.Providers.MongoDb
 
         // An explained one too: what the server does with it then is its own affair.
         internal override bool Writes { get; } = Pipeline.Any(MongoReading.HasOutput);
+
+        internal override string? FerretDbRefusal => !Writes ? null
+            : Explain is not null ? "FerretDB would carry out a part of this: when it explains $out, it empties the collection or makes a new one. So the command wasn't sent."
+            : Options.Contains("collation") ? "FerretDB would leave out the collation without a word, and write another result than you mean. So the command wasn't sent."
+            : null;
     }
 
     // countDocuments, count with a filter, and count after a find, whose limit and skip count too.
@@ -115,7 +120,11 @@ namespace MDBNavigator.Providers.MongoDb
 
     internal sealed record MongoRenameCollection(string Collection, string NewName) : MongoWrite;
 
-    internal sealed record MongoCreateCollection(string Name, BsonDocument Options) : MongoWrite;
+    internal sealed record MongoCreateCollection(string Name, BsonDocument Options) : MongoWrite
+    {
+        internal override string? FerretDbRefusal => !Options.Contains("collation") ? null
+            : "FerretDB would leave out the collation without a word, and make a collection that compares texts by their bytes. So the command wasn't sent.";
+    }
 
     internal sealed record MongoCreateView(string Name, string Source, IReadOnlyList<BsonDocument> Pipeline) : MongoWrite
     {

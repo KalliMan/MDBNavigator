@@ -91,7 +91,7 @@ namespace MDBNavigator.Providers.MongoDb
 
         // Not RawBsonArray's own way through its documents: that one keeps every document it ever made until the end, and an answer has room
         // for six million empty ones.
-        private static IEnumerable<RawBsonDocument> DocumentsOf(IByteBuffer list)
+        internal static IEnumerable<RawBsonDocument> DocumentsOf(IByteBuffer list)
         {
             using var reader = new BsonBinaryReader(new ByteBufferStream(list, ownsBuffer: false));
             // In its bytes a list is a document with the names 0, 1, 2.

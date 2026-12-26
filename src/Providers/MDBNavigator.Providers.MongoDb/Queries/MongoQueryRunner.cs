@@ -8,13 +8,14 @@ using System.Runtime.CompilerServices;
 namespace MDBNavigator.Providers.MongoDb
 {
     // Runs a script command by command and streams what they answer, as PostgresQueryRunner does. The script is read as a whole first
-    // (MongoScript), so a mistake anywhere in it means that nothing of it runs.
+    // (MongoScript), so a mistake anywhere in it means that nothing of it runs; so does a command that this connection or this server must
+    // not get. What the server itself refuses later doesn't take back the commands before it: each is a transaction of its own at most.
     // Each command that returns something has one result set. Documents become rows with a column for each of their fields (MongoColumns).
     // Plans come as one document from explain(), so StreamPlan stays a feature this server type doesn't have.
     internal sealed class MongoQueryRunner : IQueryRunner
     {
-        internal const string NoWriting = "Commands that change something can't be run yet. These read: find, findOne, aggregate, countDocuments, estimatedDocumentCount, "
-            + "distinct, getIndexes, and db.getCollectionNames(), db.getCollectionInfos() and db.stats().";
+        internal const string OnlyReading = "This command changes something, and this connection may only read. Nothing was run.";
+        internal const string OnlyReadingPipeline = "$out and $merge write the result of a pipeline into a collection, and this connection may only read. Nothing was run.";
         internal const string NoCollation = "FerretDB doesn't use a collation: it compares and sorts texts by their bytes.";
         internal const string Unreadable = "A document of the result can't be read. It holds something that this app doesn't know.";
 
@@ -25,13 +26,16 @@ namespace MDBNavigator.Providers.MongoDb
         private const int BatchTargetBytes = 1024 * 1024;
 
         private readonly IMongoDatabase _database;
+        // Null: this connection may only read.
+        private readonly MongoWriter? _writer;
         private readonly bool _isFerretDb;
         private readonly TimeProvider _clock;
         private readonly MongoTimeLimit _time;
 
-        public MongoQueryRunner(IMongoDatabase database, MongoServerInfo server, TimeProvider clock)
+        public MongoQueryRunner(IMongoDatabase database, MongoWriter? writer, MongoServerInfo server, TimeProvider clock)
         {
             _database = database;
+            _writer = writer;
             _isFerretDb = server.IsFerretDb;
             _clock = clock;
             _time = new MongoTimeLimit(server.IsFerretDb, clock);
@@ -54,7 +58,39 @@ namespace MDBNavigator.Providers.MongoDb
             {
                 ct.ThrowIfCancellationRequested();
                 var statement = read.Statements[index];
-                yield return new StatementStarted { StatementIndex = index, StatementCount = read.Statements.Count, Line = statement.Line, Offset = statement.Offset };
+                var started = StartOf(read.Statements, index);
+                yield return started;
+
+                if (statement.Command.Writes)
+                {
+                    var write = MongoWriteCommand.From(statement.Command, _writer!.DatabaseName);
+                    _time.StartStatement(write.MaxTimeMs, commandTimeoutSeconds);
+                    var writing = Stopwatch.StartNew();
+                    var answer = await WriteAsync(write, started, stats, ct);
+                    if (answer.Notice is { } notice)
+                    {
+                        onNotice?.Invoke(new QueryNotice(index, "INFO", notice, null, null));
+                    }
+                    var batch = RowOf(answer, index, maxRowBytes ?? long.MaxValue);
+                    if (stats is not null)
+                    {
+                        stats.RowCount += batch.Rows.Count;
+                    }
+                    yield return batch;
+                    yield return new StatementFinished
+                    {
+                        StatementIndex = index,
+                        Line = statement.Line,
+                        Offset = statement.Offset,
+                        RowCount = batch.Rows.Count,
+                        ResultSetCount = 1,
+                        RecordsAffected = answer.RecordsAffected,
+                        ElapsedMs = writing.ElapsedMilliseconds,
+                        // Stopped by now, and still done.
+                        IsAfterStop = ct.IsCancellationRequested
+                    };
+                    continue;
+                }
 
                 var command = MongoReadCommand.From(statement.Command, batchSize, maxRowsPerResultSet);
                 if (command.UsesCollation && _isFerretDb)
@@ -91,19 +127,113 @@ namespace MDBNavigator.Providers.MongoDb
             CancellationToken ct = default)
             => throw new FeatureNotAvailableException(ServerType.MongoDB, DatabaseFeature.Plan);
 
-        // Before anything runs, as a mistake in the text. Until the step that writes (2.15d).
-        private static MongoScriptFailure? Refusal(IReadOnlyList<MongoStatement> statements)
+        private static StatementStarted StartOf(IReadOnlyList<MongoStatement> statements, int index)
+            => new() { StatementIndex = index, StatementCount = statements.Count, Line = statements[index].Line, Offset = statements[index].Offset };
+
+        // Before anything runs, as a mistake in the text. What may not be written comes first: the public demo counts that.
+        private MongoScriptFailure? Refusal(IReadOnlyList<MongoStatement> statements)
         {
-            for (var index = 0; index < statements.Count; index++)
+            return (_writer is null ? First(command => !command.Writes ? null : command is MongoAggregate ? OnlyReadingPipeline : OnlyReading, isRefusal: true) : null)
+                ?? (_isFerretDb ? First(command => command.FerretDbRefusal, isRefusal: false) : null);
+
+            MongoScriptFailure? First(Func<MongoCommand, string?> refusalOf, bool isRefusal)
             {
-                if (statements[index] is { Command.Writes: true } statement)
+                for (var index = 0; index < statements.Count; index++)
                 {
-                    return new(new StatementStarted { StatementIndex = index, StatementCount = statements.Count, Line = statement.Line, Offset = statement.Offset },
-                        new MongoScriptException(NoWriting, statement.Offset));
+                    if (refusalOf(statements[index].Command) is { } refusal)
+                    {
+                        return new(StartOf(statements, index), new MongoScriptException(refusal, statements[index].Offset, isRefusal));
+                    }
                 }
+                return null;
             }
-            return null;
         }
+
+        // ---- Writing ----
+
+        // Throws what the server refused, with what is known about the work done until then. When nobody knows whether it was done:
+        // ChangesKeptException, which the user sees also after Stop.
+        private async Task<MongoWriteAnswer> WriteAsync(MongoWriteCommand write, StatementStarted statement, QueryStreamStats? stats, CancellationToken ct)
+        {
+            if (_time.Next() is { } maxTimeMs)
+            {
+                write.Command["maxTimeMS"] = maxTimeMs;
+            }
+            using var session = await MongoErrors.Run(() => _writer!.StartSessionAsync(ct));
+            // From here on it may be done.
+            ct.ThrowIfCancellationRequested();
+            stats?.ChangedObjects.UnionWith(write.Changes);
+            MongoWriteAnswer answer;
+            try
+            {
+                answer = await MeasuredAsync(limited => SendAsync(session, write, limited), ct);
+            }
+            catch (Exception ex) when (ex is MongoDatabaseException or OperationCanceledException)
+            {
+                var error = ex as MongoDatabaseException;
+                // Nobody waits any more, or no answer came: whether it was done, nobody knows.
+                if (!write.IsPlan && (ct.IsCancellationRequested || error is null or { Code: 0, Message: not (MongoErrors.TooBusy or MongoErrors.TooOld) }))
+                {
+                    var isEnded = !_isFerretDb && await _writer!.EndAsync(session);
+                    throw new ChangesKeptException(MongoWriteTexts.NoAnswer(write, statement, _isFerretDb, isEnded), Explained(error));
+                }
+                if (write.InParts && !_isFerretDb && MongoErrors.IsInterruption(error?.Code ?? 0))
+                {
+                    throw new ChangesKeptException(MongoWriteTexts.Ended(write, statement), Explained(error));
+                }
+                if (error is null)
+                {
+                    throw;
+                }
+                // $merge writes while it reads, and its error says no more than that of a command that did nothing.
+                throw write.InParts && !_isFerretDb && write.Command.Contains("aggregate") && error.Code != MongoErrors.Unauthorized
+                    ? With(error, MongoWriteTexts.PartStays) : Explained(error)!;
+            }
+            if (stats is not null && answer.RecordsAffected >= 0)
+            {
+                stats.RecordsAffected = (int)Math.Min((long)Math.Max(stats.RecordsAffected, 0) + answer.RecordsAffected, int.MaxValue);
+            }
+            return answer.Error is not { } failure ? answer
+                // FerretDB says here that the time was up, and has taken everything back.
+                : throw (IsTimeLimit(failure) ? _time.Explain(new MongoDatabaseException(failure.Message, MongoErrors.MaxTimeMSExpired, failure.CodeName))
+                    : With(failure, answer.Rest ?? (write.InParts && !_isFerretDb ? MongoWriteTexts.PartStays : null)));
+        }
+
+        // Reads the answer too: one that can't be read says nothing about the work either.
+        private async Task<MongoWriteAnswer> SendAsync(IClientSessionHandle session, MongoWriteCommand write, CancellationToken ct)
+        {
+            try
+            {
+                using var answer = await _writer!.RunAsync(session, write.Command, write.InAdmin, ct);
+                return write.Read(answer);
+            }
+            catch (MongoWriteConcernException ex)
+            {
+                using var answer = MongoWriteAnswer.Raw(ex.Result);
+                var read = write.Read(answer);
+                return read.Error is not null ? read : read with { Error = MongoErrors.FromServer(ex.Result["writeConcernError"].AsBsonDocument), Rest = MongoWriteAnswer.NotConfirmed };
+            }
+        }
+
+        // 50, and what FerretDB says inside an answer.
+        private bool IsTimeLimit(MongoDatabaseException error)
+            => error.Code == MongoErrors.MaxTimeMSExpired || (_isFerretDb && error.Message.Contains("statement timeout", StringComparison.Ordinal));
+
+        private MongoDatabaseException? Explained(MongoDatabaseException? error) => error is { Code: MongoErrors.MaxTimeMSExpired } ? _time.Explain(error) : error;
+
+        private static MongoDatabaseException With(MongoDatabaseException error, string? rest)
+            => rest is null ? error : new($"{(error.Message.EndsWith('.') ? error.Message : error.Message + ".")} {rest}", error.Code, error.CodeName);
+
+        // The one row of a write; none when no document was found.
+        private static QueryBatch RowOf(MongoWriteAnswer answer, int index, long maxRowBytes)
+        {
+            var columns = new MongoColumns();
+            using var row = answer.Row;
+            var rows = row is null ? [] : Read([row], document => columns.Read(document.Slice, maxRowBytes, answer.IsServerAnswer)).Select(read => read.Row).ToList();
+            return new QueryBatch { StatementIndex = index, ResultSetIndex = index, IsFirstBatch = true, IsLastBatch = true, BatchIndex = 0, Columns = columns.TakeChanged(), Rows = rows };
+        }
+
+        // ---- Reading ----
 
         // The one result set of a statement, so its number in the run is the statement's.
         // A batch goes out when it is full and another row comes, and at the end of each answer of the server: the next one can take long.
@@ -226,11 +356,14 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // Every call to the server: its time counted and limited, and its errors in this provider's words.
+        private Task<T> MeasuredAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct)
+            => _time.Measure(() => MongoPatience.WithinAsync(_time.Patience(), _clock, limited => MongoErrors.Run(() => call(limited)), ct));
+
         private async Task<T> CallAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct)
         {
             try
             {
-                return await _time.Measure(() => MongoPatience.WithinAsync(_time.Patience(), _clock, limited => MongoErrors.Run(() => call(limited)), ct));
+                return await MeasuredAsync(call, ct);
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired)
             {
