@@ -31,9 +31,10 @@ jobs:
       # Release treats warnings as errors.
       - name: Build
         run: dotnet build MDBNavigator.slnx -c Release --no-restore
-      # The API smoke tests start PostgreSQL, SQL Server, MySQL and MariaDB in containers; the runner has Docker. SQL Server's
+      # The API smoke tests start PostgreSQL, SQL Server, MySQL, MariaDB, MongoDB and FerretDB in containers; the runner has Docker. SQL Server's
       # needs about 2 GB of memory and up to a minute to start (one container for all its tests); MySQL and MariaDB about
-      # 700 MB a pair, and up to 1.7 GB while long rows are tested; there are up to three pairs.
+      # 700 MB a pair, and up to 1.7 GB while long rows are tested; there are up to three pairs. MongoDB and FerretDB
+      # (with its own PostgreSQL) need about 1 GB together.
       # When no test begins or ends for 5 minutes (the slowest takes about 1.5), the run is ended, and the log names the test that
       # hangs. A small dump, with what each thread was doing, goes to the test results.
       - name: Test
