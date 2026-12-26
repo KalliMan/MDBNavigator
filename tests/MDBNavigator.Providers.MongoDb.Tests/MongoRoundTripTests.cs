@@ -44,6 +44,31 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             }
         }
 
+        // A script of the tree: here nothing at all may change, so a double that is a whole number is written as one, and a day long before
+        // the year 0 as its milliseconds.
+        [Fact]
+        public void What_a_script_of_the_tree_says_is_read_back()
+        {
+            var random = new Random(2015);
+            for (var i = 0; i < 3_000; i++)
+            {
+                var document = Document(random, depth: 0);
+
+                var text = Literal(document);
+                var read = Assert.Single(Arguments($"({text})")).Value;
+
+                Assert.True(document.ToBson().AsSpan().SequenceEqual(read.ToBson()), text);
+                Assert.All(text.Split('\n'), line => Assert.DoesNotContain(line, char.IsControl));
+            }
+        }
+
+        private static string Literal(BsonValue value)
+        {
+            var text = new System.Text.StringBuilder();
+            MongoLiterals.Write(value, text, indent: 0, used: 0);
+            return text.ToString();
+        }
+
         // Two things don't survive the short forms, by their nature: a double that is a whole number (1.0) reads as an int, as in mongosh, and
         // in relaxed Extended JSON a long is a plain number too.
         private static BsonDocument Written(BsonDocument document, JsonOutputMode mode)
