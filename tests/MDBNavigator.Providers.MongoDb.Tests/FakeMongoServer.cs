@@ -75,9 +75,9 @@ namespace MDBNavigator.Providers.MongoDb.Tests
                     _conversations.Add(TalkAsync(await _listener.AcceptTcpClientAsync(_stop.Token)));
                 }
             }
-            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+            catch (Exception ex) when (_stop.IsCancellationRequested && ex is OperationCanceledException or SocketException or InvalidOperationException)
             {
-                // Disposed.
+                // Disposed; an InvalidOperationException when that was right after a connection had come.
             }
         }
 

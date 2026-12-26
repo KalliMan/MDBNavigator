@@ -14,16 +14,18 @@ namespace MDBNavigator.Connections.Application
         private readonly DatabaseConnector _connector;
         private readonly IConnectAttemptLimiter _limiter;
         private readonly ICaptchaVerifier _captcha;
+        private readonly IConnectionAccess _access;
         // Only in the public demo, which counts refused actions against a guest.
         private readonly IViolationRecorder? _violations;
 
         public ConnectionOpener(IConnectionCache cache, DatabaseConnector connector, IConnectAttemptLimiter limiter, ICaptchaVerifier captcha,
-            IViolationRecorder? violations = null)
+            IConnectionAccess access, IViolationRecorder? violations = null)
         {
             _cache = cache;
             _connector = connector;
             _limiter = limiter;
             _captcha = captcha;
+            _access = access;
             _violations = violations;
         }
 
@@ -48,6 +50,9 @@ namespace MDBNavigator.Connections.Application
             {
                 await RequireCaptchaOrWaitAsync(userId, captchaToken, wait, ct);
             }
+
+            // Kept with the connection: the runs, and everything else that uses it, happen without the request that opened it.
+            settings = settings with { IsReadOnly = settings.IsReadOnly || _access.MayOnlyRead };
 
             try
             {

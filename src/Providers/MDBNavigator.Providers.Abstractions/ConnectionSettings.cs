@@ -22,6 +22,11 @@ namespace MDBNavigator.Providers.Abstractions
         // Null: the server type's default (ConnectionEncryption.DefaultFor). Providers and DTOs read EffectiveEncryption.
         public ConnectionEncryption? Encryption { get; set; }
 
+        // Whoever uses this connection may only read: a guest of the public demo (Connections' IConnectionAccess). MongoDB's provider refuses
+        // every command that writes then, before it sends anything. The others leave that to the database, whose user has no right to
+        // write: FerretDB, which the demo shows, has no such users.
+        public bool IsReadOnly { get; set; }
+
         public ConnectionEncryption EffectiveEncryption => Encryption ?? ConnectionEncryption.DefaultFor(ServerType);
 
         // No user where none is needed.
@@ -30,7 +35,7 @@ namespace MDBNavigator.Providers.Abstractions
         // Keeps the password out of ToString() (logs, exception messages, debugger output).
         protected virtual bool PrintMembers(StringBuilder builder)
         {
-            builder.Append($"ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, UserName = {UserName}, DatabaseName = {DatabaseName}, Password = ***, Encryption = {Encryption}");
+            builder.Append($"ServerType = {ServerType}, ServerName = {ServerName}, Port = {Port}, UserName = {UserName}, DatabaseName = {DatabaseName}, Password = ***, Encryption = {Encryption}, IsReadOnly = {IsReadOnly}");
             return true;
         }
     }

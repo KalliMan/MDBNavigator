@@ -3,7 +3,7 @@ using MongoDB.Driver;
 
 namespace MDBNavigator.Providers.MongoDb
 {
-    // The one way this provider sends a command.
+    // The one way this provider sends a command that reads; MongoWriter sends the others.
     internal static class MongoCommands
     {
         // For an answer that is read as a whole: that of buildInfo has 3 KB. In objects a document takes up to thirty times its bytes.
@@ -21,8 +21,10 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // The answer in its bytes, for one that can be large. To be disposed.
+        // Throws for a command that isn't on the list of those that read: a mistake in this provider, so no message for the user.
         internal static Task<RawBsonDocument> RunRawAsync(IMongoDatabase database, IClientSessionHandle? session, BsonDocument command, CancellationToken ct)
-            => session is null ? database.RunCommandAsync<RawBsonDocument>(command, ReadPreference.PrimaryPreferred, ct)
+            => !MongoReading.Is(command) ? throw new NotSupportedException($"{command.GetElement(0).Name} isn't a command that only reads. MongoWriter sends those that write.")
+                : session is null ? database.RunCommandAsync<RawBsonDocument>(command, ReadPreference.PrimaryPreferred, ct)
                 : database.RunCommandAsync<RawBsonDocument>(session, command, ReadPreference.PrimaryPreferred, ct);
     }
 }

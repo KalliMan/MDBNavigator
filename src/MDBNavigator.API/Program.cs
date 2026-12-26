@@ -49,6 +49,9 @@ connectionGuardOptions.Mode ??= authOptions.Mode == AuthMode.Accounts && authOpt
     ? ConnectionGuardMode.Public
     : ConnectionGuardMode.Off;
 builder.Services.AddConnectionsModule(builder.Configuration, appDbConnectionString, connectionGuardOptions);
+// Whether the user may only read with the connections they open: it needs the signed-in user.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IConnectionAccess, ConnectionAccess>();
 builder.Services.AddWorkbenchModule(builder.Configuration, appDbConnectionString);
 builder.Services.AddPostgreSQLProvider();
 builder.Services.AddSqlServerProvider();

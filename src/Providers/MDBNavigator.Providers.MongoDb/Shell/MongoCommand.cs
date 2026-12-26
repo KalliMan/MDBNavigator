@@ -44,22 +44,14 @@ namespace MDBNavigator.Providers.MongoDb
         internal string? Explain { get; init; }
     }
 
-    // $out and $merge write their result into a collection. Looked for at every depth, although the server takes them only as the last
-    // stage: it is better to refuse too much than to find out what another server allows.
+    // $out and $merge write their result into a collection.
     internal sealed record MongoAggregate(string Collection, IReadOnlyList<BsonDocument> Pipeline, BsonDocument Options) : MongoCommand
     {
         // As for find.
         internal string? Explain { get; init; }
 
         // An explained one too: what the server does with it then is its own affair.
-        internal override bool Writes { get; } = Pipeline.Any(HasOutput);
-
-        private static bool HasOutput(BsonValue value) => value switch
-        {
-            BsonDocument document => document.Any(element => element.Name is "$out" or "$merge" || HasOutput(element.Value)),
-            BsonArray array => array.Any(HasOutput),
-            _ => false
-        };
+        internal override bool Writes { get; } = Pipeline.Any(MongoReading.HasOutput);
     }
 
     // countDocuments, count with a filter, and count after a find, whose limit and skip count too.
