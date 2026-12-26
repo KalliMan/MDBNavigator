@@ -77,7 +77,7 @@ namespace MDBNavigator.Providers.MongoDb
                     // MongoDB Atlas, fails here as it would fail there.
                     TargetHost = address.ToString(),
                     EnabledSslProtocols = Protocols,
-                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+                    CertificateChainPolicy = ChainPolicy(),
                     RemoteCertificateValidationCallback = MongoCertificateCheck.For(settings)
                 }, limit.Token);
                 return true;
@@ -87,6 +87,17 @@ namespace MDBNavigator.Providers.MongoDb
                 return preferred ? false : throw new MongoDatabaseException(NoEncryption);
             }
         }
+
+        // A certificate can name an address from which its issuer's certificate may be fetched, and .NET would visit it, in every mode and
+        // before the check below has its say: any address in this server's own network. So the server has to send the certificates between its
+        // own and its authority's, which it should do anyway. The driver's handshake can't be told this (docs/security.md).
+        // The revocation mode is set here because the one of the options doesn't count beside a policy, and a new policy asks online.
+        internal static X509ChainPolicy ChainPolicy() => new()
+        {
+            DisableCertificateDownloads = true,
+            RevocationMode = X509RevocationMode.NoCheck,
+            RevocationFlag = X509RevocationFlag.ExcludeRoot
+        };
 
         // The driver's default, which it is given too.
         internal const SslProtocols Protocols = SslProtocols.Tls12 | SslProtocols.Tls13;
