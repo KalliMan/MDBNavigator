@@ -103,6 +103,11 @@ namespace MDBNavigator.API.Tests
                 (await DefinitionAsync("nosuch", expected: HttpStatusCode.NotFound)).GetProperty("message").GetString());
 
         [Fact]
+        public async Task A_name_no_database_can_have_is_refused()
+            => Assert.Equal("There can't be a MongoDB database named \"a.b\": such a name has no dot and no null character.",
+                (await GetAsync(id => $"tables/{id}?database=a.b", expected: HttpStatusCode.BadRequest)).GetProperty("message").GetString());
+
+        [Fact]
         public async Task There_are_no_procedures_and_functions()
         {
             Assert.Empty((await GetAsync(id => $"storedProcedures/{id}?database=smoke")).GetProperty("procedures").EnumerateArray());
