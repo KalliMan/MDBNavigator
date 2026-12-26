@@ -63,6 +63,8 @@ export interface SqlDialect {
   lockedTablesInLocks?: false;
   // MongoDB: its commands are written as JavaScript, so a comment is too. Missing: SQL's two dashes. Ask lineComment, not this.
   lineComment?: string;
+  // MongoDB: its commands aren't SQL, so nothing calls them that (the assistant's texts). Missing: they are. Ask writesSql, not this.
+  notSql?: true;
   // What "New query" starts with. Missing: a select (contexts/commandQuery/newQueryText.ts).
   newQueryText?: string;
   // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
@@ -189,6 +191,7 @@ const MONGODB: SqlDialect = {
   databaseHint: "Optional: the user's database (admin)",
   objectNames: { table: 'collection', tables: 'Collections', columns: 'Fields' },
   changesDocuments: true,
+  notSql: true,
   // The API gives the database's name as the schema, as MySQL's does.
   hasSchemas: false,
   hasRoutines: false,
@@ -230,6 +233,10 @@ export function changesDocuments(dialect: SqlDialect): boolean {
 // What begins a comment that goes to the end of its line.
 export function lineComment(dialect: SqlDialect): string {
   return dialect.lineComment ?? '--';
+}
+
+export function writesSql(dialect: SqlDialect): boolean {
+  return dialect.notSql !== true;
 }
 
 export function hasRoutines(dialect: SqlDialect): boolean {

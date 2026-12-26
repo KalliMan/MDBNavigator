@@ -22,10 +22,11 @@ import AnalyzeConfirm from "./AnalyzeConfirm";
 import QueryTargetPicker from "./QueryTargetPicker";
 import SaveQueryDialog from "../savedQueries/SaveQueryDialog";
 import AssistantDialog from "../assistant/AssistantDialog";
+import { assistantTexts } from "../assistant/assistantText";
 import { errorSpan, escapeMarkdown } from "./errorLocation";
 import { parseRunError } from "./runStatus";
 import { offersAnalyze, queryBarActions } from "./queryBarActions";
-import { featuresOf, serverTypeOf } from "../connect/connectionFeatures";
+import { dialectOf, featuresOf, serverTypeOf } from "../connect/connectionFeatures";
 import { lineComment, sqlDialect } from "../../models/connect/sqlDialect";
 import { getCompletionSchema, invalidateCompletionSchema } from "./completion/completionSchemaCache";
 import { clearEditorTarget, setEditorTarget } from "./completion/editorTargets";
@@ -424,7 +425,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
           </button>
         </span>
         {showAsk && (
-          <span className="flex" title={connectionDisabledReason ?? (hasDatabase ? 'Ask AI: write SQL from a description, or explain a query' : 'Pick a database first.')}>
+          <span className="flex" title={connectionDisabledReason ?? (hasDatabase ? assistantTexts(dialect).title : 'Pick a database first.')}>
             <button
               type="button"
               onClick={openAssistant}
@@ -482,6 +483,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
         <AssistantDialog
           connectionId={assistantOpen.connectionId}
           databaseName={assistantOpen.databaseName}
+          texts={assistantTexts(dialectOf(databaseServerConnections, assistantOpen.connectionId))}
           providers={assistant.providers}
           initialTask={assistantOpen.initialTask}
           explainSql={assistantOpen.explainSql}
