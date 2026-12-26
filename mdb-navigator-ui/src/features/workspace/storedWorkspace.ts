@@ -160,7 +160,9 @@ function parseResult(value: unknown): ConnectedResult | null {
     trustServerCertificate, hostNameInCertificate, savedConnectionId, features,
   } = value;
   if (!isString(connectionId) || !isString(connectionName) || !isString(serverType) || !SERVER_TYPES.includes(serverType)
-    || !isString(serverName) || !isString(userName) || !isString(encryption) || !ENCRYPTION_MODES.includes(encryption)
+    || !isString(serverName) || !isString(userName)
+    // null for SQLite, which has no network (see ConnectedResult).
+    || !(encryption === null || (isString(encryption) && ENCRYPTION_MODES.includes(encryption)))
     || !isBoolean(trustServerCertificate) || !(hostNameInCertificate === null || isString(hostNameInCertificate))
     || !(port === undefined || isNumber(port)) || !isOptional(databaseName, isString)
     || !isOptional(savedConnectionId, isString) || !Array.isArray(features) || !features.every(isString)) {

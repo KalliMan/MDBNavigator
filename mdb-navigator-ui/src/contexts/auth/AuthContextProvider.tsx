@@ -3,7 +3,7 @@ import { AuthSettings, CurrentUser } from "../../models/auth/auth";
 import authApi from "../../services/authApi";
 import { setUnauthorizedHandler } from "../../services/apiAgent";
 import { AuthContext, AuthStatus } from "./useAuth";
-import { forgetWorkspace } from "../../features/workspace/workspaceStore";
+import { forgetWorkspace, workspaceSignedIn } from "../../features/workspace/workspaceStore";
 
 interface AuthState {
   status: AuthStatus;
@@ -70,6 +70,8 @@ export default function AuthContextProvider({ children }: React.PropsWithChildre
       return false;
     }
     workspaceOwner.current = user.email;
+    // The workspace found again is stored again, also after a Log out in another browser tab (1.13).
+    workspaceSignedIn();
     setState(s => ({ ...s, status: 'signedIn', user, sessionExpired: false }));
     return true;
   }, []);

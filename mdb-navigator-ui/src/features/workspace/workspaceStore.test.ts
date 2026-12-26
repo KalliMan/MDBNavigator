@@ -97,8 +97,54 @@ describe('forgetWorkspace', () => {
     store.forgetWorkspace('a@example.test')
 
     expect(session.items.size).toBe(0)
-    expect(local.items.size).toBe(0)
+    expect(local.items.has(KEY)).toBe(false)
     expect(store.isSavingStopped()).toBe(true)
+  })
+
+  it('leaves the time for the other browser tabs of a user, and none for a guest', async () => {
+    const session = fakeStorage()
+    const local = fakeStorage()
+    vi.stubGlobal('window', { sessionStorage: session, localStorage: local })
+    vi.resetModules()
+    const store = await import('./workspaceStore')
+    const before = Date.now() - 1
+
+    store.forgetWorkspace('guest')
+    expect(local.items.size).toBe(0)
+    expect(store.forgottenElsewhere(local, 'guest', before)).toBe(false)
+
+    store.forgetWorkspace('a@example.test')
+    expect([...local.items.keys()]).toEqual(['mdbnav.workspace.forgotten:a@example.test'])
+    // A tab that was open before it: forgotten. Another user, or a page opened or signed in to after it: not.
+    expect(store.forgottenElsewhere(local, 'a@example.test', before)).toBe(true)
+    expect(store.forgottenElsewhere(local, 'b@example.test', before)).toBe(false)
+    expect(store.forgottenElsewhere(local, 'a@example.test', Date.now() + 1)).toBe(false)
+  })
+
+  it('stores again after the owner signed in to the page again', async () => {
+    const local = fakeStorage()
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1_000)
+      vi.resetModules()
+      const store = await import('./workspaceStore')
+      local.setItem('mdbnav.workspace.forgotten:a@example.test', '2000')
+      expect(store.forgottenElsewhere(local, 'a@example.test')).toBe(true)
+      vi.setSystemTime(3_000)
+      store.workspaceSignedIn()
+      expect(store.forgottenElsewhere(local, 'a@example.test')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads nothing forgotten from a broken or refused storage', async () => {
+    const store = await import('./workspaceStore')
+    const local = fakeStorage()
+    local.setItem('mdbnav.workspace.forgotten:a@example.test', 'soon')
+    expect(store.forgottenElsewhere(local, 'a@example.test', 0)).toBe(false)
+    const throwing = () => { throw new Error('blocked') }
+    expect(store.forgottenElsewhere({ getItem: throwing, setItem: throwing, removeItem: throwing }, 'a@example.test', 0)).toBe(false)
   })
 
   it('does not throw without a window', async () => {

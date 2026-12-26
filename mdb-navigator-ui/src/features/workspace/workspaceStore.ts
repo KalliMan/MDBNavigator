@@ -51,10 +51,18 @@ export function clearWorkspace(storage: WorkspaceStorage, key: string): void {
   }
 }
 
-let savingStopped = false;
+// When the owner's workspace was forgotten (Log out, a deleted account), for their other browser tabs to read.
+export const FORGOTTEN_KEY_PREFIX = 'mdbnav.workspace.forgotten:';
 
-// Log out, a deleted account: removes the owner's workspace from sessionStorage and localStorage, and stops every
-// later save in this page (a save on the way out, on pagehide, would put it back).
+let savingStopped = false;
+// Since when this page may store a workspace: opened, or signed in to again.
+let storingSince = Date.now();
+
+// Log out, a deleted account, a guest's session that ends or starts: removes the owner's workspace from sessionStorage
+// and localStorage, and stops every later save in this page (a save on the way out, on pagehide, would put it back).
+// Every caller loads a new page next. Another browser tab of the owner can't be reached from here: it has its own
+// sessionStorage, and it may be the one that writes localStorage. So the time is left for it (forgottenElsewhere).
+// Not for a guest, whose tabs are told apart by nothing, and who has no localStorage copy.
 export function forgetWorkspace(owner: string): void {
   savingStopped = true;
   const key = workspaceKey(owner);
@@ -65,9 +73,29 @@ export function forgetWorkspace(owner: string): void {
   }
   try {
     clearWorkspace(window.localStorage, key);
+    if (owner !== 'guest') {
+      window.localStorage.setItem(`${FORGOTTEN_KEY_PREFIX}${owner}`, String(Date.now()));
+    }
   } catch {
     // The same.
   }
+}
+
+// Whether the owner's workspace was forgotten in another browser tab since this page may store one. This page then
+// must not store its own: it would bring back what Log out removed.
+export function forgottenElsewhere(local: WorkspaceStorage, owner: string, since = storingSince): boolean {
+  try {
+    const at = Number(local.getItem(`${FORGOTTEN_KEY_PREFIX}${owner}`));
+    return Number.isFinite(at) && at > since;
+  } catch {
+    return false;
+  }
+}
+
+// The owner signed in to this page again, after their session ended: the workspace they find again is stored again,
+// also when the session ended with a Log out in another browser tab.
+export function workspaceSignedIn(): void {
+  storingSince = Date.now();
 }
 
 export function isSavingStopped(): boolean {

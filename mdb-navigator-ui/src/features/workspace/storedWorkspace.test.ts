@@ -197,6 +197,18 @@ describe('parseStoredWorkspace', () => {
     expect(workspace?.connections).toHaveLength(1)
   })
 
+  it('keeps a SQLite connection, which has no encryption', () => {
+    // As the API sends it for SQLite: encryption null, empty names, the port 0.
+    const workspace = changed(w => {
+      Object.assign(w.connections[0].result, {
+        serverType: 'SQLite', serverName: '', userName: '', port: 0, databaseName: 'sakila.db', encryption: null,
+      })
+    })
+    expect(workspace?.connections).toHaveLength(1)
+    expect(workspace?.connections[0].result.encryption).toBeNull()
+    expect(workspace?.views).not.toEqual([])
+  })
+
   it('drops a query tab with a wrong field', () => {
     const wrong: [string, unknown][] = [
       ['id', 1], ['title', 1], ['name', null], ['openedAt', '1'], ['text', 1], ['edited', 0], ['target', null],

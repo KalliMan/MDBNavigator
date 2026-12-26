@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useAuth from '../auth/useAuth';
 import { becomeKeeper } from '../../features/workspace/workspaceKeeper';
-import { StoredWorkspace } from '../../features/workspace/storedWorkspace';
-import { isSavingStopped, loadWorkspace, saveWorkspace, WorkspaceStorage, workspaceKey } from '../../features/workspace/workspaceStore';
+import { isEmptyWorkspace, StoredWorkspace } from '../../features/workspace/storedWorkspace';
+import {
+  clearWorkspace, forgottenElsewhere, isSavingStopped, loadWorkspace, saveWorkspace, WorkspaceStorage, workspaceKey,
+} from '../../features/workspace/workspaceStore';
 import Loader from '../../ui/loader/Loader';
 import { WorkspaceStoreContext } from './WorkspaceStoreContext';
 
@@ -46,6 +48,10 @@ export default function WorkspaceStoreProvider({ children }: React.PropsWithChil
     return startFor(owner, guest);
   });
   const isKeeper = useRef(false);
+  // Whether the localStorage copy is this tab's: it was the keeper from its start, or it has written there. A tab that
+  // became the keeper later (the keeper was closed or reloaded) and has nothing open must not remove what the other
+  // one stored: that is the workspace a restart of the browser should bring back.
+  const ownsLocal = useRef(false);
   const asked = useRef(false);
 
   useEffect(() => {
@@ -56,7 +62,10 @@ export default function WorkspaceStoreProvider({ children }: React.PropsWithChil
     asked.current = true;
     const local = start.local;
     const keeper = becomeKeeper(start.owner, () => { isKeeper.current = true; });
-    void keeper.then(isNow => { isKeeper.current ||= isNow; });
+    void keeper.then(isNow => {
+      isKeeper.current ||= isNow;
+      ownsLocal.current ||= isNow;
+    });
     if (start.ready) {
       return;
     }
@@ -67,16 +76,23 @@ export default function WorkspaceStoreProvider({ children }: React.PropsWithChil
     });
   }, [start]);
 
-  const { session, local, key } = start;
+  const { session, local, key, owner } = start;
   const save = useCallback((workspace: StoredWorkspace) => {
     if (!session || isSavingStopped()) {
       return;
     }
+    if (local && forgottenElsewhere(local, owner)) {
+      // Logged out in another browser tab: this tab's copy goes too, and nothing is stored until the owner signs in
+      // here again. The localStorage copy is left alone: it may be a newer one, of a page they signed in to since.
+      clearWorkspace(session, key);
+      return;
+    }
     saveWorkspace(session, key, workspace);
-    if (local && isKeeper.current) {
+    if (local && isKeeper.current && (ownsLocal.current || !isEmptyWorkspace(workspace))) {
+      ownsLocal.current = true;
       saveWorkspace(local, key, workspace);
     }
-  }, [session, local, key]);
+  }, [session, local, key, owner]);
 
   const value = useMemo(() => ({ restored: start.restored, save }), [start.restored, save]);
 
