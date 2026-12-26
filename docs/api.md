@@ -249,7 +249,7 @@ The server side is `JsonCellValue.cs` (PostgreSQL), `SqlServerCellValue.cs` (MS 
 **4. Receive exactly one `CommandFinished` message**, which always comes after the run's last batch, `StatementFinished` and `Notice`:
 
 ```json
-{ "executionId": "...", "status": "Completed", "rowCount": 1234, "recordsAffected": 0, "elapsedMs": 87, "truncated": false, "error": null, "errorOffset": null, "errorCode": null }
+{ "executionId": "...", "status": "Completed", "rowCount": 1234, "recordsAffected": 0, "elapsedMs": 87, "truncated": false, "error": null, "errorOffset": null, "errorCode": null, "changedObjects": null }
 ```
 
 | Field | Meaning |
@@ -262,6 +262,7 @@ The server side is `JsonCellValue.cs` (PostgreSQL), `SqlServerCellValue.cs` (MS 
 | `error` | Message for `Failed` runs, including the server's detail and hint (and, for an error inside a function, its `QUERY` and `CONTEXT` lines). For a script with several statements it starts with the failing one: `Statement 2 of 5 (line 14): ...`. Batches sent before the error stay valid. A run stopped by one of the server's run limits is also `Failed`, with the reason: `Stopped after 60 seconds, this server's time limit for one run.` or `Stopped after more than 50,000 rows in total, this server's row limit for one run; the rest of the script was not run.` |
 | `errorOffset` | For a `Failed` run whose error the database placed in the script: the 0-based index of that place in `cmdQuery`, counted in UTF-16 code units, so it can be used on the JavaScript string as it is. For a plan request it points into the statement, not into the `EXPLAIN` the server put in front. `null` when there is no place: runtime errors such as a division by zero, errors inside a function, a lost connection, a run limit. MS SQL Server reports a line, not a character, so its `errorOffset` is the first character on that line that isn't blank; [MS SQL Server](#ms-sql-server) below says which errors have one. MySQL and MariaDB place only syntax errors. SQLite places most errors that it finds before a statement runs, but not a missing table. |
 | `errorCode` | `NotConnected` when the run could not start because the server no longer has the connection; otherwise `null`. `error` still holds the message. |
+| `changedObjects` | What the run may have changed in the tree, however it ended: `[{ "name": "films", "change": "List" }]`, names of the run's database. `List`: a collection or view that is new, gone or renamed. `Definition`: its indexes. `Contents`: documents were written, and the collection may be new. Only MongoDB's provider says it (the UI loads those parts of its tree again); `null` when there is nothing, and for every other server type. |
 
 **Cancelling:** `POST /api/databaseCommand/cancel/{executionId}`. The outcome arrives as the run's `CommandFinished` with status `Cancelled`. Disconnecting a connection cancels all of its runs. Starting a run with an `executionId` that is already running cancels the earlier one.
 
@@ -517,22 +518,44 @@ The splitter is `SqliteScriptSplitter` in the SQLite provider, the run `SqliteSc
 A script is one or more commands in mongosh's syntax, such as `db.films.find({ year: 2006 }).sort({ title: 1 })`. The app reads them as data and sends the driver's commands; no JavaScript is run. What can be written is in [the spec](specs/mongodb.md#the-query-language). What differs from PostgreSQL:
 
 - **Connecting:** in the guard's `Public` mode `connect` and `reconnect` are `400`: `MongoDB connections aren't allowed on this server: …` ([why](security.md#connection-guardrails)). A database name with a dot or a null character is refused before anything is sent, there and in every request with `?database=`: `There can't be a MongoDB database named "a.b": …`.
-- **Commands that read** can be run so far: `find`, `findOne`, `aggregate`, `countDocuments`, `estimatedDocumentCount`, `count`, `distinct`, `getIndexes`, `db.getCollectionNames()`, `db.getCollectionInfos()`, `db.stats()`, and `explain` behind `find` and `aggregate`. One that changes something, `$out` and `$merge` included, ends the run as `Failed` before anything of the script runs: `Commands that change something can't be run yet. …`.
-- **The script is read as a whole first.** With a mistake in any command nothing is run. The run then has one `StatementStarted`, of the wrong command, no `StatementFinished`, and ends `Failed` with the place in `errorOffset`.
+- **Commands that read:** `find`, `findOne`, `aggregate`, `countDocuments`, `estimatedDocumentCount`, `count`, `distinct`, `getIndexes`, `db.getCollectionNames()`, `db.getCollectionInfos()`, `db.stats()`, and `explain` behind `find` and `aggregate`.
+- **Commands that write** answer with one row, in the table below.
+- **A connection that may only read** (a demo guest's, [why](security.md#mongodb-commands)) runs no writing command: the run ends as `Failed` before anything of the script is sent, with `This command changes something, and this connection may only read. Nothing was run.`, or for `$out` and `$merge`, wherever they stand and also with `explain`, `$out and $merge write the result of a pipeline into a collection, and this connection may only read. Nothing was run.`
+- **The script is read as a whole first.** With a mistake in any command, or one that this connection or this server must not get, nothing is run. When the server refuses a command later, the commands before it stay done. The run then has one `StatementStarted`, of the wrong command, no `StatementFinished`, and ends `Failed` with the place in `errorOffset`.
 - **Splitting:** a command ends at a `;` outside brackets and strings, or at the end of a line where all brackets are closed and the next line doesn't go on with a `.`, `(` or `[`.
 - **Each command has one result set.** Documents are rows. A count is one row with the column `count`; `distinct` has a column with the field's name; `getCollectionNames` has `name`. `explain` and `stats` are one document. A `find` that finds nothing has a result set without `fields` (an empty list).
-- **`recordsAffected`** is `-1`.
+- **`recordsAffected`** counts documents: the inserted ones, the changed ones (`modifiedCount`, and one for an upsert), the deleted ones. It is `-1` for the commands that read, for those about indexes and collections, and for `$out` and `$merge`, which don't say how many.
 - **The row limit** goes to the server with a `find`, so it doesn't sort or read more than is shown. An `aggregate` is closed at the limit.
-- **Stop and the run limits:** a MongoDB server ends its work when the app closes the connection, within a second. **FerretDB doesn't:** its PostgreSQL goes on until the time that was sent with the command (`maxTimeMS`). So every command carries what is left of `MaxRunSeconds` (and a second more) and of `CommandTimeoutSeconds`. For FerretDB there is always a limit: without any other, 10 minutes for a command. The run ends at once for the user in both cases.
+- **Stop and the run limits:** a MongoDB server ends a command that reads when the app closes the connection, within a second (a write: below). **FerretDB doesn't:** its PostgreSQL goes on until the time that was sent with the command (`maxTimeMS`). So every command carries what is left of `MaxRunSeconds` (and a second more) and of `CommandTimeoutSeconds`. For FerretDB there is always a limit: without any other, 10 minutes for a command. The run ends at once for the user in both cases.
 - **`maxTimeMS`** of a command counts too, when it is the shortest: `Stopped after 500 ms, the maxTimeMS of this command.` Only the time in the server counts, not the browser's.
 - **`QueryExecution:CommandTimeoutSeconds`** counts in the same way: `Stopped after 30 seconds, this server's time limit for one command.`
 - **A server that says nothing:** `The server didn't answer within 30 seconds, so the app stopped waiting.` It is 15 seconds for the first commands of a connect, 30 for a request of the tree with all its commands, and for a command 30 more than the shortest of the limits above. Without any of them a command has no such end, but the driver ends it when the server doesn't answer its regular sign of life either (about 35 seconds): `The connection to the server was lost.`
 - **A server that says too much:** a list of names is at most 100,000 entries and 16 MB, else `The server's list is too long for this app, …`; after 1,000 answers in a row without a document, `The server goes on answering without a document and without an end, so the app stopped asking.`
-- **Notices:** one, on FerretDB, for a command with a `collation`: FerretDB drops it without a word (severity `WARNING`).
+- **Notices:** on FerretDB for a reading command with a `collation`, which FerretDB drops without a word (severity `WARNING`); `There is no collection with this name, so nothing was dropped.` and `There is an index with these keys and this name already, so nothing was made.` (`INFO`).
 - **Errors** are the server's words with the name of its code: `not authorized on smoke to execute command find (Unauthorized).` They have no place, and are cut after 10,000 characters. An error of the driver's own gets a sentence of the app's, because the driver's can name the server's address: `The server's answer can't be read. It holds something that this app doesn't know.`
 - **A user's rights** decide what is read. `getCollectionNames` lists what the user may read; `getCollectionInfos` needs the right to list the collections.
 
-The reader is `MongoScript`, the run `MongoQueryRunner`, the commands `MongoReadCommand`, the limits `MongoTimeLimit`, the columns `MongoColumns` and the values `MongoCellValue`, with unit tests.
+| Command | Its row |
+|---|---|
+| `insertOne` | `insertedId`. A missing `_id` is made by the app. |
+| `insertMany` | `insertedCount`, `insertedIds` (an array) |
+| `updateOne`, `updateMany`, `replaceOne` | `matchedCount`, `modifiedCount`, and `upsertedId` after an upsert |
+| `deleteOne`, `deleteMany` | `deletedCount` |
+| `findOneAndUpdate`, `findOneAndReplace`, `findOneAndDelete` | The document, by default as it was before. None found: no row. An upsert that has nothing to show: `upsertedId`. |
+| `createIndex` | `index` (its name), `created` |
+| `dropIndex` | `index`, `dropped` |
+| `drop` | `collection`, `dropped` |
+| `renameCollection` | `collection` (the new name), `renamed` |
+| `createCollection`, `createView` | `collection` or `view`, `created` |
+| `aggregate` with `$out` or `$merge` | `writtenTo`; with `explain` the plan |
+
+- **A write that fails halfway** says what was written before the error: `E11000 duplicate key error … This is about document 3 of the 4 in the list. The 2 before it were inserted and stay. Those after it were not tried.` After an error in an `updateMany`, a `deleteMany` or a `$merge` on MongoDB: `What it had changed before this error, if anything, stays changed.`
+- **A write that was stopped, timed out or lost its connection** ends the run as `Failed`, also after Stop, because its changes can be there: `Stopped.` and on the next line `The updateMany was already sent. What it has changed stays, and that can be nothing, a part or everything: there is no transaction here that would take it back. Look at "films" before you run it again.` A MongoDB server doesn't notice that the client of a write has gone, so the app ends the write's session (`killSessions`). When the server doesn't confirm that within 3 seconds, the message says that the write may still be going on. On FerretDB it always says that the command may still be carried out.
+- **FerretDB takes a command back as a whole** when it fails or its time is over; MongoDB keeps what an `updateMany`, `deleteMany`, `insertMany` or `$merge` had done.
+- **What the app doesn't send to FerretDB,** because the server would do something else and say that all is well: `createView`, `createCollection` with a `collation`, `$out` and `$merge` with a `collation`, and an explained `$out` or `$merge`, which would empty or make the collection. The rest that FerretDB can't do it refuses itself, in its own words: a `collation` in an update, a delete or an index, a `hint` in `findOneAnd…`, a hidden index, `$out` into the collection it reads.
+- **`insertMany`** goes to the server as one command: at most 100,000 documents on MongoDB and 25,000 on FerretDB, more is the server's error.
+
+The reader is `MongoScript`, the run `MongoQueryRunner`, the commands `MongoReadCommand` and `MongoWriteCommand`, a write's answer `MongoWriteAnswer`, the way of every write to the server `MongoWriter`, the limits `MongoTimeLimit`, the columns `MongoColumns` and the values `MongoCellValue`, with unit tests.
 
 ## Generated scripts
 
