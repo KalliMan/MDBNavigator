@@ -152,4 +152,14 @@ describe('toXlsx', () => {
     expect(xml).toContain('<col min="2" max="2" width="60" customWidth="1"/>');
     expect(xml).toContain('<col min="3" max="3" width="15" customWidth="1"/>');
   });
+
+  it('measures a column that came late from its own rows, also when they are sorted', async () => {
+    const rows = [...Array.from({ length: 300 }, () => ['1']), ['1', 'x'.repeat(36)]];
+    const columns = [column('a', 'Text'), column('late', 'Text')];
+    const reversed = Int32Array.from(rows, (_, i) => rows.length - 1 - i);
+
+    for (const view of [null, reversed]) {
+      expect(await sheetXml(await toXlsx(columns, rows, view, at))).toContain('<col min="2" max="2" width="38" customWidth="1"/>');
+    }
+  });
 });
