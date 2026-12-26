@@ -83,6 +83,10 @@ describe('toJson', () => {
     expect(json).toBe('[\n  {"tags": ["a","b"]}\n]')
   })
 
+  it('gives a missing cell null', () => {
+    expect(toJson([{ name: 'a', category: 'Number' }, { name: 'b', category: 'Json' }], [[1]], null)).toBe('[\n  {"a": 1, "b": null}\n]')
+  })
+
   it('names a repeated column _2, _3', () => {
     const json = toJson([column('id', 'Number'), column('id', 'Number')], [[1, 2]], null)
     expect(json).toBe('[\n  {"id": 1, "id_2": 2}\n]')

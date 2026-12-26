@@ -122,6 +122,10 @@ function appendBatches(resultSets: ResultSet[], batches: DatabaseCommandBatchRes
         skippingRest: false
       });
       index = next.length - 1;
+    } else if (batch.fields) {
+      // MongoDB: the columns have grown, or one has another type. The rows that are here already stay as they are; a cell they
+      // don't have is undefined, which every reader of rows shows as NULL.
+      next[index] = { ...next[index], fields: batch.fields };
     }
 
     const chunks = pendingRows.get(index) ?? [];

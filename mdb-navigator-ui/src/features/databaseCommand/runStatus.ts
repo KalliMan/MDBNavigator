@@ -93,7 +93,12 @@ export function parseRunError(error: string): RunError {
 }
 
 // What happened to the other statements of a script whose statement `number` (from 1) failed.
-export function statementsAroundFailure(number: number, count: number): string {
+// anyRan: a statement before it was reported as finished. Without one a later statement failed before the first one ran: MongoDB's
+// commands are all read before anything is sent.
+export function statementsAroundFailure(number: number, count: number, anyRan: boolean): string {
+  if (number > 1 && !anyRan) {
+    return 'No statement was run: the script is checked as a whole first.';
+  }
   const parts: string[] = [];
   const before = number - 1;
   if (before === 1) {

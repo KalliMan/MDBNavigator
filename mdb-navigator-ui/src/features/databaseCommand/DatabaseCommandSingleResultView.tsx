@@ -1,6 +1,8 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { LuTable2 } from "react-icons/lu";
 import { toast } from "react-toastify";
 import { ResultSet } from "../../models/databaseCommand/result/resultSet";
+import EmptyState from "../../ui/common/EmptyState";
 import DataGrid, { DataGridColumn } from "../../ui/dataGrid/DataGrid";
 import { buildSearchText, buildView, SortState } from "../../ui/dataGrid/rowView";
 import { SelectionSize } from "../../ui/dataGrid/selection";
@@ -133,6 +135,8 @@ export function DatabaseCommandSingleResultView({
   }
 
   const shown = view ? view.length : resultSet.rows.length;
+  // MongoDB names no fields when it finds no documents, and a grid without even a header would look broken.
+  const isNothing = resultSet.fields.length === 0 && resultSet.rows.length === 0;
   const shownText = shown.toLocaleString('en-US');
   const exportNote = view
     ? `Result ${resultNumber}: the ${shownText} ${shown === 1 ? 'row' : 'rows'} in view, with the current sort and filter.`
@@ -156,17 +160,23 @@ export function DatabaseCommandSingleResultView({
       <div className="min-h-0 flex-1">
         {/* Hidden, not unmounted, in CSV mode: column widths, selection and scroll position survive the switch. */}
         <div className={mode === 'table' ? 'h-full' : 'hidden'}>
-          <DataGrid
-            columns={columns}
-            rows={resultSet.rows}
-            view={view}
-            sort={sort}
-            onSortChange={handleSortChange}
-            canSort={canArrange}
-            highlight={canArrange ? filter : ''}
-            onCopyText={handleCopyText}
-            onSelectionChange={size => onSelectionChange(resultSet.id, size)}
-          />
+          {isNothing ? (
+            <EmptyState icon={<LuTable2 size={32} strokeWidth={1.5} aria-hidden="true" />} title="No rows">
+              The statement ran and found nothing.
+            </EmptyState>
+          ) : (
+            <DataGrid
+              columns={columns}
+              rows={resultSet.rows}
+              view={view}
+              sort={sort}
+              onSortChange={handleSortChange}
+              canSort={canArrange}
+              highlight={canArrange ? filter : ''}
+              onCopyText={handleCopyText}
+              onSelectionChange={size => onSelectionChange(resultSet.id, size)}
+            />
+          )}
         </div>
         {mode === 'csv' && csvText !== null && <ResultCsvView text={csvText} />}
         {mode === 'csv' && !canArrange && (

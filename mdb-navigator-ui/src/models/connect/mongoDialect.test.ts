@@ -29,7 +29,7 @@ describe('the MongoDB dialect', () => {
     expect(sqlDialect(ServerType.MongoDB)).toEqual({
       defaultPort: 27017, signInOptional: true, databaseHint: "Optional: the user's database (admin)",
       objectNames: { table: 'collection', tables: 'Collections', columns: 'Fields' },
-      hasSchemas: false, hasRoutines: false, hasAnalyze: false, defaultSchema: '', editorLanguage: 'plaintext',
+      hasSchemas: false, hasRoutines: false, hasAnalyze: false, defaultSchema: '', editorLanguage: 'plaintext', newQueryText: 'db.{collection}.find({})',
       encryption: expect.any(Object) as unknown,
     })
     const dialect = sqlDialect(ServerType.MongoDB)

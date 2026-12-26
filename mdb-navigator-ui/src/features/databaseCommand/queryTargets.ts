@@ -77,7 +77,7 @@ export interface NewQueryTarget extends TreeDatabase {
   color: string;
 }
 
-// The connected servers that run queries: all but MongoDB, for now (docs/specs/mongodb.md, 2.15a). A new query opens only on these.
+// The connected servers that run queries. All of them do today; a new server type may not at first.
 function queryConnections(connections: DatabaseServerConnection[]): DatabaseServerConnection[] {
   return connections.filter(c => c.connectedResult?.features?.includes('RunQueries'));
 }

@@ -173,23 +173,27 @@ describe('parseRunError', () => {
 })
 
 describe('statementsAroundFailure', () => {
+  it('says that nothing ran when a later statement failed before the first one finished', () => {
+    expect(statementsAroundFailure(3, 5, false)).toBe('No statement was run: the script is checked as a whole first.')
+  })
+
   it('names the statement before and the one after', () => {
-    expect(statementsAroundFailure(2, 3)).toBe('Statement 1 ran. Statement 3 was not run.')
+    expect(statementsAroundFailure(2, 3, true)).toBe('Statement 1 ran. Statement 3 was not run.')
   })
 
   it('says only what was not run when the first statement failed', () => {
-    expect(statementsAroundFailure(1, 3)).toBe('Statements 2 to 3 were not run.')
+    expect(statementsAroundFailure(1, 3, false)).toBe('Statements 2 to 3 were not run.')
   })
 
   it('says only what ran when the last statement failed', () => {
-    expect(statementsAroundFailure(3, 3)).toBe('Statements 1 to 2 ran.')
+    expect(statementsAroundFailure(3, 3, true)).toBe('Statements 1 to 2 ran.')
   })
 
   it('names ranges on both sides', () => {
-    expect(statementsAroundFailure(4, 9)).toBe('Statements 1 to 3 ran. Statements 5 to 9 were not run.')
+    expect(statementsAroundFailure(4, 9, true)).toBe('Statements 1 to 3 ran. Statements 5 to 9 were not run.')
   })
 
   it('uses the singular for one statement left', () => {
-    expect(statementsAroundFailure(1, 2)).toBe('Statement 2 was not run.')
+    expect(statementsAroundFailure(1, 2, false)).toBe('Statement 2 was not run.')
   })
 })

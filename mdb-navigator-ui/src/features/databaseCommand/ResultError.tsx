@@ -10,6 +10,8 @@ interface Props {
   error: string;
   // Where the database says the error is; null when it gave no place.
   location: ErrorLocation | null;
+  // A statement of the run was reported as finished.
+  anyStatementRan: boolean;
   onGoToError: () => void;
   // Opens the AI assistant for this failed run; the button shows only when this is set.
   onSuggestFix?: () => void;
@@ -18,7 +20,7 @@ interface Props {
 // A failed run's message in full (the status bar has room for one line of it), which statement of a script
 // failed, what happened to the others, and where the error is: its line and column, the line itself with the
 // place marked, and a button that puts the cursor there.
-export default function ResultError({ error, location, onGoToError, onSuggestFix }: Props) {
+export default function ResultError({ error, location, anyStatementRan, onGoToError, onSuggestFix }: Props) {
   const { statement, message } = parseRunError(error);
   // "Copied" for two seconds: the app has no other sign that a copy worked.
   const [copied, setCopied] = useState(false);
@@ -62,7 +64,7 @@ export default function ResultError({ error, location, onGoToError, onSuggestFix
           <Button type={ButtonType.secondary} onClick={onSuggestFix} title="Ask the AI assistant for a corrected query">Suggest a fix</Button>
         )}
         <Button type={ButtonType.secondary} onClick={handleCopy}>{copied ? 'Copied' : 'Copy message'}</Button>
-        {statement && <span className="text-fg-muted">{statementsAroundFailure(statement.number, statement.count)}</span>}
+        {statement && <span className="text-fg-muted">{statementsAroundFailure(statement.number, statement.count, anyStatementRan)}</span>}
       </div>
     </div>
   );

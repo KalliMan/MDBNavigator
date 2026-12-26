@@ -22,8 +22,6 @@ import {
 import { clampMenuPosition } from '../ui/dataGrid/gridGeometry';
 import { CoordPosition } from '../types/coordPosition';
 import useDatabaseSchemaContext from '../contexts/databaseSchema/useDatabaseSchema';
-import { dialectOf } from '../features/connect/connectionFeatures';
-import { hasSchemas } from '../models/connect/sqlDialect';
 import useWorkspaceStore from '../contexts/workspaceStore/useWorkspaceStore';
 import { toast } from 'react-toastify';
 import { lostTextsWarning, restoredTabs } from '../features/workspace/restoredTabs';
@@ -370,8 +368,7 @@ function Mainbar() {
           newTab={{
             title: newTarget ? `New query on ${newTarget.serverName} · ${newTarget.databaseName}` : noQueryTargetText(databaseServerConnections),
             disabled: !newTarget,
-            onClick: () => newTarget && queryForDatabase(newTarget.connectionId, newTarget.databaseName, '',
-              hasSchemas(dialectOf(databaseServerConnections, newTarget.connectionId))),
+            onClick: () => newTarget && queryForDatabase(newTarget.connectionId, newTarget.databaseName, ''),
           }}
         >
           {strip.map(t => (t.kind === 'query' ? renderQueryTab(t.tab) : renderViewTab(t.view)))}

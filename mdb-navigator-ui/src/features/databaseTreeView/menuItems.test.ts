@@ -3,7 +3,7 @@ import { DATABASE_FEATURES, DatabaseFeature } from '../../models/connect/databas
 import { NodeType } from './NodeType'
 import { treeMenuItems } from './menuItems'
 
-// PostgreSQL has every feature; MongoDB after 2.15a has none yet; the third lacks only Copy Table.
+// PostgreSQL has every feature; a server type that is still being built has none (MongoDB after 2.15a); the third lacks only Copy Table.
 const ALL = new Set<DatabaseFeature>(DATABASE_FEATURES)
 const NONE = new Set<DatabaseFeature>()
 const NO_COPY = new Set<DatabaseFeature>(DATABASE_FEATURES.filter(f => f !== 'CopyTable'))

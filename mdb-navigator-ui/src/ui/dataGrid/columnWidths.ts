@@ -46,12 +46,20 @@ export function headerWidths(columns: DataGridColumn[]): number[] {
 }
 
 // Widths fit the header and the first rows, then stay fixed so columns don't jump while scrolling.
-export function computeColumnWidths(columns: DataGridColumn[], rows: CellValue[][]): number[] {
+// known: the widths of the columns that were there before (MongoDB's result can get more while it arrives). They stay.
+// A column that came later is measured from the first row that has it on: the rows before it are shorter, and none after it is.
+export function computeColumnWidths(columns: DataGridColumn[], rows: CellValue[][], known: number[] = []): number[] {
   const measure = createTextMeasurer(400, MONO_FONT);
-  const sample = rows.slice(0, WIDTH_SAMPLE_ROWS);
-  return headerWidths(columns).map((width, columnIndex) =>
-    sample.reduce((max, row) => Math.max(max, clampWidth(measure(formatCell(row[columnIndex]).text))), width)
-  );
+  let first = 0;
+  const added = headerWidths(columns.slice(known.length)).map((width, index) => {
+    const column = known.length + index;
+    while (first < rows.length && rows[first].length <= column) {
+      first++;
+    }
+    return rows.slice(first, first + WIDTH_SAMPLE_ROWS)
+      .reduce((max, row) => Math.max(max, clampWidth(measure(formatCell(row[column]).text))), width);
+  });
+  return [...known, ...added];
 }
 
 // The width that fits one column's header and its first displayed rows (a double-click on the header edge).

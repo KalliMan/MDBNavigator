@@ -6,6 +6,7 @@ import { CommandQueryActionTypes } from "./CommandQueryActionType";
 import { newQueryText } from "./newQueryText";
 import useDatabaseServerConnectContext from "../databaseServerConnect/useDatabaseServerConnect";
 import { scriptTitle } from "./scriptTitle";
+import { dialectOf } from "../../features/connect/connectionFeatures";
 
 export const CommandQueryContext = createContext<CommandQueryContextType | null>(null);
 
@@ -35,8 +36,8 @@ export default function useCommandQueryContext(){
   }
 
   // No request involved: opens an editable query template. No name: the tab is numbered ("Query 3").
-  function queryForDatabase(connectionId: string, databaseName: string, schema: string, showSchema: boolean) {
-    openQueryTab(connectionId, databaseName, '', newQueryText(schema, showSchema));
+  function queryForDatabase(connectionId: string, databaseName: string, schema: string) {
+    openQueryTab(connectionId, databaseName, '', newQueryText(dialectOf(databaseServerConnections, connectionId), schema));
   }
 
   async function queryCommandCreateNewTableScript(connectionId: string, databaseName: string, schema: string) {

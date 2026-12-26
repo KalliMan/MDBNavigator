@@ -77,7 +77,13 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
           {/* The strip the result toolbar draws, with the tabs only: an error has nothing to filter or export. */}
           <div className="flex h-8 flex-none items-center border-b border-line bg-chrome text-xs">{tabs}</div>
           <div className="min-h-0 flex-1">
-            <ResultError error={error} location={location} onGoToError={onGoToError} onSuggestFix={onSuggestFix} />
+            <ResultError
+              error={error}
+              location={location}
+              anyStatementRan={messages.some(message => message.kind === 'statement')}
+              onGoToError={onGoToError}
+              onSuggestFix={onSuggestFix}
+            />
           </div>
         </>
       )}

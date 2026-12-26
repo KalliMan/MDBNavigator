@@ -59,6 +59,8 @@ export interface SqlDialect {
   // A table left out of the table sizes isn't in the Locks tab either (MySQL and MariaDB: one that another session is making
   // with CREATE TABLE ... SELECT, which MariaDB counts), so the sizes don't point there. Missing: the Locks tab shows its lock.
   lockedTablesInLocks?: false;
+  // What "New query" starts with. Missing: a select (contexts/commandQuery/newQueryText.ts).
+  newQueryText?: string;
   // How a connection is encrypted, in the words of the server type's own tools (pgAdmin, SSMS): the connect dialog's label,
   // the mode a new connection starts with (the same as the server's default: ConnectionEncryption.DefaultFor), the choices
   // and what each one does.
@@ -187,9 +189,9 @@ const MONGODB: SqlDialect = {
   hasRoutines: false,
   hasAnalyze: false,
   defaultSchema: '',
-  // The editor's own language comes with the commands (docs/specs/mongodb.md, 2.15e). Until then nothing opens a query on MongoDB; a tab
-  // that is switched over to it shows its text without colours.
+  // Its commands have a language of their own, which comes later (docs/specs/mongodb.md, 2.15e). Until then they have no colours.
   editorLanguage: 'plaintext',
+  newQueryText: 'db.{collection}.find({})',
   // MongoDB's drivers and tools only know "TLS" on or off. These are PostgreSQL's three choices, in its words, which the API's messages use too.
   encryption: {
     label: 'SSL mode',

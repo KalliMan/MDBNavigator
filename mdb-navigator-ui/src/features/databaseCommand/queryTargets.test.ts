@@ -53,7 +53,7 @@ function schema(connectionId: string, databaseNames: string[] | null): DatabaseS
   }
 }
 
-// MongoDB after 2.15a: connected, but without any feature.
+// A server type that is still being built (MongoDB after 2.15a): connected, but without any feature.
 function withoutQueries(id: string): DatabaseServerConnection {
   const c = connection(id, 'Mongo', '#333333', null)
   return { ...c, connectedResult: { ...c.connectedResult!, serverType: ServerType.MongoDB, features: [] } }
