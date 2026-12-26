@@ -1,11 +1,11 @@
 #!/bin/bash
 # Checks the encryption options (plan 2.9) with real certificates and the real app image: the side the unit and API tests
 # can't reach, because they would need a certificate authority in the machine's trust store. A made-up authority signs a
-# PostgreSQL, a SQL Server, a MySQL and a MariaDB certificate; one app container has that authority in /app/ca-certificates, the other has not.
+# PostgreSQL, a SQL Server, a MySQL, a MariaDB and a MongoDB certificate; one app container has that authority in /app/ca-certificates, the other has not.
 #   bash tools/tls-check/check.sh <app image>        e.g.  bash tools/tls-check/check.sh mdbnavigator:local
 # Prints one line per check ("ok" or "FAIL") and exits 1 if any failed. Needs Docker, openssl and curl; works in Git Bash.
 # Everything it makes is named tls-check-<pid> and removed at the end. It needs about 2 GB of memory: SQL Server's, and
-# PostgreSQL and SQL Server are removed before MySQL and MariaDB start.
+# PostgreSQL and SQL Server are removed before MySQL and MariaDB start, and those before MongoDB.
 set -eu
 
 # Git Bash would turn the container paths below (/certs, /app/...) into Windows paths.
@@ -19,8 +19,8 @@ failed=0
 
 cleanup() {
     docker rm -f "$run-pg" "$run-mssql" "$run-app-ca" "$run-app-plain" >/dev/null 2>&1 || true
-    # -v: the MySQL and MariaDB images make unnamed volumes.
-    docker rm -fv "$run-mysql" "$run-mysql-plain" "$run-mariadb" >/dev/null 2>&1 || true
+    # -v: the MySQL, MariaDB and MongoDB images make unnamed volumes.
+    docker rm -fv "$run-mysql" "$run-mysql-plain" "$run-mariadb" "$run-mongo" "$run-mongo-strict" >/dev/null 2>&1 || true
     docker network rm "$run" >/dev/null 2>&1 || true
     cd "$start_dir"
     rm -rf "$work"
@@ -38,12 +38,14 @@ say "Making the certificates"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3 -subj "/CN=tls-check authority" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj "/CN=db.example.test" 2>/dev/null
-printf 'subjectAltName=DNS:db.example.test,DNS:mysql.example.test,DNS:mariadb.example.test\nextendedKeyUsage=serverAuth\n' > srv.ext
+printf 'subjectAltName=DNS:db.example.test,DNS:mysql.example.test,DNS:mariadb.example.test,DNS:mongo.example.test\nextendedKeyUsage=serverAuth\n' > srv.ext
 openssl x509 -req -in srv.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out srv.crt -days 3 -extfile srv.ext 2>/dev/null
 # What goes into the servers: not the authority's key.
 mkdir server
 printf '[network]\ntlscert = /var/opt/mssql/tls/srv.crt\ntlskey = /var/opt/mssql/tls/srv.key\n# SqlClient\047s logins are dropped with 1.3.\ntlsprotocols = 1.2\n' > server/mssql.conf
-cp srv.crt srv.key server/
+cp srv.crt srv.key ca.crt server/
+# mongod wants the certificate and its key in one file.
+cat srv.crt srv.key > server/srv.pem
 chmod 644 ca.crt server/*
 
 pg_password=Tls-check-pg-1
@@ -76,7 +78,7 @@ docker start "$run-mssql" >/dev/null
 say "Starting the two apps"
 for app in ca plain; do
     # Sign-up closed: the connection guard then allows private hosts such as these containers.
-    # The rate limits are off: one app now makes 13 connects, more than the 10 a minute allowed by default.
+    # The rate limits are off: one app now makes 18 connects, more than the 10 a minute allowed by default.
     docker create --name "$run-app-$app" --network "$run" -p 127.0.0.1::8080 \
         -e RateLimiting__ConnectsPerMinute=0 -e RateLimiting__FailedConnectsBeforeWait=0 \
         -e Auth__SignUp=Closed -e Auth__Admin__Email="$admin_email" -e Auth__Admin__Password="$admin_password" "$image" >/dev/null
@@ -209,5 +211,53 @@ check "with CA: MySQL without TLS plain-mysql.example.test, verify-full" ca 400 
 check "without CA: MySQL mysql.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(my_sql mysql.example.test verify-full)"
 check "without CA: MariaDB mariadb.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(my_sql mariadb.example.test verify-full)"
 check "without CA: MySQL mysql.example.test, prefer" plain 200 "" "$(my_sql mysql.example.test prefer)"
+
+# --- 5. MongoDB ---
+say "Removing MySQL and MariaDB, starting MongoDB"
+docker rm -fv "$run-mysql" "$run-mysql-plain" "$run-mariadb" >/dev/null
+mongo_password=Tls-check-mongo-1
+# mongod wants an authority's certificate next to its own. Then it asks clients for one too, unless it is told that they may have none.
+mongo_tls="--wiredTigerCacheSizeGB 0.25 --tlsMode requireTLS --tlsCertificateKeyFile /certs/srv.pem --tlsCAFile /certs/ca.crt"
+# $mongo_tls is a list.
+# shellcheck disable=SC2086
+{
+    docker create --name "$run-mongo" --network "$run" --network-alias mongo.example.test --network-alias other-mongo.example.test \
+        -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD="$mongo_password" mongo:8.0 \
+        $mongo_tls --tlsAllowConnectionsWithoutCertificates >/dev/null
+    docker create --name "$run-mongo-strict" --network "$run" --network-alias strict-mongo.example.test mongo:8.0 $mongo_tls >/dev/null
+}
+docker cp server "$run-mongo:/certs"
+docker cp server "$run-mongo-strict:/certs"
+docker start "$run-mongo" "$run-mongo-strict" >/dev/null
+
+# With a sign-in: the image makes its user with a first server that takes no TLS, and starts the real one afterwards.
+# The strict one has no user and lets nobody in without a certificate of their own, so its open port is all there is to wait for.
+ready=
+for _ in $(seq 1 90); do
+    if docker exec "$run-mongo" mongosh --quiet --tls --tlsAllowInvalidCertificates -u root -p "$mongo_password" --eval 'db.adminCommand("listDatabases").ok' >/dev/null 2>&1 \
+        && docker exec "$run-mongo-strict" bash -c '</dev/tcp/127.0.0.1/27017' >/dev/null 2>&1; then
+        ready=yes
+        break
+    fi
+    sleep 2
+done
+if [ -z "$ready" ]; then
+    echo "MongoDB was not ready in time." >&2
+    for server in mongo mongo-strict; do docker logs "$run-$server" 2>&1 | tail -n 20 >&2; done
+    exit 1
+fi
+
+mongo() { # <host> <mode>
+    printf '{"serverType":"MongoDB","serverName":"%s","port":27017,"userName":"root","password":"%s","encryption":"%s"}' "$1" "$mongo_password" "$2"
+}
+
+check "with CA: MongoDB mongo.example.test, verify-full" ca 200 "" "$(mongo mongo.example.test verify-full)"
+# Right after the line above, as for PostgreSQL: the client that was checked for one name must not serve another.
+check "with CA: MongoDB other-mongo.example.test, verify-full (wrong name)" ca 400 'isn'"'"'t for "other-mongo.example.test"' "$(mongo other-mongo.example.test verify-full)"
+check "with CA: MongoDB other-mongo.example.test, require" ca 200 "" "$(mongo other-mongo.example.test require)"
+# This server takes nothing without TLS, so prefer must have found it.
+check "without CA: MongoDB mongo.example.test, prefer" plain 200 "" "$(mongo mongo.example.test prefer)"
+check "without CA: MongoDB mongo.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(mongo mongo.example.test verify-full)"
+check "with CA: MongoDB strict-mongo.example.test, require (asks for a client certificate)" ca 400 "asks for a client certificate" "$(mongo strict-mongo.example.test require)"
 
 exit "$failed"

@@ -1,0 +1,213 @@
+# MongoDB support
+
+What MDBNavigator does with MongoDB, and how the work is cut into steps. This covers roadmap step **2.15** (2.15a–2.15h). Each step gets its own plan in `docs/plans/2.15x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
+
+Status: written 2026-12-26. Decisions 1–5 are the owner's, of the same day. The rest is the planner's proposal, which the owner reviews with this spec; a change goes into the steps that follow. Built: 2.15a (connect and tree).
+
+**How sure the facts are.** What 2.15a needed was tried on 2026-12-26 on MongoDB 8.0 and FerretDB 2.7 (`docs/plans/2.15a-connect-tree.md`, "What was observed") and corrected here. The rest was not tried yet: those facts come from MongoDB's and FerretDB's documentation as the planner remembers it. A point marked **(check)** is one the plan of its step must try before it decides, and it corrects this spec if needed. The driver's and FerretDB's current versions, image names and licences are such points: look them up, don't trust this text.
+
+- [Goals](#goals) and [non-goals](#non-goals)
+- [Decisions](#decisions)
+- [The query language](#the-query-language)
+- [Behaviour by feature](#behaviour-by-feature)
+- [Contract changes](#contract-changes)
+- [Testing](#testing)
+- [Steps](#steps)
+- [How the steps are built](#how-the-steps-are-built)
+- [Risks](#risks)
+- [Later](#later)
+
+## Goals
+
+- **Connect to a MongoDB server, browse it, and read and change documents from the editor,** with the workspace people already know: the tree, query tabs, streamed results in the grid, Stop, the run limits, history, saved queries, saved connections.
+- **The commands are the ones MongoDB users type every day** (`db.films.find({ year: 2006 }).sort({ title: 1 })`), not a format of our own.
+- **Nothing a user types is run as a program.** The command text is read by a parser of our own and turned into driver calls; no JavaScript is evaluated, in the app or (as far as the app can prevent it) in the server.
+- **The connection guard holds:** the app talks only to the address it checked, never to other members that a server names.
+- **PostgreSQL, SQL Server, MySQL and SQLite behaviour does not change.** Their tests pass unchanged after every step.
+- **FerretDB works too,** and is what the Compose sample and the public demo run.
+
+## Non-goals
+
+- A JavaScript shell: variables, loops, functions, `forEach`, `print`, `load`.
+- `mongodb+srv` addresses, replica set discovery, sharded cluster administration, read preferences, transactions over several statements.
+- Sign-in other than user name and password (no X.509, LDAP, Kerberos, AWS, OIDC).
+- The ER diagram (documents have no foreign keys), server activity, Edit Data, Import CSV and Copy Table for MongoDB in this step. Copy between SQL and MongoDB is roadmap step 2.16.
+- GridFS, change streams, time series and capped collection options, schema validation rules, users and roles.
+
+## Decisions
+
+### The owner's
+
+All of 2026-12-26.
+
+1. **MongoDB is supported for real:** the automated tests and CI run against the real MongoDB server.
+2. **The public demo and the Compose sample use FerretDB,** and the docs say so. MongoDB's server image (SSPL, not an open-source licence) is used **for tests and CI only**, never in Compose, the demo or the app's image. This is a new exception to the licence rule, written into CLAUDE.md in 2.15a. FerretDB itself is Apache-2.0; the PostgreSQL image it needs also contains PostGIS (GPL), so that image is used as MySQL's and MariaDB's are: only as a server next to the app.
+3. **Reading and writing from the editor** in this step: `insertOne`, `updateMany`, `deleteMany` and the like, next to `find` and `aggregate`. Editing documents in a grid comes later.
+4. **Built by agents, committed on a branch.** Each finished step is committed on `2.15-mongodb`, one commit per step, never on `master` and never pushed. The owner reviews and merges.
+5. **Built straight after 2.17 and 1.13,** on a branch that starts from theirs.
+
+### The planner's
+
+6. **The existing provider contract, not a second one.** A MongoDB provider implements `IDatabaseProvider` and `IDatabaseClient` as the others do: collections are what `ISchemaReader` calls tables, a command text is a script for `IQueryRunner`, documents come back as rows. The parts MongoDB doesn't get in this step throw `FeatureNotAvailableException`, and their features are not declared, as SQLite does for server activity. Why: the tree, the tabs, the grid, the hub, Stop, the limits, history and saved queries then work without a second path through the app, and 2.16 can reuse the shared types of 2.11. This replaces the roadmap's sentence that MongoDB "needs a provider contract of its own": where the contract really is too narrow (a result whose columns grow, below), it is widened for everyone, additively.
+
+7. **One `ServerType`, `MongoDB`,** with the API name `MongoDB`. A new project `MDBNavigator.Providers.MongoDb`, referencing only `Providers.Abstractions`, in folders like the other providers (`Provider`, `Schema`, `Queries`, `Shell` for the parser).
+
+8. **Driver: `MongoDB.Driver` (Apache-2.0)**, 3.14.2. It brings MongoDB.Bson and DnsClient (Apache-2.0), SharpCompress, ZstdSharp.Port and Microsoft.Extensions.Logging.Abstractions (MIT) and Snappier (BSD-3-Clause). FerretDB speaks the same protocol, so one provider serves both, as one provider serves MySQL and MariaDB. The client tells which it is from the server's answer to `buildInfo`, where only FerretDB has a part named `ferretdb` with its version (its `version` is that of the MongoDB it stands in for), and names itself "MongoDB 8.0" or "FerretDB 2.7" (`ProductName`).
+
+9. **A direct connection to one address.** The driver gets the IP address the guard checked and `DirectConnection = true`, so it never follows the member list of a replica set to hosts nobody checked (tried with a replica set of one that names another address: no connection went there; it is an automated test). The host name is used only to check the certificate. Consequences, documented: one server per connection; a write sent to a secondary fails with the server's "not primary"; reads are sent with the read preference `primaryPreferred`, or a secondary would refuse them too; no `mongodb+srv`; no service that picks the server by its name in the TLS handshake (MongoDB Atlas), because the driver only knows the address. MongoDB is allowed in the guard's `Public` mode.
+
+10. **Sign-in: a user name and password (SCRAM), or neither** for a server without access control, which is how MongoDB installs by default. The connect dialog's Database field is, as in a MongoDB address (`mongodb://user@host/db`), both the database opened first and the database the user is looked up in; empty means `admin` for the sign-in and no database opened first. (FerretDB looks a user up by the name alone.) No new field and no change to saved connections' columns. The validators and the `SavedConnection` entity allow an empty user name for MongoDB only (then the password must be empty too).
+
+11. **Encryption as PostgreSQL's choices** (2.9): `prefer` (the default), `require` (encrypted, certificate not checked) and `verify-full` (checked against the host name, private authorities from the folder of 2.9); no `disable`, as for the others. MongoDB has no upgrade inside the connection, so for `prefer` the app makes a short TLS handshake of its own first, and tells the driver to connect with or without TLS by its result. The password isn't sent in clear text either way: SCRAM never sends it.
+
+12. **The commands are mongosh's syntax, read by our own parser.** See [The query language](#the-query-language). Why not JSON command documents (`{ "find": "films", … }`): nobody types those. Why not a JavaScript engine: it would run a stranger's program inside the app.
+
+13. **Server-side JavaScript is refused by the app:** `$where`, `$function`, `$accumulator` anywhere in a filter or pipeline, and `mapReduce`. They run a program in the database server that Stop and the limits don't reach.
+
+14. **A result set is one command's documents, flattened one level.** Each top-level field is a column, `_id` first, then the fields in the order they first appear. Nested documents and arrays are cells of the category `Json`. The columns of the first batch come from its documents; when a later document has a field that is new, the batch that brings it carries the whole, longer column list, and the grid adds the columns at the right. This is the one widening of the stream contract (`QueryBatch.Columns` on a later batch), and it is additive: the other providers never send it. A field that a document doesn't have is shown as `NULL`, like a field that is null (a known limit of the table form; `$exists` tells them apart).
+
+15. **Values as the grid's cell forms** (`MongoCellValue.cs` ↔ `cellValue.ts`, added to the list in CLAUDE.md): numbers as numbers where a double holds them, `Long` beyond 2^53 and `Decimal128` as strings, `ObjectId` as its 24 hexadecimal characters, dates as ISO 8601 text in UTC, binary as `0x` hex, a nested document or array as an object or array whose inner values use MongoDB's relaxed Extended JSON (`{ "$oid": … }`). A column's `DataTypeName` is the BSON type of its values in the first batch (`objectId`, `string`, `int`, `long`, `double`, `decimal`, `bool`, `date`, `document`, `array`, …) or `mixed`; its category follows from it.
+
+16. **Limits and Stop as for the other types:** the row limit per result set, the bytes per row (longer values cut), `MaxRunSeconds` as the command's `maxTimeMS` and as the app's own timeout. Stop cancels the driver's call **(check: what the server does with the operation then; if it runs on, the provider ends it with `killOp` or `killCursors` where it may, and for a write says through `ChangesKeptException` that changes may have been saved, as MySQL's provider does)**. A stopped or failed `updateMany` has no rollback: what was changed stays, and the message says so.
+
+17. **Demo guests can't write, and the app says so before the server does.** The parser knows which commands write (and `$out` and `$merge` in a pipeline); for a guest they are refused with the usual 403, and count as a refused action. The sample's database user can't be read-only: FerretDB 2.7 gives every user the right to read and write everything, whatever roles are asked for. So the app's refusal is the only one unless 2.15h finds another way (a PostgreSQL user without write rights under FerretDB, for example; not tried).
+
+18. **Each feature is declared in the step that builds it.** After this step MongoDB declares `RunQueries`, `Scripts`, `Autocomplete` and `Assistant`; not `Diagram`, `Plan`, `ServerActivity`, `CancelQuery`, `EditData`, `CopyTable`, `ImportCsv`, `CopyToOtherTypes`, `CopyFromOtherTypes`.
+
+19. **Tested versions:** MongoDB 8.0 (images `mongo:8.0`) and FerretDB 2.7.0 (`ghcr.io/ferretdb/ferretdb:2.7.0` with `ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0`). Others may work and are not tested, and the README says so.
+
+## The query language
+
+One command per statement. A statement ends at a `;` outside brackets and strings, or at a line end where every bracket is closed and the next line doesn't start with a `.` (so a chain can go over several lines). Comments: `//` to the line end and `/* … */`.
+
+```
+db.<collection>.<method>(<arguments>)[.<modifier>(<arguments>)]…
+db.getCollection("<name>").<method>(…)        // names that are not plain words
+db.<method>(<arguments>)                        // the database's own methods
+```
+
+**Reading:** `find(filter?, projection?)`, `findOne(filter?, projection?)`, `aggregate(pipeline, options?)`, `countDocuments(filter?)`, `estimatedDocumentCount()`, `distinct(field, filter?)`, `getIndexes()`; on the database: `getCollectionNames()`, `getCollectionInfos()`, `stats()`.
+Modifiers of `find`: `sort`, `limit`, `skip`, `projection`, `hint`, `collation`, `maxTimeMS`, `count()` (deprecated in mongosh, still typed), and `explain(verbosity?)` on `find` and `aggregate`, which returns the plan as one document (the plan viewer comes later).
+
+**Writing:** `insertOne(doc)`, `insertMany(docs, options?)`, `updateOne(filter, update, options?)`, `updateMany(…)`, `replaceOne(filter, doc, options?)`, `deleteOne(filter)`, `deleteMany(filter)`, `findOneAndUpdate`, `findOneAndReplace`, `findOneAndDelete`, `createIndex(keys, options?)`, `dropIndex(name)`, `drop()`, `renameCollection(newName)`; on the database: `createCollection(name, options?)`, `createView(name, source, pipeline)` (on FerretDB 2.7 the app must refuse it: the server says ok and makes an ordinary collection). A write answers with one row: what the driver reports (`insertedId`, `matchedCount`, `modifiedCount`, `deletedCount`, `upsertedId`, …), and its count is the statement's "rows changed".
+
+**Not there, with a message that says what to do instead:** `use <db>` (the query bar chooses the database), `show …`, `db.runCommand`, `db.adminCommand`, `db.getSiblingDB`, `dropDatabase`, `mapReduce`, `bulkWrite`, `watch`, variables and anything else that is JavaScript. An unknown method names the nearest known one.
+
+**Arguments** are MongoDB's shell literals, read as data, never run: documents with quoted or plain keys, arrays, strings in `"…"` or `'…'`, numbers, `true`, `false`, `null`, regular expressions `/…/flags`, and the constructors `ObjectId("…")`, `ObjectId()` (a new one), `ISODate("…")`, `new Date("…")`, `new Date()` (now), `NumberLong(…)`, `NumberInt(…)`, `NumberDecimal("…")`, `UUID("…")`, `BinData(sub, "base64")`, `Timestamp(t, i)`, `MinKey()`, `MaxKey()`. Strict Extended JSON (`{ "$oid": "…" }`) is read as what it means. A trailing comma is allowed. Anything else (`undefined`, an operator, a function call, a template string, an identifier as a value) is an error with its line and column.
+
+A parse error never reaches the server. It has a place, which the Error tab marks as it marks a SQL error's.
+
+## Behaviour by feature
+
+Where nothing is said, MongoDB behaves as PostgreSQL does in `docs/api.md`.
+
+### Connect and tree (2.15a)
+
+- **Connect dialog:** a fifth entry, "MongoDB", port 27017, user name and password optional, the Database field explained ("also where the user is looked up; empty: admin"), encryption as decision 11. Saved connections and remembered passwords work as for the others.
+- **Databases:** `listDatabases` by name, `admin`, `config` and `local` last. A MongoDB user without the right to list them all gets those they have some right in; when that gives none, the Database field's database alone.
+- **Tree:** under a database, **Collections** and **Views** (the words come from the dialect: `sqlDialect.ts` gets the names of a server type's objects). No Procedures or Functions folders. No schemas (`hasSchemas: false`).
+- **A collection's node:** **Fields (sampled)**: the top-level fields of the newest 100 documents (natural order from the end; MongoDB reads only those, FerretDB reads the whole collection, 0.15 s for 400,000 documents, so after 10 seconds the first 100 are taken instead) with their BSON type, `mixed` where they differ, and how many of the sample have each; and **Indexes** with their keys and options. A view shows its source and pipeline. FerretDB 2.7 has no views: `createView` makes an ordinary, empty collection there.
+- `system.` collections come last.
+
+### Running commands (2.15b parser, 2.15c reading, 2.15d writing)
+
+- Decisions 12 to 17 and [The query language](#the-query-language).
+- **Several result sets,** one per statement that returns documents; a write gives one row.
+- A `find` without `limit` streams until the row limit, in batches as the others do.
+- `findOne` is a `find` with `limit(1)`.
+- The tab's database is the query bar's; `db` always means it.
+- After `createCollection`, `drop`, `renameCollection`, `createView`, `createIndex` and `dropIndex` the tree and the completion cache are refreshed, as after DDL elsewhere.
+
+### Errors, messages, editor (2.15e)
+
+- **Errors:** the server's message with its code name (`E11000 duplicate key error …`, `Unauthorized`), and a hint where this app is the reason: a refused command, "not primary", server-side JavaScript, a guest's write. No place for a server error (MongoDB gives none); a parse error has one.
+- **Messages:** documents returned or changed, and the time.
+- **Which errors are refusals** (for the demo's count): `Unauthorized` (13), a command the app refuses, a guest's write, a limit that ended a run.
+- **Editor:** a language of our own, `mongodb`: `db`, the method names, the `$` operators, the constructors, strings, numbers, regular expressions, comments. The query bar's Explain buttons are not shown.
+- **History and saved queries** keep the command text as they keep SQL.
+
+### Scripts from the tree (2.15f)
+
+- A collection's menu: **Find first 100** (`db.films.find({}).limit(100)`, runs at once), **Find all** (the row limit applies), **Count documents**, **Insert document…** (a template with the sampled fields), **Create index…**, **Drop collection…** (templates, never run by themselves). The Collections node: **Create collection…**, New query, Refresh. A view: its definition (`createView` with its pipeline), and a drop script.
+- Names that are not plain words are written with `db.getCollection("…")`.
+
+### Autocomplete and the assistant (2.15g)
+
+- After `db.`: the collections and views, and the database's methods. After `db.<collection>.`: the methods. Inside a filter, projection, sort or update: the collection's sampled fields. After `$`: the operators that fit (query operators in a filter, stages in a pipeline, update operators in an update), each with a one-line explanation.
+- One request per database fills the same browser cache as for the others; the sampled fields come with it, for at most 200 collections, each sampled as the tree does.
+- **The assistant** is told "MongoDB" (or FerretDB) and its version, that the answer must be commands in the language above, and which are not there. Only collection and field names and BSON types go out, as only table and column names do elsewhere.
+
+### Sample database, demo and docs (2.15h)
+
+- **Compose:** `--profile ferretdb` adds FerretDB with its PostgreSQL (the two images of decision 19; about 220 MB of memory together with 400,000 documents, and 2.4 GB on the disk) and a one-shot loader that fills a database `sakila` (films with their actors and categories embedded, customers with their address embedded, rentals with a reference to both) and `demo` (`measurements`, large enough to show streaming and Stop). The documents are made from the Sakila data the repository already uses, at build time. The loader uses only tools under a permissive licence **(check: `mongosh` and the database tools are Apache-2.0; the `mongo` server image is not allowed here)**.
+- **Demo:** `compose.demo.yaml` gets FerretDB behind the same profile, on the internal network, as a further sample connection for guests that one setting switches off. The deploy is the owner's; memory on the demo server is checked first.
+- **Docs:** README (supported servers, what is and isn't there for MongoDB, that the demo runs FerretDB), `docs/api.md`, `docs/security.md` (the parser, no server-side JavaScript, the direct connection, guests), `docs/hosting.md`, the roadmap, the start page's text, CLAUDE.md.
+
+## Contract changes
+
+All are additive.
+
+| Where | Change | Step |
+|---|---|---|
+| `ServerType`, the API's server type names | New `MongoDB` | a |
+| Connect request, saved connections and their validators | For MongoDB: user name and password may both be empty | a |
+| `sqlDialect.ts` | MongoDB's choices (decision 11; `EncryptionMode` and `encryption.ts` stay as they are); the dialect's object names (`Collections`, `Fields`), an optional sign-in, `hasRoutines: false`, `hasSchemas: false`, no plan buttons | a |
+| `TableDefinition`, `TableColumn`, `TableIndex` and the `tableDefinition` answer | `sampleSize`, `sampleCount` and `detail`, only there for MongoDB | a |
+| `DbView` and the `views` answer | `viewOn` and `pipeline`, only there for MongoDB | a |
+| CLAUDE.md | The licence exception (decision 2), `MongoCellValue.cs` in the list of values kept in sync | a, c |
+| `QueryBatch.Columns` and the hub's batch message | May come again on a later batch with a longer list (decision 14) | c |
+| `DatabaseFeature` | Nothing new; MongoDB declares a subset (decision 18) | b–g |
+| Assistant | A prompt for MongoDB | g |
+| Compose, `compose.demo.yaml`, CI | The profile `ferretdb`; MongoDB and FerretDB containers in the API tests | a, h |
+
+Nothing changes in the app's own database.
+
+## Testing
+
+- **Unit tests:** a new project `tests/MDBNavigator.Providers.MongoDb.Tests` (xUnit, no Docker): the parser above all (every method, every literal, every refusal, places of errors, the statement splitter), cell values, the flattening and the growing columns, the scripts.
+- **API tests** `Mongo<Feature>Tests` against **both** a MongoDB container (`Testcontainers.MongoDb`, MIT) and FerretDB, as the MySQL tests run on MySQL and MariaDB. They need about 1 GB together and are a third part of the split run on a PC with 8 GB (CLAUDE.md). A test of something FerretDB doesn't have is in the MongoDB class only, with the reason, and the README lists what is missing.
+- **The guard:** a test that the driver connects only to the given address (decision 9).
+- **Architecture tests:** the new project; `MongoDB.Driver` stays out of the pure projects.
+- **UI unit tests:** the dialect, the editor's tokens, completion, the growing columns in the result reducer.
+- **CI** runs all of it; keep `ci.yml` and the time limits in step.
+- **The tests of the other types pass unchanged** after every step.
+
+## Steps
+
+Each step ends with a working app, green tests and its docs updated. One commit per step on `2.15-mongodb`.
+
+| Step | Contents | Needs |
+|---|---|---|
+| **2.15a** Connect and tree | Provider project, driver, the direct connection, sign-in, encryption; connect dialog, saved connections, tree with sampled fields and indexes; test projects with both servers, CI, licence exception | – |
+| **2.15b** Parser | The query language as a pure library with its tests: statements, methods, literals, refusals, places | a |
+| **2.15c** Reading | `find`, `aggregate`, counts, `distinct`, indexes, `explain`: streamed results, flattening, growing columns, cell values, limits, Stop | b |
+| **2.15d** Writing | Inserts, updates, deletes, indexes, collections, views; what a stopped write leaves; guests refused; tree refresh | c |
+| **2.15e** Errors, messages, editor | Error describer, refusals, the editor's language | c |
+| **2.15f** Scripts | The tree's menus and templates | d |
+| **2.15g** Autocomplete, assistant | Completion from the sampled fields, operators, the prompt | e |
+| **2.15h** Sample, demo, docs | FerretDB in Compose and the demo setup, guests, all docs | all |
+
+## How the steps are built
+
+As in 2.13: a strong model writes the step's plan from this spec and the code (and tries the points marked **(check)** first), a Sonnet agent builds it, the checks are run, the code is reviewed, and the step is committed on `2.15-mongodb`.
+
+A step stops and waits for the owner when a question touches decisions 1–5, a check still fails after two rounds of fixes, or a test of another database type would have to change.
+
+## Risks
+
+| Risk | What we do |
+|---|---|
+| A parser of our own for a language people know from a real shell: something they type every day is missing. | The list above is taken from what the tree's scripts and the docs' first chapters use; an unknown method says so by name. More methods are cheap to add: each is one entry with its arguments. |
+| The driver follows a replica set to an unchecked host. | Decision 9, with a test; otherwise refused in `Public` mode. |
+| A command that Stop doesn't end keeps the server busy. | `maxTimeMS` on every command, and decision 16. |
+| FerretDB differs from MongoDB in a command we use. | Both run in the tests; differences are skipped by name and documented. The demo shows FerretDB, so its failures matter most there. |
+| A huge document (16 MB) in a row. | The bytes-per-row limit cuts values, as for the others. |
+| The demo server's memory with one more sample. | Measured in 2.15h before anything is deployed; the profile is off by default. |
+
+## Later
+
+- Editing documents (Edit Data for a collection), a document view next to the table, a field that is missing shown apart from null.
+- The plan viewer for `explain`, server activity (`currentOp`, `killOp`).
+- Import CSV and Excel into a collection, and 2.16: copying between SQL tables and collections.
+- `mongodb+srv` and replica sets, with a guard that checks every member.
+- More of the shell: `bulkWrite`, `runCommand` with a list of allowed commands.
