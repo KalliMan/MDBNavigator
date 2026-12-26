@@ -65,7 +65,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             var database = client.GetDatabase("shop");
 
             await Assert.ThrowsAsync<NotSupportedException>(() => MongoCommands.RunAsync(database, new BsonDocument("drop", "films"), default));
-            await Assert.ThrowsAsync<NotSupportedException>(() => MongoCursor.ReadAllAsync(database, BsonDocument.Parse("{ aggregate: 'films', pipeline: [{ $out: 'x' }], cursor: {} }"), default));
+            await Assert.ThrowsAsync<NotSupportedException>(() => MongoCursor.ReadAllAsync(database, BsonDocument.Parse("{ aggregate: 'films', pipeline: [{ $out: 'x' }], cursor: {} }"), false, default));
 
             Assert.Empty(server.Commands);
         }

@@ -133,13 +133,16 @@ namespace MDBNavigator.Providers.MongoDb
 
         // All documents of a command that has few of them, such as a list of collections. Too many are an error: a part of a list would
         // look like the whole.
-        internal static async Task<List<BsonDocument>> ReadAllAsync(IMongoDatabase database, BsonDocument command, CancellationToken ct)
-            => await ReadFirstAsync(database, command, MaxListed, MaxListBytes, ct) is { IsWhole: true, Documents: var documents } ? documents : throw new MongoDatabaseException(TooLong);
+        internal static async Task<List<BsonDocument>> ReadAllAsync(IMongoDatabase database, BsonDocument command, bool isFerretDb, CancellationToken ct)
+            => await ReadFirstAsync(database, command, MaxListed, MaxListBytes, isFerretDb, ct) is { IsWhole: true, Documents: var documents } ? documents : throw new MongoDatabaseException(TooLong);
 
         // As many documents as there is room for, for a caller who says how many there were.
+        // isFerretDb: each further call gets the command's own maxTimeMS again. FerretDB works on when nobody waits any more, and forgets
+        // the limit of the first call. What all calls together may take, the caller limits.
         internal static async Task<(List<BsonDocument> Documents, bool IsWhole)> ReadFirstAsync(IMongoDatabase database, BsonDocument command, int maxDocuments, long maxBytes,
-            CancellationToken ct)
+            bool isFerretDb, CancellationToken ct)
         {
+            int? maxTimeMs = isFerretDb && command.TryGetValue("maxTimeMS", out var limit) ? limit.ToInt32() : null;
             await using var cursor = await OpenAsync(database, command, ct);
             var documents = new List<BsonDocument>();
             while (true)
@@ -149,7 +152,7 @@ namespace MDBNavigator.Providers.MongoDb
                 {
                     return (documents, isWhole);
                 }
-                await cursor.FetchAsync(null, null, ct);
+                await cursor.FetchAsync(null, maxTimeMs, ct);
             }
         }
 

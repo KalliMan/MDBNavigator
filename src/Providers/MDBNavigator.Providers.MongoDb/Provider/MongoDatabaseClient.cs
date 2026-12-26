@@ -17,7 +17,7 @@ namespace MDBNavigator.Providers.MongoDb
         {
             _lease = lease;
             DataSource = $"{settings.ServerName}:{settings.Port}";
-            Schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName, TimeProvider.System);
+            Schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName, lease.Server.IsFerretDb, TimeProvider.System);
             var own = lease.Client.GetDatabase(database);
             Queries = new MongoQueryRunner(own, MongoWriter.For(settings, own), lease.Server, TimeProvider.System);
         }

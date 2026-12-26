@@ -19,7 +19,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             IndexType.Regular, "plot: text, title: text (default_language: english)")]
         public void An_index_shows_its_keys_and_options(string index, IndexType type, string detail)
         {
-            var result = MongoText.Index(BsonDocument.Parse(index));
+            var result = Assert.Single(MongoText.Indexes([BsonDocument.Parse(index)]));
 
             Assert.Equal(type, result.IndexType);
             Assert.Equal(type != IndexType.Regular, result.IsUnique);
@@ -50,7 +50,21 @@ namespace MDBNavigator.Providers.MongoDb.Tests
 
             Assert.Equal(["(nested too deeply to show)", "{ \"$limit\" : 5 }"], MongoText.Stages([deep, new BsonDocument("$limit", 5)]));
             Assert.Equal("a: 1 (partialFilterExpression: (nested too deeply to show))",
-                MongoText.Index(new BsonDocument { { "name", "x" }, { "key", new BsonDocument("a", 1) }, { "partialFilterExpression", deep } }).Detail);
+                Assert.Single(MongoText.Indexes([new BsonDocument { { "name", "x" }, { "key", new BsonDocument("a", 1) }, { "partialFilterExpression", deep } }])).Detail);
+        }
+
+        // The tree tells its entries apart by their names.
+        [Fact]
+        public void Two_long_names_that_are_cut_to_the_same_stay_two()
+        {
+            var long1 = new string('n', 2_000);
+            var cut = new string('n', MongoText.MaxLength) + "…";
+
+            Assert.Equal([cut, "a", cut + " (2)", cut + " (3)"],
+                MongoText.Indexes([.. new[] { long1 + "1", "a", long1 + "2", long1 + "3" }.Select(name => new BsonDocument { { "name", name }, { "key", new BsonDocument("a", 1) } })])
+                    .Select(index => index.IndexName));
+            var document = new BsonDocument("f", new BsonArray(new[] { long1 + "1", long1 + "2" }.Select(name => new BsonDocument { { "k", name }, { "t", "int" } })));
+            Assert.Equal([cut, cut + " (2)"], MongoFields.From([document, document]).Select(field => field.ColumnName));
         }
     }
 }

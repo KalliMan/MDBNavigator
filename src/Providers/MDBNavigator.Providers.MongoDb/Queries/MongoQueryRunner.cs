@@ -4,6 +4,8 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+// Reads one row, once.
+using RowReader = System.Func<(object?[] Row, long Bytes)>;
 
 namespace MDBNavigator.Providers.MongoDb
 {
@@ -19,8 +21,9 @@ namespace MDBNavigator.Providers.MongoDb
         internal const string NoCollation = "FerretDB doesn't use a collation: it compares and sorts texts by their bytes.";
         internal const string Unreadable = "A document of the result can't be read. It holds something that this app doesn't know.";
 
-        // The rows of one answer of the server, made while they are read. HasMore: another answer follows.
-        private sealed record Answer(IEnumerable<(object?[] Row, long Bytes)> Rows, bool HasMore = false);
+        // The rows of one answer of the server, each for the caller to read: reading one teaches MongoColumns its fields, so a row that isn't
+        // shown, or belongs to the next batch, must not be read yet. HasMore: another answer follows.
+        private sealed record Answer(IEnumerable<RowReader> Rows, bool HasMore = false);
 
         // A batch is sent before it has all its rows when it is this large.
         private const int BatchTargetBytes = 1024 * 1024;
@@ -227,7 +230,7 @@ namespace MDBNavigator.Providers.MongoDb
         {
             var columns = new MongoColumns();
             using var row = answer.Row;
-            var rows = row is null ? [] : Read([row], document => columns.Read(document.Slice, maxRowBytes, answer.IsServerAnswer)).Select(read => read.Row).ToList();
+            List<object?[]> rows = row is null ? [] : [Readable(() => columns.Read(row.Slice, maxRowBytes, answer.IsServerAnswer)).Row];
             return new QueryBatch { StatementIndex = index, ResultSetIndex = index, IsFirstBatch = true, IsLastBatch = true, BatchIndex = 0, Columns = columns.TakeChanged(), Rows = rows };
         }
 
@@ -265,7 +268,7 @@ namespace MDBNavigator.Providers.MongoDb
 
             await foreach (var answer in ReadAsync(command, columns, maxRowBytes, batchSize, ct))
             {
-                foreach (var (row, size) in answer.Rows)
+                foreach (var next in Rows(answer))
                 {
                     if (count == maxRows)
                     {
@@ -277,6 +280,7 @@ namespace MDBNavigator.Providers.MongoDb
                         yield return Take(isLast: false);
                         ct.ThrowIfCancellationRequested();
                     }
+                    var (row, size) = Readable(next);
                     rows.Add(row);
                     bytes += size;
                     count++;
@@ -308,34 +312,34 @@ namespace MDBNavigator.Providers.MongoDb
                         using var answer = await MongoCommands.RunRawAsync(_database, null, command.Command, limited);
                         return answer["n"].ToInt64();
                     }, ct);
-                    yield return new([columns.ReadValue(MongoReadCommand.CountColumn, estimate)]);
+                    yield return new([() => columns.ReadValue(MongoReadCommand.CountColumn, estimate)]);
                     break;
                 case MongoReadCommand.Kind.Values or MongoReadCommand.Kind.Whole:
                     using (var answer = await CallAsync(limited => MongoCommands.RunRawAsync(_database, null, command.Command, limited), ct))
                     {
                         yield return new(command.Answer == MongoReadCommand.Kind.Values
-                            ? Read(ValuesOf(answer, columns, command.Field!, maxRowBytes))
-                            : Read([answer], document => columns.Read(document.Slice, maxRowBytes, isAnswer: true)));
+                            ? ValuesOf(answer, columns, command.Field!, maxRowBytes)
+                            : [() => columns.Read(answer.Slice, maxRowBytes, isAnswer: true)]);
                     }
                     break;
                 case MongoReadCommand.Kind.CollectionNames:
-                    var names = await CallAsync(async limited => (await MongoCursor.ReadAllAsync(_database, command.Command, limited)).Select(MongoSchemaReader.NameOf).ToList(), ct);
-                    yield return new(names.Order(MongoSchemaReader.ByName).Select(name => columns.ReadValue(MongoReadCommand.NameColumn, name)));
+                    var names = await CallAsync(async limited => (await MongoCursor.ReadAllAsync(_database, command.Command, _isFerretDb, limited)).Select(MongoSchemaReader.NameOf).ToList(), ct);
+                    yield return new(names.Order(MongoSchemaReader.ByName).Select<string, RowReader>(name => () => columns.ReadValue(MongoReadCommand.NameColumn, name)));
                     break;
                 case MongoReadCommand.Kind.CountedDocuments:
                     var count = await CallAsync(async limited =>
                     {
-                        var counted = await MongoCursor.ReadAllAsync(_database, command.Command, limited);
+                        var counted = await MongoCursor.ReadAllAsync(_database, command.Command, _isFerretDb, limited);
                         return counted.Count == 0 ? 0L : counted[0]["n"].ToInt64();
                     }, ct);
-                    yield return new([columns.ReadValue(MongoReadCommand.CountColumn, count)]);
+                    yield return new([() => columns.ReadValue(MongoReadCommand.CountColumn, count)]);
                     break;
                 default:
                     await using (var cursor = await CallAsync(limited => MongoCursor.OpenAsync(_database, command.Command, limited), ct))
                     {
                         while (true)
                         {
-                            yield return new(Read(cursor.Batch, document => columns.Read(document.Slice, maxRowBytes)), cursor.HasMore);
+                            yield return new(cursor.Batch.Select<RawBsonDocument, RowReader>(document => () => columns.Read(document.Slice, maxRowBytes)), cursor.HasMore);
                             if (!cursor.HasMore)
                             {
                                 break;
@@ -370,7 +374,7 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // Lazy, so that a list that isn't one is found where the rows are read.
-        private static IEnumerable<(object?[] Row, long Bytes)> ValuesOf(RawBsonDocument answer, MongoColumns columns, string field, long maxRowBytes)
+        private static IEnumerable<RowReader> ValuesOf(RawBsonDocument answer, MongoColumns columns, string field, long maxRowBytes)
         {
             foreach (var row in columns.ReadValues(field, ((RawBsonArray)answer["values"]).Slice, maxRowBytes))
             {
@@ -378,27 +382,26 @@ namespace MDBNavigator.Providers.MongoDb
             }
         }
 
-        private static IEnumerable<(object?[] Row, long Bytes)> Read(IEnumerable<RawBsonDocument> documents, Func<RawBsonDocument, (object?[] Row, long Bytes)> read)
-            => Read(documents.Select(read));
-
-        // The driver throws all of these for bytes that make no sense to it, some of which a server stores without a word.
-        private static IEnumerable<(object?[] Row, long Bytes)> Read(IEnumerable<(object?[] Row, long Bytes)> rows)
+        // The driver throws all of these for bytes that make no sense to it, some of which a server stores without a word: when it goes on to
+        // the next row, and when it reads one.
+        private static IEnumerable<RowReader> Rows(Answer answer)
         {
-            using var all = rows.GetEnumerator();
-            while (true)
+            using var all = answer.Rows.GetEnumerator();
+            while (Readable(all.MoveNext))
             {
-                try
-                {
-                    if (!all.MoveNext())
-                    {
-                        yield break;
-                    }
-                }
-                catch (Exception ex) when (MongoErrors.IsBroken(ex))
-                {
-                    throw new MongoDatabaseException(Unreadable);
-                }
                 yield return all.Current;
+            }
+        }
+
+        private static T Readable<T>(Func<T> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) when (MongoErrors.IsBroken(ex))
+            {
+                throw new MongoDatabaseException(Unreadable);
             }
         }
     }

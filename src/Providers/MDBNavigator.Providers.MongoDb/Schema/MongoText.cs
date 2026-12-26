@@ -18,7 +18,22 @@ namespace MDBNavigator.Providers.MongoDb
         // What every index has, or what is shown elsewhere, or what the server adds by itself.
         private static readonly HashSet<string> NotShown = ["v", "key", "name", "ns", "unique", "background", "weights", "textIndexVersion", "2dsphereIndexVersion"];
 
-        internal static TableIndex Index(BsonDocument index)
+        internal static List<TableIndex> Indexes(IReadOnlyList<BsonDocument> indexes)
+        {
+            var shown = new Dictionary<string, int>(StringComparer.Ordinal);
+            return indexes.Select(index => Index(index, shown)).ToList();
+        }
+
+        // A name in the tree, which tells its entries apart by it: of two long ones with the same beginning, the second one gets a number.
+        // shown: the names so far, and how often each came.
+        internal static string Name(string name, Dictionary<string, int> shown)
+        {
+            var text = Shorten(name);
+            var times = shown[text] = shown.GetValueOrDefault(text) + 1;
+            return times == 1 ? text : $"{text} ({times})";
+        }
+
+        private static TableIndex Index(BsonDocument index, Dictionary<string, int> shown)
         {
             var name = index["name"].AsString;
             // _id_ is unique too, but the server doesn't say so.
@@ -30,7 +45,7 @@ namespace MDBNavigator.Providers.MongoDb
             var options = index.Where(option => !NotShown.Contains(option.Name)).Select(Pair).ToList();
             return new TableIndex
             {
-                IndexName = Shorten(name),
+                IndexName = Name(name, shown),
                 IsUnique = isUnique,
                 IndexType = isId ? IndexType.PrimaryKey : isUnique ? IndexType.Unique : IndexType.Regular,
                 Detail = Shorten(string.Join(", ", keys) + (options.Count == 0 ? "" : $" ({string.Join(", ", options)})"))

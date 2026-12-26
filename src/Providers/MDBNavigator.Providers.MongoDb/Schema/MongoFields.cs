@@ -22,6 +22,7 @@ namespace MDBNavigator.Providers.MongoDb
         {
             var fields = new List<TableColumn>();
             var byName = new Dictionary<string, TableColumn>(StringComparer.Ordinal);
+            var shown = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var field in sample.SelectMany(document => document["f"].AsBsonArray))
             {
                 var name = field["k"].AsString;
@@ -34,7 +35,7 @@ namespace MDBNavigator.Providers.MongoDb
                 else if (fields.Count < MaxFields)
                 {
                     // Nullable: nothing in a collection promises a field.
-                    known = new TableColumn { ColumnName = MongoText.Shorten(name), DataType = type, IsNullable = true, SampleCount = 1 };
+                    known = new TableColumn { ColumnName = MongoText.Name(name, shown), DataType = type, IsNullable = true, SampleCount = 1 };
                     byName.Add(name, known);
                     fields.Add(known);
                 }

@@ -142,7 +142,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         {
             var list = new BsonDocument { { "0", "Fox" }, { "1", BsonNull.Value }, { "2", 5 }, { "3", new BsonDocument("a", 1) } }.ToBson();
 
-            var rows = _columns.ReadValues("studio.name", new ByteArrayBuffer(list, isReadOnly: true), long.MaxValue).Select(row => Assert.Single(row.Row));
+            var rows = _columns.ReadValues("studio.name", new ByteArrayBuffer(list, isReadOnly: true), long.MaxValue).Select(row => Assert.Single(row().Row));
 
             Assert.Equal(["Fox", null, 5, """{"a": 1}"""], rows);
             Assert.Equal("studio.name: mixed (Other)", _columns.Changes());

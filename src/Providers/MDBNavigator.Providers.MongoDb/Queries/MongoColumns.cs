@@ -2,6 +2,7 @@ using MDBNavigator.Providers.Abstractions.Queries;
 using MongoDB.Bson;
 using MongoDB.Bson.IO;
 using System.Text;
+using RowReader = System.Func<(object?[] Row, long Bytes)>;
 
 namespace MDBNavigator.Providers.MongoDb
 {
@@ -109,8 +110,8 @@ namespace MDBNavigator.Providers.MongoDb
             bool FitsMore() => moreBytes <= MongoCellValue.SmallValueBytes || moreBytes <= maxRowBytes - bytes;
         }
 
-        // A list, each of its values as a row of one column.
-        internal IEnumerable<(object?[] Row, long Bytes)> ReadValues(string column, IByteBuffer list, long maxRowBytes)
+        // A list, each of its values as a row of one column. Each has to be read before the next one is asked for.
+        internal IEnumerable<RowReader> ReadValues(string column, IByteBuffer list, long maxRowBytes)
         {
             using var reader = Open(list);
             // In its bytes a list is a document with the names 0, 1, 2.
@@ -118,7 +119,7 @@ namespace MDBNavigator.Providers.MongoDb
             while (reader.ReadBsonType() is var type && type != BsonType.EndOfDocument)
             {
                 reader.SkipName();
-                yield return Single(column, MongoCellValue.Read(reader, type, maxRowBytes));
+                yield return () => Single(column, MongoCellValue.Read(reader, type, maxRowBytes));
             }
         }
 

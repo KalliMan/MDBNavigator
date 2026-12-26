@@ -28,15 +28,17 @@ namespace MDBNavigator.Providers.MongoDb
         private readonly IMongoDatabase _database;
         private readonly string _name;
         private readonly string? _connectionDatabase;
+        private readonly bool _isFerretDb;
         private readonly TimeProvider _clock;
 
         // connectionDatabase: the Database field of the connection, for a user who may not list the databases.
-        public MongoSchemaReader(IMongoClient client, string databaseName, string? connectionDatabase, TimeProvider clock)
+        public MongoSchemaReader(IMongoClient client, string databaseName, string? connectionDatabase, bool isFerretDb, TimeProvider clock)
         {
             _client = client;
             _database = client.GetDatabase(databaseName);
             _name = databaseName;
             _connectionDatabase = string.IsNullOrWhiteSpace(connectionDatabase) ? null : connectionDatabase;
+            _isFerretDb = isFerretDb;
             _clock = clock;
         }
 
@@ -170,7 +172,7 @@ namespace MDBNavigator.Providers.MongoDb
 
             async Task<List<BsonDocument>> ReadAsync()
             {
-                var (documents, isWhole) = await MongoCursor.ReadFirstAsync(_database, newest, SampleSize, MaxSampleBytes, ct);
+                var (documents, isWhole) = await MongoCursor.ReadFirstAsync(_database, newest, SampleSize, MaxSampleBytes, _isFerretDb, ct);
                 // None would look like an empty collection.
                 return isWhole || documents.Count > 0 ? documents : throw new MongoDatabaseException(TooManyFields);
             }
@@ -180,7 +182,7 @@ namespace MDBNavigator.Providers.MongoDb
         {
             try
             {
-                return (await FirstToLastAsync(new BsonDocument { { "listIndexes", collection }, { "maxTimeMS", MaxTimeMs } }, ct)).Select(MongoText.Index).ToList();
+                return MongoText.Indexes(await FirstToLastAsync(new BsonDocument("listIndexes", collection), ct));
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.Unauthorized)
             {
@@ -202,6 +204,7 @@ namespace MDBNavigator.Providers.MongoDb
         // Of a collection, a view or a database. Those of a real server have at most 255 bytes.
         internal static string NameOf(BsonDocument entry) => MongoText.Shorten(entry["name"].AsString);
 
-        private Task<List<BsonDocument>> FirstToLastAsync(BsonDocument command, CancellationToken ct) => MongoCursor.ReadAllAsync(_database, command, ct);
+        private Task<List<BsonDocument>> FirstToLastAsync(BsonDocument command, CancellationToken ct)
+            => MongoCursor.ReadAllAsync(_database, command.Add("maxTimeMS", MaxTimeMs), _isFerretDb, ct);
     }
 }
