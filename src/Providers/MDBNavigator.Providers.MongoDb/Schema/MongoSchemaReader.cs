@@ -170,9 +170,8 @@ namespace MDBNavigator.Providers.MongoDb
         public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
             => throw new FeatureNotAvailableException(ServerType.MongoDB, DatabaseFeature.Diagram);
 
-        // Refuses until the step that completes names (2.15g).
         public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.MongoDB, DatabaseFeature.Autocomplete);
+            => RequestAsync(async limited => await new MongoCompletion(_database, _isFerretDb, _clock).ReadAsync(await ListAsync(limited), limited), ct);
 
         // Names and types only, of the collections the user may read: that needs no right to list them.
         private Task<List<BsonDocument>> ListAsync(CancellationToken ct, BsonDocument? filter = null)
@@ -229,7 +228,7 @@ namespace MDBNavigator.Providers.MongoDb
             return name != 0 ? name : string.CompareOrdinal(a, b);
         });
 
-        private static bool IsOwn(string name) => name.StartsWith("system.", StringComparison.Ordinal);
+        internal static bool IsOwn(string name) => name.StartsWith("system.", StringComparison.Ordinal);
 
         // Of a collection, a view or a database. Those of a real server have at most 255 bytes.
         internal static string NameOf(BsonDocument entry) => MongoText.Shorten(entry["name"].AsString);

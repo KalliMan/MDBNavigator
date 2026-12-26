@@ -36,6 +36,6 @@ namespace MDBNavigator.Providers.MongoDb.Tests
 
         // Each step that builds one changes this.
         [Fact]
-        public void The_features_are_those_that_are_built() => Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts], new MongoProvider().Features.Order());
+        public void The_features_are_those_that_are_built() => Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete], new MongoProvider().Features.Order());
     }
 }

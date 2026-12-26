@@ -43,7 +43,7 @@ namespace MDBNavigator.Providers.MongoDb
                 if (places.TryGetValue(name, out var place))
                 {
                     var known = fields[place];
-                    fields[place] = known with { Count = known.Count + 1, Type = known.Type == type || type == Null ? known.Type : known.Type == Null ? type : Mixed };
+                    fields[place] = known with { Count = known.Count + 1, Type = Merged(known.Type, type) };
                 }
                 else if (fields.Count < MaxFields)
                 {
@@ -53,6 +53,8 @@ namespace MDBNavigator.Providers.MongoDb
             }
             return fields.OrderBy(field => field.Name == "_id" ? 0 : 1).ToList();
         }
+
+        internal static string Merged(string known, string type) => known == type || type == Null ? known : known == Null ? type : Mixed;
 
         // MongoDB's own names of the types ($type), but "document" for its "object".
         internal static string TypeName(string type) => type == "object" ? "document" : type;

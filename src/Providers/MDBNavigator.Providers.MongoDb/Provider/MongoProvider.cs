@@ -8,7 +8,7 @@ namespace MDBNavigator.Providers.MongoDb
     {
         public ServerType ServerType => ServerType.MongoDB;
 
-        private static readonly FrozenSet<DatabaseFeature> Declared = [DatabaseFeature.RunQueries, DatabaseFeature.Scripts];
+        private static readonly FrozenSet<DatabaseFeature> Declared = [DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete];
 
         // Each feature is added by the step that builds it (spec, "Steps").
         public IReadOnlySet<DatabaseFeature> Features => Declared;

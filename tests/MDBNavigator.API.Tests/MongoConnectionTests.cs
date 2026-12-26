@@ -34,7 +34,7 @@ namespace MDBNavigator.API.Tests
             Assert.False(string.IsNullOrEmpty(connection.GetProperty("connectionId").GetString()));
             Assert.Equal("MongoDB", connection.GetProperty("serverType").GetString());
             Assert.Equal("prefer", connection.GetProperty("encryption").GetString());
-            Assert.Equal(["RunQueries", "Scripts"], connection.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete"], connection.GetProperty("features").EnumerateArray().Select(feature => feature.GetString()));
         }
 
         [Fact]
@@ -112,7 +112,7 @@ namespace MDBNavigator.API.Tests
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
 
-            var response = await session.Client.GetAsync($"/api/databaseSchema/completion/{connectionId}?database=smoke").ShouldBeAsync(HttpStatusCode.BadRequest);
+            var response = await session.Client.GetAsync($"/api/databaseSchema/diagram/{connectionId}?database=smoke").ShouldBeAsync(HttpStatusCode.BadRequest);
 
             Assert.Equal("Not available for MongoDB.", await response.ErrorMessageAsync());
         }

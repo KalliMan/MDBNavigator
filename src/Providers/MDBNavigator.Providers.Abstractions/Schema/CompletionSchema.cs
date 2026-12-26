@@ -23,6 +23,10 @@ namespace MDBNavigator.Providers.Abstractions.Schema
     {
         public required string Schema { get; init; }
         public required string Name { get; init; }
+        // MongoDB only: how a command begins that is about it, "db.films" or "db.getCollection(\"my-films\")". The server knows the rule, so the
+        // editor has none of its own.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Written { get; init; }
         // "table" (ordinary, partitioned, foreign) or "view" (view, materialized view).
         public required string Kind { get; init; }
         public required IReadOnlyList<CompletionColumn> Columns { get; init; }
@@ -35,6 +39,9 @@ namespace MDBNavigator.Providers.Abstractions.Schema
     {
         public required string Name { get; init; }
         public required string DataType { get; init; }
+        // MongoDB only: the name as a key in a command, where it needs quotes: "\"address.city\"".
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Written { get; init; }
         // The name can hold a value (SQLite calls a view's column by its expression), so it stays on this server and in the user's editor.
         // Not in the API's answer.
         [JsonIgnore]
