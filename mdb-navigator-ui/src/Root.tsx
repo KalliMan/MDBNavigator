@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import App from "./App";
 import useAuth from "./contexts/auth/useAuth";
 import DatabaseContextProvider from "./contexts/DatabaseContextProvider";
+import WorkspaceStoreProvider from "./contexts/workspaceStore/WorkspaceStoreProvider";
 import AccountPage from "./features/account/AccountPage";
 import CheckInboxPage from "./features/auth/CheckInboxPage";
 import DemoCheckInboxPage from "./features/demo/DemoCheckInboxPage";
@@ -56,9 +57,11 @@ export default function Root() {
       {workspaceOpened && (
         <div className={showWorkspace ? 'contents' : 'hidden'}>
           <WorkspaceVisibleContext.Provider value={showWorkspace}>
-            <DatabaseContextProvider>
-              <App active={showWorkspace} />
-            </DatabaseContextProvider>
+            <WorkspaceStoreProvider>
+              <DatabaseContextProvider>
+                <App active={showWorkspace} />
+              </DatabaseContextProvider>
+            </WorkspaceStoreProvider>
           </WorkspaceVisibleContext.Provider>
         </div>
       )}
