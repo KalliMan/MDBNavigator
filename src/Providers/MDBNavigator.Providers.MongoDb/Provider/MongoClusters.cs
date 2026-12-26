@@ -21,6 +21,8 @@ namespace MDBNavigator.Providers.MongoDb
         internal const string DefaultSignInDatabase = "admin";
 
         internal const string NeedsSignIn = "This server asks for a user name and a password.";
+        internal const string PasswordNotAllowed = "This password can't be one of a MongoDB user: it has a character that isn't allowed there, such as a control character. "
+            + "That can happen when it was copied from somewhere.";
         internal const string TlsRefused = "The server ended the encrypted connection. A server that asks for a client certificate isn't supported.";
         internal const string NotMongoDb = "The server doesn't answer as a MongoDB server does. It may be another one, or it may accept only encrypted connections: "
             + "SSL mode \"require\" says more.";
@@ -265,17 +267,17 @@ namespace MDBNavigator.Providers.MongoDb
                 }
                 return server;
             }
-            catch (MongoAuthenticationException ex) when (MongoErrors.CommandError(ex)?.Code is MongoErrors.AuthenticationFailed)
+            // SCRAM-SHA-256 has a list of what can't be in a password, and the driver checks it before it sends anything.
+            catch (MongoConnectionException ex) when (settings.UserName.Length > 0 && ex.InnerException?.GetType() == typeof(ArgumentException))
             {
-                throw new MongoDatabaseException(SignInFailed(settings), MongoErrors.AuthenticationFailed, "AuthenticationFailed");
-            }
-            catch (MongoCommandException ex) when (ex.Code == MongoErrors.Unauthorized && settings.UserName.Length == 0)
-            {
-                throw new MongoDatabaseException(NeedsSignIn, MongoErrors.Unauthorized, "Unauthorized");
+                throw new MongoDatabaseException(PasswordNotAllowed);
             }
             catch (Exception ex) when (MongoErrors.InnerOf<ServerCertificateException>(ex) is null && MongoErrors.From(ex) is { } error)
             {
-                throw error;
+                throw error.Code == MongoErrors.AuthenticationFailed && ex is MongoAuthenticationException ? new MongoDatabaseException(SignInFailed(settings), error.Code, error.CodeName)
+                    : error.Code == MongoErrors.Unauthorized && settings.UserName.Length == 0 ? new MongoDatabaseException(NeedsSignIn, error.Code, error.CodeName)
+                    // The dialog shows the message alone, so the hint goes into it; and only there, for the describer would show it again.
+                    : error.Hint is { } hint ? new MongoDatabaseException(error.With(hint).Message, error.Code, error.CodeName) { Detail = error.Detail } : error;
             }
         }
 

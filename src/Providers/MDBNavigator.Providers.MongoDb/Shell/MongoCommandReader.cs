@@ -227,8 +227,15 @@ namespace MDBNavigator.Providers.MongoDb
                 // Not after findOne, whose result is a document in mongosh.
                 MongoFind find when name == "find" => ReadWhatFollows(find, AfterFind, name),
                 MongoAggregate aggregate => ReadWhatFollows(aggregate, AfterAggregate, name),
-                _ => _tokens.Current.Is('.') ? throw new MongoScriptException($"Nothing can follow {name}(…).", _tokens.Current.Start) : command
+                _ => _tokens.Current.Is('.') ? throw NothingFollows(name, method) : command
             };
+        }
+
+        private MongoScriptException NothingFollows(string name, Method method)
+        {
+            var dot = _tokens.Take();
+            return new MongoScriptException(_tokens.Current.Kind == MongoTokenKind.Name && _tokens.Text(_tokens.Current) == "explain"
+                ? MongoMissing.Explain(name, method.Usage.Contains("(filter", StringComparison.Ordinal)) : $"Nothing can follow {name}(…).", dot.Start);
         }
 
         private MongoCommand ReadWhatFollows<T>(T command, Dictionary<string, Func<T, MongoCall, MongoCommand>> known, string first) where T : MongoCommand
@@ -279,10 +286,23 @@ namespace MDBNavigator.Providers.MongoDb
         {
             if (call.Count == 0 || call.Value(0) is not BsonArray)
             {
-                return new MongoAggregate(collection, call.AllDocuments("A stage"), []);
+                return new MongoAggregate(collection, Ending(call.AllDocuments("A stage"), call.Offset), []);
             }
-            return call.Count <= 2 ? new MongoAggregate(collection, call.Documents(0, "The stages of aggregate are"), call.Options(1))
+            return call.Count <= 2 ? new MongoAggregate(collection, Ending(call.Documents(0, "The stages of aggregate are"), stage => call.Offset(0, stage)), call.Options(1))
                 : throw call.Wrong(2, "That is more than aggregate takes: aggregate([stages], options).");
+        }
+
+        // Wherever the stage is: the server takes it only as the first one, and says so itself, but that would take a second try.
+        private static IReadOnlyList<BsonDocument> Ending(IReadOnlyList<BsonDocument> stages, Func<int, int> offsetOf)
+        {
+            for (var i = 0; i < stages.Count; i++)
+            {
+                if (stages[i].Contains("$changeStream"))
+                {
+                    throw new MongoScriptException(MongoMissing.NoChangeStream, offsetOf(i));
+                }
+            }
+            return stages;
         }
 
         private static MongoUpdate Update(string collection, bool many, MongoCall call)

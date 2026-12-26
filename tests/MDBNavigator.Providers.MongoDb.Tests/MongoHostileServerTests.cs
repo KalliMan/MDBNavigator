@@ -1,6 +1,7 @@
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using System.Net;
 using System.Text;
 
@@ -149,6 +150,39 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             var error = await ErrorOf(() => new MongoProvider().ConnectAsync(MongoServerTesting.Settings(server.Port, userName: "ann"), [IPAddress.Loopback]));
 
             Assert.Equal("The sign-in failed: the server's part of it was wrong. It may not be the server you expect.", error.Message);
+        }
+
+        // No server is at fault here: the driver refuses the password itself, once it knows that the sign-in is SCRAM-SHA-256.
+        [Fact]
+        public async Task A_password_with_a_forbidden_character_is_said_to_be_the_reason()
+        {
+            await using var server = new FakeMongoServer
+            {
+                Hello = () => new BsonDocument(BsonSerializer.Deserialize<BsonDocument>(FakeMongoServer.HelloOf(25)).Append(new BsonElement("saslSupportedMechs", new BsonArray { "SCRAM-SHA-256" }))).ToBson(),
+                Answer = command =>
+                {
+                    var nonce = Encoding.UTF8.GetString(command["payload"].AsByteArray).Split("r=")[1];
+                    return new BsonDocument { { "conversationId", 1 }, { "done", false }, { "payload", Encoding.UTF8.GetBytes($"r={nonce}x,s=c2FsdHNhbHRzYWx0c2FsdA==,i=4096") }, { "ok", 1.0 } }.ToBson();
+                }
+            };
+            var settings = MongoServerTesting.Settings(server.Port, userName: "ann") with { Password = "sec" + (char)7 + "ret" };
+
+            var error = await ErrorOf(() => new MongoProvider().ConnectAsync(settings, [IPAddress.Loopback]));
+
+            Assert.Equal(MongoClusters.PasswordNotAllowed, error.Message);
+        }
+
+        // The connect dialog shows a message and nothing under it.
+        [Fact]
+        public async Task A_replica_set_that_is_not_set_up_says_so_at_the_sign_in()
+        {
+            await using var server = new FakeMongoServer { Answer = _ => FakeMongoServer.Error(13436, "node is not in primary or recovering state") };
+
+            var error = await ErrorOf(() => new MongoProvider().ConnectAsync(MongoServerTesting.Settings(server.Port), [IPAddress.Loopback]));
+
+            Assert.Equal($"node is not in primary or recovering state. {MongoErrorHints.NoReplicaSetYet}", error.Message);
+            // Also where the describer answers: a request that has to open the connection anew. The hint stands there once.
+            Assert.Equal(error.Message, new MongoErrorDescriber().Describe(error));
         }
     }
 }

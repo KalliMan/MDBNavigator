@@ -31,6 +31,9 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal int Offset(int index) => _arguments[index].Offset;
 
+        // Of one item of a list.
+        internal int Offset(int index, int item) => _arguments[index].Members[item];
+
         internal BsonValue Value(int index) => _arguments[index].Value;
 
         internal bool IsText(int index) => index < Count && _arguments[index].Value.IsString;

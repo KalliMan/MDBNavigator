@@ -10,6 +10,9 @@ namespace MDBNavigator.Providers.MongoDb
         private const string NoSql = "This isn't a command of MongoDB, which doesn't read SQL. A query is written db.films.find({ year: 2006 }).";
         private const string NoShow = "\"show\" isn't there. The tree shows the databases and collections, and db.getCollectionNames() lists the collections.";
         private const string NoCursor = "The whole result is shown, up to this server's row limit, so there is nothing to step through. ";
+        private const string NoWatch = "watch isn't there: a command here ends with its result.";
+        // The stage behind watch. It would wait for a change until the time is up, and block everything after it.
+        internal const string NoChangeStream = "$changeStream isn't there: it waits for changes and never ends, and a command here ends with its result.";
         private const string NoAdministration = "The server, its users and its settings aren't managed here.";
         private const string NoReplicaSet = "Replica sets and sharded clusters aren't managed here.";
 
@@ -39,7 +42,7 @@ namespace MDBNavigator.Providers.MongoDb
             ["dropIndexes"] = new("dropIndexes isn't there. Use dropIndex with the name of one index."),
             ["bulkWrite"] = new("bulkWrite isn't there. Write its operations as commands of their own, with a \";\" between them."),
             ["explain"] = new("Write explain at the end: db.films.find({ year: 2006 }).explain()."),
-            ["watch"] = new("watch isn't there: a command here ends with its result."),
+            ["watch"] = new(NoWatch),
             ["stats"] = new("stats isn't there for a collection. db.stats() is about the whole database, and the $collStats stage of aggregate about one collection."),
             ["mapReduce"] = new("mapReduce" + MongoValueReader.ServerSideJavaScript, IsRefusal: true),
             ["group"] = new("group is no longer there. Use aggregate with the $group stage.")
@@ -55,7 +58,7 @@ namespace MDBNavigator.Providers.MongoDb
             ["dropDatabase"] = new("dropDatabase isn't available here. A collection is dropped with db.films.drop().", IsRefusal: true),
             ["eval"] = new("eval" + MongoValueReader.ServerSideJavaScript, IsRefusal: true),
             ["aggregate"] = new("aggregate needs a collection here: db.films.aggregate([…])."),
-            ["watch"] = new("watch isn't there: a command here ends with its result."),
+            ["watch"] = new(NoWatch),
             ["printCollectionStats"] = new("printCollectionStats isn't there. db.stats() is about the whole database.")
         };
 
@@ -93,6 +96,10 @@ namespace MDBNavigator.Providers.MongoDb
                 ?? (Administration.Contains(method) ? new Answer($"{method} isn't available here. {NoAdministration}", IsRefusal: true) : null);
 
         internal static string? OfResult(string method) => OfResults.GetValueOrDefault(method);
+
+        // explain, after a command that can't be explained here.
+        internal static string Explain(string method, bool hasFilter) => $"explain can only follow find and aggregate, not {method}."
+            + (hasFilter ? " To see how the documents are found, explain a find with the same filter: db.films.find({ year: 2006 }).explain()." : "");
 
         // What can follow find, after aggregate.
         internal static string OfPipeline(string method) => method switch
