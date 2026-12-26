@@ -37,9 +37,25 @@ export function executingLabel(
   return 'Executing query...';
 }
 
-// "1 record affected", "1,234 records affected".
-export function recordsAffectedText(count: number): string {
-  return `${count.toLocaleString('en-US')} ${count === 1 ? 'record' : 'records'} affected`;
+// "1 record affected", "1,234 records affected"; of a server type whose records are documents, "1 document affected".
+export function recordsAffectedText(count: number, documents = false): string {
+  const noun = documents ? 'document' : 'record';
+  return `${count.toLocaleString('en-US')} ${count === 1 ? noun : `${noun}s`} affected`;
+}
+
+// The status bar's text for what a finished run returned and changed; null when it reports neither.
+// Rows win over records affected (INSERT ... RETURNING). Not for documents: there every write answers with a row of its own,
+// so "1 row" alone would hide that it changed 5,000 documents.
+export function runResultText(
+  stats: { rowCount: number; recordsAffected: number }, resultSetCount: number, documents: boolean
+): string | null {
+  const affected = stats.recordsAffected >= 0 ? recordsAffectedText(stats.recordsAffected, documents) : null;
+  if (stats.rowCount === 0) {
+    return affected;
+  }
+  const count = `${stats.rowCount.toLocaleString('en-US')} ${stats.rowCount === 1 ? 'row' : 'rows'}`;
+  const rows = resultSetCount > 1 ? `${count} in ${resultSetCount} results` : count;
+  return documents && affected ? `${rows}, ${affected}` : rows;
 }
 
 // The id of the Error tab in a result strip; result sets have their own ids.

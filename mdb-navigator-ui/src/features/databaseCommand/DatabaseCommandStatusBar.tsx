@@ -3,7 +3,7 @@ import { CommandExecutionStatus } from '../../models/databaseCommand/result/comm
 import { DatabaseCommandStats } from '../../contexts/databaseCommand/DatabaseCommandReducer';
 import { HubStatus } from '../../services/commandResultHub';
 import { SelectionSize } from '../../ui/dataGrid/selection';
-import { recordsAffectedText, rowLimitText } from './runStatus';
+import { rowLimitText, runResultText } from './runStatus';
 
 interface Props {
   isExecuting: boolean;
@@ -23,6 +23,8 @@ interface Props {
   executingLabel: string;
   // How many result sets stopped at the row limit.
   truncatedResultCount: number;
+  // What the run changed is counted in documents (MongoDB), not in records.
+  documents: boolean;
 }
 
 const hubStatusView: Record<HubStatus, { label: string; dotClass: string }> = {
@@ -41,21 +43,7 @@ const formatTime = (ms: number): string => {
   return `${seconds}s ${milliseconds}ms`;
 };
 
-function formatRows(stats: DatabaseCommandStats | null, resultSetCount: number): string | null {
-  if (!stats) {
-    return null;
-  }
-  if (stats.rowCount > 0) {
-    const rows = `${stats.rowCount.toLocaleString('en-US')} ${stats.rowCount === 1 ? 'row' : 'rows'}`;
-    return resultSetCount > 1 ? `${rows} in ${resultSetCount} results` : rows;
-  }
-  if (stats.recordsAffected >= 0) {
-    return recordsAffectedText(stats.recordsAffected);
-  }
-  return null;
-}
-
-export function DatabaseCommandStatusBar({ isExecuting, error, status, stats, hubStatus, target, staleResultsFrom, selection, resultSetCount, executingLabel, truncatedResultCount }: Props) {
+export function DatabaseCommandStatusBar({ isExecuting, error, status, stats, hubStatus, target, staleResultsFrom, selection, resultSetCount, executingLabel, truncatedResultCount, documents }: Props) {
   const [executionTime, setExecutionTime] = useState<number>(0);
   const [startTime, setStartTime] = useState<number | null>(null);
 
@@ -84,7 +72,7 @@ export function DatabaseCommandStatusBar({ isExecuting, error, status, stats, hu
 
   // Prefer the server-measured time once the execution has finished.
   const finishedTime = formatTime(stats?.elapsedMs ?? executionTime);
-  const rows = formatRows(stats, resultSetCount);
+  const rows = stats && runResultText(stats, resultSetCount, documents);
   const limitText = stats ? rowLimitText(stats.rowCount, resultSetCount, truncatedResultCount) : null;
   const hub = hubStatusView[hubStatus];
 
@@ -120,7 +108,7 @@ export function DatabaseCommandStatusBar({ isExecuting, error, status, stats, hu
             <div className="flex items-center gap-2">
               <div className="size-2 rounded-full bg-warning"></div>
               <span className="font-medium text-fg">
-                Query cancelled{stats && stats.rowCount > 0 ? ` after ${formatRows(stats, resultSetCount)}` : ''}
+                Query cancelled{stats && stats.rowCount > 0 ? ` after ${rows}` : ''}
               </span>
             </div>
             <span className="text-fg-muted">

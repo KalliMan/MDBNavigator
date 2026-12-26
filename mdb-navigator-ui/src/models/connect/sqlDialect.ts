@@ -47,6 +47,8 @@ export interface SqlDialect {
   hasSchemas?: false;
   // MongoDB: what the tree calls its tables and their columns. Missing: tables and columns. Ask objectNames, not this.
   objectNames?: ObjectNames;
+  // MongoDB: a write changes documents, and the texts of a run count them as such. Missing: records. Ask changesDocuments, not this.
+  changesDocuments?: true;
   // SQLite and MongoDB: no procedures and no functions of the user's, so the tree has no folders for them. Missing: it has them.
   hasRoutines?: false;
   // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
@@ -184,6 +186,7 @@ const MONGODB: SqlDialect = {
   signInOptional: true,
   databaseHint: "Optional: the user's database (admin)",
   objectNames: { table: 'collection', tables: 'Collections', columns: 'Fields' },
+  changesDocuments: true,
   // The API gives the database's name as the schema, as MySQL's does.
   hasSchemas: false,
   hasRoutines: false,
@@ -215,6 +218,10 @@ export function isSignInOptional(dialect: SqlDialect): boolean {
 
 export function objectNames(dialect: SqlDialect): ObjectNames {
   return dialect.objectNames ?? TABLE_NAMES;
+}
+
+export function changesDocuments(dialect: SqlDialect): boolean {
+  return dialect.changesDocuments === true;
 }
 
 export function hasRoutines(dialect: SqlDialect): boolean {

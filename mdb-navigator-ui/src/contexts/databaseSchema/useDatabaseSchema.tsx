@@ -33,17 +33,19 @@ export async function loadDatabases(dispatch: React.Dispatch<DatabaseSchemaActio
 }
 
 // Loads a database's tables, procedures, functions or views: the same steps for each of them. `fetched` asks the server and gives the
-// action that takes the answer; `scope` says which of the lists an error belongs to.
-async function loadObjects(
+// action that takes the answer; `scope` says which of the lists an error belongs to. Returns that action, or null after an error.
+async function loadObjects<TAction extends DatabaseSchemaActions>(
   dispatch: React.Dispatch<DatabaseSchemaActions>, connectionId: string, databaseName: string, scope: DatabaseSchemaErrorScope,
-  fetched: () => Promise<DatabaseSchemaActions>,
-) {
+  fetched: () => Promise<TAction>,
+): Promise<TAction | null> {
   dispatch({
     type: DatabaseSchemaActionTypes.Loading,
   });
 
   try {
-    dispatch(await fetched());
+    const action = await fetched();
+    dispatch(action);
+    return action;
   } catch (error: unknown) {
     dispatch({
       type: DatabaseSchemaActionTypes.Error,
@@ -54,6 +56,7 @@ async function loadObjects(
         scope,
       },
     });
+    return null;
   }
 }
 
