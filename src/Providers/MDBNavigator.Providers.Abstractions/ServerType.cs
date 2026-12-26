@@ -6,6 +6,7 @@ namespace MDBNavigator.Providers.Abstractions
         PostgreSQL,
         MSSQLServer,
         MySQL,
-        SQLite
+        SQLite,
+        MongoDB
     }
 }

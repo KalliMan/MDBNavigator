@@ -21,7 +21,8 @@ namespace MDBNavigator.Workbench.Application.Schema.GetTableDefinition
                 Name = request.Table,
                 Columns = definition.Columns,
                 Indexes = definition.Indexes,
-                Constraints = definition.Constraints
+                Constraints = definition.Constraints,
+                SampleSize = definition.SampleSize
             };
         }
     }

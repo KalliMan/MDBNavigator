@@ -26,6 +26,7 @@ namespace MDBNavigator.Connections.Domain
         public int Port { get; private set; }
         // Optional: opened on connect when a request names no database.
         public string? DatabaseName { get; private set; }
+        // Empty for a server used without a sign-in (ServerTypes.SignInIsOptional).
         public string UserName { get; private set; } = string.Empty;
         // "#rrggbb" in lower case, or null: the UI then picks a color from the server's address.
         public string? Color { get; private set; }
@@ -79,6 +80,10 @@ namespace MDBNavigator.Connections.Domain
             {
                 throw new ArgumentException("The protected password is empty.", nameof(protectedPassword));
             }
+            if (UserName.Length == 0)
+            {
+                throw new ArgumentException("A connection without a user has no password.", nameof(protectedPassword));
+            }
 
             ProtectedPassword = protectedPassword;
             UpdatedAtUtc = nowUtc;
@@ -128,7 +133,8 @@ namespace MDBNavigator.Connections.Domain
             ArgumentOutOfRangeException.ThrowIfLessThan(details.Port, 1, nameof(details.Port));
             ArgumentOutOfRangeException.ThrowIfGreaterThan(details.Port, 65535, nameof(details.Port));
             var databaseName = Optional(details.DatabaseName, SavedConnectionLimits.DatabaseNameMaxLength, nameof(details.DatabaseName));
-            var userName = Required(details.UserName, SavedConnectionLimits.UserNameMaxLength, nameof(details.UserName));
+            var userName = ServerTypes.SignInIsOptional(details.ServerType) && string.IsNullOrWhiteSpace(details.UserName) ? string.Empty
+                : Required(details.UserName, SavedConnectionLimits.UserNameMaxLength, nameof(details.UserName));
             var color = string.IsNullOrWhiteSpace(details.Color) ? null : details.Color.Trim().ToLowerInvariant();
             if (color is not null && !IsHexColor(color))
             {

@@ -66,7 +66,8 @@ namespace MDBNavigator.Connections.Infrastructure
         // send the app's connection into the server's own network. AllowList trusts its listed servers, redirects
         // included, and Off checks nothing (spec decision 8a).
         // MySQL and MariaDB servers can ask for the same, but their driver has a switch for it, which the provider keeps off
-        // (MySqlClient).
+        // (MySqlClient). A MongoDB replica set names its members, and the driver would go on to them; the provider makes it keep to the
+        // one address (MongoClusters.SettingsFor, DirectConnection).
         private const string RedirectingServerRefused = "MS SQL Server connections aren't allowed on this server: "
             + "SQL Server can send a connection on to another address, which this server's address check can't follow.";
 

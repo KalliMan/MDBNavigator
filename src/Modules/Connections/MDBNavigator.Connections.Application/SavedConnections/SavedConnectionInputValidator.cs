@@ -29,7 +29,8 @@ namespace MDBNavigator.Connections.Application.SavedConnections
                 .When(x => !string.IsNullOrWhiteSpace(x.DatabaseName))
                 .WithMessage($"DatabaseName must be at most {SavedConnectionLimits.DatabaseNameMaxLength} characters.");
 
-            RuleFor(x => x.UserName).Must(n => !string.IsNullOrWhiteSpace(n)).WithMessage("UserName is required.");
+            RuleFor(x => x.UserName).Must(n => !string.IsNullOrWhiteSpace(n)).When(x => !ServerTypes.SignInIsOptional(x.ServerType))
+                .WithMessage("UserName is required.");
             RuleFor(x => x.UserName).Must(n => n.Trim().Length <= SavedConnectionLimits.UserNameMaxLength)
                 .When(x => !string.IsNullOrWhiteSpace(x.UserName))
                 .WithMessage($"UserName must be at most {SavedConnectionLimits.UserNameMaxLength} characters.");
@@ -51,6 +52,9 @@ namespace MDBNavigator.Connections.Application.SavedConnections
             RuleFor(x => x.Password).Must(p => p!.Length <= SavedConnectionLimits.PasswordMaxLength)
                 .When(x => !string.IsNullOrEmpty(x.Password))
                 .WithMessage($"Password must be at most {SavedConnectionLimits.PasswordMaxLength} characters.");
+            RuleFor(x => x.Password).Must(string.IsNullOrEmpty)
+                .When(x => ServerTypes.SignInIsOptional(x.ServerType) && string.IsNullOrWhiteSpace(x.UserName))
+                .WithMessage(RememberedPassword.NeedsUserMessage);
         }
     }
 }

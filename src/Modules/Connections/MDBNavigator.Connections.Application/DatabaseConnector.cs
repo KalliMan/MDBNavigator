@@ -1,3 +1,4 @@
+using MDBNavigator.Connections.Application.SavedConnections;
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions;
 
@@ -45,6 +46,11 @@ namespace MDBNavigator.Connections.Application
             if (settings.EffectiveEncryption.ProblemFor(settings.ServerType) is { } problem)
             {
                 throw new ArgumentException(problem);
+            }
+
+            if (settings.IsWithoutSignIn && settings.Password.Length > 0)
+            {
+                throw new ArgumentException(RememberedPassword.NeedsUserMessage);
             }
 
             var provider = ProviderFor(settings.ServerType);

@@ -1,6 +1,6 @@
 namespace MDBNavigator.Providers.Abstractions
 {
-    // Maps the server type names used by the API/UI ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite") to ServerType.
+    // Maps the server type names used by the API/UI ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite", "MongoDB") to ServerType.
     public static class ServerTypes
     {
         private static readonly IReadOnlyDictionary<string, ServerType> ByName = new Dictionary<string, ServerType>
@@ -8,7 +8,8 @@ namespace MDBNavigator.Providers.Abstractions
             { "PostgreSQL", ServerType.PostgreSQL },
             { "MS SQL Server", ServerType.MSSQLServer },
             { "MySQL", ServerType.MySQL },
-            { "SQLite", ServerType.SQLite }
+            { "SQLite", ServerType.SQLite },
+            { "MongoDB", ServerType.MongoDB }
         };
 
         public static bool TryParse(string? name, out ServerType serverType)
@@ -25,7 +26,11 @@ namespace MDBNavigator.Providers.Abstractions
         // encrypt, and nothing for the connection guard to look at. None is true, so an unknown type gets every check.
         public static bool UsesNetwork(ServerType serverType) => serverType != ServerType.SQLite;
 
-        // The API/UI name of a server type ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite"); the enum name for one without a display name.
+        // Only MongoDB, which runs without users unless its administrator switched them on: the user may be empty there, and the
+        // password is then empty too.
+        public static bool SignInIsOptional(ServerType serverType) => serverType == ServerType.MongoDB;
+
+        // The API/UI name of a server type ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite", "MongoDB"); the enum name for one without a display name.
         public static string NameOf(ServerType serverType)
             => ByName.FirstOrDefault(pair => pair.Value == serverType).Key ?? serverType.ToString();
     }
