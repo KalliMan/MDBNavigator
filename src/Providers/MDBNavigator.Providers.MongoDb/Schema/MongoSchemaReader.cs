@@ -12,6 +12,12 @@ namespace MDBNavigator.Providers.MongoDb
         // How many documents a collection's fields are read from.
         internal const int SampleSize = 100;
 
+        // Only names and types come, so a hundred documents with a thousand fields each have about 4 MB. Of larger ones fewer are read, and
+        // the tree says of how many.
+        internal const int MaxSampleBytes = 8 * 1024 * 1024;
+
+        internal const string TooManyFields = "The first document of this collection has more fields than this app can read.";
+
         // For each command, on the server: a click in the tree must not keep it busy.
         private const int MaxTimeMs = 10_000;
 
@@ -54,8 +60,9 @@ namespace MDBNavigator.Providers.MongoDb
             {
                 // MongoDB answers a user without the right to list them all with those the user has rights in. "authorizedDatabases", which
                 // asks for that, isn't sent: FerretDB refuses it.
-                var answer = await RunAsync(_client.GetDatabase(MongoClusters.DefaultSignInDatabase), new BsonDocument { { "listDatabases", 1 }, { "nameOnly", true } }, ct);
-                names = answer["databases"].AsBsonArray.Select(database => database["name"].AsString).ToList();
+                var command = new BsonDocument { { "listDatabases", 1 }, { "nameOnly", true } };
+                using var answer = await MongoErrors.Run(() => MongoCommands.RunRawAsync(_client.GetDatabase(MongoClusters.DefaultSignInDatabase), null, command, ct));
+                names = MongoCursor.ReadAll(answer, "databases").Select(NameOf).ToList();
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.Unauthorized && _connectionDatabase is not null)
             {
@@ -100,7 +107,7 @@ namespace MDBNavigator.Providers.MongoDb
                 {
                     DatabaseSchema = _name,
                     Name = NameOf(view),
-                    ViewOn = options.TryGetValue("viewOn", out var source) ? source.AsString : null,
+                    ViewOn = options.TryGetValue("viewOn", out var source) ? MongoText.Shorten(source.AsString) : null,
                     Pipeline = options.TryGetValue("pipeline", out var pipeline) ? MongoText.Stages(pipeline.AsBsonArray) : null
                 };
             }).ToList();
@@ -153,12 +160,19 @@ namespace MDBNavigator.Providers.MongoDb
             };
             try
             {
-                return await FirstToLastAsync(newest, ct);
+                return await ReadAsync();
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired)
             {
                 newest.Remove("sort");
-                return await FirstToLastAsync(newest, ct);
+                return await ReadAsync();
+            }
+
+            async Task<List<BsonDocument>> ReadAsync()
+            {
+                var (documents, isWhole) = await MongoCursor.ReadFirstAsync(_database, newest, SampleSize, MaxSampleBytes, ct);
+                // None would look like an empty collection.
+                return isWhole || documents.Count > 0 ? documents : throw new MongoDatabaseException(TooManyFields);
             }
         }
 
@@ -185,10 +199,8 @@ namespace MDBNavigator.Providers.MongoDb
 
         private static bool IsOwn(string name) => name.StartsWith("system.", StringComparison.Ordinal);
 
-        internal static string NameOf(BsonDocument collection) => collection["name"].AsString;
-
-        private static Task<BsonDocument> RunAsync(IMongoDatabase database, BsonDocument command, CancellationToken ct)
-            => MongoErrors.Run(() => MongoCommands.RunAsync(database, command, ct));
+        // Of a collection, a view or a database. Those of a real server have at most 255 bytes.
+        internal static string NameOf(BsonDocument entry) => MongoText.Shorten(entry["name"].AsString);
 
         private Task<List<BsonDocument>> FirstToLastAsync(BsonDocument command, CancellationToken ct) => MongoCursor.ReadAllAsync(_database, command, ct);
     }

@@ -7,6 +7,26 @@ namespace MDBNavigator.Providers.MongoDb.Tests
     // The other half of the contract is cellValue.ts in the UI.
     public class MongoCellValueTests
     {
+        // As JSON each of these characters takes six. The text itself is read once: a byte and two for each of its characters.
+        [Fact]
+        public void The_beginning_of_a_document_is_made_without_the_rest_of_its_texts()
+        {
+            const int length = 4 * 1024 * 1024;
+            var text = new string((char)1, length);
+            foreach (var value in new BsonValue[] { text, new BsonJavaScript(text), new BsonRegularExpression(text, text) })
+            {
+                var (cell, allocated) = MongoCellTesting.Read(new BsonDocument("a", value), (reader, type) =>
+                {
+                    var before = GC.GetAllocatedBytesForCurrentThread();
+                    return (MongoCellValue.Read(reader, type, bytesLeft: 1_000), GC.GetAllocatedBytesForCurrentThread() - before);
+                });
+
+                Assert.EndsWith("MB in total]", Assert.IsType<string>(cell.Value));
+                // A regular expression has two texts.
+                Assert.True(allocated < 10L * length, $"{value.BsonType}: {allocated:N0}");
+            }
+        }
+
         public static TheoryData<BsonValue, object?, DbTypeCategory?, string> Values => new()
         {
             { BsonNull.Value, null, null, "null" },

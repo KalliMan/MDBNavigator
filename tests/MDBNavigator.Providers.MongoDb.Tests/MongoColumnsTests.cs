@@ -95,6 +95,22 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal(("(more fields)", DbTypeCategory.Json, "document"), (last.Name, last.Category, last.DataTypeName));
         }
 
+        // Also that nothing is made of them first: there can be 16 MB in one document.
+        [Fact]
+        public void Those_fields_are_cut_when_the_row_has_no_room_for_them()
+        {
+            _columns.Row(new BsonDocument(Enumerable.Range(0, 1_000).Select(i => new BsonElement($"f{i}", i))));
+            var text = new string((char)1, 1024 * 1024);
+            var document = new ByteArrayBuffer(new BsonDocument { { "x", text }, { "y", text }, { "z", text } }.ToBson(), isReadOnly: true);
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var row = _columns.Read(document, maxRowBytes: 5_000).Row;
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Equal("[too large to show: 3.0 MB]", row[1_000]);
+            Assert.True(allocated < 1024 * 1024, $"{allocated:N0}");
+        }
+
         [Fact]
         public void A_field_that_has_the_name_of_that_column_is_a_column_of_its_own()
         {

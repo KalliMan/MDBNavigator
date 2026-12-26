@@ -8,7 +8,10 @@ namespace MDBNavigator.Providers.MongoDb
     internal static class MongoText
     {
         internal const int MaxStages = 50;
+        // Also of a name: a field's or an index's can be megabytes long.
         internal const int MaxLength = 1000;
+
+        internal const string TooDeep = "(nested too deeply to show)";
 
         private static readonly JsonWriterSettings Json = new() { OutputMode = JsonOutputMode.RelaxedExtendedJson };
 
@@ -27,7 +30,7 @@ namespace MDBNavigator.Providers.MongoDb
             var options = index.Where(option => !NotShown.Contains(option.Name)).Select(Pair).ToList();
             return new TableIndex
             {
-                IndexName = name,
+                IndexName = Shorten(name),
                 IsUnique = isUnique,
                 IndexType = isId ? IndexType.PrimaryKey : isUnique ? IndexType.Unique : IndexType.Regular,
                 Detail = Shorten(string.Join(", ", keys) + (options.Count == 0 ? "" : $" ({string.Join(", ", options)})"))
@@ -36,7 +39,7 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal static List<string> Stages(BsonArray pipeline)
         {
-            var stages = pipeline.Take(MaxStages).Select(stage => Shorten(stage.ToJson(Json))).ToList();
+            var stages = pipeline.Take(MaxStages).Select(stage => Shorten(JsonOf(stage))).ToList();
             if (pipeline.Count > MaxStages)
             {
                 stages.Add($"… and {pipeline.Count - MaxStages} more");
@@ -46,7 +49,20 @@ namespace MDBNavigator.Providers.MongoDb
 
         // Without quotes around a plain text: "title: 1", "loc: 2dsphere", "expireAfterSeconds: 3600".
         private static string Pair(BsonElement element)
-            => $"{element.Name}: {(element.Value.IsString ? element.Value.AsString : element.Value.ToJson(Json))}";
+            => $"{element.Name}: {(element.Value.IsString ? element.Value.AsString : JsonOf(element.Value))}";
+
+        // The driver writes at most a hundred levels and throws then; a server keeps more. One such stage must not hide a whole list of views.
+        private static string JsonOf(BsonValue value)
+        {
+            try
+            {
+                return value.ToJson(Json);
+            }
+            catch (BsonSerializationException)
+            {
+                return TooDeep;
+            }
+        }
 
         // The mark at the end says that there was more.
         internal static string Shorten(string text, int length = MaxLength)

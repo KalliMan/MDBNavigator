@@ -57,9 +57,12 @@ namespace MDBNavigator.Providers.MongoDb
             using var reader = Open(document);
             var row = NewRow();
             long bytes = 0;
+            // The fields without a column of their own: their JSON, while the row has room for them, and their size in the document.
             StringBuilder? more = null;
+            long moreBytes = 0;
             reader.ReadStartDocument();
-            while (reader.ReadBsonType() is var type && type != BsonType.EndOfDocument)
+            var start = reader.BsonStream.Position;
+            for (; reader.ReadBsonType() is var type && type != BsonType.EndOfDocument; start = reader.BsonStream.Position)
             {
                 var name = reader.ReadName();
                 if (isAnswer && (name is "ok" or "operationTime" || name.StartsWith('$')))
@@ -69,7 +72,18 @@ namespace MDBNavigator.Providers.MongoDb
                 }
                 if (PlaceOf(name) is not { } place)
                 {
-                    more = more is null ? new StringBuilder("{") : more.Append(", ");
+                    // Their size first: there can be millions of them, and as JSON they take many times as much.
+                    var value = reader.GetBookmark();
+                    reader.SkipValue();
+                    var isFirst = moreBytes == 0;
+                    moreBytes += reader.BsonStream.Position - start;
+                    if (!FitsMore())
+                    {
+                        more = null;
+                        continue;
+                    }
+                    reader.ReturnToBookmark(value);
+                    more = isFirst ? new StringBuilder("{") : more!.Append(", ");
                     MongoJson.WriteText(name, more);
                     more.Append(": ");
                     MongoJson.Write(reader, type, more);
@@ -80,11 +94,9 @@ namespace MDBNavigator.Providers.MongoDb
                 Learn(_columns[place], cell.Type, cell.Category);
                 bytes += cell.Bytes;
             }
-            if (more is not null)
+            if (moreBytes > 0)
             {
-                more.Append('}');
-                var fits = more.Length <= MongoCellValue.SmallValueBytes || more.Length <= maxRowBytes - bytes;
-                var text = fits ? more.ToString() : CutCellText.For(null, more.Length);
+                var text = more is not null && FitsMore() ? more.Append('}').ToString() : CutCellText.For(null, moreBytes);
                 // Not PlaceOf: a field of this name is another column.
                 var place = _moreFields ??= Add(MoreFields);
                 Set(row, place, text);
@@ -92,6 +104,9 @@ namespace MDBNavigator.Providers.MongoDb
                 bytes += text.Length;
             }
             return ([.. row], bytes);
+
+            // Once it is false it stays so: both sides only grow.
+            bool FitsMore() => moreBytes <= MongoCellValue.SmallValueBytes || moreBytes <= maxRowBytes - bytes;
         }
 
         // A list, each of its values as a row of one column.

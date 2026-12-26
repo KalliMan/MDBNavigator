@@ -43,10 +43,10 @@ namespace MDBNavigator.Providers.MongoDb
                 case BsonType.Array:
                     return WriteArray(reader, json, maxLength, depth);
                 case BsonType.String:
-                    WriteText(reader.ReadString(), json);
+                    WriteText(Start(reader.ReadString()), json);
                     break;
                 case BsonType.Symbol:
-                    WriteTyped("$symbol", reader.ReadSymbol(), json);
+                    WriteTyped("$symbol", Start(reader.ReadSymbol()), json);
                     break;
                 case BsonType.Boolean:
                     json.Append(reader.ReadBoolean() ? "true" : "false");
@@ -79,14 +79,14 @@ namespace MDBNavigator.Providers.MongoDb
                     WriteDate(reader.ReadDateTime(), json);
                     break;
                 case BsonType.Binary:
-                    WriteBinary(reader.ReadBinaryData(), json);
+                    WriteBinary(reader.ReadBinaryData(), json, maxLength);
                     break;
                 case BsonType.RegularExpression:
                     var expression = reader.ReadRegularExpression();
                     json.Append("{\"$regularExpression\": {\"pattern\": ");
-                    WriteText(expression.Pattern, json);
+                    WriteText(Start(expression.Pattern), json);
                     json.Append(", \"options\": ");
-                    WriteText(expression.Options, json);
+                    WriteText(Start(expression.Options), json);
                     json.Append("}}");
                     break;
                 case BsonType.Timestamp:
@@ -94,11 +94,11 @@ namespace MDBNavigator.Providers.MongoDb
                     json.Append(CultureInfo.InvariantCulture, $"{{\"$timestamp\": {{\"t\": {(uint)timestamp.Timestamp}, \"i\": {(uint)timestamp.Increment}}}}}");
                     break;
                 case BsonType.JavaScript:
-                    WriteTyped("$code", reader.ReadJavaScript(), json);
+                    WriteTyped("$code", Start(reader.ReadJavaScript()), json);
                     break;
                 case BsonType.JavaScriptWithScope:
                     json.Append("{\"$code\": ");
-                    WriteText(reader.ReadJavaScriptWithScope(), json);
+                    WriteText(Start(reader.ReadJavaScriptWithScope()), json);
                     json.Append(", \"$scope\": ");
                     if (!WriteDocument(reader, json, maxLength, depth))
                     {
@@ -118,6 +118,9 @@ namespace MDBNavigator.Providers.MongoDb
                     throw new FormatException($"BSON type {type}.");
             }
             return true;
+
+            // Nothing after maxLength is looked at, and as JSON a text can take six times its size.
+            string Start(string text) => MongoCellValue.Beginning(text, maxLength);
         }
 
         private static bool WriteDocument(BsonBinaryReader reader, StringBuilder json, int maxLength, int depth)
@@ -127,7 +130,7 @@ namespace MDBNavigator.Providers.MongoDb
             for (var first = true; reader.ReadBsonType() is var type && type != BsonType.EndOfDocument; first = false)
             {
                 json.Append(first ? "" : ", ");
-                WriteText(reader.ReadName(), json);
+                WriteText(MongoCellValue.Beginning(reader.ReadName(), maxLength), json);
                 json.Append(": ");
                 if (!Write(reader, type, json, maxLength, depth + 1) || json.Length >= maxLength)
                 {
@@ -210,7 +213,7 @@ namespace MDBNavigator.Providers.MongoDb
             }
         }
 
-        private static void WriteBinary(BsonBinaryData binary, StringBuilder json)
+        private static void WriteBinary(BsonBinaryData binary, StringBuilder json, int maxLength)
         {
             if (MongoCellValue.UuidOf(binary) is { } uuid)
             {
@@ -218,7 +221,7 @@ namespace MDBNavigator.Providers.MongoDb
             }
             else
             {
-                json.Append(CultureInfo.InvariantCulture, $"{{\"$binary\": {{\"base64\": \"{Convert.ToBase64String(binary.Bytes)}\", \"subType\": \"{(int)binary.SubType:x2}\"}}}}");
+                json.Append(CultureInfo.InvariantCulture, $"{{\"$binary\": {{\"base64\": \"{Convert.ToBase64String(binary.Bytes.AsSpan(0, Math.Min(binary.Bytes.Length, maxLength)))}\", \"subType\": \"{(int)binary.SubType:x2}\"}}}}");
             }
         }
     }

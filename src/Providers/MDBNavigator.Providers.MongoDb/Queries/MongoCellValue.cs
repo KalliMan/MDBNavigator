@@ -89,11 +89,18 @@ namespace MDBNavigator.Providers.MongoDb
                         return Cut(MongoJson.Preview(reader, type, CutCellText.PreviewChars), size, DbTypeCategory.Json);
                     }
                     return new(Json(reader, type), type, DbTypeCategory.Json, size);
+                case BsonType.JavaScriptWithScope:
+                    // Here too.
+                    var length = reader.BsonStream.ReadInt32();
+                    reader.BsonStream.Position -= sizeof(int);
+                    if (!Fits(length))
+                    {
+                        reader.SkipValue();
+                        return Cut(null, length, DbTypeCategory.Other);
+                    }
+                    return new(Json(reader, type), type, DbTypeCategory.Other, length);
                 default:
-                    var start = reader.BsonStream.Position;
-                    var json = Json(reader, type);
-                    var length = reader.BsonStream.Position - start;
-                    return Fits(length) ? new(json, type, DbTypeCategory.Other, length) : Cut(null, length, DbTypeCategory.Other);
+                    throw new FormatException($"BSON type {type}.");
             }
 
             MongoCell Fixed(object value, DbTypeCategory category) => new(value, type, category, FixedBytes);

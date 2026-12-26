@@ -261,7 +261,7 @@ namespace MDBNavigator.Providers.MongoDb
                 if (settings.UserName.Length == 0)
                 {
                     // A server that wants a sign-in answers buildInfo without one, and refuses everything else.
-                    await MongoCommands.RunAsync(admin, new BsonDocument { { "listDatabases", 1 }, { "nameOnly", true } }, ct);
+                    (await MongoCommands.RunRawAsync(admin, null, new BsonDocument { { "listDatabases", 1 }, { "nameOnly", true } }, ct)).Dispose();
                 }
                 return server;
             }

@@ -41,5 +41,16 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.EndsWith("…", stages[0]);
             Assert.Equal("… and 3 more", stages[^1]);
         }
+
+        // The driver's writer stops at a hundred levels with an exception; the server keeps more, and one such view must not hide the others.
+        [Fact]
+        public void What_is_nested_too_deeply_has_a_mark_and_does_not_hide_the_rest()
+        {
+            var deep = Enumerable.Range(0, 150).Aggregate(new BsonDocument("a", 1), (inner, _) => new BsonDocument("a", inner));
+
+            Assert.Equal(["(nested too deeply to show)", "{ \"$limit\" : 5 }"], MongoText.Stages([deep, new BsonDocument("$limit", 5)]));
+            Assert.Equal("a: 1 (partialFilterExpression: (nested too deeply to show))",
+                MongoText.Index(new BsonDocument { { "name", "x" }, { "key", new BsonDocument("a", 1) }, { "partialFilterExpression", deep } }).Detail);
+        }
     }
 }

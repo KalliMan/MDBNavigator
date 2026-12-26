@@ -1,4 +1,5 @@
 using MongoDB.Bson;
+using MongoDB.Bson.IO;
 using MongoDB.Driver;
 
 namespace MDBNavigator.Providers.MongoDb
@@ -10,6 +11,19 @@ namespace MDBNavigator.Providers.MongoDb
     // The driver's exceptions come through as MongoErrors makes them.
     internal sealed class MongoCursor : IAsyncDisposable
     {
+        // The most that is read of a list which the app needs as a whole: collections, views, indexes. As many bytes as one full batch of
+        // MongoDB's, which is a hundred thousand names. No real database comes near; a server that never ends its list must not fill the memory.
+        internal const int MaxListed = 100_000;
+        internal const int MaxListBytes = 16 * 1024 * 1024;
+
+        // The most answers in a row that bring nothing and promise more. Real servers send hardly any.
+        internal const int MaxEmptyAnswers = 1000;
+
+        internal static readonly string TooLong = FormattableString.Invariant($"The server's list is too long for this app, which reads at most {MaxListed:N0} entries or {MaxListBytes / 1024 / 1024} MB.");
+        internal const string NothingComes = "The server goes on answering without a document and without an end, so the app stopped asking.";
+
+        private const int EmptyListBytes = 5;
+
         // Closing is a courtesy: a server closes a forgotten cursor by itself after ten minutes.
         private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(3);
 
@@ -17,6 +31,7 @@ namespace MDBNavigator.Providers.MongoDb
         private readonly IClientSessionHandle _session;
         private RawBsonDocument? _answer;
         private long _id;
+        private int _emptyAnswers;
         private string _collection = "";
 
         private MongoCursor(IMongoDatabase database, IClientSessionHandle session)
@@ -25,7 +40,7 @@ namespace MDBNavigator.Providers.MongoDb
             _session = session;
         }
 
-        // The documents of the last call. Only until the next one: their bytes are given back then.
+        // The documents of the last call, read while they are asked for. Each only until the next one, and none after the next call.
         internal IEnumerable<RawBsonDocument> Batch { get; private set; } = [];
 
         // False: the batch is the last one.
@@ -68,8 +83,29 @@ namespace MDBNavigator.Providers.MongoDb
                 // "smoke.films", "smoke.$cmd.listCollections": the part behind the database is what the next calls ask for.
                 _collection = cursor["ns"].AsString[(_database.DatabaseNamespace.DatabaseName.Length + 1)..];
                 _id = cursor["id"].ToInt64();
-                return cursor[batch].AsBsonArray.Cast<RawBsonDocument>();
+                var list = ((RawBsonArray)cursor[batch]).Slice;
+                _emptyAnswers = list.Length > EmptyListBytes ? 0 : _emptyAnswers + 1;
+                return HasMore && _emptyAnswers > MaxEmptyAnswers ? throw new MongoDatabaseException(NothingComes) : DocumentsOf(list);
             });
+        }
+
+        // Not RawBsonArray's own way through its documents: that one keeps every document it ever made until the end, and an answer has room
+        // for six million empty ones.
+        private static IEnumerable<RawBsonDocument> DocumentsOf(IByteBuffer list)
+        {
+            using var reader = new BsonBinaryReader(new ByteBufferStream(list, ownsBuffer: false));
+            // In its bytes a list is a document with the names 0, 1, 2.
+            reader.ReadStartDocument();
+            while (reader.ReadBsonType() is var type && type != BsonType.EndOfDocument)
+            {
+                reader.SkipName();
+                if (type != BsonType.Document)
+                {
+                    throw new FormatException("Not a document.");
+                }
+                using var document = new RawBsonDocument(reader.ReadRawBsonDocument());
+                yield return document;
+            }
         }
 
         // Also after Stop, when the server doesn't know yet that nobody wants the rest.
@@ -95,20 +131,52 @@ namespace MDBNavigator.Providers.MongoDb
             _session.Dispose();
         }
 
-        // All documents of a command that has few of them, such as a list of collections.
+        // All documents of a command that has few of them, such as a list of collections. Too many are an error: a part of a list would
+        // look like the whole.
         internal static async Task<List<BsonDocument>> ReadAllAsync(IMongoDatabase database, BsonDocument command, CancellationToken ct)
+            => await ReadFirstAsync(database, command, MaxListed, MaxListBytes, ct) is { IsWhole: true, Documents: var documents } ? documents : throw new MongoDatabaseException(TooLong);
+
+        // As many documents as there is room for, for a caller who says how many there were.
+        internal static async Task<(List<BsonDocument> Documents, bool IsWhole)> ReadFirstAsync(IMongoDatabase database, BsonDocument command, int maxDocuments, long maxBytes,
+            CancellationToken ct)
         {
             await using var cursor = await OpenAsync(database, command, ct);
             var documents = new List<BsonDocument>();
             while (true)
             {
-                documents.AddRange(cursor.Batch.Select(document => document.Materialize(MongoColumns.Lenient)));
-                if (!cursor.HasMore)
+                maxBytes -= AddTo(documents, cursor.Batch, maxDocuments, maxBytes, out var isWhole);
+                if (!isWhole || !cursor.HasMore)
                 {
-                    return documents;
+                    return (documents, isWhole);
                 }
                 await cursor.FetchAsync(null, null, ct);
             }
+        }
+
+        // The list of an answer that has no cursor.
+        internal static List<BsonDocument> ReadAll(RawBsonDocument answer, string list)
+        {
+            var documents = new List<BsonDocument>();
+            AddTo(documents, DocumentsOf(((RawBsonArray)answer[list]).Slice), MaxListed, MaxListBytes, out var isWhole);
+            return isWhole ? documents : throw new MongoDatabaseException(TooLong);
+        }
+
+        // Returns the bytes of those it added. Looks at a document's size before it makes objects of it.
+        private static long AddTo(List<BsonDocument> documents, IEnumerable<RawBsonDocument> batch, int maxDocuments, long maxBytes, out bool isWhole)
+        {
+            long bytes = 0;
+            foreach (var document in batch)
+            {
+                if (documents.Count == maxDocuments || bytes + document.Slice.Length > maxBytes)
+                {
+                    isWhole = false;
+                    return bytes;
+                }
+                bytes += document.Slice.Length;
+                documents.Add(document.Materialize(MongoColumns.Lenient));
+            }
+            isWhole = true;
+            return bytes;
         }
     }
 }
