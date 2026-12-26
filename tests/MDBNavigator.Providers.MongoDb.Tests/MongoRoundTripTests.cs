@@ -28,6 +28,22 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             }
         }
 
+        // The JSON of a nested document in a result cell, which people paste back into a command.
+        [Fact]
+        public void What_a_cell_shows_is_read_back()
+        {
+            var random = new Random(2015);
+            for (var i = 0; i < 3_000; i++)
+            {
+                var document = Document(random, depth: 0);
+
+                var text = MongoCellTesting.Json(document);
+                var read = Assert.Single(Arguments($"({text})")).Value;
+
+                Assert.True(Written(document, JsonOutputMode.RelaxedExtendedJson).ToBson().AsSpan().SequenceEqual(read.ToBson()), text);
+            }
+        }
+
         // Two things don't survive the short forms, by their nature: a double that is a whole number (1.0) reads as an int, as in mongosh, and
         // in relaxed Extended JSON a long is a plain number too.
         private static BsonDocument Written(BsonDocument document, JsonOutputMode mode)
