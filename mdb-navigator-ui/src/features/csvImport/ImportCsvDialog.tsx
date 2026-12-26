@@ -22,12 +22,16 @@ import TextField from '../../ui/common/TextField';
 import TextInput from '../../ui/common/TextInput';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
 import { dialectOf } from '../connect/connectionFeatures';
+import { ExcelFileError } from '../excel/excelFileError';
+import { sheetToCsv } from '../excel/excelSheetCsv';
+import { openWorkbook, type ExcelSource, type ExcelWorkbook } from '../excel/excelWorkbook';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
 import { objectText } from '../databaseTreeView/objectText';
 import { defaultSchema, tablesIn, targetSchemas } from '../tableCopy/tableCopyForm';
 import { isOutcomeUnknown } from '../tableData/failureText';
 import {
-  cannotImportReason, columnLabel, defaultTargets, existingTableOf, initialColumns, stoppedText, targetTableName, toImportRequest,
+  cannotImportReason, columnLabel, defaultExcelSource, defaultTargets, excelCsvFileName, excelSourceLabel, existingTableOf, initialColumns, stoppedText,
+  targetTableName, toImportRequest,
   type ImportColumnChoice, type ImportForm,
 } from './csvImportForm';
 import { formatBytes, readSample } from './csvSample';
@@ -114,7 +118,19 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
   const abortRef = useRef<AbortController | null>(null);
   // Counts the previews asked for: an answer that is not for the latest one is dropped.
   const previewCount = useRef(0);
+  const isExcel = target.fileKind === 'excel';
+  // The same for reading a workbook: the running read can be aborted, and an older one's answer is dropped.
+  const readAbort = useRef<AbortController | null>(null);
+  const readCount = useRef(0);
 
+  // The file the user chose: the workbook, or the CSV file itself.
+  const [picked, setPicked] = useState<File | null>(null);
+  const [workbook, setWorkbook] = useState<ExcelWorkbook | null>(null);
+  const [sourceKey, setSourceKey] = useState('');
+  const [errorCells, setErrorCells] = useState(0);
+  // The rows read of a long sheet so far.
+  const [readRows, setReadRows] = useState<number | null>(null);
+  // What is uploaded: the CSV file, or the CSV made from the picked sheet.
   const [file, setFile] = useState<File | null>(null);
   // The start of the file the preview and the script use, read once per file.
   const [sample, setSample] = useState<{ sample: Blob; isWholeFile: boolean } | null>(null);
@@ -225,13 +241,20 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
   const focusedRef = useRef<Element | null>(null);
   const wasBusy = useRef(false);
   useEffect(() => {
-    if (wasBusy.current && !busy && phase.kind === 'form'
+    // For a workbook also after "This sheet is empty.": the focus goes back to the list of sheets.
+    if (wasBusy.current && !busy && (phase.kind === 'form' || (isExcel && phase.kind === 'choose'))
         && focusedRef.current instanceof HTMLElement && focusedRef.current.isConnected
         && (!document.activeElement || document.activeElement === document.body)) {
       focusedRef.current.focus();
     }
     wasBusy.current = busy;
-  }, [busy, phase.kind]);
+  }, [busy, phase.kind, isExcel]);
+
+  // Closing the dialog ends a read that still runs.
+  useEffect(() => () => {
+    readCount.current++;
+    readAbort.current?.abort();
+  }, []);
 
   // Asks the server to read the sample. A new file starts the columns over; the same file read again (another
   // delimiter, or the header option) keeps the user's choice of table columns when the file still has as many columns.
@@ -272,8 +295,115 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
     }
   }
 
+  // Ends the running read and drops what was made of it. The number it gives back tells whether a later one started.
+  function startRead() {
+    readAbort.current?.abort();
+    const controller = new AbortController();
+    readAbort.current = controller;
+    previewCount.current++;
+    setFile(null);
+    setSample(null);
+    setPreview(null);
+    setFileError(null);
+    setActionError(null);
+    setErrorCells(0);
+    setReadRows(null);
+    return { number: ++readCount.current, signal: controller.signal };
+  }
+
+  function showReadError(e: unknown) {
+    setFileError(e instanceof ExcelFileError ? e.message : getErrorMessage(e));
+    setPhase({ kind: 'choose' });
+  }
+
+  // Makes the CSV of one sheet or table and previews it as a CSV file that was chosen.
+  async function readSource(opened: ExcelWorkbook, excelSource: ExcelSource, workbookFileName: string) {
+    const { number, signal } = startRead();
+    setSourceKey(excelSource.key);
+    setForm(f => ({ ...f, hasHeader: excelSource.hasHeader }));
+    setPhase({ kind: 'previewing' });
+    try {
+      const sheet = await sheetToCsv(opened, excelSource, {
+        signal,
+        onProgress: rows => {
+          if (number === readCount.current) {
+            setReadRows(rows);
+          }
+        },
+      });
+      if (number !== readCount.current) {
+        return;
+      }
+      setReadRows(null);
+      if (sheet.rows === 0) {
+        setFileError('This sheet is empty.');
+        setPhase({ kind: 'choose' });
+        return;
+      }
+      const csv = new File([sheet.csv], excelCsvFileName(workbookFileName, excelSource, opened.sheetCount), { type: 'text/csv' });
+      const read = await readSample(csv);
+      if (number !== readCount.current) {
+        return;
+      }
+      setFile(csv);
+      setErrorCells(sheet.errorCells);
+      if ('error' in read) {
+        setFileError(read.error);
+        setPhase({ kind: 'choose' });
+        return;
+      }
+      setSample(read);
+      // The CSV made here always has commas, so the server isn't asked to find the delimiter.
+      await readPreview(csv, read, 'Comma', excelSource.hasHeader, true);
+    } catch (e) {
+      // An aborted read is silent: another one took its place, or the dialog closed.
+      if (number === readCount.current) {
+        showReadError(e);
+      }
+    }
+  }
+
+  async function handleWorkbookChosen(chosen: File) {
+    const { number, signal } = startRead();
+    setWorkbook(null);
+    if (chosen.size > MAX_FILE_BYTES) {
+      setPicked(null);
+      setFileError("The file is larger than 100 MB, the import's limit.");
+      setPhase({ kind: 'choose' });
+      return;
+    }
+    setPicked(chosen);
+    setPhase({ kind: 'previewing' });
+    try {
+      const opened = await openWorkbook(chosen, signal);
+      if (number !== readCount.current) {
+        return;
+      }
+      setWorkbook(opened);
+      const first = defaultExcelSource(opened.sources);
+      if (first) {
+        await readSource(opened, first, chosen.name);
+      }
+    } catch (e) {
+      if (number === readCount.current) {
+        showReadError(e);
+      }
+    }
+  }
+
+  function handleSourceChange(key: string) {
+    const excelSource = workbook?.sources.find(s => s.key === key);
+    if (workbook && picked && excelSource) {
+      void readSource(workbook, excelSource, picked.name);
+    }
+  }
+
   async function handleFileChosen(chosen: File | undefined) {
     if (!chosen) {
+      return;
+    }
+    if (isExcel) {
+      await handleWorkbookChosen(chosen);
       return;
     }
     previewCount.current++;
@@ -282,11 +412,13 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
     setActionError(null);
     if (chosen.size > MAX_FILE_BYTES) {
       setFile(null);
+      setPicked(null);
       setFileError("The file is larger than 100 MB, the import's limit.");
       setPhase({ kind: 'choose' });
       return;
     }
     setFile(chosen);
+    setPicked(chosen);
     setFileError(null);
     setPhase({ kind: 'previewing' });
     const read = await readSample(chosen);
@@ -410,7 +542,7 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
       <div data-view={view} tabIndex={-1} className="flex w-[min(560px,calc(100vw-4rem))] flex-col outline-none">
         <div className="flex flex-col gap-3 px-4 py-3">
           <p className="break-words">
-            Importing <span className="font-mono text-[13px]">{file?.name}</span> into <span className="font-mono text-[13px]">{where}</span>…
+            Importing <span className="font-mono text-[13px]">{picked?.name}</span> into <span className="font-mono text-[13px]">{where}</span>…
           </p>
           {sending ? (
             <>
@@ -501,11 +633,11 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
             disabled={busy}
             className="m-0 grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-2 border-0 px-4 py-3"
           >
-            <FormField label="CSV file" htmlFor={fileId} layout="side">
+            <FormField label={isExcel ? 'Excel file' : 'CSV file'} htmlFor={fileId} layout="side">
               <input
                 id={fileId}
                 type="file"
-                accept=".csv,.tsv,.txt,text/csv,text/plain"
+                accept={isExcel ? '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.csv,.tsv,.txt,text/csv,text/plain'}
                 aria-describedby={`${fileId}-hint`}
                 onChange={e => {
                   void handleFileChosen(e.target.files?.[0]);
@@ -513,25 +645,52 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                 className="block w-full min-w-0 text-sm file:mr-3 file:h-7 file:cursor-pointer file:rounded-[3px] file:border file:border-line file:bg-canvas file:px-3 file:text-fg hover:file:bg-hover"
               />
               <p id={`${fileId}-hint`} className="text-xs text-fg-muted">
-                UTF-8 text, up to 100 MB. Values that hold the delimiter or a line break must be in double quotes.
+                {isExcel
+                  ? 'An .xlsx workbook, up to 100 MB. One sheet or table is imported, with the values its cells show for formulas. Empty rows are skipped.'
+                  : 'UTF-8 text, up to 100 MB. Values that hold the delimiter or a line break must be in double quotes.'}
               </p>
             </FormField>
-            {file && (
+            {picked && (
               <p className="col-span-2 break-all text-sm text-fg-muted">
                 {/* The file input already shows the name. */}
-                Size: {formatBytes(file.size)}
+                Size: {formatBytes(picked.size)}
               </p>
             )}
             {fileError !== null && (
               <div className="col-span-2"><Notice tone="error">{fileError}</Notice></div>
             )}
-            {previewing && <p className="col-span-2 text-sm text-fg-muted" role="status">Reading the file…</p>}
+            {previewing && (
+              <p className="col-span-2 text-sm text-fg-muted" role="status">
+                {readRows === null ? 'Reading the file…' : `Reading the sheet… ${readRows.toLocaleString()} rows`}
+              </p>
+            )}
+            {workbook && (
+              <FormField label="Sheet or table" htmlFor={`${ids}-source`} layout="side">
+                <Select
+                  id={`${ids}-source`}
+                  value={sourceKey}
+                  values={workbook.sources.map(s => ({ text: excelSourceLabel(s), value: s.key }))}
+                  onChange={handleSourceChange}
+                />
+              </FormField>
+            )}
+            {errorCells > 0 && preview !== null && (
+              <div className="col-span-2">
+                <Notice tone="info">
+                  {errorCells === 1
+                    ? '1 cell holds an Excel error such as #N/A. It is imported as empty.'
+                    : `${errorCells.toLocaleString()} cells hold an Excel error such as #N/A. They are imported as empty.`}
+                </Notice>
+              </div>
+            )}
 
             {file && sample && (preview !== null || fileError !== null) && (
               <>
-                <FormField label="Delimiter" htmlFor={`${ids}-delimiter`} layout="side">
-                  <Select id={`${ids}-delimiter`} value={form.delimiter} values={DELIMITERS} onChange={handleDelimiterChange} />
-                </FormField>
+                {!isExcel && (
+                  <FormField label="Delimiter" htmlFor={`${ids}-delimiter`} layout="side">
+                    <Select id={`${ids}-delimiter`} value={form.delimiter} values={DELIMITERS} onChange={handleDelimiterChange} />
+                  </FormField>
+                )}
                 <div className="col-span-2 flex flex-col gap-1">
                   <Checkbox checked={form.hasHeader} onChange={handleHeaderChange}>First row has the column names</Checkbox>
                   <Checkbox checked={form.emptyAsNull} onChange={emptyAsNull => setForm(f => ({ ...f, emptyAsNull }))}>
@@ -741,13 +900,13 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
   );
 }
 
-// Imports a CSV file into a table, or into a new one. While the file is checked, sent or written the dialog can't be
+// Imports a CSV file, or one sheet of an Excel workbook, into a table, or into a new one. While the file is checked, sent or written the dialog can't be
 // closed (Stop is the way out while it is sent): closing it would leave an import nobody can stop or see the end of.
 export default function ImportCsvDialog({ target, onClose }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: 'choose' });
   const canClose = phase.kind !== 'checking' && phase.kind !== 'scripting' && phase.kind !== 'sending' && phase.kind !== 'writing';
   return (
-    <ModalWindow name="importCsv" title="Import CSV" canClose={canClose} onClose={onClose}>
+    <ModalWindow name="importCsv" title={target.fileKind === 'excel' ? 'Import Excel' : 'Import CSV'} canClose={canClose} onClose={onClose}>
       <ImportCsvBody target={target} onClose={onClose} phase={phase} setPhase={setPhase} />
     </ModalWindow>
   );

@@ -7,11 +7,12 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuCopy, LuFileUp, LuNetwork, LuTableProperties } from "react-icons/lu";
+import { LuActivity, LuCopy, LuFileSpreadsheet, LuFileUp, LuNetwork, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
 import { featuresOf } from "../connect/connectionFeatures";
+import type { ImportFileKind } from "../../models/csvImport/csvImport";
 import { copyTargetConnections } from "../tableCopy/tableCopyForm";
 import { treeMenuItems, TreeMenuItem } from "./menuItems";
 
@@ -36,7 +37,7 @@ interface DatabaseContextMenuProps {
     handleSelectAllRecords: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleEditTableData: (node: TreeViewNodeData | undefined) => void;
     handleCopyTable: (node: TreeViewNodeData | undefined) => void;
-    handleImportCsv: (node: TreeViewNodeData | undefined) => void;
+    handleImport: (node: TreeViewNodeData | undefined, fileKind: ImportFileKind) => void;
     handleDropTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshProcedures: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshFunctions: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -121,8 +122,14 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
         );
       case 'ImportCsv':
         return (
-          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuFileUp />} onClick={() => handlers.handleImportCsv(currentNode)}>
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuFileUp />} onClick={() => handlers.handleImport(currentNode, 'csv')}>
             Import CSV…
+          </Menus.MenuItem>
+        );
+      case 'ImportExcel':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuFileSpreadsheet />} onClick={() => handlers.handleImport(currentNode, 'excel')}>
+            Import Excel…
           </Menus.MenuItem>
         );
       case 'Refresh':

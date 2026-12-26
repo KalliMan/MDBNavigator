@@ -21,8 +21,9 @@ export interface CsvImportScript { script: string; rowsInScript: number; moreRow
 // or an unfinished table stayed (MySQL and MariaDB). error says which.
 export interface CsvImportResult { imported: boolean; rowsImported: number; error: string | null; line: number | null; outcomeUnknown: boolean }
 
-// Where the dialog starts: a table (append) or a database's Tables node (create; schema and table null).
-export interface ImportCsvTarget { connectionId: string; databaseName: string; schema: string | null; table: string | null }
+export type ImportFileKind = 'csv' | 'excel';
+// Where the dialog starts: a table (append) or a database's Tables node (create; schema and table null), and which kind of file it takes.
+export interface ImportCsvTarget { connectionId: string; databaseName: string; schema: string | null; table: string | null; fileKind: ImportFileKind }
 
 export interface ImportColumnTypeOption { value: ImportColumnType; text: string }
 

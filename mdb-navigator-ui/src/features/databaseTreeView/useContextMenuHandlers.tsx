@@ -17,7 +17,7 @@ import ServerActivityView from "../serverActivity/ServerActivityView";
 import TableDataView from "../tableData/TableDataView";
 import { tableDataViewKey } from "../tableData/tableDataViewKey";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
-import type { ImportCsvTarget } from "../../models/csvImport/csvImport";
+import type { ImportCsvTarget, ImportFileKind } from "../../models/csvImport/csvImport";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -258,7 +258,7 @@ export default function useContextMenuHandlers({
   }
 
   // A table's menu imports into that table; the Tables node's menu makes a new table (no schema or table yet).
-  function handleImportCsv(targetNode: TreeViewNodeData | undefined) {
+  function handleImport(targetNode: TreeViewNodeData | undefined, fileKind: ImportFileKind) {
     setContextMenuTarget(EmptyPosition);
 
     if (!targetNode) {
@@ -273,6 +273,7 @@ export default function useContextMenuHandlers({
         databaseName: nodes.databaseNode.nodeName,
         schema: isTable ? targetNode.metaData || "" : null,
         table: isTable ? targetNode.nodeName : null,
+        fileKind,
       });
     }
   }
@@ -512,7 +513,7 @@ export default function useContextMenuHandlers({
     handleSelectAllRecords,
     handleEditTableData,
     handleCopyTable,
-    handleImportCsv,
+    handleImport,
     handleNewQueryForTables,
     handleQueryProcedureDefinition,
     handleQueryCreateStoredProcedureScript,

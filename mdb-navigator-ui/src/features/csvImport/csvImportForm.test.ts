@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { CsvPreview, CsvPreviewColumn } from '../../models/csvImport/csvImport';
 import { sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType } from '../../types/serverTypeOptions';
+import type { ExcelSource } from '../excel/excelWorkbook';
 import {
-  cannotImportReason, columnLabel, defaultTargets, existingTableOf, importColumns, initialColumns, startType, stoppedText, targetTableName, toImportRequest,
+  cannotImportReason, columnLabel, defaultExcelSource, defaultTargets, excelCsvFileName, excelSourceLabel, existingTableOf, importColumns, initialColumns,
+  startType, stoppedText, targetTableName, toImportRequest,
   type ImportColumnChoice, type ImportForm,
 } from './csvImportForm';
 
@@ -22,6 +24,38 @@ describe('columnLabel', () => {
   it('is the header, or the place without one', () => {
     expect(columnLabel(column('Order ID', 'order_id'), 0)).toBe('Order ID');
     expect(columnLabel(column(null, 'column_3'), 2)).toBe('Column 3');
+  });
+});
+
+const source = (overrides: Partial<ExcelSource> = {}): ExcelSource =>
+  ({ key: 'sheet:0', kind: 'sheet', name: 'Orders', sheetName: 'Orders', hidden: false, hasHeader: true, ...overrides });
+const salesTable = source({ key: 'table:0', kind: 'table', name: 'Sales' });
+
+describe('excelCsvFileName', () => {
+  it("is the workbook's name for its only sheet, the sheet's name among several, and a table's own name", () => {
+    expect(excelCsvFileName('Report 2024.v2.xlsx', source(), 1)).toBe('Report 2024.v2.csv');
+    expect(excelCsvFileName('report', source(), 1)).toBe('report.csv');
+    expect(excelCsvFileName('report.xlsx', source(), 2)).toBe('Orders.csv');
+    expect(excelCsvFileName('report.xlsx', salesTable, 1)).toBe('Sales.csv');
+  });
+});
+
+describe('excelSourceLabel', () => {
+  it('says what the source is, and where', () => {
+    expect(excelSourceLabel(source())).toBe('Sheet: Orders');
+    expect(excelSourceLabel(source({ name: 'Old', hidden: true }))).toBe('Sheet: Old (hidden)');
+    expect(excelSourceLabel(salesTable)).toBe('Table: Sales (on Orders)');
+  });
+});
+
+describe('defaultExcelSource', () => {
+  it("is the first sheet that isn't hidden, else the first source", () => {
+    const hidden = source({ name: 'Old', hidden: true });
+    const second = source({ key: 'sheet:1', name: 'New' });
+
+    expect(defaultExcelSource([hidden, second, salesTable])).toBe(second);
+    expect(defaultExcelSource([hidden, salesTable])).toBe(hidden);
+    expect(defaultExcelSource([])).toBeUndefined();
   });
 });
 
