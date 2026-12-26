@@ -2,12 +2,14 @@ import { useEffect } from "react";
 import { Link } from "react-router";
 import AuthLayout from "../auth/AuthLayout";
 import { forgetGuestHistory } from "../queryHistory/guestHistory";
+import { forgetGuestWorkspace } from "../workspace/guestWorkspace";
 
 // Where a guest lands when the session is over: time up, Log out, or the server ended it.
 export default function DemoEndedPage() {
-  // The page says everything is deleted: that includes the history this browser tab kept.
+  // The page says everything is deleted: that includes the history and the workspace this browser tab kept.
   useEffect(() => {
     forgetGuestHistory();
+    forgetGuestWorkspace();
   }, []);
 
   return (

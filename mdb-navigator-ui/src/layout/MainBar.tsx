@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Tabs from '../ui/tabs/Tabs';
 
 import { v4 as uuidv4 } from 'uuid';
@@ -27,6 +27,7 @@ import { hasSchemas } from '../models/connect/sqlDialect';
 import useWorkspaceStore from '../contexts/workspaceStore/useWorkspaceStore';
 import { toast } from 'react-toastify';
 import { lostTextsWarning, restoredTabs } from '../features/workspace/restoredTabs';
+import { toStoredWorkspace } from '../features/workspace/storedWorkspace';
 
 interface TabData {
   id: string;
@@ -42,6 +43,10 @@ interface TabData {
   databaseCommandQuery: DatabaseSQLCommandQuery;
 }
 
+// How long after a change the workspace is stored (1.13). Typing waits longer: a text is big, and pauses come often.
+const SAVE_AFTER_CHANGE_MS = 300;
+const SAVE_AFTER_TYPING_MS = 1000;
+
 // One strip for query tabs and views (a diagram, a server's activity), in the order they were opened until the user moves them.
 type StripTab =
   | { kind: 'query'; id: string; openedAt: number; tab: TabData }
@@ -55,7 +60,7 @@ function Mainbar() {
   const { views, lastOpened, closeWorkspaceView, dirtyKeys } = useWorkspaceViews();
 
   // What was open before a reload (1.13).
-  const { restored } = useWorkspaceStore();
+  const { restored, save } = useWorkspaceStore();
 
   const [tabsData, setTabsData] = useState<TabData[]>(() => restoredTabs(restored));
   // Single source of truth for the active tab (Tabs is controlled).
@@ -158,6 +163,68 @@ function Mainbar() {
     focusActiveTab.current = false;
     document.getElementById(`tab-${activeId}`)?.focus();
   });
+
+  // Storing the workspace for a reload (1.13). Never in render, and the text ref is read only when the save runs.
+  const saveNow = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    saveNow.current = () => {
+      save(toStoredWorkspace({
+        connections: databaseServerConnections,
+        queryTabs: tabsData.map(tab => {
+          const text = texts.current.get(tab.id) ?? tab.startText;
+          return {
+            id: tab.id,
+            title: tab.title,
+            name: tab.databaseCommandQuery.name,
+            target: tab.target,
+            openedAt: tab.openedAt,
+            text,
+            edited: tab.restoredEdited || text !== tab.startText,
+          };
+        }),
+        views,
+        order: arranged.ids,
+        pinnedCount: arranged.pinnedCount,
+        activeId,
+        tabCounter: tabCounter.current,
+      }));
+    };
+  });
+
+  const pendingSave = useRef<{ timer: number; due: number } | null>(null);
+  // A newer schedule replaces an older one only when it is earlier, so typing can't hold off a save for ever.
+  const scheduleSave = useCallback((delay: number) => {
+    const due = Date.now() + delay;
+    if (pendingSave.current && pendingSave.current.due <= due) return;
+    window.clearTimeout(pendingSave.current?.timer);
+    pendingSave.current = {
+      due,
+      timer: window.setTimeout(() => {
+        pendingSave.current = null;
+        saveNow.current();
+      }, delay),
+    };
+  }, []);
+
+  useEffect(() => {
+    scheduleSave(SAVE_AFTER_CHANGE_MS);
+  }, [tabsData, arrangement, activeId, views, databaseServerConnections, scheduleSave]);
+
+  // A reload, a closed tab or a browser that goes to the background: nothing waits then.
+  useEffect(() => {
+    const flush = () => saveNow.current();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearTimeout(pendingSave.current?.timer);
+      pendingSave.current = null;
+    };
+  }, []);
 
   // The query bar changed where this tab runs (1.2d). The tab's query object stays as it is, so its editor text is kept.
   function handleTargetChange(tabId: string, target: QueryTarget) {
@@ -280,7 +347,10 @@ function Mainbar() {
           databaseCommandQuery={t.databaseCommandQuery}
           target={t.target}
           onTargetChange={target => handleTargetChange(t.id, target)}
-          onTextChange={text => texts.current.set(t.id, text)}
+          onTextChange={text => {
+            texts.current.set(t.id, text);
+            scheduleSave(SAVE_AFTER_TYPING_MS);
+          }}
           key={t.id}
         />
       </Tabs.Tab>

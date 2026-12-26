@@ -13,6 +13,7 @@ import TextField from "../../ui/common/TextField";
 import { hasErrors, PASSWORD_MIN_LENGTH, validateAuthFields } from "../auth/authValidation";
 import ProviderLogo from "../auth/ProviderLogo";
 import { clearHistory, historyKey } from "../queryHistory/historyStore";
+import { forgetWorkspace } from "../workspace/workspaceStore";
 import DemoVisitsTable from "../demo/DemoVisitsTable";
 
 // The signed-in user's own account: password, sign-in providers, deletion.
@@ -231,6 +232,8 @@ function DeleteSection({ account }: { account: AccountInfo }) {
       } catch {
         // The browser refuses its storage: then there is no history to clear.
       }
+      // The stored workspace (1.13) goes with the account too.
+      forgetWorkspace(account.email.toLowerCase());
       // A full reload: nothing of the deleted account stays in memory.
       window.location.assign('/login?deleted=1');
     } catch (error) {
