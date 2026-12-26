@@ -39,6 +39,11 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         [InlineData("db.films.¦find", "find needs brackets: find(filter, projection).")]
         [InlineData("db.getCollection('films').¦find", "find needs brackets: find(filter, projection).")]
         [InlineData("db.¦stats", "stats needs brackets: stats().")]
+        [InlineData("db.¦runCommand", "runCommand isn't available here. Use the methods of the collections and of the database.")]
+        [InlineData("db.¦adminCommand", "adminCommand isn't available here.")]
+        [InlineData("db.¦createUser", "createUser isn't available here.")]
+        [InlineData("db.films.¦insert", "insert is no longer there. Use insertOne")]
+        [InlineData("db.getCollection('films').¦mapReduce", "mapReduce")]
         [InlineData("db.¦", MongoCommandReader.PlainNameExpected)]
         [InlineData("db.films.¦({})", MongoCommandReader.PlainNameExpected)]
         [InlineData("db¦()", MongoCommandReader.PlainNameExpected)]
@@ -60,6 +65,56 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         [InlineData("db.createView('v', ¦'a$b', [])", MongoCommandReader.BadCollectionName)]
         [InlineData("db.films.renameCollection(¦'')", MongoCommandReader.BadCollectionName)]
         public void A_path_leads_to_a_method(string marked, string message) => Refuses(marked, message);
+
+        [Theory]
+        [InlineData("db.films.updateOne({}, ¦[])")]
+        [InlineData("db.films.updateMany({}, ¦{ $set: {} })")]
+        [InlineData("db.films.updateMany({}, ¦{ $set: {}, $unset: {} }, { upsert: false })")]
+        [InlineData("db.films.findOneAndUpdate({}, ¦{ $set: {} })")]
+        [InlineData("db.films.findOneAndUpdate({}, ¦[])")]
+        public void An_update_that_changes_nothing_is_a_mistake(string marked) => Refuses(marked, MongoCall.EmptyUpdate);
+
+        [Theory]
+        [InlineData("returnDocument: 'before', ¦returnNewDocument: true", "returnDocument and returnNewDocument say the same thing in two ways.")]
+        [InlineData("returnNewDocument: true, upsert: true, ¦returnOriginal: false", "returnNewDocument and returnOriginal say the same thing in two ways.")]
+        public void Which_document_comes_back_is_said_once(string options, string message)
+            => Refuses($"db.films.findOneAndUpdate({{}}, {{ $set: {{ a: 1 }} }}, {{ {options} }})", message);
+
+        // In numbers, so that no editor makes plain ones of them.
+        [Theory]
+        [InlineData(0x201C)]
+        [InlineData(0x201D)]
+        [InlineData(0x201E)]
+        [InlineData(0x2018)]
+        [InlineData(0x2019)]
+        [InlineData(0x00AB)]
+        [InlineData(0x00B4)]
+        public void Curly_quotes_are_named(int quote)
+        {
+            var c = (char)quote;
+
+            Refuses($"db.films.find({{ a: ¦{c}hello{c} }})", MongoTokens.CurlyQuote);
+            Refuses($"db.films.find({{ ¦{c}a{c}: 1 }})", MongoTokens.CurlyQuote);
+            Refuses($"db.getCollection(¦{c}films{c}).find()", MongoTokens.CurlyQuote);
+            Refuses($"db[¦{c}films{c}].find()", MongoTokens.CurlyQuote);
+            // Inside plain ones they are characters like all others.
+            Assert.Equal($"{c}", Value($"'{c}'"));
+        }
+
+        [Fact]
+        public void A_name_in_a_message_keeps_its_characters()
+        {
+            var film = char.ConvertFromUtf32(0x1F3AC);
+            var half = film[..1];
+
+            Assert.Equal($"\"a{film}b\"", MongoWords.Quoted($"a{film}b"));
+            Assert.Equal("\"a?b?\"", MongoWords.Quoted($"a{half}b\n"));
+            Assert.Equal($"\"{new string('a', 60)}\"", MongoWords.Quoted(new string('a', 60)));
+            Assert.Equal($"\"{new string('a', 60)}…\"", MongoWords.Quoted(new string('a', 61)));
+            // Never half of one, where the name is cut.
+            Assert.Equal($"\"{new string('a', 59)}…\"", MongoWords.Quoted(new string('a', 59) + film));
+            Refuses($"db.films.find({{ '{film}' ¦5 }})", $"\":\" and a value are missing here, after the name of the field \"{film}\".");
+        }
 
         [Theory]
         [InlineData("db.films.¦fnd()", "A collection has no method \"fnd\" here. Did you mean find?")]

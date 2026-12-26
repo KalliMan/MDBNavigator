@@ -28,13 +28,13 @@ namespace MDBNavigator.Providers.MongoDb
             ["getIndexes"] = new("getIndexes()", 0, 0, (name, _) => new MongoGetIndexes(name)),
             ["insertOne"] = new("insertOne(document)", 1, 1, (name, call) => new MongoInsertOne(name, call.Document(0, "The document"))),
             ["insertMany"] = new("insertMany([documents], options)", 1, 2, InsertMany),
-            ["updateOne"] = new("updateOne(filter, update, options)", 2, 3, (name, call) => new MongoUpdate(name, Many: false, call.Filter(), call.Update(1), call.Options(2))),
-            ["updateMany"] = new("updateMany(filter, update, options)", 2, 3, (name, call) => new MongoUpdate(name, Many: true, call.Filter(), call.Update(1), call.Options(2))),
+            ["updateOne"] = new("updateOne(filter, update, options)", 2, 3, (name, call) => Update(name, many: false, call)),
+            ["updateMany"] = new("updateMany(filter, update, options)", 2, 3, (name, call) => Update(name, many: true, call)),
             ["replaceOne"] = new("replaceOne(filter, document, options)", 2, 3, (name, call) => new MongoReplaceOne(name, call.Filter(), call.Replacement(1), call.Options(2))),
             // The filter is a must, as in mongosh: an empty one is written {}.
             ["deleteOne"] = new("deleteOne(filter)", 1, 1, (name, call) => new MongoDelete(name, Many: false, call.Filter())),
             ["deleteMany"] = new("deleteMany(filter)", 1, 1, (name, call) => new MongoDelete(name, Many: true, call.Filter())),
-            ["findOneAndUpdate"] = new("findOneAndUpdate(filter, update, options)", 2, 3, (name, call) => new MongoFindOneAndUpdate(name, call.Filter(), call.Update(1), call.Options(2))),
+            ["findOneAndUpdate"] = new("findOneAndUpdate(filter, update, options)", 2, 3, FindOneAndUpdate),
             ["findOneAndReplace"] = new("findOneAndReplace(filter, document, options)", 2, 3, (name, call) => new MongoFindOneAndReplace(name, call.Filter(), call.Replacement(1), call.Options(2))),
             ["findOneAndDelete"] = new("findOneAndDelete(filter, options)", 1, 2, (name, call) => new MongoFindOneAndDelete(name, call.Filter(), call.Options(1))),
             ["createIndex"] = new("createIndex(keys, options)", 1, 2, (name, call) => new MongoCreateIndex(name, call.IndexKeys(0), call.Options(1))),
@@ -175,6 +175,12 @@ namespace MDBNavigator.Providers.MongoDb
             {
                 return new MongoScriptException($"{parts[^1].Name} needs brackets: {method.Usage}.", parts[^1].Offset);
             }
+            // db.runCommand: the same as with brackets, but nobody has tried anything yet, so it isn't counted.
+            if (parts.Count > 0 && _tokens.Current.Kind == MongoTokenKind.End
+                && (hasCollection || parts.Count > 1 ? MongoMissing.OfCollection(parts[^1].Name) : MongoMissing.OfDatabase(parts[^1].Name)) is { } missing)
+            {
+                return new MongoScriptException(missing.Text, parts[^1].Offset);
+            }
             // db.2006films: the lexer sees a number that begins with a dot. db.my-films: a minus.
             if (_tokens.Current.Kind == MongoTokenKind.Number || (hasName && _tokens.Current.Is('-')))
             {
@@ -277,6 +283,18 @@ namespace MDBNavigator.Providers.MongoDb
             }
             return call.Count <= 2 ? new MongoAggregate(collection, call.Documents(0, "The stages of aggregate are"), call.Options(1))
                 : throw call.Wrong(2, "That is more than aggregate takes: aggregate([stages], options).");
+        }
+
+        private static MongoUpdate Update(string collection, bool many, MongoCall call)
+        {
+            var options = call.Options(2);
+            return new(collection, many, call.Filter(), call.Update(1, options), options);
+        }
+
+        private static MongoFindOneAndUpdate FindOneAndUpdate(string collection, MongoCall call)
+        {
+            var options = call.Options(2);
+            return new(collection, call.Filter(), call.Update(1, options), options);
         }
 
         private static MongoInsertMany InsertMany(string collection, MongoCall call)

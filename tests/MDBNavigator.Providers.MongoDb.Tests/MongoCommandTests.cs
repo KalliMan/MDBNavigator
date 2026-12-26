@@ -126,6 +126,10 @@ namespace MDBNavigator.Providers.MongoDb.Tests
                 Command("db.films.updateMany({}, { $inc: { b: 2 } }, { upsert: true, arrayFilters: [{ 'x.a': 1 }], collation: { locale: 'en' }, hint: 'a_1' })"));
             // A pipeline.
             Assert.Equal(new BsonArray(Docs("{ $set: { b: '$a' } }")), Command<MongoUpdate>("db.films.updateOne({}, [{ $set: { b: '$a' } }])").Update);
+            // One that makes a document of the filter, when there is none.
+            Assert.Equal(new MongoUpdate("films", false, Doc("{ a: 1 }"), Doc("{ $set: {} }"), Doc("{ upsert: true }")), Command("db.films.updateOne({ a: 1 }, { $set: {} }, { upsert: true })"));
+            // Only one of the operators is empty.
+            Assert.Equal(Doc("{ $set: { b: 2 }, $unset: {} }"), Command<MongoUpdate>("db.films.updateOne({}, { $set: { b: 2 }, $unset: {} })").Update);
             Assert.Equal(new MongoReplaceOne("films", Doc("{ a: 1 }"), Doc("{ b: 2 }"), Doc("{ upsert: true }")), Command("db.films.replaceOne({ a: 1 }, { b: 2 }, { upsert: true })"));
             Assert.Equal(new MongoReplaceOne("films", [], [], []), Command("db.films.replaceOne({}, {})"));
         }

@@ -6,6 +6,8 @@ namespace MDBNavigator.Providers.MongoDb
     // one at the method's name.
     internal sealed class MongoCall
     {
+        internal const string EmptyUpdate = "This update is empty, so it would change nothing. An operator needs its fields, such as { $set: { year: 2006 } }.";
+
         private readonly IReadOnlyList<MongoArgument> _arguments;
 
         // usage: how the call is written, for a wrong number of arguments. offset: the method name's place.
@@ -81,14 +83,21 @@ namespace MDBNavigator.Providers.MongoDb
             => _arguments[index].Value is { IsString: true } or { IsBsonDocument: true } ? _arguments[index].Value
                 : throw Wrong(index, $"{Method} takes the name of an index in quotes, or its keys in braces.");
 
-        // What an update does: operators, or a pipeline.
-        internal BsonValue Update(int index)
+        // What an update does: operators, or a pipeline. Both servers take an empty one and change nothing, without a word. With upsert it
+        // still has a use: it makes a document of the filter.
+        internal BsonValue Update(int index, BsonDocument options)
         {
+            var mayBeEmpty = options.GetValue("upsert", false).AsBoolean;
             if (_arguments[index].Value is BsonArray)
             {
-                return new BsonArray(Documents(index, "The stages of an update are"));
+                var stages = Documents(index, "The stages of an update are");
+                return stages.Count > 0 || mayBeEmpty ? new BsonArray(stages) : throw Wrong(index, EmptyUpdate);
             }
             var update = Document(index, "The update");
+            if (!mayBeEmpty && update.ElementCount > 0 && update.All(operation => operation.Name.StartsWith('$') && operation.Value is BsonDocument { ElementCount: 0 }))
+            {
+                throw Wrong(index, EmptyUpdate);
+            }
             var plain = update.Names.ToList().FindIndex(name => !name.StartsWith('$'));
             return update.ElementCount > 0 && plain < 0 ? update
                 : throw new MongoScriptException($"{Method} needs update operators, such as {{ $set: {{ year: 2006 }} }}. To put a whole new document in the place of one, use replaceOne.",

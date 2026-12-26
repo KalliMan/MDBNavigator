@@ -60,6 +60,7 @@ namespace MDBNavigator.Providers.MongoDb
                 throw new MongoScriptException($"The options of {method} are a document in braces, such as {{ {ByMethod[method].Keys.First()}: … }}.", argument.Offset);
             }
             var known = ByMethod[method];
+            string? returning = null;
             for (var i = 0; i < given.ElementCount; i++)
             {
                 var option = given.GetElement(i);
@@ -67,6 +68,12 @@ namespace MDBNavigator.Providers.MongoDb
                 {
                     throw new MongoScriptException($"{method} has no option {MongoWords.Quoted(option.Name)} here."
                         + (MongoWords.Nearest(option.Name, known.Keys) is { } near ? $" Did you mean {near}?" : $" It takes: {string.Join(", ", known.Keys)}."), argument.Members[i]);
+                }
+                if (option.Name.StartsWith("return", StringComparison.Ordinal))
+                {
+                    // They could say the opposite of each other.
+                    returning = returning is null ? option.Name
+                        : throw new MongoScriptException($"{returning} and {option.Name} say the same thing in two ways. Write only one of them.", argument.Members[i]);
                 }
                 Add(options, option.Name, Checked(kind, option.Value)
                     ?? throw new MongoScriptException($"The option {option.Name} is {Described(kind)}.", argument.Members[i]));

@@ -9,6 +9,7 @@ namespace MDBNavigator.Providers.MongoDb
         internal const string UnclosedRegex = "This \"/\" begins a regular expression, which has no closing \"/\" in its line. Nothing is divided here.";
         internal const string TemplateText = "A text is written in double or single quotes. Texts in backticks are JavaScript, which isn't run here.";
         internal const string Calculation = "Nothing is calculated here: write the value itself. Commands are read as data and never run as JavaScript.";
+        internal const string CurlyQuote = "This isn't a quote that begins or ends a text. Write the plain ones, \" or '. Text that comes from a document or a chat often has others.";
         internal static readonly string TooDeep = $"There are more than {MongoScriptLimits.MaxDepth} brackets inside each other here.";
 
         private readonly string _script;
@@ -83,10 +84,14 @@ namespace MDBNavigator.Providers.MongoDb
                 MongoTokenKind.UnclosedRegex => UnclosedRegex,
                 MongoTokenKind.Template => TemplateText,
                 MongoTokenKind.Mark when Current.Mark is '+' or '-' or '*' or '%' or '<' or '>' or '=' or '!' or '&' or '|' or '^' or '~' or '?' => Calculation,
+                MongoTokenKind.Mark when IsCurlyQuote(Current.Mark) => CurlyQuote,
                 MongoTokenKind.Mark when afterValue && Current.Mark is '.' or '(' or '[' => Calculation,
                 _ => expected
             };
             return new MongoScriptException(message, Current.Kind == MongoTokenKind.End && _open.Count > 0 ? _open.Peek().Start : Current.Start);
         }
+
+        // Every single and double quote that a word processor makes, the two of French, and the accent that is no quote at all.
+        private static bool IsCurlyQuote(char c) => c is >= (char)0x2018 and <= (char)0x201F or (char)0x00AB or (char)0x00BB or (char)0x00B4;
     }
 }

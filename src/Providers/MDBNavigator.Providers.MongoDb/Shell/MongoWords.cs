@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace MDBNavigator.Providers.MongoDb
 {
     // Names in messages.
@@ -10,8 +12,22 @@ namespace MDBNavigator.Providers.MongoDb
         // A name of the user's in quotes: one line, not longer than a message can bear, and never half a character.
         internal static string Quoted(string name)
         {
-            var shown = name.Length <= MaxShown ? name : name[..(char.IsHighSurrogate(name[MaxShown - 1]) ? MaxShown - 1 : MaxShown)] + "…";
-            return $"\"{string.Concat(shown.Select(c => char.IsControl(c) || char.IsSurrogate(c) ? '?' : c))}\"";
+            var shown = new StringBuilder("\"", MaxShown + 3);
+            var at = 0;
+            while (at < name.Length)
+            {
+                // Two of them for an emoji. A half without its other half has no character.
+                var isCharacter = Rune.TryGetRuneAt(name, at, out var character);
+                var length = isCharacter ? character.Utf16SequenceLength : 1;
+                if (at + length > MaxShown)
+                {
+                    shown.Append('…');
+                    break;
+                }
+                shown.Append(isCharacter && !Rune.IsControl(character) ? character.ToString() : "?");
+                at += length;
+            }
+            return shown.Append('"').ToString();
         }
 
         // " Did you mean find?", or nothing when no known name is close.
