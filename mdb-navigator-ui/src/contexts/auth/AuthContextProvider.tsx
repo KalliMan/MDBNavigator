@@ -3,6 +3,7 @@ import { AuthSettings, CurrentUser } from "../../models/auth/auth";
 import authApi from "../../services/authApi";
 import { setUnauthorizedHandler } from "../../services/apiAgent";
 import { AuthContext, AuthStatus } from "./useAuth";
+import { forgetWorkspace, workspaceSignedIn } from "../../features/workspace/workspaceStore";
 
 interface AuthState {
   status: AuthStatus;
@@ -69,6 +70,8 @@ export default function AuthContextProvider({ children }: React.PropsWithChildre
       return false;
     }
     workspaceOwner.current = user.email;
+    // The workspace found again is stored again, also after a Log out in another browser tab (1.13).
+    workspaceSignedIn();
     setState(s => ({ ...s, status: 'signedIn', user, sessionExpired: false }));
     return true;
   }, []);
@@ -76,6 +79,10 @@ export default function AuthContextProvider({ children }: React.PropsWithChildre
   // For a demo guest also when the time is up: the server then ends the session for good and deletes the account.
   const signOut = useCallback(async () => {
     const destination = isGuest.current ? '/demo/ended' : '/login';
+    // Log out promises a clean slate, also in the browser's storage (1.13). A guest's is cleared by /demo/ended.
+    if (!isGuest.current && workspaceOwner.current) {
+      forgetWorkspace(workspaceOwner.current.toLowerCase());
+    }
     try {
       await authApi.logout();
     } finally {

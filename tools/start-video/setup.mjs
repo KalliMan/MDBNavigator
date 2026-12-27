@@ -63,6 +63,11 @@ const saved = ['mssql', 'mariadb', 'postgres'].filter(n => names.length === 0 ||
 for (const name of saved) await saveConnection(CONNECTIONS[name]);
 await page.waitForTimeout(500);
 
+// The app keeps the open workspace in localStorage (1.13), which the state file would carry to record.mjs: its page
+// would then open with these connections instead of the connect dialog the take starts on.
+await page.evaluate(() => Object.keys(localStorage)
+  .filter(k => k.startsWith('mdbnav.workspace.'))
+  .forEach(k => localStorage.removeItem(k)));
 await context.storageState({ path: workPath('state.json') });
 await browser.close();
 console.log(`Signed in as ${ACCOUNT.email} with ${saved.length === 1 ? 'the connection' : `the ${saved.length} connections`} saved.`);

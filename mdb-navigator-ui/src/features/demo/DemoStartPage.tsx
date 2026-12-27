@@ -6,6 +6,7 @@ import Notice from "../../ui/common/Notice";
 import AuthLayout from "../auth/AuthLayout";
 import { SubmitButton } from "../auth/AuthControls";
 import { forgetGuestHistory } from "../queryHistory/guestHistory";
+import { forgetGuestWorkspace } from "../workspace/guestWorkspace";
 import { toDemoErrors } from "./demoErrors";
 import { demoServerNames, joinNames } from "./demoSamples";
 
@@ -32,8 +33,9 @@ export default function DemoStartPage() {
     setError(undefined);
     try {
       await authApi.demoStart(token);
-      // An earlier session's history in this tab (one that ended without its end page being shown) goes too.
+      // An earlier session's history and workspace in this tab (one that ended without its end page being shown) go too.
       forgetGuestHistory();
+      forgetGuestWorkspace();
       // A full load: whatever this tab had open (another guest, another account) is gone, and the workspace starts
       // fresh for the guest.
       window.location.assign('/');

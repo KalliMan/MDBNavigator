@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Tabs from '../ui/tabs/Tabs';
 
 import { v4 as uuidv4 } from 'uuid';
@@ -24,6 +24,10 @@ import { CoordPosition } from '../types/coordPosition';
 import useDatabaseSchemaContext from '../contexts/databaseSchema/useDatabaseSchema';
 import { dialectOf } from '../features/connect/connectionFeatures';
 import { hasSchemas } from '../models/connect/sqlDialect';
+import useWorkspaceStore from '../contexts/workspaceStore/useWorkspaceStore';
+import { toast } from 'react-toastify';
+import { lostTextsWarning, restoredTabs } from '../features/workspace/restoredTabs';
+import { toStoredWorkspace } from '../features/workspace/storedWorkspace';
 
 interface TabData {
   id: string;
@@ -33,9 +37,15 @@ interface TabData {
   openedAt: number;
   // The text the tab started with: closing several tabs asks first when the editor's text differs from it.
   startText: string;
+  // Edited before a reload (1.13): the restored text is the start text, so the difference alone wouldn't say so.
+  restoredEdited: boolean;
 
   databaseCommandQuery: DatabaseSQLCommandQuery;
 }
+
+// How long after a change the workspace is stored (1.13). Typing waits longer: a text is big, and pauses come often.
+const SAVE_AFTER_CHANGE_MS = 300;
+const SAVE_AFTER_TYPING_MS = 1000;
 
 // One strip for query tabs and views (a diagram, a server's activity), in the order they were opened until the user moves them.
 type StripTab =
@@ -49,14 +59,18 @@ function Mainbar() {
   const { databaseSchemas } = useDatabaseSchemaContext();
   const { views, lastOpened, closeWorkspaceView, dirtyKeys } = useWorkspaceViews();
 
-  const [tabsData, setTabsData] = useState<TabData[]>([]);
+  // What was open before a reload (1.13).
+  const { restored, save } = useWorkspaceStore();
+
+  const [tabsData, setTabsData] = useState<TabData[]>(() => restoredTabs(restored));
   // Single source of truth for the active tab (Tabs is controlled).
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [activeTabId, setActiveTabId] = useState<string | null>(restored?.activeId ?? null);
   const processedQueryIds = useRef<Set<string>>(new Set());
   // Keeps tab numbers unique even after tabs are closed.
-  const tabCounter = useRef(0);
+  const tabCounter = useRef(restored?.tabCounter ?? 0);
   // Which tabs are pinned, and the order the user gave them.
-  const [arrangement, setArrangement] = useState<TabArrangement>(NO_ARRANGEMENT);
+  const [arrangement, setArrangement] = useState<TabArrangement>(
+    () => (restored ? { order: restored.order, pinned: restored.pinned } : NO_ARRANGEMENT));
   const [menu, setMenu] = useState<{ tabId: string; position: CoordPosition } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   // The tabs the user asked to close while some have changes that closing would lose; waiting for their answer.
@@ -87,6 +101,7 @@ function Mainbar() {
         target: queryTargetFor(query.connectionId, query.databaseName, databaseServerConnections),
         openedAt,
         startText: query.cmdQuery,
+        restoredEdited: false,
         databaseCommandQuery: query
       };
     });
@@ -94,6 +109,17 @@ function Mainbar() {
     setTabsData(prev => [...prev, ...newTabs]);
     setActiveTabId(newTabs[newTabs.length - 1].id);
   }, [databaseCommandQueries, databaseServerConnections]);
+
+  // Once: the tabs whose text was too long to keep over the reload come back empty, and say so.
+  const warnedAboutTexts = useRef(false);
+  useEffect(() => {
+    if (warnedAboutTexts.current) return;
+    warnedAboutTexts.current = true;
+    const warning = lostTextsWarning(restored);
+    if (warning) {
+      toast.warn(warning);
+    }
+  }, [restored]);
 
   // A view was opened, or asked for again while open: show its tab.
   useEffect(() => {
@@ -138,6 +164,68 @@ function Mainbar() {
     document.getElementById(`tab-${activeId}`)?.focus();
   });
 
+  // Storing the workspace for a reload (1.13). Never in render, and the text ref is read only when the save runs.
+  const saveNow = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    saveNow.current = () => {
+      save(toStoredWorkspace({
+        connections: databaseServerConnections,
+        queryTabs: tabsData.map(tab => {
+          const text = texts.current.get(tab.id) ?? tab.startText;
+          return {
+            id: tab.id,
+            title: tab.title,
+            name: tab.databaseCommandQuery.name,
+            target: tab.target,
+            openedAt: tab.openedAt,
+            text,
+            edited: tab.restoredEdited || text !== tab.startText,
+          };
+        }),
+        views,
+        order: arranged.ids,
+        pinnedCount: arranged.pinnedCount,
+        activeId,
+        tabCounter: tabCounter.current,
+      }));
+    };
+  });
+
+  const pendingSave = useRef<{ timer: number; due: number } | null>(null);
+  // A newer schedule replaces an older one only when it is earlier, so typing can't hold off a save for ever.
+  const scheduleSave = useCallback((delay: number) => {
+    const due = Date.now() + delay;
+    if (pendingSave.current && pendingSave.current.due <= due) return;
+    window.clearTimeout(pendingSave.current?.timer);
+    pendingSave.current = {
+      due,
+      timer: window.setTimeout(() => {
+        pendingSave.current = null;
+        saveNow.current();
+      }, delay),
+    };
+  }, []);
+
+  useEffect(() => {
+    scheduleSave(SAVE_AFTER_CHANGE_MS);
+  }, [tabsData, arrangement, activeId, views, databaseServerConnections, scheduleSave]);
+
+  // A reload, a closed tab or a browser that goes to the background: nothing waits then.
+  useEffect(() => {
+    const flush = () => saveNow.current();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearTimeout(pendingSave.current?.timer);
+      pendingSave.current = null;
+    };
+  }, []);
+
   // The query bar changed where this tab runs (1.2d). The tab's query object stays as it is, so its editor text is kept.
   function handleTargetChange(tabId: string, target: QueryTarget) {
     setTabsData(prev => prev.map(t => (t.id === tabId ? { ...t, target } : t)));
@@ -152,7 +240,7 @@ function Mainbar() {
   function requestClose(ids: string[], several: boolean, menuTabId?: string): void {
     const changed = strip.filter(t => ids.includes(t.id) && (t.kind === 'view'
       ? dirtyKeys.has(t.view.key)
-      : several && (texts.current.get(t.id) ?? t.tab.startText) !== t.tab.startText));
+      : several && (t.tab.restoredEdited || (texts.current.get(t.id) ?? t.tab.startText) !== t.tab.startText)));
     if (changed.length > 0) {
       setCloseAsk({ ids, question: closeTabsQuestion(ids.length, changed.map(titleOf)), menuTabId });
       return;
@@ -186,6 +274,7 @@ function Mainbar() {
       id,
       title: copyTitle(original.title, tabsData.map(t => t.title)),
       openedAt: Date.now(),
+      restoredEdited: false,
       databaseCommandQuery: {
         id: uuidv4(),
         name: original.databaseCommandQuery.name,
@@ -258,7 +347,10 @@ function Mainbar() {
           databaseCommandQuery={t.databaseCommandQuery}
           target={t.target}
           onTargetChange={target => handleTargetChange(t.id, target)}
-          onTextChange={text => texts.current.set(t.id, text)}
+          onTextChange={text => {
+            texts.current.set(t.id, text);
+            scheduleSave(SAVE_AFTER_TYPING_MS);
+          }}
           key={t.id}
         />
       </Tabs.Tab>
