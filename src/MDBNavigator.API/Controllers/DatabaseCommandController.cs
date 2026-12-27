@@ -51,7 +51,9 @@ namespace MDBNavigator.API.Controllers
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropTable, schema, table), cancellationToken));
 
+        // The only script that reads documents: MongoDB's, from a sample.
         [HttpGet("insertTableScript/{connectionId}")]
+        [EnableRateLimiting(RateLimitPolicies.SchemaReads)]
         public async Task<IActionResult> GetInsertTableScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table,
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.InsertTable, schema, table), cancellationToken));

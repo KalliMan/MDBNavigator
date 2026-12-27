@@ -11,7 +11,7 @@ namespace MDBNavigator.API.RateLimiting
         // Connect and reconnect requests per minute.
         public int ConnectsPerMinute { get; set; } = 10;
 
-        // Query runs started per minute.
+        // Query runs started per minute. Twice as many requests for autocomplete's names and insert scripts (RateLimitPolicies.SchemaReads).
         public int QueriesPerMinute { get; set; } = 60;
 
         // AI assistant requests per minute (each one uses the free daily allowance of an AI service).
