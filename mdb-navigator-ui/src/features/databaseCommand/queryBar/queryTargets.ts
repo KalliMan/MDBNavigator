@@ -1,7 +1,7 @@
-import { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
-import { DatabaseSchema } from '../../contexts/databaseSchema/DatabaseSchemaReducer';
-import { QueryTarget } from '../../models/databaseCommand/query/queryTarget';
-import { connectionAddress, UNKNOWN_CONNECTION_COLOR } from '../../utils/connectionColor';
+import { DatabaseServerConnection } from '../../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
+import { DatabaseSchema } from '../../../contexts/databaseSchema/DatabaseSchemaReducer';
+import { QueryTarget } from '../../../models/databaseCommand/query/queryTarget';
+import { connectionAddress, UNKNOWN_CONNECTION_COLOR } from '../../../utils/connectionColor';
 
 // Helpers for a query tab's target (1.2d). Pure, so they can get unit tests in 0.3a.
 

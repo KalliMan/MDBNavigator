@@ -1,6 +1,6 @@
-import { RunningStatement } from "../../contexts/databaseCommand/DatabaseCommandReducer";
-import { ResultSet } from "../../models/databaseCommand/result/resultSet";
-import type { PlanMode } from "../../models/databaseCommand/query/planMode";
+import { RunningStatement } from "../../../contexts/databaseCommand/DatabaseCommandReducer";
+import { ResultSet } from "../../../models/databaseCommand/result/resultSet";
+import type { PlanMode } from "../../../models/databaseCommand/query/planMode";
 
 // The status bar's text while a run is going.
 export function executingLabel(

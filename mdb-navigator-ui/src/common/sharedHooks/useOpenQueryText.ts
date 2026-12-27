@@ -1,7 +1,7 @@
 import useCommandQueryContext from '../../contexts/commandQuery/useCommandQueryContext';
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
-import { newQueryTarget } from '../../features/databaseCommand/queryTargets';
+import { newQueryTarget } from '../../features/databaseCommand/queryBar/queryTargets';
 
 // Opens a text kept elsewhere (the history, a saved query) in a new query tab. Always a new tab: it never
 // replaces what is in an editor.

@@ -1,5 +1,5 @@
 import { DatabaseSQLCommandQuery } from "../../models/databaseCommand/query/databaseSQLCommandQuery";
-import { TreeDatabase } from "../../features/databaseCommand/queryTargets";
+import { TreeDatabase } from "../../features/databaseCommand/queryBar/queryTargets";
 
 export enum CommandQueryActionTypes {
   Queried = 'command/queried',

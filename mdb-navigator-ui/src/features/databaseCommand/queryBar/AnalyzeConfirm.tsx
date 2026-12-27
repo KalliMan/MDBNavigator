@@ -1,6 +1,6 @@
-import ModalWindow from '../../ui/modalWindow/ModalWindow';
-import Button from '../../ui/common/Button';
-import { ButtonType } from '../../ui/common/ButtonType.enum';
+import ModalWindow from '../../../ui/modalWindow/ModalWindow';
+import Button from '../../../ui/common/Button';
+import { ButtonType } from '../../../ui/common/ButtonType.enum';
 
 interface Props {
   // The batch goes to SQL Server, where a rollback leaves other things undone.

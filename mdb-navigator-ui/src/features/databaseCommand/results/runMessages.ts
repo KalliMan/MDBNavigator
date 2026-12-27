@@ -1,4 +1,4 @@
-import { RunMessage, StatementMessage } from '../../models/databaseCommand/result/runMessage';
+import { RunMessage, StatementMessage } from '../../../models/databaseCommand/result/runMessage';
 import { recordsAffectedText } from './runStatus';
 
 // By statement. Inside a statement the notices come first, in the order they arrived, then the statement's own line:

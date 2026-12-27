@@ -1,7 +1,7 @@
-import type { DatabaseFeature } from '../../models/connect/databaseFeature';
-import { ServerType } from '../../types/serverTypeOptions';
-import { notAvailableText, offersFeature } from '../connect/connectionFeatures';
-import { hasAnalyze, sqlDialect } from '../../models/connect/sqlDialect';
+import type { DatabaseFeature } from '../../../models/connect/databaseFeature';
+import { ServerType } from '../../../types/serverTypeOptions';
+import { notAvailableText, offersFeature } from '../../connect/connectionFeatures';
+import { hasAnalyze, sqlDialect } from '../../../models/connect/sqlDialect';
 
 export interface QueryBarState {
   // The tab's connection's features; null when the connection is unknown (disconnected).

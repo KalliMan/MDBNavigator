@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CellValue } from '../../models/databaseCommand/result/cellValue'
+import { CellValue } from '../../../models/databaseCommand/result/cellValue'
 import { exportFileName, ExportColumn, jsonKeys, toCsv, toJson } from './resultExport'
 
 describe('toCsv', () => {

@@ -1,8 +1,8 @@
-import { CellValue } from "../../models/databaseCommand/result/cellValue";
-import { DbTypeCategory } from "../../models/databaseCommand/result/dbTypeCategory";
-import { cellToText } from "../../ui/dataGrid/formatCell";
-import { EXCEL_MAX_CELL_CHARS, EXCEL_MAX_COLUMNS, EXCEL_MAX_ROWS } from "../excel/excelLimits";
-import { writeXlsx, XlsxCell, XlsxColumnKind } from "../excel/xlsxWriter";
+import { CellValue } from "../../../models/databaseCommand/result/cellValue";
+import { DbTypeCategory } from "../../../models/databaseCommand/result/dbTypeCategory";
+import { cellToText } from "../../../ui/dataGrid/formatCell";
+import { EXCEL_MAX_CELL_CHARS, EXCEL_MAX_COLUMNS, EXCEL_MAX_ROWS } from "../../excel/excelLimits";
+import { writeXlsx, XlsxCell, XlsxColumnKind } from "../../excel/xlsxWriter";
 import { ExportColumn } from "./resultExport";
 
 // The result grid's rows as an Excel workbook. A column gets Excel's numbers, dates or booleans only when every one of

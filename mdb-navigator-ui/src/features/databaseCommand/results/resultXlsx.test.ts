@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CellValue } from '../../models/databaseCommand/result/cellValue';
-import { DbTypeCategory } from '../../models/databaseCommand/result/dbTypeCategory';
-import { sheetToCsv } from '../excel/excelSheetCsv';
-import { openWorkbook } from '../excel/excelWorkbook';
-import { entryText, readZipDirectory } from '../excel/zipReader';
+import { CellValue } from '../../../models/databaseCommand/result/cellValue';
+import { DbTypeCategory } from '../../../models/databaseCommand/result/dbTypeCategory';
+import { sheetToCsv } from '../../excel/excelSheetCsv';
+import { openWorkbook } from '../../excel/excelWorkbook';
+import { entryText, readZipDirectory } from '../../excel/zipReader';
 import { ExportColumn } from './resultExport';
 import { columnKind, cutWarning, dateSerial, toXlsx, XlsxExport } from './resultXlsx';
 

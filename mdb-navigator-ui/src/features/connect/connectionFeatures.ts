@@ -2,7 +2,7 @@ import { DatabaseServerConnection } from '../../contexts/databaseServerConnect/D
 import { DatabaseFeature } from '../../models/connect/databaseFeature';
 import { SqlDialect, sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType } from '../../types/serverTypeOptions';
-import { findConnection } from '../databaseCommand/queryTargets';
+import { findConnection } from '../databaseCommand/queryBar/queryTargets';
 
 // What a connection's server type can do, by connection id (the tree, workspace views and query tabs carry only the id).
 // null when the connection is unknown (disconnected: no connect result), so a disconnected tab keeps its buttons,

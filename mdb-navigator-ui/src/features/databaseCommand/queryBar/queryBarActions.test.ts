@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DATABASE_FEATURES, DatabaseFeature } from '../../models/connect/databaseFeature'
-import { ServerType } from '../../types/serverTypeOptions'
+import { DATABASE_FEATURES, DatabaseFeature } from '../../../models/connect/databaseFeature'
+import { ServerType } from '../../../types/serverTypeOptions'
 import { QueryBarState, offersAnalyze, queryBarActions } from './queryBarActions'
 
 function state(overrides: Partial<QueryBarState> = {}): QueryBarState {

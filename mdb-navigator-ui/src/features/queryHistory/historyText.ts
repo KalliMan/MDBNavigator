@@ -1,4 +1,4 @@
-import { runResultText } from '../databaseCommand/runStatus';
+import { runResultText } from '../databaseCommand/results/runStatus';
 import { HistoryEntry } from './historyEntry';
 
 function durationText(ms: number): string {

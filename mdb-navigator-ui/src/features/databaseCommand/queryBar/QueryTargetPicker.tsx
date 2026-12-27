@@ -1,9 +1,9 @@
 import { LuChevronRight, LuDatabase, LuPlus } from 'react-icons/lu';
-import Dropdown, { DropdownOption } from '../../ui/dropdown/Dropdown';
-import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
-import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
-import { QueryTarget } from '../../models/databaseCommand/query/queryTarget';
-import { connectionAddress } from '../../utils/connectionColor';
+import Dropdown, { DropdownOption } from '../../../ui/dropdown/Dropdown';
+import useDatabaseServerConnectContext from '../../../contexts/databaseServerConnect/useDatabaseServerConnect';
+import useDatabaseSchemaContext from '../../../contexts/databaseSchema/useDatabaseSchema';
+import { QueryTarget } from '../../../models/databaseCommand/query/queryTarget';
+import { connectionAddress } from '../../../utils/connectionColor';
 import { databaseForServer, databaseList, queryTargetFor } from './queryTargets';
 
 interface Props {

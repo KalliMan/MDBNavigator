@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
-import useDatabaseCommandSelector from '../../contexts/databaseCommand/useDatabaseCommandSelector';
+import useDatabaseCommandSelector from '../../../contexts/databaseCommand/useDatabaseCommandSelector';
 import { DatabaseCommandSingleResultView } from './DatabaseCommandSingleResultView';
-import { SelectionSize } from '../../ui/dataGrid/selection';
+import { SelectionSize } from '../../../ui/dataGrid/selection';
 import ResultTabs from './ResultTabs';
 import { ResultMode } from './ResultToolbar';
 import ResultError from './ResultError';
 import ResultPlaceholder from './ResultPlaceholder';
 import { ERROR_TAB_ID, MESSAGES_TAB_ID } from './runStatus';
-import { locateError } from './errorLocation';
-import type { RunMessage } from '../../models/databaseCommand/result/runMessage';
-import QueryPlanView from '../queryPlan/QueryPlanView';
+import { locateError } from '../editor/errorLocation';
+import type { RunMessage } from '../../../models/databaseCommand/result/runMessage';
+import QueryPlanView from '../../queryPlan/QueryPlanView';
 import MessagesView from './MessagesView';
 
 // Stable empty value so a command without messages doesn't look new on every render.

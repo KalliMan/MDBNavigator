@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { toast } from 'react-toastify';
 import { ResultSet } from '../../models/databaseCommand/result/resultSet';
 import { copyText } from '../../utils/clipboard';
-import ResultCsvView from '../databaseCommand/ResultCsvView';
+import ResultCsvView from '../databaseCommand/results/ResultCsvView';
 import PlanDetails from './PlanDetails';
 import PlanTree from './PlanTree';
 import { parsePlanCell } from './parsePlanCell';

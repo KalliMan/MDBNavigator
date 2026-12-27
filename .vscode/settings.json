@@ -1,0 +1,10 @@
+{
+  // A test sits next to its source (x.test.ts beside x.ts or x.tsx), which doubles the length of a folder in the Explorer.
+  // Nesting folds each test under its source; a test without a source of the same name stays where it is.
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    "*.ts": "${capture}.js, ${capture}.test.ts",
+    "*.tsx": "${capture}.js, ${capture}.test.tsx, ${capture}.test.ts"
+  }
+}

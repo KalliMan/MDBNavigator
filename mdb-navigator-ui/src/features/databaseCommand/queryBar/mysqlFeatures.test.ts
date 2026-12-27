@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DatabaseFeature } from '../../models/connect/databaseFeature'
-import { ServerType } from '../../types/serverTypeOptions'
-import { NodeType } from '../databaseTreeView/NodeType'
-import { treeMenuItems } from '../databaseTreeView/menuItems'
+import { DatabaseFeature } from '../../../models/connect/databaseFeature'
+import { ServerType } from '../../../types/serverTypeOptions'
+import { NodeType } from '../../databaseTreeView/NodeType'
+import { treeMenuItems } from '../../databaseTreeView/menuItems'
 import { queryBarActions } from './queryBarActions'
 
 // A connection with RunQueries and nothing else, as MySQL and MariaDB had in 2.10b (2.10a had none). Since 2.10h they also declare

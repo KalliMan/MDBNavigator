@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import * as monarchCompile from 'monaco-editor/esm/vs/editor/standalone/common/monarch/monarchCompile.js'
 // @ts-expect-error no typings
 import * as monarchLexer from 'monaco-editor/esm/vs/editor/standalone/common/monarch/monarchLexer.js'
-import * as words from './completion/mongodb/mongoWords'
+import * as words from '../completion/mongodb/mongoWords'
 import { mongoConfiguration, mongoLanguage } from './mongoLanguage'
 
 interface Tokenizer {

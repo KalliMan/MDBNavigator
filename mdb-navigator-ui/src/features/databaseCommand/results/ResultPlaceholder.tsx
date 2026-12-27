@@ -1,8 +1,8 @@
 import { LuBan, LuCircleCheck, LuTable2 } from 'react-icons/lu';
-import { DatabaseCommandStats } from '../../contexts/databaseCommand/DatabaseCommandReducer';
-import { CommandExecutionStatus } from '../../models/databaseCommand/result/commandFinishedResult';
-import EmptyState from '../../ui/common/EmptyState';
-import Kbd from '../../ui/common/Kbd';
+import { DatabaseCommandStats } from '../../../contexts/databaseCommand/DatabaseCommandReducer';
+import { CommandExecutionStatus } from '../../../models/databaseCommand/result/commandFinishedResult';
+import EmptyState from '../../../ui/common/EmptyState';
+import Kbd from '../../../ui/common/Kbd';
 import { recordsAffectedText } from './runStatus';
 
 interface Props {

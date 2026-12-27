@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NoticeMessage, RunMessage, StatementMessage } from '../../models/databaseCommand/result/runMessage'
+import { NoticeMessage, RunMessage, StatementMessage } from '../../../models/databaseCommand/result/runMessage'
 import { elapsedText, orderMessages, PREVIEW_MAX, severityClass, showStatementNumber, statementPreview, statementResultText } from './runMessages'
 
 function statement(statementIndex: number, overrides: Partial<StatementMessage> = {}): StatementMessage {

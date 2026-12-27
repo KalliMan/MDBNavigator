@@ -3,7 +3,7 @@ import { CommandExecutionStatus } from '../../models/databaseCommand/result/comm
 import { DatabaseCommandStats } from '../../contexts/databaseCommand/DatabaseCommandReducer';
 import { HubStatus } from '../../services/commandResultHub';
 import { SelectionSize } from '../../ui/dataGrid/selection';
-import { rowLimitText, runResultText } from './runStatus';
+import { rowLimitText, runResultText } from './results/runStatus';
 
 interface Props {
   isExecuting: boolean;

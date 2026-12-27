@@ -3,7 +3,7 @@ import {
   MONGO_ACCUMULATORS, MONGO_AGGREGATE_METHODS, MONGO_COLLECTION_METHODS, MONGO_CONSTRUCTORS, MONGO_DATABASE_METHODS, MONGO_EXPRESSIONS,
   MONGO_FIELD_CONDITIONS, MONGO_FILTER_CONDITIONS, MONGO_FIND_METHODS, MONGO_JSON_KEYS, MONGO_PARTS, MONGO_STAGES, MONGO_UPDATES,
   MONGO_WINDOW_FUNCTIONS,
-} from './completion/mongodb/mongoWords';
+} from '../completion/mongodb/mongoWords';
 
 // The colours of MongoDB's commands: db.films.find({ year: { $gt: 2000 } }). Not Monaco's JavaScript: that would colour "function", "const" and
 // the rest, which aren't read here, and would know neither the methods nor the operators. Where a text, a comment or a regular expression

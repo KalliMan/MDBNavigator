@@ -1,6 +1,6 @@
 import { DatabaseSQLCommandQuery } from "../../models/databaseCommand/query/databaseSQLCommandQuery";
 import { CommandQueryActions, CommandQueryActionTypes } from "./CommandQueryActionType";
-import { TreeDatabase } from "../../features/databaseCommand/queryTargets";
+import { TreeDatabase } from "../../features/databaseCommand/queryBar/queryTargets";
 
 // Queries opened from the tree (scripts, definitions); each new entry opens a tab (see MainBar).
 export type CommandQueryState = {

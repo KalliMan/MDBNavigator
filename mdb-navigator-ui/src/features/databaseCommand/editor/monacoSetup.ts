@@ -16,12 +16,12 @@ import 'monaco-sql-languages/esm/languages/mysql/mysql.contribution';
 // for TypeScript to find its typings.
 import 'monaco-editor/esm/vs/basic-languages/sql/sql.contribution.js';
 import { LanguageIdEnum, loadLanguage, setupLanguageFeatures } from 'monaco-sql-languages';
-import { completionService } from './completion/completionService';
-import { registerMongoCompletion } from './completion/mongodb/mongoCompletionProvider';
-import { mysqlCompletionService } from './completion/mysql/mysqlCompletionService';
-import { parserText } from './completion/mysql/mysqlText';
-import { registerSqliteCompletion } from './completion/sqlite/sqliteCompletionProvider';
-import { registerTsqlCompletion } from './completion/tsql/tsqlCompletionProvider';
+import { completionService } from '../completion/completionService';
+import { registerMongoCompletion } from '../completion/mongodb/mongoCompletionProvider';
+import { mysqlCompletionService } from '../completion/mysql/mysqlCompletionService';
+import { parserText } from '../completion/mysql/mysqlText';
+import { registerSqliteCompletion } from '../completion/sqlite/sqliteCompletionProvider';
+import { registerTsqlCompletion } from '../completion/tsql/tsqlCompletionProvider';
 // Monaco's own adapter for the old worker options (moduleId, label, createData); its JSON language uses it.
 import { createWebWorker as createLegacyWebWorker } from 'monaco-editor/esm/vs/common/workers.js';
 

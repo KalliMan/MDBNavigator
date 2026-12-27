@@ -18,7 +18,7 @@ import TextField from '../../ui/common/TextField';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
 import { dialectOf, serverTypeOf } from '../connect/connectionFeatures';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
-import { databaseForServer, databaseList, queryTargetFor } from '../databaseCommand/queryTargets';
+import { databaseForServer, databaseList, queryTargetFor } from '../databaseCommand/queryBar/queryTargets';
 import { objectText } from '../databaseTreeView/objectText';
 import CopyTableReview from './CopyTableReview';
 import TablePlace from './TablePlace';

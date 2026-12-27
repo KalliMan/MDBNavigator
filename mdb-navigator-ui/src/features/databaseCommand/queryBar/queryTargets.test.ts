@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DatabaseSchema } from '../../contexts/databaseSchema/DatabaseSchemaReducer'
-import { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer'
-import { DATABASE_FEATURES } from '../../models/connect/databaseFeature'
-import { ServerType } from '../../types/serverTypeOptions'
+import { DatabaseSchema } from '../../../contexts/databaseSchema/DatabaseSchemaReducer'
+import { DatabaseServerConnection } from '../../../contexts/databaseServerConnect/DatabaseServerConnectReducer'
+import { DATABASE_FEATURES } from '../../../models/connect/databaseFeature'
+import { ServerType } from '../../../types/serverTypeOptions'
 import { newQueryTarget, newTabTarget, noQueryTargetText } from './queryTargets'
 
 function connection(id: string, name: string, color: string, defaultDatabase: string | null): DatabaseServerConnection {

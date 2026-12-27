@@ -5,7 +5,7 @@ import useDatabaseServerConnectContext from '../../contexts/databaseServerConnec
 import { QueryTarget } from '../../models/databaseCommand/query/queryTarget';
 import { changesDocuments } from '../../models/connect/sqlDialect';
 import { dialectOf } from '../connect/connectionFeatures';
-import { queryTargetFor } from '../databaseCommand/queryTargets';
+import { queryTargetFor } from '../databaseCommand/queryBar/queryTargets';
 import { HistoryEntry } from './historyEntry';
 import { addEntry, loadHistory, saveHistory } from './historyStore';
 import useHistoryStorage from './useHistoryStorage';

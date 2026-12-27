@@ -4,7 +4,7 @@ import { getErrorMessage } from '../../utils/errorMessage';
 import type { LocksResult, SessionsResult, TableSizesResult } from '../../models/activity/serverActivity';
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
-import { databaseList, findConnection } from '../databaseCommand/queryTargets';
+import { databaseList, findConnection } from '../databaseCommand/queryBar/queryTargets';
 import { dialectOf, featuresOf, offersFeature } from '../connect/connectionFeatures';
 import { hasSchemas } from '../../models/connect/sqlDialect';
 import Button from '../../ui/common/Button';

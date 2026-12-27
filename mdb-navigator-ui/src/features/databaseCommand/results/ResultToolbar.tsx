@@ -1,6 +1,6 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { LuSearch, LuX } from "react-icons/lu";
-import Dropdown from "../../ui/dropdown/Dropdown";
+import Dropdown from "../../../ui/dropdown/Dropdown";
 import type { ExportFormat } from "./resultExport";
 
 export type ResultMode = 'table' | 'csv';

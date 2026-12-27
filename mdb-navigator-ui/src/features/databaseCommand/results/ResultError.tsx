@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
-import Button from '../../ui/common/Button';
-import { ButtonType } from '../../ui/common/ButtonType.enum';
-import { copyText } from '../../utils/clipboard';
-import { ErrorLocation } from './errorLocation';
+import Button from '../../../ui/common/Button';
+import { ButtonType } from '../../../ui/common/ButtonType.enum';
+import { copyText } from '../../../utils/clipboard';
+import { ErrorLocation } from '../editor/errorLocation';
 import { parseRunError, statementsAroundFailure } from './runStatus';
 
 interface Props {

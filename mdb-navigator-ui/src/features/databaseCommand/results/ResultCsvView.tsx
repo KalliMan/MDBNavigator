@@ -1,7 +1,7 @@
 import Editor from "@monaco-editor/react";
-import useTheme from "../../contexts/theme/useTheme";
-import { MONO_FONT } from "../../utils/fonts";
-import { MONACO_THEMES } from "./monacoSetup";
+import useTheme from "../../../contexts/theme/useTheme";
+import { MONO_FONT } from "../../../utils/fonts";
+import { MONACO_THEMES } from "../editor/monacoSetup";
 
 interface Props {
   text: string;

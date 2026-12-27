@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { NoticeMessage, RunMessage } from '../../models/databaseCommand/result/runMessage';
+import { NoticeMessage, RunMessage } from '../../../models/databaseCommand/result/runMessage';
 import { elapsedText, orderMessages, severityClass, showStatementNumber, statementPreview, statementResultText } from './runMessages';
 
 interface Props {

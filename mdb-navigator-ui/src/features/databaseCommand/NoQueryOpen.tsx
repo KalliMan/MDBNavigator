@@ -6,7 +6,7 @@ import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import EmptyState from '../../ui/common/EmptyState';
 import Kbd from '../../ui/common/Kbd';
-import { newQueryTarget, noQueryTargetText } from './queryTargets';
+import { newQueryTarget, noQueryTargetText } from './queryBar/queryTargets';
 
 // The workspace while no query tab is open: says how to open one, and offers the shortest way.
 export default function NoQueryOpen() {

@@ -1,4 +1,4 @@
-import { RunSource } from '../../models/databaseCommand/query/runSource';
+import { RunSource } from '../../../models/databaseCommand/query/runSource';
 
 // The failing line is shown whole up to this many characters; a longer one is cut around the error.
 export const EXCERPT_MAX = 120;
