@@ -129,8 +129,13 @@ export async function toXlsx(columns: ExportColumn[], rows: CellValue[][], view:
   const sheetColumns = kept.map((column, c) => {
     const name = cut(column.name);
     let longest = name.length;
-    for (let i = 0; i < Math.min(rowCount, WIDTH_ROWS); i++) {
-      longest = Math.max(longest, cellToText(rowAt(i)[c]).length);
+    // The first rows that have the column: a row that came before it did is shorter (MongoDB), and says nothing about its values.
+    for (let i = 0, seen = 0; i < rowCount && seen < WIDTH_ROWS; i++) {
+      const row = rowAt(i);
+      if (c < row.length) {
+        longest = Math.max(longest, cellToText(row[c]).length);
+        seen++;
+      }
     }
     return {
       name,

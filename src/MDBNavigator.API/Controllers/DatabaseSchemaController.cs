@@ -1,3 +1,4 @@
+using MDBNavigator.API.RateLimiting;
 using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.Schema;
 using MDBNavigator.Workbench.Application.Schema.GetCompletionSchema;
@@ -9,6 +10,7 @@ using MDBNavigator.Workbench.Application.Schema.GetTableDefinition;
 using MDBNavigator.Workbench.Application.Schema.GetTables;
 using MDBNavigator.Workbench.Application.Schema.GetViews;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MDBNavigator.API.Controllers
 {
@@ -50,6 +52,7 @@ namespace MDBNavigator.API.Controllers
             => Ok(await handler.Handle(new GetViewsQuery(SessionId, connectionId, database), cancellationToken));
 
         [HttpGet("completion/{connectionId}")]
+        [EnableRateLimiting(RateLimitPolicies.SchemaReads)]
         public async Task<IActionResult> Completion(string connectionId, [FromQuery] string database,
             [FromServices] IQueryHandler<GetCompletionSchemaQuery, CompletionSchemaDto> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetCompletionSchemaQuery(SessionId, connectionId, database), cancellationToken));

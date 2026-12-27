@@ -70,6 +70,14 @@ namespace MDBNavigator.Connections.Infrastructure
         private const string RedirectingServerRefused = "MS SQL Server connections aren't allowed on this server: "
             + "SQL Server can send a connection on to another address, which this server's address check can't follow.";
 
+        // MongoDB for another reason: not where the connection goes (the provider keeps the driver to the one address, MongoClusters), but
+        // what comes back. The driver reads a document inside a document by calling itself, without a limit, so an answer nested a few thousand
+        // times ends the whole process; it makes room for as many bytes as four bytes of an answer announce; and it lets the server choose
+        // how long the sign-in computes. No code of ours sees the bytes before the driver does. So in Public mode anyone could end the app
+        // for everybody with a server of their own. AllowList trusts its listed servers with this too (docs/specs/mongodb.md, decision 9).
+        private const string UncheckedServerRefused = "MongoDB connections aren't allowed on this server: "
+            + "a hostile MongoDB server could bring this app down, because its answers can't be checked before the app reads them.";
+
         private readonly ConnectionGuardMode _mode;
         private readonly HashSet<string> _allowedNames = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<IPNetwork> _allowedNetworks = [];
@@ -108,10 +116,10 @@ namespace MDBNavigator.Connections.Infrastructure
         public async Task<IReadOnlyList<IPAddress>> GetAllowedAddressesAsync(string host, ServerType serverType, CancellationToken ct = default)
         {
             // First, so a refused connection sends nothing: not even a DNS lookup for the host.
-            // Even an Allow entry doesn't let it through in Public mode: an administrator who trusts a SQL Server uses AllowList.
-            if (_mode == ConnectionGuardMode.Public && serverType == ServerType.MSSQLServer)
+            // Even an Allow entry doesn't let it through in Public mode: an administrator who trusts such a server uses AllowList.
+            if (_mode == ConnectionGuardMode.Public && RefusalOf(serverType) is { } refusal)
             {
-                throw new ConnectionNotAllowedException(RedirectingServerRefused);
+                throw new ConnectionNotAllowedException(refusal);
             }
 
             var name = NormalizeHost(host);
@@ -158,6 +166,14 @@ namespace MDBNavigator.Connections.Infrastructure
 
             return addresses;
         }
+
+        // Null for a server type that Public mode allows.
+        private static string? RefusalOf(ServerType serverType) => serverType switch
+        {
+            ServerType.MSSQLServer => RedirectingServerRefused,
+            ServerType.MongoDB => UncheckedServerRefused,
+            _ => null
+        };
 
         // Only a host name or an IP address. Npgsql reads more into its Host value: "/path" is a Unix socket,
         // "a,b" lists several hosts and "host:port" carries a port, none of which the checks above would see.

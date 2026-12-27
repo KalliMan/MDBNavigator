@@ -2,6 +2,34 @@ import type { AssistantTask } from '../../models/assistant/assistant';
 import {
   ASSISTANT_QUESTION_MAX_LENGTH, ASSISTANT_SQL_MAX_LENGTH
 } from '../../models/assistant/assistantLimits';
+import { writesSql } from '../../models/connect/sqlDialect';
+import type { SqlDialect } from '../../models/connect/sqlDialect';
+
+// The dialog's texts that depend on what the server type has: SQL and tables, or MongoDB's commands and collections.
+export interface AssistantTexts {
+  // The tooltip of the Ask AI button.
+  title: string;
+  write: string;
+  // Whose names are sent, in "your ... names".
+  names: string;
+  tables: string;
+}
+
+const SQL_TEXTS: AssistantTexts = {
+  title: 'Ask AI: write SQL from a description, or explain a query', write: 'Write SQL', names: 'table and column', tables: 'tables',
+};
+const MONGO_TEXTS: AssistantTexts = {
+  title: 'Ask AI: write a query from a description, or explain one', write: 'Write query', names: 'collection and field', tables: 'collections',
+};
+
+export function assistantTexts(dialect: SqlDialect): AssistantTexts {
+  return writesSql(dialect) ? SQL_TEXTS : MONGO_TEXTS;
+}
+
+// Under the proposed text. The user can still take it, and correct it in the editor.
+export function problemNotice(problem: string): string {
+  return `This won't run as it is. ${problem}`;
+}
 
 // "Cloudflare Workers AI", "Cloudflare Workers AI or Groq", "A, B or C".
 export function providerList(names: string[]): string {
@@ -12,8 +40,8 @@ export function providerList(names: string[]): string {
 }
 
 // The dialog's notice: what leaves this server, and to whom.
-export function sentToNotice(providers: string[]): string {
-  return `Your text and this database's table and column names are sent to ${providerList(providers)}. Check what it suggests before you run it.`;
+export function sentToNotice(providers: string[], names: string): string {
+  return `Your text and this database's ${names} names are sent to ${providerList(providers)}. Check what it suggests before you run it.`;
 }
 
 // The model sometimes writes spaces that look like one but aren't: U+202F (narrow no-break space), U+00A0 (no-break

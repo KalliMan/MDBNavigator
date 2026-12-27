@@ -241,6 +241,24 @@ describe('RowsAppended', () => {
     expect(next.commands[0].resultSets[0].fields).toEqual([field])
   })
 
+  // MongoDB: documents don't all have the same fields.
+  it('takes the fields of a later batch and leaves the earlier rows as they are', () => {
+    const late: DatabaseCommandResultField = { index: 1, fieldName: 'late', category: 'Text', dataTypeName: 'string' }
+    const mixed: DatabaseCommandResultField = { ...field, dataTypeName: 'mixed' }
+
+    const next = reduce(stateOf(running()), {
+      type: DatabaseCommandActionTypes.RowsAppended,
+      payload: [
+        batch({ isFirstBatch: true, fields: [field], rows: [[1]] }),
+        batch({ index: 1, fields: [mixed, late], rows: [[2.5, 'a']] }),
+        batch({ index: 2, rows: [[3, null]], isLastBatch: true }),
+      ],
+    })
+
+    expect(next.commands[0].resultSets).toHaveLength(1)
+    expect(next.commands[0].resultSets[0]).toMatchObject({ fields: [mixed, late], rows: [[1], [2.5, 'a'], [3, null]], isComplete: true })
+  })
+
   it('marks the result set complete from the last batch, with truncated and skippingRest', () => {
     const next = reduce(stateOf(running()), {
       type: DatabaseCommandActionTypes.RowsAppended,

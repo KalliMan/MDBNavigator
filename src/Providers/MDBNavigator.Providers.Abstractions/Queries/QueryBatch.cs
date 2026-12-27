@@ -14,6 +14,10 @@ namespace MDBNavigator.Providers.Abstractions.Queries
         public required bool IsFirstBatch { get; init; }
         public required bool IsLastBatch { get; init; }
         public required int BatchIndex { get; init; }
+        // The first batch has them. On a later batch: null when nothing changed, else the whole list again, which holds for all rows of the
+        // result set, also those already sent. Columns are only added at the end, and never renamed, moved or removed; a known one may
+        // have another category and type. Only MongoDB sends it again, whose documents don't all have the same fields: a row sent before a
+        // column was known is shorter than the list, and has no value there.
         public IReadOnlyList<ColumnInfo>? Columns { get; init; }
         public required IReadOnlyList<object?[]> Rows { get; init; }
         // On the last batch only: the result set has more rows than the row limit, and stops here.

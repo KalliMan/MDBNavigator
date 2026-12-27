@@ -8,7 +8,7 @@ import { SubmitButton } from "../auth/AuthControls";
 import { forgetGuestHistory } from "../queryHistory/guestHistory";
 import { forgetGuestWorkspace } from "../workspace/guestWorkspace";
 import { toDemoErrors } from "./demoErrors";
-import { demoServerNames, joinNames } from "./demoSamples";
+import { demoServerNames, describeSamples, ferretDbNote } from "./demoSamples";
 
 // /demo/start?token=...: the emailed link opens this page. Nothing happens until Start is pressed: a mail scanner that
 // opens the link uses nothing, and the session's minutes start when the visitor is ready.
@@ -19,11 +19,8 @@ export default function DemoStartPage() {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const minutes = settings?.demo?.sessionMinutes ?? 10;
-  const servers = demoServerNames(settings?.demo);
-  // Two or three: the demo has no more kinds.
-  const samples = servers.length > 1
-    ? `${servers.length === 2 ? 'two' : 'three'} sample databases (${joinNames(servers)})`
-    : 'a sample database';
+  const samples = describeSamples(demoServerNames(settings?.demo));
+  const note = ferretDbNote(settings?.demo);
   const violationsBeforeBlock = settings?.demo?.violationsBeforeBlock ?? 20;
   const blockHours = settings?.demo?.blockHours ?? 24;
 
@@ -51,7 +48,7 @@ export default function DemoStartPage() {
         <form className="grid gap-4" onSubmit={e => void start(e)}>
           <p className="text-sm text-fg">
             Your session lasts {minutes} minutes and starts when you press Start. You are connected to {samples},
-            where you can run any query that reads data.
+            where you can run any query that reads data.{note && ` ${note}`}
           </p>
           <p className="text-sm text-fg-muted">
             Refused actions (writes, permission errors, refused connections, limits reached) are counted: after{' '}

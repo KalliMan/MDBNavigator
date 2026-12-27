@@ -22,6 +22,9 @@ export enum NodeType {
 
   Views = 'Views',
   View = 'View',
+  // MongoDB: the collection a view reads, and a stage of its pipeline.
+  ViewSource = 'ViewSource',
+  ViewStage = 'ViewStage',
 
   Loader = 'Loader',
   Error = 'Error',

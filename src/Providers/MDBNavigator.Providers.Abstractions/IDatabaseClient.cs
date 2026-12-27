@@ -10,9 +10,11 @@ namespace MDBNavigator.Providers.Abstractions
         // adds the version, because what their SQL accepts differs by both. PostgreSQL's and SQL Server's give the names their
         // assistant prompts have always used, "PostgreSQL" and "Microsoft SQL Server"; those prompts don't read it.
         string ProductName { get; }
-        // Whether nothing can be changed through this connection, whoever the user is; also for the prompt. Only SQLite says so: a server
-        // decides by the user's rights.
+        // Whether nothing can be changed through this connection, whoever the user is; also for the prompt. Only SQLite and MongoDB say so: a
+        // server decides by the user's rights.
         bool IsReadOnly => false;
+        // Null where the server reads the user's text itself, as every SQL database does.
+        ICommandLanguage? Language => null;
         ISchemaReader Schema { get; }
         IScriptGenerator Scripts { get; }
         IQueryRunner Queries { get; }

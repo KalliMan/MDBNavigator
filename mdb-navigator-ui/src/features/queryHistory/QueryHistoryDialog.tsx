@@ -11,6 +11,7 @@ import { copyText } from '../../utils/clipboard';
 import { connectionAddress } from '../../utils/connectionColor';
 import { HISTORY_MAX_ENTRIES, HistoryEntry } from './historyEntry';
 import { clearHistory, filterHistory, historyServers, loadHistory, removeEntry, saveHistory } from './historyStore';
+import { historyDetail } from './historyText';
 import useHistoryStorage from './useHistoryStorage';
 
 interface Props {
@@ -28,25 +29,6 @@ const ALL_SERVERS = '';
 // The first two lines with something on them, each cut by the row's width.
 function previewLines(text: string): string[] {
   return text.split('\n').map(line => line.trim()).filter(line => line.length > 0).slice(0, 2);
-}
-
-function durationText(ms: number): string {
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
-}
-
-// Where and when it ran, and how it ended, in one muted line.
-function detailParts(entry: HistoryEntry): string[] {
-  const parts = [new Date(entry.ranAtUtc).toLocaleString(), `${entry.serverName} · ${entry.databaseName}`];
-  if (entry.plan) {
-    parts.push('Explain');
-  }
-  if (entry.elapsedMs !== null) {
-    parts.push(durationText(entry.elapsedMs));
-  }
-  if (entry.rowCount !== null && entry.rowCount > 0) {
-    parts.push(`${entry.rowCount.toLocaleString('en-US')} ${entry.rowCount === 1 ? 'row' : 'rows'}`);
-  }
-  return parts;
 }
 
 function QueryHistoryBody({ onClose }: BodyProps) {
@@ -155,7 +137,7 @@ function QueryHistoryBody({ onClose }: BodyProps) {
           {shown.map(entry => {
             const isSelected = entry.id === selected?.id;
             const failed = entry.status === 'Failed';
-            const parts = detailParts(entry);
+            const parts = historyDetail(entry);
             return (
               <button
                 key={entry.id}

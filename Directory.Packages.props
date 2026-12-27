@@ -26,6 +26,9 @@
     <PackageVersion Include="Npgsql" Version="10.0.3" />                                              <!-- PostgreSQL -->
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />                              <!-- MIT; the version EF Core's package above brings: keep the two alike. Brings SQLitePCLRaw 2.1.14 (Apache-2.0), with SQLite itself (public domain) -->
     <PackageVersion Include="MySqlConnector" Version="3.0.0" />                                       <!-- MIT; brings only Microsoft.Extensions.Logging.Abstractions and .DependencyInjection.Abstractions (MIT) -->
+    <!-- Apache-2.0. Brings MongoDB.Bson 3.14.2 and DnsClient 1.6.1 (Apache-2.0), SharpCompress 0.48.1, ZstdSharp.Port 0.7.3 and
+         Microsoft.Extensions.Logging.Abstractions (MIT) and Snappier 1.3.1 (BSD-3-Clause). No native files, no cloud sign-in packages. -->
+    <PackageVersion Include="MongoDB.Driver" Version="3.14.2" />
     <!-- MIT. Brings, all MIT: Microsoft.Data.SqlClient.Extensions.Abstractions and .Internal.Logging 8.0.0,
          Microsoft.SqlServer.Server 1.0.0, and at 10.0.15 Microsoft.Bcl.Cryptography, Microsoft.Extensions.Caching.Abstractions,
          .Caching.Memory, .DependencyInjection.Abstractions, .Logging.Abstractions, .Options, .Primitives,
@@ -52,6 +55,7 @@
     <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />                                <!-- MIT; SQL Server's image itself is not open source: tests, CI and Compose only -->
     <PackageVersion Include="Testcontainers.MySql" Version="4.16.0" />                                <!-- MIT; the server's image is GPL: tests, CI and sample databases only -->
     <PackageVersion Include="Testcontainers.MariaDb" Version="4.16.0" />                              <!-- MIT; the image as above -->
+    <PackageVersion Include="Testcontainers.MongoDb" Version="4.16.0" />                              <!-- MIT; MongoDB's image is SSPL, not open source: tests and CI only -->
     <PackageVersion Include="xunit" Version="2.9.3" />                                                <!-- Apache-2.0 -->
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />                            <!-- Apache-2.0 -->
   </ItemGroup>

@@ -10,11 +10,13 @@ interface Props {
   statementCount: number | null;
   // The text that ran, for the preview of each statement.
   sourceText: string;
+  // What the run changed is counted in documents (MongoDB), not in records.
+  documents: boolean;
 }
 
 // What each statement of the run did (rows or records, time) and what the database said while it ran (RAISE NOTICE,
 // warnings), one block per statement. Plain text, all of it selectable.
-export default function MessagesView({ messages, messagesDropped, statementCount, sourceText }: Props) {
+export default function MessagesView({ messages, messagesDropped, statementCount, sourceText, documents }: Props) {
   // Messages only ever get appended, so this runs once per flush of the buffer.
   const blocks = useMemo(() => {
     const ordered = orderMessages(messages);
@@ -45,7 +47,7 @@ export default function MessagesView({ messages, messagesDropped, statementCount
           ? [
               numbered ? `Statement ${block.statementIndex + 1}` : null,
               `line ${finished.line}`,
-              statementResultText(finished),
+              statementResultText(finished, documents),
               elapsedText(finished.elapsedMs),
             ].filter(part => part !== null).join(' · ')
           // Still running, or failed: a notice carries no line.

@@ -61,7 +61,7 @@ jobs:
           docker run --privileged --rm tonistiigi/binfmt --install arm64
           docker buildx create --use
           source="https://github.com/$GITHUB_REPOSITORY"
-          about="Web-based database navigator for PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite."
+          about="Web-based database navigator for PostgreSQL, MS SQL Server, MySQL, MariaDB, SQLite and MongoDB."
           docker buildx build --platform linux/amd64,linux/arm64 --pull --push -t "$IMAGE:$VERSION" \
             --label "org.opencontainers.image.source=$source" \
             --label "org.opencontainers.image.version=$VERSION" \

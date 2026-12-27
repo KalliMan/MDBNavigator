@@ -112,6 +112,36 @@ namespace MDBNavigator.API.Tests
             await guest.Client.GetAsync("/api/auth/me").ShouldBeAsync(HttpStatusCode.Unauthorized);
         }
 
+        // One such request can be two hundred commands on MongoDB. They have a limit of their own, so that autocomplete never uses up the runs,
+        // and going over it is no refused action: the editor sends most of them by itself.
+        [Fact]
+        public async Task Autocomplete_and_insert_scripts_have_a_limit_of_their_own_that_counts_nothing()
+        {
+            using var guest = await _fixture.NewGuestAsync();
+            // Not connected, as above: no server is asked.
+            var connectionId = Guid.NewGuid();
+            Task<HttpResponseMessage> CompletionAsync() => guest.Client.GetAsync($"/api/databaseSchema/completion/{connectionId}?database=a");
+            Task<HttpResponseMessage> InsertScriptAsync() => guest.Client.GetAsync($"/api/databaseCommand/insertTableScript/{connectionId}?database=a&schema=a&table=t");
+
+            for (var i = 0; i < DemoBlockAppFixture.QueriesPerMinute; i++)
+            {
+                await CompletionAsync().ShouldBeAsync(HttpStatusCode.BadRequest);
+                await InsertScriptAsync().ShouldBeAsync(HttpStatusCode.BadRequest);
+            }
+            for (var i = 0; i < DemoBlockAppFixture.ViolationsBeforeBlock; i++)
+            {
+                var refused = await CompletionAsync().ShouldBeAsync(HttpStatusCode.TooManyRequests);
+                Assert.True(refused.Headers.Contains("Retry-After"));
+                Assert.StartsWith("Too many requests.", await refused.ErrorMessageAsync());
+                await InsertScriptAsync().ShouldBeAsync(HttpStatusCode.TooManyRequests);
+            }
+
+            await guest.Client.GetAsync("/api/auth/me").ShouldBeAsync(HttpStatusCode.OK);
+            // The runs are all still there, and so is the rest of the tree.
+            await guest.Client.PostAsJsonAsync("/api/databaseCommand", new { connectionId, executionId = Guid.NewGuid(), databaseName = "a", cmdQuery = "select 1" }).ShouldBeAsync(HttpStatusCode.Accepted);
+            await guest.Client.GetAsync($"/api/databaseSchema/tables/{connectionId}?database=a").ShouldBeAsync(HttpStatusCode.BadRequest);
+        }
+
         [Fact]
         public async Task Mistakes_are_not_counted()
         {

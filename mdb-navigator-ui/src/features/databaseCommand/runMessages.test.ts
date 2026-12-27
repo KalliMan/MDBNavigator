@@ -62,6 +62,12 @@ describe('statementResultText', () => {
     expect(statementResultText({ rowCount: 2, resultSetCount: 1, recordsAffected: 2 })).toBe('2 rows')
   })
 
+  it('says both for documents: the answer of a write is a row', () => {
+    expect(statementResultText({ rowCount: 1, resultSetCount: 1, recordsAffected: 5000 }, true)).toBe('1 row, 5,000 documents affected')
+    expect(statementResultText({ rowCount: 0, resultSetCount: 1, recordsAffected: 0 }, true)).toBe('0 rows, 0 documents affected')
+    expect(statementResultText({ rowCount: 20, resultSetCount: 1, recordsAffected: -1 }, true)).toBe('20 rows')
+  })
+
   it('says "Done" when a statement without a result set reports no count (DDL)', () => {
     expect(statementResultText({ rowCount: 0, resultSetCount: 0, recordsAffected: -1 })).toBe('Done')
   })

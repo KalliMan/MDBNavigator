@@ -8,7 +8,8 @@ import useDatabaseCommandSelector from '../../contexts/databaseCommand/useDataba
 import { QueryTarget } from '../../models/databaseCommand/query/queryTarget';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { findConnection } from './queryTargets';
-import { featuresOf, offersFeature } from '../connect/connectionFeatures';
+import { dialectOf, featuresOf, offersFeature } from '../connect/connectionFeatures';
+import { changesDocuments } from '../../models/connect/sqlDialect';
 import { SelectionSize } from '../../ui/dataGrid/selection';
 import { activeResultTabId, executingLabel } from './runStatus';
 import useRecordRun from '../queryHistory/useRecordRun';
@@ -68,6 +69,8 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
     && (ranOn.connectionId !== target.connectionId || ranOn.databaseName !== target.databaseName)
     ? `${findConnection(databaseServerConnections, ranOn.connectionId)?.name ?? target.serverName} · ${ranOn.databaseName}`
     : null;
+  // In the words of the server the run went to, which may not be the one the tab now points to.
+  const documents = changesDocuments(dialectOf(databaseServerConnections, ranOn?.connectionId ?? target.connectionId));
   const runningLabel = executingLabel(command?.runningStatement ?? null, resultSets, command?.plan ?? null);
 
   // A run the server could not start because it no longer has the connection: tell the app, which shows one banner
@@ -101,6 +104,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
           onActiveTabChange={tabId => setPicked({ tabId, executionId: command?.executionId ?? null })}
           onSelectionChange={handleSelectionChange}
           executingLabel={runningLabel}
+          documents={documents}
           onGoToError={() => goToErrorRef.current?.()}
           // Only when the assistant is set up, and the failed run's text is known (a failed start has none), and the
           // server type the run went to has the assistant (an unknown, disconnected one keeps it, as before).
@@ -121,6 +125,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
         resultSetCount={resultSets.length}
         executingLabel={runningLabel}
         truncatedResultCount={resultSets.filter(rs => rs.truncated).length}
+        documents={documents}
       />
     </div>
   );

@@ -23,13 +23,15 @@ interface Props {
   onActiveTabChange: (tabId: string) => void;
   onSelectionChange: (resultSetId: string, size: SelectionSize | null) => void;
   executingLabel: string;
+  // What the run changed is counted in documents (MongoDB), not in records.
+  documents: boolean;
   // The Error tab's "Go to error": the parent passes it on to the editor.
   onGoToError: () => void;
   // The Error tab's "Suggest a fix", passed on to the editor; undefined when the assistant is off or can't help.
   onSuggestFix?: () => void;
 }
 
-export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId, onActiveTabChange, onSelectionChange, executingLabel, onGoToError, onSuggestFix }: Props) {
+export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId, onActiveTabChange, onSelectionChange, executingLabel, documents, onGoToError, onSuggestFix }: Props) {
   const { command, isExecuting, error, status, stats, resultSets } = useDatabaseCommandSelector(databaseCommandQueryId);
   // Table or CSV, for all of this query tab's results. It stays when a new run replaces them.
   const [mode, setMode] = useState<ResultMode>('table');
@@ -48,7 +50,7 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
   if (resultSets.length === 0 && !error && !hasMessages) {
     // A run that said nothing at all (no result, no error, no message): the placeholder explains.
     // Statements without a result set (INSERT/UPDATE/DDL) report their records affected in the Messages tab.
-    return <ResultPlaceholder isExecuting={isExecuting} executingLabel={executingLabel} status={status} stats={stats} />;
+    return <ResultPlaceholder isExecuting={isExecuting} executingLabel={executingLabel} status={status} stats={stats} documents={documents} />;
   }
 
   const errorActive = activeTabId === ERROR_TAB_ID;
@@ -77,7 +79,13 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
           {/* The strip the result toolbar draws, with the tabs only: an error has nothing to filter or export. */}
           <div className="flex h-8 flex-none items-center border-b border-line bg-chrome text-xs">{tabs}</div>
           <div className="min-h-0 flex-1">
-            <ResultError error={error} location={location} onGoToError={onGoToError} onSuggestFix={onSuggestFix} />
+            <ResultError
+              error={error}
+              location={location}
+              anyStatementRan={messages.some(message => message.kind === 'statement')}
+              onGoToError={onGoToError}
+              onSuggestFix={onSuggestFix}
+            />
           </div>
         </>
       )}
@@ -85,7 +93,7 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
         <>
           <div className="flex h-8 flex-none items-center border-b border-line bg-chrome text-xs">{tabs}</div>
           <div className="min-h-0 flex-1">
-            <MessagesView messages={messages} messagesDropped={command?.messagesDropped ?? 0} statementCount={command?.statementCount ?? null} sourceText={source?.text ?? ''} />
+            <MessagesView messages={messages} messagesDropped={command?.messagesDropped ?? 0} statementCount={command?.statementCount ?? null} sourceText={source?.text ?? ''} documents={documents} />
           </div>
         </>
       )}

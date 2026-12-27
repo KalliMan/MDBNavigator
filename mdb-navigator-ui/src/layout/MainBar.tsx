@@ -11,7 +11,7 @@ import useDatabaseServerConnectContext from '../contexts/databaseServerConnect/u
 import useWorkspaceViews from '../contexts/workspaceViews/useWorkspaceViews';
 import { WorkspaceView } from '../contexts/workspaceViews/WorkspaceViewsContext';
 import { QueryTarget } from '../models/databaseCommand/query/queryTarget';
-import { newTabTarget, queryTargetFor } from '../features/databaseCommand/queryTargets';
+import { newTabTarget, noQueryTargetText, queryTargetFor } from '../features/databaseCommand/queryTargets';
 import DiscardChangesConfirm from './DiscardChangesConfirm';
 import RenameTabDialog from './RenameTabDialog';
 import TabContextMenu from './TabContextMenu';
@@ -22,8 +22,6 @@ import {
 import { clampMenuPosition } from '../ui/dataGrid/gridGeometry';
 import { CoordPosition } from '../types/coordPosition';
 import useDatabaseSchemaContext from '../contexts/databaseSchema/useDatabaseSchema';
-import { dialectOf } from '../features/connect/connectionFeatures';
-import { hasSchemas } from '../models/connect/sqlDialect';
 import useWorkspaceStore from '../contexts/workspaceStore/useWorkspaceStore';
 import { toast } from 'react-toastify';
 import { lostTextsWarning, restoredTabs } from '../features/workspace/restoredTabs';
@@ -368,10 +366,9 @@ function Mainbar() {
           onRename={id => setRenamingId(id)}
           onOpenMenu={openMenu}
           newTab={{
-            title: newTarget ? `New query on ${newTarget.serverName} · ${newTarget.databaseName}` : 'Connect to a server first.',
+            title: newTarget ? `New query on ${newTarget.serverName} · ${newTarget.databaseName}` : noQueryTargetText(databaseServerConnections),
             disabled: !newTarget,
-            onClick: () => newTarget && queryForDatabase(newTarget.connectionId, newTarget.databaseName, '',
-              hasSchemas(dialectOf(databaseServerConnections, newTarget.connectionId))),
+            onClick: () => newTarget && queryForDatabase(newTarget.connectionId, newTarget.databaseName, ''),
           }}
         >
           {strip.map(t => (t.kind === 'query' ? renderQueryTab(t.tab) : renderViewTab(t.view)))}

@@ -77,6 +77,19 @@ export interface NewQueryTarget extends TreeDatabase {
   color: string;
 }
 
+// The connected servers that run queries. All of them do today; a new server type may not at first.
+function queryConnections(connections: DatabaseServerConnection[]): DatabaseServerConnection[] {
+  return connections.filter(c => c.connectedResult?.features?.includes('RunQueries'));
+}
+
+// Why there is no target for a new query.
+export function noQueryTargetText(connections: DatabaseServerConnection[]): string {
+  if (!connections.some(c => c.connectedResult)) {
+    return 'Connect to a server first.';
+  }
+  return queryConnections(connections).length > 0 ? 'Waiting for the list of databases…' : "Queries aren't available for the connected server.";
+}
+
 // Where the + button after the tabs opens its query: the active tab's database while its server is still connected,
 // else where the empty workspace's "New query" would open. A view of a whole server has no database ('').
 export function newTabTarget(
@@ -85,25 +98,26 @@ export function newTabTarget(
   connections: DatabaseServerConnection[],
   schemas: DatabaseSchema[] | null,
 ): NewQueryTarget | null {
-  const usable = active !== null && active.databaseName !== '' && findConnection(connections, active.connectionId) !== undefined;
+  const usable = active !== null && active.databaseName !== '' && findConnection(queryConnections(connections), active.connectionId) !== undefined;
   return newQueryTarget(usable ? active : last, connections, schemas);
 }
 
 // Where the "New query" button of the empty workspace opens its tab: the database clicked last in the tree while
-// its server is still connected, else the first connected server's default database, else that server's first
-// database. null: nothing to open on yet (no server, or its database list hasn't arrived).
+// its server is still connected, else the default database of the first connected server that runs queries, else that server's
+// first database. null: nothing to open on (noQueryTargetText says why).
 export function newQueryTarget(
   last: TreeDatabase | null,
   connections: DatabaseServerConnection[],
   schemas: DatabaseSchema[] | null,
 ): NewQueryTarget | null {
+  const usable = queryConnections(connections);
   if (last) {
-    const match = findConnection(connections, last.connectionId);
+    const match = findConnection(usable, last.connectionId);
     if (match) {
       return { connectionId: last.connectionId, databaseName: last.databaseName, serverName: match.name, color: match.color };
     }
   }
-  const first = connections.find(c => c.connectedResult);
+  const first = usable[0];
   const connected = first?.connectedResult;
   if (!first || !connected) {
     return null;

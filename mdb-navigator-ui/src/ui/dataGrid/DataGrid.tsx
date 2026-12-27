@@ -95,11 +95,12 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
   const needle = highlight.trim();
 
   // Measured once, when the first rows arrive (the grid is keyed per result set by its parent); after that only
-  // the user's resizing changes the widths.
-  if (columnWidths === null && rows.length > 0) {
-    setColumnWidths(computeColumnWidths(columns, rows));
+  // the user's resizing changes the widths, and a column that comes later adds its own.
+  let widths = columnWidths ?? headerWidths(columns);
+  if (rows.length > 0 && (columnWidths?.length ?? 0) < columns.length) {
+    widths = computeColumnWidths(columns, rows, columnWidths ?? []);
+    setColumnWidths(widths);
   }
-  const widths = columnWidths ?? headerWidths(columns);
 
   const rowNumberWidth = Math.max(44, String(rows.length).length * 8 + CELL_PADDING);
   const totalWidth = rowNumberWidth + widths.reduce((sum, w) => sum + w, 0);
@@ -288,7 +289,8 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
       return;
     }
     const cell = cellFromTarget(e.target);
-    if (!cell) {
+    // Without columns (MongoDB's empty documents) a row number is all there is, and nothing can be selected.
+    if (!cell || columns.length === 0) {
       return;
     }
 
@@ -324,6 +326,9 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
 
   function handleContextMenu(e: MouseEvent<HTMLDivElement>) {
     e.preventDefault();
+    if (columns.length === 0) {
+      return;
+    }
     const cell = cellFromTarget(e.target);
     let current = selection;
     // Right-click inside the selection keeps it; outside, the cell (or the row of a row number) under the pointer

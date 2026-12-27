@@ -15,6 +15,7 @@ import useDatabaseCommandContext from "./contexts/databaseCommand/useDatabaseCom
 import useCommandBatchResultNotifications from "./common/sharedHooks/useCommandBatchResultNotifications";
 import ExpiredConnectionsBanner from "./features/connect/ExpiredConnectionsBanner";
 import { setNotConnectedHandler } from "./services/connectionExpiry";
+import useTreeRefreshAfterRun from "./features/databaseTreeView/useTreeRefreshAfterRun";
 import useWorkspaceStore from "./contexts/workspaceStore/useWorkspaceStore";
 import { needsDemoConnect } from "./features/workspace/guestWorkspace";
 
@@ -44,7 +45,15 @@ function App({ active }: Props) {
   const { onBatchCommandResult, onStatementStarted, onStatementFinished, onNotice, onCommandFinished, onHubStatusChanged } = useDatabaseCommandContext();
   const { user, settings } = useAuth();
 
-  useCommandBatchResultNotifications({ onBatchCommandResult, onStatementStarted, onStatementFinished, onNotice, onCommandFinished, onHubStatusChanged });
+  const refreshTree = useTreeRefreshAfterRun();
+
+  useCommandBatchResultNotifications({
+    onBatchCommandResult, onStatementStarted, onStatementFinished, onNotice, onHubStatusChanged,
+    onCommandFinished: result => {
+      onCommandFinished(result);
+      refreshTree(result);
+    },
+  });
   const hasConnections = databaseServerConnections.length > 0;
 
   // A demo guest starts connected to the sample database, opened by the server. Only if that fails does the connect

@@ -6,5 +6,7 @@ namespace MDBNavigator.Connections.Application.SavedConnections
         public const string NotEnabledMessage = "Remembering passwords is not turned on for this server.";
         // The connect validator's wording, so the user sees one message whichever check caught it.
         public const string RequiredMessage = "Password is required.";
+        // A server that is used without a sign-in (ServerTypes.SignInIsOptional).
+        public const string NeedsUserMessage = "A password needs a user name.";
     }
 }

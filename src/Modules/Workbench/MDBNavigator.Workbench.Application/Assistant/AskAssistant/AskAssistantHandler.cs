@@ -35,15 +35,18 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             CompletionSchema schema;
             // The prompt names the database type, so the model writes its dialect.
             ServerType serverType;
-            // MySQL's and SQLite's prompts also name the product and its version, and SQLite's says when nothing can be changed.
+            // The prompts of MySQL, SQLite and MongoDB also name the product and its version, and SQLite's says when nothing can be changed.
             string productName;
             bool isReadOnly;
+            // MongoDB's: what the app takes of its shell's language.
+            ICommandLanguage? language;
             await using (var database = await _connector.OpenAsync(request.SessionId, request.ConnectionId, request.DatabaseName, cancellationToken))
             {
                 schema = await database.Schema.GetCompletionSchema(cancellationToken);
                 serverType = database.ServerType;
                 productName = database.ProductName;
                 isReadOnly = database.IsReadOnly;
+                language = database.Language;
             }
 
             // Tables the user's own text names come first, in case the schema is cut.
@@ -58,7 +61,7 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             try
             {
                 completion = await _client.Complete(
-                    AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error, productName, isReadOnly),
+                    AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error, productName, isReadOnly, language?.Rules),
                     cancellationToken);
             }
             catch (Exception ex) when (ex is AssistantUnavailableException or OperationCanceledException)
@@ -73,6 +76,9 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             {
                 Text = text,
                 Sql = sql,
+                // A model knows the whole of mongosh, and no prompt keeps it from using that. The user sees it before trying, and can ask again:
+                // that costs one of the day's requests, so the app doesn't do it by itself.
+                Problem = sql is null ? null : language?.ProblemOf(sql),
                 Provider = completion.Provider,
                 SchemaTruncated = schemaText.Truncated
             };

@@ -6,7 +6,7 @@ import {
 } from '../../models/connect/encryption';
 import { SavedConnection, SavedConnectionInput } from '../../models/connect/savedConnection';
 import { SAVED_CONNECTION_NAME_MAX_LENGTH, SAVED_CONNECTIONS_MAX } from '../../models/connect/savedConnectionLimits';
-import { sqlDialect, usesNetwork } from '../../models/connect/sqlDialect';
+import { isSignInOptional, sqlDialect, usesNetwork } from '../../models/connect/sqlDialect';
 import { ServerType, serverTypeText } from '../../types/serverTypeOptions';
 import { ConnectionDisplay } from '../../contexts/databaseServerConnect/DatabaseServerConnectActionTypes';
 
@@ -89,6 +89,11 @@ export function formFromConnected(connected: ConnectedResult): ConnectForm {
 // Whether the form is for a server on a network. For SQLite it isn't: nothing to fill in, nothing to save.
 export function hasServerFields(form: ConnectForm): boolean {
   return usesNetwork(sqlDialect(form.serverType));
+}
+
+// Whether the form connects without a sign-in: a server type that allows that, and no user.
+export function isWithoutSignIn(form: ConnectForm): boolean {
+  return isSignInOptional(sqlDialect(form.serverType)) && !form.userName.trim();
 }
 
 const emptyToNull = (value: string): string | null => value.trim() || null;
@@ -177,7 +182,8 @@ export function toConnectionSettings(form: ConnectForm, rememberedId: string | n
     serverType: form.serverType,
     serverName: form.serverName,
     port: form.port,
-    userName: form.userName,
+    // Spaces alone are no user, where none is needed.
+    userName: isWithoutSignIn(form) ? '' : form.userName,
     password: form.password,
     databaseName: emptyToNull(form.databaseName),
     ...encryptionOf(form),
@@ -187,17 +193,20 @@ export function toConnectionSettings(form: ConnectForm, rememberedId: string | n
 }
 
 // What reopens a connection that the server no longer has without asking the user anything, or null when a password must be
-// typed: with a remembered password (the server uses it again, by the saved connection's id), and always for SQLite.
+// typed: with a remembered password (the server uses it again, by the saved connection's id), and always for SQLite and for a
+// connection without a sign-in.
 export function silentReconnectSettings(connected: ConnectedResult): ConnectionSettings | null {
   const form = formFromConnected(connected);
   const rememberedId = connected.savedConnectionId ?? null;
-  return rememberedId || !hasServerFields(form) ? toConnectionSettings(form, rememberedId) : null;
+  return rememberedId || !hasServerFields(form) || isWithoutSignIn(form) ? toConnectionSettings(form, rememberedId) : null;
 }
 
 // What POST/PUT send: name, serverName, userName and databaseName trimmed; empty database -> null.
 // remember: the "Remember password" box applies (it is ticked and the connection is being saved).
 // Built field by field, never by spreading the form: the password goes only into a request that remembers it.
 export function toSavedInput(form: ConnectForm, remember: boolean): SavedConnectionInput {
+  // A box left ticked while the user was cleared: there is no password then.
+  const remembers = remember && !isWithoutSignIn(form);
   return {
     name: effectiveName(form),
     serverType: form.serverType,
@@ -207,8 +216,8 @@ export function toSavedInput(form: ConnectForm, remember: boolean): SavedConnect
     userName: form.userName.trim(),
     color: form.color,
     ...encryptionOf(form),
-    rememberPassword: remember,
-    password: remember && form.password ? form.password : null,
+    rememberPassword: remembers,
+    password: remembers && form.password ? form.password : null,
   };
 }
 
@@ -240,10 +249,14 @@ export function formErrors(form: ConnectForm, saved: SavedConnection[], selected
   if (!Number.isInteger(form.port) || form.port < 1 || form.port > 65535) {
     errors.port = 'Port must be between 1 and 65535.';
   }
-  if (!form.userName.trim()) {
+  if (isWithoutSignIn(form)) {
+    if (form.password) {
+      errors.userName = 'A password needs a user name.';
+    }
+  } else if (!form.userName.trim()) {
     errors.userName = 'User is required.';
   }
-  if (!form.password && !passwordOptional) {
+  if (!form.password && !passwordOptional && !isWithoutSignIn(form)) {
     errors.password = 'Password is required.';
   }
   // Only a name that is sent is checked: a leftover in a hidden field is not.

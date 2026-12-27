@@ -10,7 +10,8 @@ namespace MDBNavigator.Connections.Application
         // ConnectionNotAllowedException. Providers connect to these addresses, never to the host name itself:
         // resolving the name again could give a different (unchecked) address.
         // The server type matters too: a mode can refuse a server type that may send the connection on to another
-        // address, which this check never sees (MS SQL Server in Public mode). That refusal comes before any lookup.
+        // address, which this check never sees, or whose answers can bring the app down (MS SQL Server and MongoDB in
+        // Public mode). That refusal comes before any lookup.
         Task<IReadOnlyList<IPAddress>> GetAllowedAddressesAsync(string host, ServerType serverType, CancellationToken ct = default);
     }
 }

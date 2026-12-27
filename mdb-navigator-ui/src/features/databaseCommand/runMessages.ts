@@ -12,14 +12,18 @@ export function orderMessages(messages: RunMessage[]): RunMessage[] {
 
 // What a statement did: "3 rows", "1 row", "0 rows", "5 records affected", or "Done" when it reports neither (DDL).
 // A result set wins over records affected (INSERT ... RETURNING); the server's resultSetCount is what gives the statement
-// a result tab, so this text and the tabs agree.
-export function statementResultText(message: Pick<StatementMessage, 'rowCount' | 'recordsAffected' | 'resultSetCount'>): string {
+// a result tab, so this text and the tabs agree. documents: the server type's records are documents, and a write that changes
+// them also answers with a row, so both are said ("1 row, 5 documents affected"; see runResultText).
+export function statementResultText(
+  message: Pick<StatementMessage, 'rowCount' | 'recordsAffected' | 'resultSetCount'>, documents = false
+): string {
   // A statement that sent a result set returned rows, even if none ("0 rows"); one that sent none changed rows or just ran.
   if (message.resultSetCount > 0) {
-    return `${message.rowCount.toLocaleString('en-US')} ${message.rowCount === 1 ? 'row' : 'rows'}`;
+    const rows = `${message.rowCount.toLocaleString('en-US')} ${message.rowCount === 1 ? 'row' : 'rows'}`;
+    return documents && message.recordsAffected >= 0 ? `${rows}, ${recordsAffectedText(message.recordsAffected, true)}` : rows;
   }
   if (message.recordsAffected >= 0) {
-    return recordsAffectedText(message.recordsAffected);
+    return recordsAffectedText(message.recordsAffected, documents);
   }
   return 'Done';
 }

@@ -61,6 +61,31 @@ namespace MDBNavigator.Domain.Tests
             Assert.Throws<ArgumentException>(() => connection.Update(details, T1));
         }
 
+        // MongoDB runs without users unless its administrator switched them on.
+        [Theory]
+        [InlineData("")]
+        [InlineData("  ")]
+        public void A_MongoDB_connection_needs_no_user_and_then_keeps_no_password(string userName)
+        {
+            var connection = SavedConnection.Create("local", Details() with { ServerType = ServerType.MongoDB, UserName = userName }, T0);
+
+            Assert.Equal("", connection.UserName);
+            Assert.ThrowsAny<ArgumentException>(() => connection.RememberPassword([1, 2, 3], T1));
+            Assert.Null(connection.ProtectedPassword);
+        }
+
+        [Fact]
+        public void Taking_the_user_away_forgets_the_password()
+        {
+            var details = Details() with { ServerType = ServerType.MongoDB };
+            var connection = SavedConnection.Create("local", details, T0);
+            connection.RememberPassword([1, 2, 3], T0);
+
+            connection.Update(details with { UserName = "" }, T1);
+
+            Assert.Null(connection.ProtectedPassword);
+        }
+
         [Fact]
         public void Create_refuses_a_blank_owner()
         {

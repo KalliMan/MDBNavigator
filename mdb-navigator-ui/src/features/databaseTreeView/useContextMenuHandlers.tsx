@@ -6,7 +6,8 @@ import { getDatabaseParentNode, getNodeHierarchy, getServerNodeFromDatabaseNode,
 import { NodeType } from "./NodeType";
 import { treeMenuItems } from "./menuItems";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
-import { hasSchemas, newObjectSchema } from "../../models/connect/sqlDialect";
+import { changesDocuments, newObjectSchema } from "../../models/connect/sqlDialect";
+import { invalidateCompletionSchema } from "../databaseCommand/completion/completionSchemaCache";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseSchemaContext from "../../contexts/databaseSchema/useDatabaseSchema";
 import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryContext";
@@ -67,7 +68,12 @@ export default function useContextMenuHandlers({
     queryCommandCreateFunctionScript,
     queryCommandCreateViewScript,
     queryCommandDropProcedureScript,
-    queryCommandDropViewScript
+    queryCommandDropViewScript,
+    queryCommandCountDocuments,
+    queryCommandRenameTableScript,
+    queryCommandCreateNewIndexScript,
+    queryCommandIndexDefinition,
+    queryCommandDropIndexScript
   } = useCommandQueryContext();
 
   const { openWorkspaceView } = useWorkspaceViews();
@@ -78,12 +84,13 @@ export default function useContextMenuHandlers({
   function handleOnNodeClick(node: TreeViewNodeData, e: CoordPosition) {
     setCurrentNode(node);
     // The menu opens only when the node has an item. For a node without any (a folder such as Databases or Columns, a
-    // column, an index, a constraint, a loading or error row, and for a server type without the Scripts feature also a
+    // column, an index of a table, a constraint, a loading or error row, and for a server type without the Scripts feature also a
     // table, view, procedure or function) no position is kept: an empty menu would take the focus and offer nothing, and a
     // position kept with nothing shown would open a menu there later, when the connection's features change (a
     // disconnected connection hides nothing). The same call as DatabaseContextMenu's.
     const connectionId = findFirstParentOfType(node, NodeType.Server)?.id ?? '';
-    const hasItems = treeMenuItems(node.type as NodeType, featuresOf(databaseServerConnections, connectionId), !!user?.guest).length > 0;
+    const hasDocuments = changesDocuments(dialectOf(databaseServerConnections, connectionId));
+    const hasItems = treeMenuItems(node.type as NodeType, featuresOf(databaseServerConnections, connectionId), !!user?.guest, false, false, hasDocuments).length > 0;
     setContextMenuTarget(hasItems ? e : EmptyPosition);
 
     // A click on a database or anything inside it: the empty workspace's "New query" opens there (NoQueryOpen).
@@ -170,7 +177,7 @@ export default function useContextMenuHandlers({
       const serverNode = getServerNodeFromDatabaseNode(targetNode);
 
       if (serverNode) {
-        queryForDatabase(serverNode?.id, targetNode.nodeName, targetNode?.metaData || "", hasSchemas(dialectOf(databaseServerConnections, serverNode.id)));
+        queryForDatabase(serverNode?.id, targetNode.nodeName, targetNode?.metaData || "");
       }
     }
   }
@@ -286,8 +293,7 @@ export default function useContextMenuHandlers({
       queryForDatabase(
         nodes.serverNode?.id,
         nodes.databaseNode.nodeName,
-        targetNode.metaData || "",
-        hasSchemas(dialectOf(databaseServerConnections, nodes.serverNode.id))
+        targetNode.metaData || ""
       );
     }
   }
@@ -431,7 +437,56 @@ export default function useContextMenuHandlers({
     const nodes = getNodeHierarchy(targetNode);
     if (nodes) {
       resetTables(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      invalidateCompletionSchema(nodes.serverNode.id, nodes.databaseNode.nodeName);
       await fetchTables(nodes.serverNode.id, nodes.databaseNode.nodeName);
+    }
+  }
+
+  // A collection's fields and indexes, read again in their place. As every Refresh of names here, also for the editor's list.
+  async function handleRefreshTable(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, async (connectionId, databaseName, schema, table) => {
+      invalidateCompletionSchema(connectionId, databaseName);
+      await fetchTableDefinition(connectionId, databaseName, schema, table);
+    });
+  }
+
+  // Of a view too.
+  async function handleCountDocuments(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, queryCommandCountDocuments);
+  }
+
+  async function handleRenameTableScript(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, queryCommandRenameTableScript);
+  }
+
+  async function handleCreateNewIndex(targetNode: TreeViewNodeData | undefined) {
+    await withTable(targetNode, queryCommandCreateNewIndexScript);
+  }
+
+  async function withTable(targetNode: TreeViewNodeData | undefined,
+    act: (connectionId: string, databaseName: string, schema: string, table: string) => Promise<void>) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes && targetNode) {
+      await act(nodes.serverNode.id, nodes.databaseNode.nodeName, targetNode.metaData || "", targetNode.nodeName);
+    }
+  }
+
+  async function handleIndexDefinition(targetNode: TreeViewNodeData | undefined) {
+    await withIndex(targetNode, queryCommandIndexDefinition);
+  }
+
+  async function handleDropIndexScript(targetNode: TreeViewNodeData | undefined) {
+    await withIndex(targetNode, queryCommandDropIndexScript);
+  }
+
+  async function withIndex(targetNode: TreeViewNodeData | undefined,
+    act: (connectionId: string, databaseName: string, schema: string, table: string, index: string) => Promise<void>) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    const table = targetNode && findFirstParentOfType(targetNode, NodeType.Table);
+    if (nodes && table) {
+      await act(nodes.serverNode.id, nodes.databaseNode.nodeName, table.metaData || "", table.nodeName, targetNode.nodeName);
     }
   }
 
@@ -458,6 +513,7 @@ export default function useContextMenuHandlers({
     const nodes = getNodeHierarchy(targetNode);
     if (nodes) {
       resetViews(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      invalidateCompletionSchema(nodes.serverNode.id, nodes.databaseNode.nodeName);
       await fetchViews(nodes.serverNode.id, nodes.databaseNode.nodeName);
     }
   }
@@ -509,6 +565,12 @@ export default function useContextMenuHandlers({
     handleRefreshViews,
     handleQueryDropProcedureScript,
     handleQueryDropViewScript,
+    handleRefreshTable,
+    handleCountDocuments,
+    handleRenameTableScript,
+    handleCreateNewIndex,
+    handleIndexDefinition,
+    handleDropIndexScript,
     handleCloseContextMenu
   };
 }

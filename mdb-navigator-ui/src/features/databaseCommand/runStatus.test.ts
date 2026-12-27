@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeResultTabId, executingLabel, MESSAGES_TAB_ID, parseRunError, recordsAffectedText, rowLimitText, statementsAroundFailure } from './runStatus'
+import { activeResultTabId, executingLabel, MESSAGES_TAB_ID, parseRunError, recordsAffectedText, rowLimitText, runResultText, statementsAroundFailure } from './runStatus'
 
 describe('executingLabel', () => {
   it('says "Executing query..." before any statement is announced', () => {
@@ -88,6 +88,33 @@ describe('recordsAffectedText', () => {
     expect(recordsAffectedText(0)).toBe('0 records affected')
     expect(recordsAffectedText(1234)).toBe('1,234 records affected')
   })
+
+  it('counts documents where the records are documents', () => {
+    expect(recordsAffectedText(1, true)).toBe('1 document affected')
+    expect(recordsAffectedText(1234, true)).toBe('1,234 documents affected')
+  })
+})
+
+describe('runResultText', () => {
+  it('counts the rows, and says in how many results they are', () => {
+    expect(runResultText({ rowCount: 1, recordsAffected: -1 }, 1, false)).toBe('1 row')
+    expect(runResultText({ rowCount: 1234, recordsAffected: -1 }, 2, false)).toBe('1,234 rows in 2 results')
+  })
+
+  it('prefers the rows over the records affected (INSERT ... RETURNING)', () => {
+    expect(runResultText({ rowCount: 2, recordsAffected: 2 }, 1, false)).toBe('2 rows')
+  })
+
+  it('counts the records affected when there are no rows, and says nothing without either', () => {
+    expect(runResultText({ rowCount: 0, recordsAffected: 5 }, 0, false)).toBe('5 records affected')
+    expect(runResultText({ rowCount: 0, recordsAffected: -1 }, 1, false)).toBeNull()
+  })
+
+  it('says both for documents: the answer of a write is a row', () => {
+    expect(runResultText({ rowCount: 1, recordsAffected: 5000 }, 1, true)).toBe('1 row, 5,000 documents affected')
+    expect(runResultText({ rowCount: 3, recordsAffected: -1 }, 1, true)).toBe('3 rows')
+    expect(runResultText({ rowCount: 0, recordsAffected: 0 }, 1, true)).toBe('0 documents affected')
+  })
 })
 
 describe('activeResultTabId', () => {
@@ -173,23 +200,27 @@ describe('parseRunError', () => {
 })
 
 describe('statementsAroundFailure', () => {
+  it('says that nothing ran when a later statement failed before the first one finished', () => {
+    expect(statementsAroundFailure(3, 5, false)).toBe('No statement was run: the script is checked as a whole first.')
+  })
+
   it('names the statement before and the one after', () => {
-    expect(statementsAroundFailure(2, 3)).toBe('Statement 1 ran. Statement 3 was not run.')
+    expect(statementsAroundFailure(2, 3, true)).toBe('Statement 1 ran. Statement 3 was not run.')
   })
 
   it('says only what was not run when the first statement failed', () => {
-    expect(statementsAroundFailure(1, 3)).toBe('Statements 2 to 3 were not run.')
+    expect(statementsAroundFailure(1, 3, false)).toBe('Statements 2 to 3 were not run.')
   })
 
   it('says only what ran when the last statement failed', () => {
-    expect(statementsAroundFailure(3, 3)).toBe('Statements 1 to 2 ran.')
+    expect(statementsAroundFailure(3, 3, true)).toBe('Statements 1 to 2 ran.')
   })
 
   it('names ranges on both sides', () => {
-    expect(statementsAroundFailure(4, 9)).toBe('Statements 1 to 3 ran. Statements 5 to 9 were not run.')
+    expect(statementsAroundFailure(4, 9, true)).toBe('Statements 1 to 3 ran. Statements 5 to 9 were not run.')
   })
 
   it('uses the singular for one statement left', () => {
-    expect(statementsAroundFailure(1, 2)).toBe('Statement 2 was not run.')
+    expect(statementsAroundFailure(1, 2, false)).toBe('Statement 2 was not run.')
   })
 })

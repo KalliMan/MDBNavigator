@@ -15,6 +15,7 @@ namespace MDBNavigator.API.RateLimiting
         public const string Auth = "auth";
         public const string Connect = "connect";
         public const string Query = "query";
+        public const string SchemaReads = "schema-reads";
         public const string Assistant = "assistant";
         public const string Captcha = "captcha";
         public const string DemoLink = "demo-link";
@@ -62,6 +63,11 @@ namespace MDBNavigator.API.RateLimiting
                 // Per user: each connect opens a connection to a host the user picks, and each query occupies a worker.
                 limiter.AddPolicy(Connect, http => PerMinute(GetUserOrIpAddress(http), options.ConnectsPerMinute));
                 limiter.AddPolicy(Query, http => PerMinute(GetUserOrIpAddress(http), options.QueriesPerMinute));
+                // Names for autocomplete and the insert script: on MongoDB up to two hundred commands for one request, on the others a look
+                // through the whole catalog. The UI asks once for a database and keeps the names for five minutes, so twice the runs is far
+                // beyond what anyone's typing needs. A count of its own: autocomplete must not use up the runs. Not counted as a demo
+                // violation (see RecordViolationAsync): the UI sends most of these by itself.
+                limiter.AddPolicy(SchemaReads, http => PerMinute(GetUserOrIpAddress(http), options.QueriesPerMinute * 2));
                 // Per user too: each request uses the free daily allowance of an AI service. Not counted as a demo
                 // violation (see RecordViolationAsync): it is no attack on the database.
                 limiter.AddPolicy(Assistant, http => PerMinute(GetUserOrIpAddress(http), options.AssistantRequestsPerMinute));

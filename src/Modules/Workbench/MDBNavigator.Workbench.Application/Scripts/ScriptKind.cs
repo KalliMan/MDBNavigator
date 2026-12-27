@@ -14,6 +14,12 @@ namespace MDBNavigator.Workbench.Application.Scripts
         DropProcedure,
         ViewDefinition,
         CreateView,
-        DropView
+        DropView,
+        // Only where the tables are collections (ICollectionScriptGenerator).
+        CountDocuments,
+        RenameTable,
+        CreateNewIndex,
+        IndexDefinition,
+        DropIndex
     }
 }

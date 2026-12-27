@@ -15,10 +15,12 @@ namespace MDBNavigator.Connections.Application.Connect
             When(x => ServerTypes.UsesNetwork(x.ConnectionSettings.ServerType), () =>
             {
                 RuleFor(x => x.ConnectionSettings.ServerName).NotEmpty().WithMessage("ServerName is required.");
-                RuleFor(x => x.ConnectionSettings.UserName).NotEmpty().WithMessage("UserName is required.");
+                RuleFor(x => x.ConnectionSettings.UserName).NotEmpty().When(x => !x.ConnectionSettings.IsWithoutSignIn).WithMessage("UserName is required.");
                 // With a saved connection id, an empty password means "the remembered one" (checked by RememberedPassword).
-                RuleFor(x => x.ConnectionSettings.Password).NotEmpty().When(x => x.SavedConnectionId is null)
+                RuleFor(x => x.ConnectionSettings.Password).NotEmpty().When(x => x.SavedConnectionId is null && !x.ConnectionSettings.IsWithoutSignIn)
                     .WithMessage(RememberedPassword.RequiredMessage);
+                RuleFor(x => x.ConnectionSettings.Password).Empty().When(x => x.ConnectionSettings.IsWithoutSignIn)
+                    .WithMessage(RememberedPassword.NeedsUserMessage);
                 RuleFor(x => x.ConnectionSettings.Port).GreaterThan(0).WithMessage("Port must be a positive integer.");
             });
             // None (an unknown name) fits no server type but SQLite, which has no other. A missing server type has its own message above.

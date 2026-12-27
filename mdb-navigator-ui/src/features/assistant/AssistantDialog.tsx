@@ -12,11 +12,14 @@ import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Kbd from '../../ui/common/Kbd';
 import Notice from '../../ui/common/Notice';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
-import { cannotAsk, cleanAnswerText, sentToNotice } from './assistantText';
+import { cannotAsk, cleanAnswerText, problemNotice, sentToNotice } from './assistantText';
+import type { AssistantTexts } from './assistantText';
 
 interface Props {
   connectionId: string;
   databaseName: string;
+  // In the words of the connection's server type.
+  texts: AssistantTexts;
   // The AI services the text goes to, in order (the server's settings), for the notice.
   providers: string[];
   // 'Write' from Ask AI, 'Fix' from the Error tab's Suggest a fix.
@@ -57,7 +60,7 @@ function messageOf(error: unknown): string {
 }
 
 function AssistantBody({
-  connectionId, databaseName, providers, initialTask, explainSql, explainFromSelection, fix, canReplace,
+  connectionId, databaseName, texts, providers, initialTask, explainSql, explainFromSelection, fix, canReplace,
   onInsert, onReplace, onClose,
 }: BodyProps) {
   const ids = useId();
@@ -152,7 +155,7 @@ function AssistantBody({
 
   const modeName = `${ids}-mode`;
   const questionId = `${ids}-question`;
-  const sendLabel = task === 'Write' ? 'Write SQL' : task === 'Explain' ? 'Explain' : 'Suggest a fix';
+  const sendLabel = task === 'Write' ? texts.write : task === 'Explain' ? 'Explain' : 'Suggest a fix';
   const firstErrorLine = fix?.error.split('\n')[0] ?? '';
 
   return (
@@ -161,7 +164,7 @@ function AssistantBody({
         {task !== 'Fix' && (
           <fieldset disabled={busy} className="m-0 flex min-w-0 gap-4 border-0 p-0">
             <legend className="sr-only">What the assistant does</legend>
-            {([['Write', 'Write SQL'], ['Explain', 'Explain query']] as [AssistantTask, string][]).map(([value, text]) => (
+            {([['Write', texts.write], ['Explain', 'Explain query']] as [AssistantTask, string][]).map(([value, text]) => (
               <div key={value} className="flex items-center gap-2">
                 <input
                   id={`${modeName}-${value}`}
@@ -193,7 +196,7 @@ function AssistantBody({
               onKeyDown={handleQuestionKeyDown}
               className="block max-h-[40vh] min-h-20 w-full resize-y rounded-[3px] border border-line bg-canvas px-2 py-1.5 text-fg outline-none placeholder:text-fg-faint focus:border-accent focus:ring-2 focus:ring-accent/30"
             />
-            <span className="text-xs text-fg-muted">The assistant sees your table and column names. <Kbd>Ctrl+Enter</Kbd> sends.</span>
+            <span className="text-xs text-fg-muted">The assistant sees your {texts.names} names. <Kbd>Ctrl+Enter</Kbd> sends.</span>
           </div>
         )}
 
@@ -225,10 +228,11 @@ function AssistantBody({
               {answer.sql && (
                 <pre className="max-h-64 select-text overflow-auto whitespace-pre rounded-[3px] border border-line bg-surface px-3 py-2 font-mono text-[13px] leading-5">{answer.sql}</pre>
               )}
+              {answer.problem && <p className="select-text break-words text-warning">{problemNotice(answer.problem)}</p>}
               {answer.text !== '' && <p className="select-text whitespace-pre-wrap break-words">{answer.text}</p>}
               <p className="text-xs text-fg-muted">
                 Answered by {answer.provider}
-                {answer.schemaTruncated && ". Only part of this database's tables was sent."}
+                {answer.schemaTruncated && `. Only part of this database's ${texts.tables} was sent.`}
               </p>
             </>
           )}
@@ -265,7 +269,7 @@ function AssistantBody({
           </Button>
         )}
       </div>
-      <p className="border-t border-line-subtle px-4 py-2 text-xs text-fg-muted">{sentToNotice(providers)}</p>
+      <p className="border-t border-line-subtle px-4 py-2 text-xs text-fg-muted">{sentToNotice(providers, texts.names)}</p>
     </div>
   );
 }

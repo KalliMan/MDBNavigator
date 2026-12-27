@@ -47,7 +47,7 @@ export function getCompletionSchema(
   return entry.promise;
 }
 
-// Without a database: everything of that connection.
+// Called when the user reads the names again (Refresh in the tree), or may have made new ones. Without a database: everything of that connection.
 export function invalidateCompletionSchema(connectionId: string, databaseName?: string): void {
   if (databaseName !== undefined) {
     entries.delete(keyOf(connectionId, databaseName));

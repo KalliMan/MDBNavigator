@@ -13,6 +13,7 @@ using MDBNavigator.Connections.Infrastructure.Persistence;
 using MDBNavigator.Accounts;
 using MDBNavigator.Accounts.Demo;
 using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.MongoDb;
 using MDBNavigator.Providers.MySql;
 using MDBNavigator.Providers.PostgreSQL;
 using MDBNavigator.Providers.Sqlite;
@@ -48,10 +49,14 @@ connectionGuardOptions.Mode ??= authOptions.Mode == AuthMode.Accounts && authOpt
     ? ConnectionGuardMode.Public
     : ConnectionGuardMode.Off;
 builder.Services.AddConnectionsModule(builder.Configuration, appDbConnectionString, connectionGuardOptions);
+// Whether the user may only read with the connections they open: it needs the signed-in user.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IConnectionAccess, ConnectionAccess>();
 builder.Services.AddWorkbenchModule(builder.Configuration, appDbConnectionString);
 builder.Services.AddPostgreSQLProvider();
 builder.Services.AddSqlServerProvider();
 builder.Services.AddMySqlProvider();
+builder.Services.AddMongoProvider();
 // Only with Sqlite:Folder set.
 builder.Services.AddSqliteProvider(sqliteOptions, builder.Environment.ContentRootPath, AppDb.TellingTables);
 // The one describer the app uses: it asks each provider's own (each AddXProvider registers one) by the exception's type.

@@ -48,6 +48,13 @@ describe('buildView', () => {
     expect(Array.from(buildView(rows, categories, null, '3', null) ?? [])).toEqual([2])
   })
 
+  it('sorts a missing cell as NULL and never finds it', () => {
+    const short: CellValue[][] = [[1], [2, 'b'], [3, null], [4, 'a']]
+    const byName = buildView(short, ['Number', 'Text'], null, '', asc(1))
+    expect(Array.from(byName!, i => short[i][0])).toEqual([4, 2, 1, 3])
+    expect(Array.from(buildView(short, ['Number', 'Text'], null, 'undefined', null)!)).toEqual([])
+  })
+
   it('uses a prepared search text when given one, and builds it when not', () => {
     const prepared = buildSearchText(rows)
     expect(Array.from(buildView(rows, categories, prepared, 'beta', null) ?? [])).toEqual([1])

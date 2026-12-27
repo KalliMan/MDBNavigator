@@ -4,6 +4,8 @@
 #   docker compose --profile mssql up --build
 # With MySQL or MariaDB with sample data, or both (--profile mysql --profile mariadb):
 #   docker compose --profile mysql up --build
+# With MongoDB documents, on FerretDB (an open-source server that speaks MongoDB's protocol):
+#   docker compose --profile ferretdb up --build
 # Then open http://localhost:8080 and sign in (see README, "With Compose").
 # Not a deployment: no HTTPS, a default password, and the port is open to this machine only.
 name: mdbnavigator
@@ -188,6 +190,66 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # MongoDB documents on FerretDB 2.7, only with --profile ferretdb: Sakila as documents and demo.measurements. Not MongoDB's own
+  # server, whose licence (SSPL) isn't an open-source one; FerretDB is Apache-2.0 and speaks the same protocol. It keeps its
+  # data in the PostgreSQL below. Connect as MongoDB, user sample, password sample. The app doesn't wait for it: nothing
+  # connects to it until you do.
+  sample-db-ferretdb:
+    profiles: [ferretdb]
+    # Its version and the one in docker/sample-db-ferretdb/Dockerfile belong together. The image has its own health check.
+    image: ghcr.io/ferretdb/ferretdb:2.7.0
+    environment:
+      FERRETDB_POSTGRESQL_URL: postgres://sample-db-ferretdb-postgres:5432/postgres
+      PGUSER: sample
+      PGPASSWORD: sample
+      FERRETDB_TELEMETRY: disable
+      # Its metrics and profiler: for itself only.
+      FERRETDB_DEBUG_ADDR: 127.0.0.1:8088
+    ports:
+      # This machine only, so the app run from an IDE (or mongosh) can reach it as 127.0.0.1; the app in Compose uses
+      # sample-db-ferretdb:27017.
+      - "127.0.0.1:${MDBNAV_FERRETDB_PORT:-27017}:27017"
+    # Only the id it gives itself; in memory, or every new container would leave a volume behind. 1000 is its user.
+    tmpfs: ["/state:uid=1000,gid=1000,mode=700"]
+    depends_on:
+      sample-db-ferretdb-postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The PostgreSQL 17 with the DocumentDB extension that FerretDB needs. Nothing else connects to it.
+  sample-db-ferretdb-postgres:
+    profiles: [ferretdb]
+    build: docker/sample-db-ferretdb
+    image: mdbnavigator-sample-db-ferretdb:local
+    command:
+      - postgres
+      # DocumentDB runs jobs every two seconds; pg_cron would write each into a table that nothing ever empties, and the log.
+      - -c
+      - cron.log_run=off
+      - -c
+      - cron.log_statement=off
+    environment:
+      POSTGRES_USER: sample
+      POSTGRES_PASSWORD: sample
+      # DocumentDB works only in this one. MongoDB's databases are rows in it.
+      POSTGRES_DB: postgres
+    volumes:
+      - sample-db-ferretdb-data:/var/lib/postgresql/data
+    healthcheck:
+      # Healthy only once the sample data is loaded: the init scripts run before PostgreSQL accepts TCP connections, and
+      # the collection gets this name last.
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -q -h 127.0.0.1 && psql -U sample -d postgres -X -At
+          -c "select 1 from documentdb_api_catalog.collections where database_name = 'demo' and collection_name = 'measurements'" | grep -q 1
+      interval: 5s
+      timeout: 5s
+      # Loading takes less than a minute, on a slow PC several.
+      start_period: 10m
+      retries: 3
+    restart: unless-stopped
+
 volumes:
   app-data:
   sample-db-data:
@@ -195,3 +257,4 @@ volumes:
   sample-db-mssql-data:
   sample-db-mysql-data:
   sample-db-mariadb-data:
+  sample-db-ferretdb-data:

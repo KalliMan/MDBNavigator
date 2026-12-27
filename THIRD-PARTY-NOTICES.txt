@@ -46,6 +46,11 @@ Dapper
   By: 2019 Stack Exchange, Inc.
   Text: 6
 
+DnsClient
+  Licence: Apache-2.0
+  By: Copyright (c) 2021 Michael Conrad
+  Text: 6
+
 EFCore.NamingConventions
   Licence: Apache-2.0
   By: Copyright 2023 © Shay Rojansky
@@ -166,6 +171,16 @@ MimeKit
   By: .NET Foundation and Contributors
   Text: 2
 
+MongoDB.Bson
+  Licence: Apache-2.0
+  By: Copyright © 2010-present MongoDB Inc.
+  Text: 6
+
+MongoDB.Driver
+  Licence: Apache-2.0
+  By: Copyright © 2010-present MongoDB Inc.
+  Text: 6
+
 MySqlConnector
   Licence: MIT
   By: Copyright 2016–2026 Bradley Grainger
@@ -196,98 +211,113 @@ SQLitePCLRaw.provider.e_sqlite3
   By: Copyright 2014-2024 SourceGear, LLC
   Text: 6
 
+SharpCompress
+  Licence: MIT
+  By: Copyright (c) 2025  Adam Hathcock
+  Text: 2
+
+Snappier
+  Licence: BSD-3-Clause
+  By: Copyright 2011-2020, Google, Inc. and Snappier Authors
+  Text: 11
+
 System.Configuration.ConfigurationManager
   Licence: MIT
   By: © Microsoft Corporation. All rights reserved.
-  Text: 11
+  Text: 12
 
 System.Security.Cryptography.ProtectedData
   Licence: MIT
   By: © Microsoft Corporation. All rights reserved.
-  Text: 11
+  Text: 12
+
+ZstdSharp.Port
+  Licence: MIT
+  By: Copyright Oleg Stepanischev 2023
+  Text: 2
 
 altcha
   Licence: MIT
   By: Daniel Regeci
-  Text: 12
+  Text: 13
 
 antlr4-c3
   Licence: MIT
   By: Mike Lischke
-  Text: 13
+  Text: 14
 
 antlr4ng
   Licence: BSD-3-Clause
-  Text: 14
+  Text: 15
 
 axios
   Licence: MIT
   By: Matt Zabriskie
-  Text: 15
+  Text: 16
 
 clsx
   Licence: MIT
   By: Luke Edwards
-  Text: 16
+  Text: 17
 
 dt-sql-parser
   Licence: MIT
-  Text: 17
+  Text: 18
 
 immer
   Licence: MIT
   By: Michel Weststrate <info@michel.codes>
-  Text: 18
+  Text: 19
 
 monaco-editor
   Licence: MIT
   By: Microsoft Corporation
-  Text: 19, 20
+  Text: 20, 21
 
 monaco-sql-languages
   Licence: MIT
   By: DTStack Corporation
-  Text: 21
+  Text: 22
 
 react
   Licence: MIT
-  Text: 22
+  Text: 23
 
 react-dom
   Licence: MIT
-  Text: 22
+  Text: 23
 
 react-icons
   Licence: MIT
   By: Goran Gajic
-  Text: 23
+  Text: 24
 
 react-router
   Licence: MIT
   By: Remix Software <hello@remix.run>
-  Text: 24
+  Text: 25
 
 react-toastify
   Licence: MIT
   By: Fadi Khadra <fdkhadra@gmail.com> (https://fkhadra.github.io)
-  Text: 25
+  Text: 26
 
 scheduler
   Licence: MIT
-  Text: 22
+  Text: 23
 
 state-local
   Licence: MIT
   By: Suren Atoyan <contact@surenatoyan.com>
-  Text: 26
+  Text: 27
 
 tailwindcss
   Licence: MIT
-  Text: 27
+  Text: 28
 
 uuid
   Licence: MIT
-  Text: 28
+  Text: 29
 
 ================================================================================
 Text 1
@@ -3310,6 +3340,37 @@ UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 Text 11
 ================================================================================
 
+BSD 3-Clause License
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+Text 12
+================================================================================
+
 .NET Runtime uses third-party libraries or other resources that may be
 distributed under licenses different than the .NET Runtime software.
 
@@ -4729,7 +4790,7 @@ NIST-developed software is expressly provided "AS IS." NIST MAKES NO WARRANTY OF
 You are solely responsible for determining the appropriateness of using and distributing the software and you assume all risks associated with its use, including but not limited to the risks and costs of program errors, compliance with applicable laws, damage to or loss of data, programs or equipment, and the unavailability or interruption of operation. This software is not intended to be used in any situation where a failure could cause risk of injury or damage to property. The software developed by NIST employees is not subject to copyright protection within the United States.
 
 ================================================================================
-Text 12
+Text 13
 ================================================================================
 
 MIT License
@@ -4755,7 +4816,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 13
+Text 14
 ================================================================================
 
 MIT License
@@ -4781,7 +4842,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 14
+Text 15
 ================================================================================
 
 [The "BSD license"]
@@ -4815,7 +4876,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Text 15
+Text 16
 ================================================================================
 
 # Copyright (c) 2014-present Matt Zabriskie & Collaborators
@@ -4827,7 +4888,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 16
+Text 17
 ================================================================================
 
 MIT License
@@ -4841,7 +4902,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Text 17
+Text 18
 ================================================================================
 
 MIT License
@@ -4867,7 +4928,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 18
+Text 19
 ================================================================================
 
 MIT License
@@ -4893,7 +4954,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 19
+Text 20
 ================================================================================
 
 The MIT License (MIT)
@@ -4919,7 +4980,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 20
+Text 21
 ================================================================================
 
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
@@ -5371,7 +5432,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 END OF vscode-swift NOTICES AND INFORMATION
 
 ================================================================================
-Text 21
+Text 22
 ================================================================================
 
 The MIT License (MIT)
@@ -5397,7 +5458,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 22
+Text 23
 ================================================================================
 
 MIT License
@@ -5423,7 +5484,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 23
+Text 24
 ================================================================================
 
 Copyright 2018 kamijin_fanta <kamijin@live.jp>
@@ -5532,7 +5593,7 @@ Icons8 Line Awesome - https://icons8.com/line-awesome
 License: MIT https://github.com/icons8/line-awesome/blob/master/LICENSE.md
 
 ================================================================================
-Text 24
+Text 25
 ================================================================================
 
 MIT License
@@ -5560,7 +5621,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 25
+Text 26
 ================================================================================
 
 MIT License
@@ -5586,7 +5647,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 26
+Text 27
 ================================================================================
 
 MIT License
@@ -5612,7 +5673,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 27
+Text 28
 ================================================================================
 
 MIT License
@@ -5638,7 +5699,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Text 28
+Text 29
 ================================================================================
 
 The MIT License (MIT)

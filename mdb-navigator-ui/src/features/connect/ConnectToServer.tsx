@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { ConnectionSettings } from '../../models/connect/connectionSettings';
-import { hasSchemas, sqlDialect } from '../../models/connect/sqlDialect';
+import { hasSchemas, isSignInOptional, sqlDialect } from '../../models/connect/sqlDialect';
 import { offeredServerTypes, ServerType } from '../../types/serverTypeOptions';
 import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
@@ -32,6 +32,7 @@ import {
   FormErrors,
   formFromSaved,
   hasServerFields,
+  isWithoutSignIn,
   newConnectForm,
   rememberedPasswordId,
   serverTypeChanges,
@@ -134,6 +135,7 @@ export default function ConnectToServer({
   const [captchaKey, setCaptchaKey] = useState(0);
 
   const selected = saved.find(s => s.id === selectedId) ?? null;
+  const dialect = sqlDialect(form.serverType);
   // False for SQLite: nothing to fill in, and nothing to save.
   const serverFields = hasServerFields(form);
   const saving = allowSaved && saveChecked && serverFields;
@@ -305,7 +307,7 @@ export default function ConnectToServer({
                     type="text"
                     inputMode="numeric"
                     maxLength={5}
-                    placeholder={String(sqlDialect(form.serverType).defaultPort)}
+                    placeholder={String(dialect.defaultPort)}
                     invalid={!!errors.port}
                     describedBy={hostError ? hostMessageId : undefined}
                     value={form.port === 0 ? '' : String(form.port)}
@@ -319,7 +321,7 @@ export default function ConnectToServer({
               layout="side"
               label="Database"
               type="text"
-              placeholder={hasSchemas(sqlDialect(form.serverType)) ? "Optional: the user's default" : 'Optional'}
+              placeholder={dialect.databaseHint ?? (hasSchemas(dialect) ? "Optional: the user's default" : 'Optional')}
               maxLength={128}
               value={form.databaseName}
               onChange={val => update({ databaseName: val })}
@@ -328,7 +330,7 @@ export default function ConnectToServer({
               layout="side"
               label="User"
               type="text"
-              placeholder="User name"
+              placeholder={isSignInOptional(dialect) ? 'Optional' : 'User name'}
               // The database's user, not this site's: without these two the browser fills in the email and password
               // saved for MDBNavigator's own sign-in. "new-password" is what browsers respect on a password field.
               autoComplete="off"
@@ -342,7 +344,7 @@ export default function ConnectToServer({
               type="password"
               // Dots for a remembered password: it never comes back to the browser, so they are only the placeholder (the
               // field stays empty and nothing extra is sent). A fixed length, so they say nothing about the real one.
-              placeholder={rememberedId ? '••••••••' : 'Password'}
+              placeholder={rememberedId ? '••••••••' : isSignInOptional(dialect) ? 'Optional' : 'Password'}
               autoComplete="new-password"
               error={errors.password}
               value={form.password}
@@ -374,8 +376,9 @@ export default function ConnectToServer({
               {canRemember && (
                 // Remembered together with the entry, so it needs the save checkbox.
                 <Checkbox
-                  checked={form.rememberPassword}
-                  disabled={!saveChecked || isConnecting}
+                  // Nothing to remember without a sign-in.
+                  checked={form.rememberPassword && !isWithoutSignIn(form)}
+                  disabled={!saveChecked || isConnecting || isWithoutSignIn(form)}
                   onChange={checked => update({ rememberPassword: checked })}
                 >
                   Remember password

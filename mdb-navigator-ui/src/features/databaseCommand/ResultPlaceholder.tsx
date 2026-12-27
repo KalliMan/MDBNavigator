@@ -11,10 +11,12 @@ interface Props {
   executingLabel: string;
   status: CommandExecutionStatus | null;
   stats: DatabaseCommandStats | null;
+  // What the run changed is counted in documents (MongoDB), not in records.
+  documents: boolean;
 }
 
 // The result pane while there is no result set and no error to show.
-export default function ResultPlaceholder({ isExecuting, executingLabel, status, stats }: Props) {
+export default function ResultPlaceholder({ isExecuting, executingLabel, status, stats, documents }: Props) {
   if (isExecuting) {
     return (
       <EmptyState
@@ -28,7 +30,7 @@ export default function ResultPlaceholder({ isExecuting, executingLabel, status,
     return (
       <EmptyState
         icon={<LuCircleCheck size={32} strokeWidth={1.5} className="text-success" aria-hidden="true" />}
-        title={stats && stats.recordsAffected >= 0 ? recordsAffectedText(stats.recordsAffected) : 'Done'}
+        title={stats && stats.recordsAffected >= 0 ? recordsAffectedText(stats.recordsAffected, documents) : 'Done'}
       >
         The script ran and returned no rows to show.
       </EmptyState>

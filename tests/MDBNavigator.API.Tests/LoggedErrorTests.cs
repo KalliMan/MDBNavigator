@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.MongoDb;
 using MDBNavigator.SharedKernel.Errors;
 using Npgsql;
 using System.ComponentModel;
@@ -16,6 +17,21 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("PostgresException 22P02", LoggedError.Summary(new PostgresException("invalid input syntax for type integer: \"secret\"", "ERROR", "ERROR", "22P02")));
             Assert.Equal("NpgsqlException < IOException", LoggedError.Summary(new NpgsqlException("secret", new IOException("secret"))));
         }
+
+        // The provider's own exception (MongoDatabaseException): its message quotes the server's, so only the number is logged.
+        [Fact]
+        public void A_MongoDB_error_is_its_kind_and_number()
+        {
+            Assert.Equal("MongoDatabaseException 11000", LoggedError.Summary(new MongoDatabaseException("E11000 duplicate key error ... dup key: { email: \"secret\" }", 11000, "DuplicateKey")));
+            // No answer from a server.
+            Assert.Equal("MongoDatabaseException < SocketException ConnectionRefused",
+                LoggedError.Summary(new MongoDatabaseException("Failed to connect to secret:27017", inner: new SocketException((int)SocketError.ConnectionRefused))));
+        }
+
+        // A mistake in a command's text: the message quotes the text, which can hold data.
+        [Fact]
+        public void A_mistake_in_a_MongoDB_command_is_its_kind_alone()
+            => Assert.Equal("MongoScriptException", LoggedError.Summary(MongoScript.Read("db.people.find({ email: secret })").Failure!.Error));
 
         [Fact]
         public void Only_the_apps_own_text_is_logged()

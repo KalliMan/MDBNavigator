@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cannotAsk, cleanAnswerText, providerList, sentToNotice } from './assistantText';
+import { sqlDialect } from '../../models/connect/sqlDialect';
+import { ServerType } from '../../types/serverTypeOptions';
+import { assistantTexts, cannotAsk, cleanAnswerText, problemNotice, providerList, sentToNotice } from './assistantText';
 
 // Built from code points, so the test file holds no invisible characters.
 const NARROW_NO_BREAK_SPACE = String.fromCharCode(0x202f);
@@ -26,9 +28,30 @@ describe('providerList', () => {
 
 describe('sentToNotice', () => {
   it('says what is sent and to whom', () => {
-    expect(sentToNotice(['A', 'B'])).toBe(
+    expect(sentToNotice(['A', 'B'], assistantTexts(sqlDialect(ServerType.PostgreSQL)).names)).toBe(
       "Your text and this database's table and column names are sent to A or B. Check what it suggests before you run it."
     );
+    expect(sentToNotice(['A'], assistantTexts(sqlDialect(ServerType.MongoDB)).names)).toBe(
+      "Your text and this database's collection and field names are sent to A. Check what it suggests before you run it."
+    );
+  });
+});
+
+describe('assistantTexts', () => {
+  it('names no SQL, tables or columns for MongoDB', () => {
+    expect(Object.values(assistantTexts(sqlDialect(ServerType.MongoDB))).join(' ')).not.toMatch(/SQL|table|column/);
+  });
+
+  it.each([ServerType.PostgreSQL, ServerType.MSSQLServer, ServerType.MySQL, ServerType.SQLite, null])('are the same for every type with SQL (%s)', type => {
+    expect(assistantTexts(sqlDialect(type))).toEqual({
+      title: 'Ask AI: write SQL from a description, or explain a query', write: 'Write SQL', names: 'table and column', tables: 'tables',
+    });
+  });
+});
+
+describe('problemNotice', () => {
+  it('says first what the reason means', () => {
+    expect(problemNotice('Line 2: There is no "x" here.')).toBe('This won\'t run as it is. Line 2: There is no "x" here.');
   });
 });
 

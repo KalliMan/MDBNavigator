@@ -10,4 +10,8 @@ describe('connectionAddress', () => {
   it('is user@host:port for a server', () => {
     expect(connectionAddress({ serverType: ServerType.PostgreSQL, serverName: 'h', port: 5432, userName: 'u' })).toBe('u@h:5432')
   })
+
+  it('is host:port without a sign-in', () => {
+    expect(connectionAddress({ serverType: ServerType.MongoDB, serverName: 'h', port: 27017, userName: '' })).toBe('h:27017')
+  })
 })

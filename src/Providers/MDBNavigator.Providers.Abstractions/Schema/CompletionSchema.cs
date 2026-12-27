@@ -14,8 +14,8 @@ namespace MDBNavigator.Providers.Abstractions.Schema
         public bool CaseSensitive { get; init; } = true;
         // True when a cap cut the lists.
         public required bool Truncated { get; init; }
-        // SQLite only: columns of views are missing for a reason that passes (the server was busy, or it took too long), so it is worth asking
-        // again soon.
+        // Columns are missing for a reason that passes, so it is worth asking again soon. SQLite: those of views (the server was busy, or it
+        // took too long). MongoDB: the fields of collections, while other users' lists were being read.
         public bool ColumnsMissingForNow { get; init; }
     }
 
@@ -23,6 +23,10 @@ namespace MDBNavigator.Providers.Abstractions.Schema
     {
         public required string Schema { get; init; }
         public required string Name { get; init; }
+        // MongoDB only: how a command begins that is about it, "db.films" or "db.getCollection(\"my-films\")". The server knows the rule, so the
+        // editor has none of its own.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Written { get; init; }
         // "table" (ordinary, partitioned, foreign) or "view" (view, materialized view).
         public required string Kind { get; init; }
         public required IReadOnlyList<CompletionColumn> Columns { get; init; }

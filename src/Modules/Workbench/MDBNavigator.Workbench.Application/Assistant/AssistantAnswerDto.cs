@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MDBNavigator.Workbench.Application.Assistant
 {
     public class AssistantAnswerDto
@@ -7,6 +9,11 @@ namespace MDBNavigator.Workbench.Application.Assistant
 
         // The SQL the answer proposes; null for Explain and when the model gave none.
         public string? Sql { get; init; }
+
+        // Why the proposed text can't run as it is, in a sentence; not in the answer when nothing speaks against it. Only from a database whose
+        // commands the app reads itself (MongoDB): it looks at them before the user does.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Problem { get; init; }
 
         // The Name of the provider that answered.
         public required string Provider { get; init; }

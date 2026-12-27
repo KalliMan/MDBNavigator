@@ -17,6 +17,7 @@ const STANDARD_TEXTS = {
   'MIT': join(HERE, 'MIT.txt'),
   'Apache-2.0': join(ROOT, 'LICENSE'),
   'PostgreSQL': join(HERE, 'PostgreSQL.txt'),
+  'BSD-3-Clause': join(HERE, 'BSD-3-Clause.txt'),
 };
 // In the built CSS (its base styles), but never a module of its own that Vite could name.
 const ALSO_IN_UI = ['tailwindcss'];

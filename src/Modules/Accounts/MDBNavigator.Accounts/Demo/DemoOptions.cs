@@ -78,8 +78,12 @@ namespace MDBNavigator.Accounts.Demo
         // A further sample, MySQL or MariaDB. Optional, as SqlServerConnection.
         public DemoConnectionOptions MySqlConnection { get; set; } = new() { Name = "MySQL sample database", Port = 3306 };
 
+        // A further sample, MongoDB or FerretDB. Optional, as SqlServerConnection.
+        public DemoConnectionOptions MongoDbConnection { get; set; } = new() { Name = "MongoDB sample database", Port = 27017 };
+
         public bool HasSqlServer => IsOffered(SqlServerConnection);
         public bool HasMySql => IsOffered(MySqlConnection);
+        public bool HasMongoDb => IsOffered(MongoDbConnection);
 
         // "*" is Compose's own "every profile".
         private bool IsOffered(DemoConnectionOptions sample) => !string.IsNullOrWhiteSpace(sample.ServerName)
@@ -134,6 +138,10 @@ namespace MDBNavigator.Accounts.Demo
             if (HasMySql && !MySqlConnection.IsComplete)
             {
                 problems.Add("Demo:MySqlConnection needs Port, UserName, Password and DatabaseName (or no ServerName, to leave it out)");
+            }
+            if (HasMongoDb && !MongoDbConnection.IsComplete)
+            {
+                problems.Add("Demo:MongoDbConnection needs Port, UserName, Password and DatabaseName (or no ServerName, to leave it out)");
             }
 
             if (problems.Count > 0)
@@ -222,8 +230,8 @@ namespace MDBNavigator.Accounts.Demo
         public string ServerName { get; set; } = string.Empty;
         public int Port { get; set; } = 5432;
         public string UserName { get; set; } = string.Empty;
-        // Environment variable Demo__Connection__Password, Demo__SqlServerConnection__Password or
-        // Demo__MySqlConnection__Password.
+        // Environment variable Demo__Connection__Password, Demo__SqlServerConnection__Password,
+        // Demo__MySqlConnection__Password or Demo__MongoDbConnection__Password.
         public string Password { get; set; } = string.Empty;
         public string DatabaseName { get; set; } = string.Empty;
         // Offered only when Demo:SampleProfiles has this name; empty: always. Not used for Demo:Connection.

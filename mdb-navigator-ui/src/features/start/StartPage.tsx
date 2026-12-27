@@ -4,7 +4,7 @@ import useAuth from "../../contexts/auth/useAuth";
 import { buttonClass } from "../../ui/common/controlStyles";
 import { ButtonType } from "../../ui/common/ButtonType.enum";
 import { countVisit } from "./countVisit";
-import { demoServerNames, joinNames } from "../demo/demoSamples";
+import { demoServerNames, ferretDbNote, joinNames } from "../demo/demoSamples";
 import { START_PAGE_VIDEO } from "./startPageMedia";
 
 const GITHUB_URL = 'https://github.com/KalliMan/MDBNavigator';
@@ -16,6 +16,7 @@ const FEATURES = [
   { title: 'Query plans', text: 'Explain and Explain Analyze as a tree, with the expensive steps and bad row estimates marked.' },
   { title: 'Grid, history, saved queries', text: 'One tab per result set with sort, filter and export; every run remembered; queries saved by name.' },
   { title: 'Copy tables across databases', text: 'Between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite. A review comes first: each column\'s new type, and what would be lost.' },
+  { title: 'MongoDB documents', text: 'Collections with their fields in the tree, and mongosh\'s commands in the editor: find, aggregate, insert and more. FerretDB too.' },
   { title: 'SQLite files', text: 'On your own installation: name a folder, and each file in it opens like a database. Not part of this demo.' },
   { title: 'Open source', text: 'ASP.NET Core, React and PostgreSQL, under the Apache 2.0 licence.' },
 ];
@@ -53,6 +54,7 @@ export default function StartPage() {
   const minutes = settings?.demo?.sessionMinutes ?? 10;
   const servers = demoServerNames(settings?.demo);
   const samples = servers.length > 1 ? `sample databases on ${joinNames(servers)}` : 'a sample PostgreSQL database';
+  const note = ferretDbNote(settings?.demo);
 
   useEffect(countVisit, []);
 
@@ -83,6 +85,7 @@ export default function StartPage() {
               </Link>
               <p className="text-sm text-fg-muted">
                 Free: a {minutes}-minute session with {samples}. You get a sign-in link by email.
+                {note && <><br />{note}</>}
               </p>
             </>
           ) : (

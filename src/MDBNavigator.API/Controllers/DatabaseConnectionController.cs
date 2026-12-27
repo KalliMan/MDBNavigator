@@ -55,7 +55,7 @@ namespace MDBNavigator.API.Controllers
         private ObjectResult GuestRefused()
             => StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(StatusCodes.Status403Forbidden, RefuseGuestsAttribute.Message));
 
-        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite"); an unknown name becomes
+        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite", "MongoDB"); an unknown name becomes
         // ServerType.None, which the connect validator rejects.
         private static ConnectionSettings MapToSettings(ConnectionSettingsQuery q)
         {

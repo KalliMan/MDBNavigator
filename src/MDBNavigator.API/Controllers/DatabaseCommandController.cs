@@ -51,7 +51,9 @@ namespace MDBNavigator.API.Controllers
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropTable, schema, table), cancellationToken));
 
+        // The only script that reads documents: MongoDB's, from a sample.
         [HttpGet("insertTableScript/{connectionId}")]
+        [EnableRateLimiting(RateLimitPolicies.SchemaReads)]
         public async Task<IActionResult> GetInsertTableScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table,
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.InsertTable, schema, table), cancellationToken));
@@ -90,5 +92,30 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> GetDropViewScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string name,
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropView, schema, name), cancellationToken));
+
+        [HttpGet("countDocumentsScript/{connectionId}")]
+        public async Task<IActionResult> GetCountDocumentsScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.CountDocuments, schema, table), cancellationToken));
+
+        [HttpGet("renameTableScript/{connectionId}")]
+        public async Task<IActionResult> GetRenameTableScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.RenameTable, schema, table), cancellationToken));
+
+        [HttpGet("createNewIndexScript/{connectionId}")]
+        public async Task<IActionResult> GetCreateNewIndexScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.CreateNewIndex, schema, table), cancellationToken));
+
+        [HttpGet("indexDefinition/{connectionId}")]
+        public async Task<IActionResult> GetIndexDefinition(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table, [FromQuery] string name,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.IndexDefinition, schema, table, Index: name), cancellationToken));
+
+        [HttpGet("dropIndexScript/{connectionId}")]
+        public async Task<IActionResult> GetDropIndexScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table, [FromQuery] string name,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropIndex, schema, table, Index: name), cancellationToken));
     }
 }
