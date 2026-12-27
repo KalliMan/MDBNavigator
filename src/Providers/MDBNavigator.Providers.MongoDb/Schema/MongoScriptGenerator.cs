@@ -156,7 +156,7 @@ namespace MDBNavigator.Providers.MongoDb
             });
         }
 
-        // Every field that the tree shows, with an empty value of its type.
+        // Every field of a sample, with an empty value of its type.
         public Task<string> GetInsertTableScript(string schema, string table, CancellationToken ct = default)
         {
             var name = Collection(schema, table);

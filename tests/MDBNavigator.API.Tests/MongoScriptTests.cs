@@ -88,19 +88,12 @@ namespace MDBNavigator.API.Tests
         {
             var script = await ScriptAsync("insertTableScript", "&table=films", database: MongoServerFixture.Database);
 
-            // In the order of the newest documents. year is a text in one and a number in the others.
-            Assert.Equal("""
-                // Without an _id the document gets a new ObjectId.
-                db.films.insertOne({
-                  title: "",
-                  year: null, // mixed
-                  note: "",
-                  seen: ISODate("2026-01-01T00:00:00Z"),
-                  rating: Double(0),
-                  tags: [],
-                  studio: {}
-                })
-                """.ReplaceLineEndings("\n"), script);
+            // In the order of the newest documents, and on FerretDB of the first ones. year is a text in one and a number in the others.
+            string[] ofFirst = ["rating: Double(0)", "tags: []", "studio: {}"];
+            string[] ofLast = ["note: \"\"", "seen: ISODate(\"2026-01-01T00:00:00Z\")"];
+            string[] others = Fixture.ProductName.StartsWith("FerretDB", StringComparison.Ordinal) ? [.. ofFirst, .. ofLast] : [.. ofLast, .. ofFirst];
+            Assert.Equal("// Without an _id the document gets a new ObjectId.\ndb.films.insertOne({\n  title: \"\",\n  year: null, // mixed\n  "
+                + string.Join(",\n  ", others) + "\n})", script);
         }
 
         // Every kind of value a collection can hold, in one document. The reader and the server take what the sample is made of.

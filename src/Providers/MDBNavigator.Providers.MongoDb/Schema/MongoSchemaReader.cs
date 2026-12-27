@@ -77,11 +77,12 @@ namespace MDBNavigator.Providers.MongoDb
             return new Description(isView, options, isView ? null : await ListIndexesAsync(name, limited));
         }, ct);
 
-        // Of a collection only: nothing can be inserted into a view.
+        // For the insert script. Of a collection only: nothing can be inserted into a view. FerretDB is asked for the first documents, as for
+        // autocomplete (MongoCompletion): any of them show what one looks like, and the newest cost it a look at the whole collection.
         internal Task<List<MongoFields.Field>> SampledFieldsAsync(string collection, CancellationToken ct) => RequestAsync(async limited =>
         {
             var found = FoundOne(await ListAsync(limited, new BsonDocument("name", collection)), collection);
-            return found.GetValue("type", "") == "view" ? throw NotFound(collection) : MongoFields.Read(await _sampling.RunAsync(() => SampleAsync(collection, limited), limited));
+            return found.GetValue("type", "") == "view" ? throw NotFound(collection) : MongoFields.Read(await _sampling.RunAsync(() => SampleAsync(collection, isNewest: !_isFerretDb, limited), limited));
         }, ct);
 
         // Every request of the tree: with one time limit for all its commands, and its errors in this provider's words.
@@ -155,7 +156,7 @@ namespace MDBNavigator.Providers.MongoDb
         private async Task<TableDefinition> DefinitionAsync(string table, CancellationToken ct)
         {
             FoundOne(await ListAsync(ct, new BsonDocument("name", table)), table);
-            var sample = await SampleAsync(table, ct);
+            var sample = await SampleAsync(table, isNewest: true, ct);
             return new TableDefinition
             {
                 Columns = MongoFields.From(sample),
@@ -189,25 +190,25 @@ namespace MDBNavigator.Providers.MongoDb
 
         // The newest documents: from the end in the order they are stored. MongoDB reads only those; FerretDB reads the whole collection to
         // sort it. So on a collection too large for that the first documents are taken, which both find at once.
-        private async Task<List<BsonDocument>> SampleAsync(string collection, CancellationToken ct)
+        private async Task<List<BsonDocument>> SampleAsync(string collection, bool isNewest, CancellationToken ct)
         {
-            var newest = new BsonDocument
+            var find = new BsonDocument
             {
-                { "find", collection }, { "sort", new BsonDocument("$natural", -1) }, { "limit", SampleSize }, { "projection", MongoFields.Projection }, { "maxTimeMS", MaxTimeMs }
+                { "find", collection }, { "sort", new BsonDocument("$natural", -1), isNewest }, { "limit", SampleSize }, { "projection", MongoFields.Projection }, { "maxTimeMS", MaxTimeMs }
             };
             try
             {
                 return await ReadAsync();
             }
-            catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired)
+            catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired && isNewest)
             {
-                newest.Remove("sort");
+                find.Remove("sort");
                 return await ReadAsync();
             }
 
             async Task<List<BsonDocument>> ReadAsync()
             {
-                var (documents, isWhole) = await MongoCursor.ReadFirstAsync(_database, newest, SampleSize, MaxSampleBytes, _isFerretDb, ct);
+                var (documents, isWhole) = await MongoCursor.ReadFirstAsync(_database, find, SampleSize, MaxSampleBytes, _isFerretDb, ct);
                 // None would look like an empty collection.
                 return isWhole || documents.Count > 0 ? documents : throw new MongoDatabaseException(TooManyFields);
             }
