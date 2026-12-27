@@ -1,4 +1,5 @@
 using MDBNavigator.API.Tests.Infrastructure;
+using MongoDB.Driver;
 using System.Net;
 using System.Text.Json;
 
@@ -41,8 +42,7 @@ namespace MDBNavigator.API.Tests
         {
             var tables = (await GetAsync(id => $"tables/{id}?database=smoke")).GetProperty("tables");
 
-            // MongoDB also has system.views, last.
-            Assert.Equal(["empty", "films", "many", MongoServerFixture.OddName], tables.Strings("name").Where(name => !name.StartsWith("system.")));
+            Assert.Equal(["empty", "films", "many", MongoServerFixture.OddName], tables.Strings("name"));
             Assert.All(tables.Strings("databaseSchema"), schema => Assert.Equal("smoke", schema));
         }
 
@@ -137,9 +137,29 @@ namespace MDBNavigator.API.Tests
                 view.GetProperty("pipeline").EnumerateArray().Select(stage => stage.GetString()));
         }
 
+        // Its server has the collection, because smoke has a view; a command can still read it.
         [Fact]
-        public async Task MongoDBs_own_collections_come_last()
-            => Assert.Equal("system.views", (await NamesAsync("tables"))[^1]);
+        public async Task The_collection_that_keeps_the_views_is_not_in_the_tree()
+        {
+            using var client = _fixture.Client();
+            Assert.Contains("system.views", await (await client.GetDatabase(MongoServerFixture.Database).ListCollectionNamesAsync()).ToListAsync());
+
+            Assert.DoesNotContain("system.views", await NamesAsync("tables"));
+        }
+
+        [Fact]
+        public async Task MongoDBs_other_own_collections_come_last()
+        {
+            using var client = _fixture.Client();
+            var name = $"own_{Guid.NewGuid():N}";
+            var database = client.GetDatabase(name);
+            await database.CreateCollectionAsync("zoo");
+            await database.CreateCollectionAsync("system.profile", new CreateCollectionOptions { Capped = true, MaxSize = 4096 });
+
+            Assert.Equal(["zoo", "system.profile"], (await GetAsync(id => $"tables/{id}?database={name}")).GetProperty("tables").Strings("name"));
+
+            await client.DropDatabaseAsync(name);
+        }
 
         [Fact]
         public async Task A_reader_sees_the_databases_they_may_read_and_no_system_collections()

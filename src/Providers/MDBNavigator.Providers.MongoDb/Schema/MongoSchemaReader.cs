@@ -21,6 +21,8 @@ namespace MDBNavigator.Providers.MongoDb
         // For each command, on the server: a click in the tree must not keep it busy.
         private const int MaxTimeMs = 10_000;
 
+        internal const string ViewDefinitions = "system.views";
+
         // MongoDB's own databases, listed last.
         private static readonly string[] OwnDatabases = ["admin", "config", "local"];
 
@@ -114,6 +116,9 @@ namespace MDBNavigator.Providers.MongoDb
             => (await ListAsync(ct))
                 .Where(collection => collection.GetValue("type", "collection") != "view")
                 .Select(NameOf)
+                // Where MongoDB keeps its views, and the tree shows those under Views. Dropping or renaming it from its menu would take
+                // all of them away.
+                .Where(name => name != ViewDefinitions)
                 .Order(ByName)
                 .Select(name => new DbTable { DatabaseSchema = _name, Name = name })
                 .ToList();
