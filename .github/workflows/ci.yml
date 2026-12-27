@@ -140,6 +140,29 @@ jobs:
             fi
             docker compose --profile $server down -v
           done
+      # The FerretDB sample (Compose profile ferretdb): it must build, load Sakila's documents and the big collection, and turn
+      # healthy. Counted in its PostgreSQL, whose image has a client; that FerretDB itself answers is its health check. The last
+      # number is the sum of all ids and sensors, the same as in the other samples.
+      - name: Start the FerretDB sample and count its documents
+        run: |
+          if ! docker compose --profile ferretdb up -d --build --wait --wait-timeout 600 sample-db-ferretdb; then
+            docker compose --profile ferretdb logs sample-db-ferretdb sample-db-ferretdb-postgres | tail -60
+            exit 1
+          fi
+          loaded=$(docker compose --profile ferretdb exec -T sample-db-ferretdb-postgres psql -U sample -d postgres -XAtq -F ' ' \
+            -c "set documentdb_core.bsonUseEJson = on" -c "
+            select (select count(*) from documentdb_api.collection('sakila', 'films')),
+                   (select count(*) from documentdb_api.collection('sakila', 'customers')),
+                   (select count(*) from documentdb_api.collection('sakila', 'rentals')),
+                   count(*),
+                   sum((document::text::json #>> '{_id,\$numberInt}')::bigint + (document::text::json #>> '{sensor,\$numberInt}')::bigint)
+            from documentdb_api.collection('demo', 'measurements')")
+          echo "$loaded"
+          if [ "$loaded" != "1000 599 16044 1000000 500026000000" ]; then
+            echo "The sample data is incomplete, or not the same."
+            exit 1
+          fi
+          docker compose --profile ferretdb down -v
       # What a plain "docker compose up" gives, with the images built above. The SQLite sample's own build checks its data
       # (docker/sample-db-sqlite/make-files.mjs); here the app must read the files, as its own user.
       - name: Start Compose and look at the SQLite samples through the app
@@ -178,12 +201,17 @@ jobs:
         run: |
           docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
           # Again with the optional samples.
-          COMPOSE_PROFILES=mssql,mariadb docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
+          COMPOSE_PROFILES=mssql,mariadb,ferretdb docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
           # SQLite is not part of the demo (docs/specs/sqlite.md, 2.13l).
           # Into a file first: in a pipe, a failing "config" would look like a clean one.
-          COMPOSE_PROFILES=mssql,mariadb docker compose -f docker-compose.yml -f compose.demo.yaml config > "$RUNNER_TEMP/demo.yaml"
+          COMPOSE_PROFILES=mssql,mariadb,ferretdb docker compose -f docker-compose.yml -f compose.demo.yaml config > "$RUNNER_TEMP/demo.yaml"
           if grep -i sqlite "$RUNNER_TEMP/demo.yaml"; then
             echo "compose.demo.yaml lets SQLite into the demo."
+            exit 1
+          fi
+          # Its MongoDB documents are on FerretDB; MongoDB's own server (SSPL) is for the API tests only.
+          if grep -E 'image: .*mongo(:|db/)' "$RUNNER_TEMP/demo.yaml"; then
+            echo "compose.demo.yaml starts MongoDB's own server."
             exit 1
           fi
           # Caddy reads its file only when it starts, so a mistake would otherwise show first on the server.
@@ -253,6 +281,41 @@ jobs:
           refused 1290 demo_reader demo-reader "set password = password('x')"
           refused 1227 demo_reader demo-reader "set global read_only = 0"
           refused 4151 sample sample "select 1"
+          demo down -v
+      # The FerretDB sample as the public demo runs it. FerretDB lets every user write, so its PostgreSQL user must not be able to:
+      # this signs in to that PostgreSQL as demo_reader, as FerretDB does, and tries (docker/sample-db-ferretdb/demo/lock-down.sql).
+      - name: Start the demo's FerretDB and check that it is read-only
+        env:
+          MDBNAV_DEMO_CODE_LINKEDIN: ci-placeholder-invite-code
+          MDBNAV_DEMO_OWNER_EMAIL: owner@example.test
+          MDBNAV_DEMO_CONTACT_EMAIL: support@example.test
+          MDBNAV_DOMAIN: demo.example.test
+          MDBNAV_EMAIL_FROM: demo@example.test
+          MDBNAV_SMTP_USERNAME: ci
+          MDBNAV_SMTP_PASSWORD: ci
+          COMPOSE_PROFILES: ferretdb
+        run: |
+          demo() { docker compose -f docker-compose.yml -f compose.demo.yaml "$@"; }
+          sql() { # user, password, statement; over the network, where a password is asked for
+            demo exec -T -e PGPASSWORD="$2" sample-db-ferretdb-postgres sh -c \
+              'psql -h "$(hostname -i)" -U "$0" -d postgres -XAt -c "$1" 2>&1' "$1" "$3"
+          }
+          refused() { # part of the error, user, password, statement
+            answer=$(sql "$2" "$3" "$4" || true)
+            case "$answer" in *"$1"*) ;; *) echo "$2: '$4' should fail with '$1', but: $answer"; exit 1 ;; esac
+          }
+          if ! demo up -d --wait --wait-timeout 600 sample-db-ferretdb; then
+            demo logs sample-db-ferretdb sample-db-ferretdb-postgres | tail -60; exit 1
+          fi
+          [ "$(sql demo_reader demo-reader "select count(*) from documentdb_api.collection('sakila', 'films')")" = 1000 ] || { echo "films is incomplete."; exit 1; }
+          write="select documentdb_api.insert_one('sakila', 'films', '{\"a\": 1}')"
+          refused 'read-only' demo_reader demo-reader "$write"
+          refused 'read-only transaction' demo_reader demo-reader "alter role demo_reader password 'x'"
+          # Also in a transaction that may write, by its rights alone. The answer is a document, readable with that setting.
+          refused 'permission denied' demo_reader demo-reader "begin read write; set local documentdb_core.bsonUseEJson = on; $write"
+          refused 'permission denied to set parameter' demo_reader demo-reader "set documentdb.maxCustomCommandTimeoutLimit = 0"
+          [ "$(sql demo_reader demo-reader 'show statement_timeout')" = 30s ] || { echo "demo_reader has no time limit."; exit 1; }
+          refused 'password authentication failed' sample sample "select 1"
           demo down -v
       # The encryption options with real certificates: after the demo's SQL Server was taken down, because two SQL Servers
       # at once need too much memory. Its own containers and network are removed at the end (tools/tls-check/README.md).

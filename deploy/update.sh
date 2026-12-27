@@ -32,8 +32,17 @@ else
     compose rm -fs sample-db-mariadb
 fi
 
+# And for FerretDB (ferretdb in COMPOSE_PROFILES), which is two services.
+if compose config --services | grep -qx sample-db-ferretdb; then
+    ferret_db=yes
+else
+    ferret_db=
+    compose rm -fs sample-db-ferretdb sample-db-ferretdb-postgres
+fi
+
 # Caddy is a ready-made image. The app and the sample databases are built here on fresh base images (.NET, Node,
-# PostgreSQL 17, SQL Server 2022, MariaDB 11.8), so their security fixes arrive without a code change.
+# PostgreSQL 17, SQL Server 2022, MariaDB 11.8), so their security fixes arrive without a code change. Not FerretDB and
+# its PostgreSQL: their versions are fixed and belong together, so new ones come with a change of the code.
 compose pull --ignore-buildable
 compose build --pull
 # Recreates only the containers whose image or settings changed. Data stays in the volumes.
@@ -46,8 +55,9 @@ if [ -n "$sql_server" ]; then
     trap - EXIT
 fi
 # A new SQL Server image updates its system databases at its first start, and an empty volume is loaded first, MariaDB's
-# too: minutes on this server. If one never gets ready, guests get the other samples and nothing else would show it, so
+# and FerretDB's too: minutes on this server. If one never gets ready, guests get the other samples and nothing else would show it, so
 # fail here: the owner gets the email.
-if [ -n "$sql_server$maria_db" ]; then
-    compose up -d --wait --wait-timeout 900 ${sql_server:+sample-db-mssql} ${maria_db:+sample-db-mariadb}
+if [ -n "$sql_server$maria_db$ferret_db" ]; then
+    compose up -d --wait --wait-timeout 900 ${sql_server:+sample-db-mssql} ${maria_db:+sample-db-mariadb} \
+        ${ferret_db:+sample-db-ferretdb}
 fi

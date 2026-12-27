@@ -5,8 +5,8 @@
 # MDBNAV_DOMAIN, MDBNAV_EMAIL_FROM and MDBNAV_SMTP_* values must be set in .env (see .env.example). What each part
 # does and why: docs/security.md, "Public demo". Running it on a server: docs/hosting.md.
 # Needs Docker Compose 2.24.4 or later (docker compose version): older ones refuse this file.
-# COMPOSE_PROFILES=mssql,mariadb in .env adds MS SQL Server and MariaDB as further sample databases; each works alone
-# too.
+# COMPOSE_PROFILES=mssql,mariadb,ferretdb in .env adds MS SQL Server, MariaDB and FerretDB (MongoDB documents) as further
+# sample databases; each works alone too.
 
 # Rotated logs, so a busy demo can't fill the disk: 5 files of 10 MB per container.
 x-logging: &logging
@@ -32,6 +32,7 @@ services:
       ConnectionGuard__Allow__0: sample-db
       ConnectionGuard__Allow__1: sample-db-mssql
       ConnectionGuard__Allow__2: sample-db-mariadb
+      ConnectionGuard__Allow__3: sample-db-ferretdb
       # Limits per run (README, "Configuration"). demo_reader's statement_timeout (30 s) stops a long statement with
       # PostgreSQL's clear message; a guest can SET it to 0, and then MaxRunSeconds stops the run. CommandTimeoutSeconds
       # stays off: it would race the statement_timeout and report only "Exception while reading from stream".
@@ -86,6 +87,14 @@ services:
       Demo__MySqlConnection__UserName: demo_reader
       Demo__MySqlConnection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
       Demo__MySqlConnection__DatabaseName: sakila
+      # The name says what it is: guests see the MongoDB support on FerretDB, not on MongoDB's own server.
+      Demo__MongoDbConnection__Profile: ferretdb
+      Demo__MongoDbConnection__Name: Sakila (FerretDB, MongoDB-compatible)
+      Demo__MongoDbConnection__ServerName: sample-db-ferretdb
+      Demo__MongoDbConnection__Port: "27017"
+      Demo__MongoDbConnection__UserName: demo_reader
+      Demo__MongoDbConnection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+      Demo__MongoDbConnection__DatabaseName: sakila
       # The AI assistant (README, "Configuration", Assistant). A provider without an address is left out, so with neither
       # MDBNAV_AI_* address set in .env the assistant is off. Guests may use it: it only reads table and column names.
       Assistant__Providers__0__Name: Cloudflare Workers AI
@@ -228,6 +237,53 @@ services:
           memory: 512M
     logging: *logging
 
+  sample-db-ferretdb:
+    # FerretDB (MongoDB documents), only with ferretdb in COMPOSE_PROFILES in .env. always: if a query ever uses up its memory,
+    # it comes back.
+    restart: always
+    environment:
+      # FerretDB runs every command as the user it connects with here, whoever signed in. So that one can't write either
+      # (docker/sample-db-ferretdb/demo/lock-down.sql). The app refuses a guest's write before it gets here.
+      # 20 connections: a stopped command keeps its own until its 30 seconds are over, and the others need some too.
+      FERRETDB_POSTGRESQL_URL: postgres://sample-db-ferretdb-postgres:5432/postgres?pool_max_conns=20&pool_max_conn_idle_time=1m
+      PGUSER: demo_reader
+      PGPASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+      GOMEMLIMIT: 200MiB
+    ports: !reset []
+    read_only: true
+    networks:
+      - sample-db-net
+      - ferretdb-net
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *logging
+
+  sample-db-ferretdb-postgres:
+    restart: always
+    environment:
+      # Switches load-sample.sh to the locked-down mode. Used only at the first start, when the volume is empty; the
+      # superuser's password of docker-compose.yml is taken away at the end of it.
+      DEMO_READER_PASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+    # The most memory one connection may take for itself (about 128 MB). A command that wants more ends with "out of memory".
+    # Without this the kernel ends it, and PostgreSQL then restarts all connections.
+    ulimits:
+      data: 134217728
+    # Only FerretDB reaches it, the app doesn't.
+    networks:
+      - ferretdb-net
+    healthcheck:
+      interval: 1m
+      start_interval: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging: *logging
+
   caddy:
     # HTTPS for the demo, then on to the app (docker/caddy/Caddyfile). The minor version is pinned; deploy/update.sh
     # pulls its patch releases every week.
@@ -262,6 +318,9 @@ services:
 
 networks:
   sample-db-net:
+    internal: true
+  # FerretDB and its PostgreSQL only.
+  ferretdb-net:
     internal: true
   # Caddy and the app only. A fixed range, so the app can trust exactly this network's forwarded headers.
   proxy-net:
