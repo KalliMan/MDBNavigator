@@ -33,6 +33,11 @@ namespace MDBNavigator.Workbench.Application.Queries.RunQuery
             var executionCts = _registry.TryRegister(request.SessionId, request.ConnectionId, request.ExecutionId, maxRunning);
             if (executionCts is null)
             {
+                // Not counted against a guest: pressing Run while one's own stopped command ends is no attempt to get past a limit.
+                if (_registry.EndingRuns(request.SessionId) > 0)
+                {
+                    throw new TooManyRequestsException(StoppedRuns.StillEnding);
+                }
                 if (_violations is not null)
                 {
                     await _violations.RecordAsync(SessionKey.UserIdOf(request.SessionId), ViolationKind.LimitReached);

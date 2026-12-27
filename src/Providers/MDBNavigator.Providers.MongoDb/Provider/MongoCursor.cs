@@ -33,6 +33,8 @@ namespace MDBNavigator.Providers.MongoDb
         private long _id;
         private int _emptyAnswers;
         private string _collection = "";
+        // The call in flight, or the last one.
+        private Task _call = Task.CompletedTask;
 
         private MongoCursor(IMongoDatabase database, IClientSessionHandle session)
         {
@@ -71,7 +73,9 @@ namespace MDBNavigator.Providers.MongoDb
             return CallAsync(command, "nextBatch", ct);
         }
 
-        private async Task CallAsync(BsonDocument command, string batch, CancellationToken ct)
+        private Task CallAsync(BsonDocument command, string batch, CancellationToken ct) => _call = CallCoreAsync(command, batch, ct);
+
+        private async Task CallCoreAsync(BsonDocument command, string batch, CancellationToken ct)
         {
             Batch = [];
             _answer?.Dispose();
@@ -111,6 +115,13 @@ namespace MDBNavigator.Providers.MongoDb
         // Also after Stop, when the server doesn't know yet that nobody wants the rest.
         public async ValueTask DisposeAsync()
         {
+            // A call that nobody waits for any more (FerretDB, MongoLeftBehind) still uses the session, and writes the answer when it comes. So
+            // the cursor is closed after it, in the background. Whoever left the call behind has its error.
+            if (!_call.IsCompleted)
+            {
+                _ = _call.ContinueWith(_ => DisposeAsync().AsTask(), TaskScheduler.Default).Unwrap();
+                return;
+            }
             Batch = [];
             _answer?.Dispose();
             _answer = null;

@@ -81,12 +81,16 @@ namespace MDBNavigator.Workbench.Application.Queries
             bool StoppedByLimit() =>
                 runLimit.IsCancellationRequested && !cancellation.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
 
+            // Kept past the database's own end: what its server still does decides when the run's place is free.
+            IQueryRunner? runner = null;
+
             try
             {
                 linkedCts.Token.ThrowIfCancellationRequested();
 
                 await using var database = await _connector
                     .OpenAsync(command.SessionId, command.ConnectionId, command.DatabaseName, linkedCts.Token);
+                runner = database.Queries;
 
                 if (_options.MaxRunSeconds > 0)
                 {
@@ -248,7 +252,7 @@ namespace MDBNavigator.Workbench.Application.Queries
             }
             finally
             {
-                _registry.Complete(command.SessionId, command.ExecutionId, cancellation);
+                _registry.Complete(command.SessionId, command.ExecutionId, cancellation, runner?.ServerWork);
             }
 
             // In every outcome (completed, failed, cancelled, a limit), and before CommandFinished: the notices the

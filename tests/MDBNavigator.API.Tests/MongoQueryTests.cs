@@ -13,7 +13,7 @@ namespace MDBNavigator.API.Tests
     public abstract class MongoQueryTests
     {
         // Compares each document with every other one, and takes minutes.
-        private const string Slow = "db.numbers.aggregate([{ $lookup: { from: 'numbers', let: { x: '$_id' }, "
+        internal const string Slow = "db.numbers.aggregate([{ $lookup: { from: 'numbers', let: { x: '$_id' }, "
             + "pipeline: [{ $match: { $expr: { $eq: [{ $mod: ['$_id', 977] }, { $mod: ['$$x', 971] }] } } }, { $count: 'c' }], as: 'a' } }, { $group: { _id: null, s: { $sum: 1 } } }])";
 
         private protected readonly MongoServerFixture Fixture;

@@ -38,6 +38,7 @@ namespace MDBNavigator.Providers.MongoDb
         private readonly bool _isFerretDb;
         private readonly TimeProvider _clock;
         private readonly MongoTimeLimit _time;
+        private readonly MongoLeftBehind _left = new();
         // The collections this run has looked for, and whether they are there.
         private readonly Dictionary<string, bool> _looked = new(StringComparer.Ordinal);
 
@@ -51,6 +52,8 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         public void LimitRun(TimeSpan timeLeft) => _time.StartRun(timeLeft);
+
+        public Task ServerWork => _left.All;
 
         public async IAsyncEnumerable<QueryStreamItem> StreamQuery(string script, int batchSize, int? commandTimeoutSeconds = null, int? maxRowsPerResultSet = null,
             int? maxRowBytes = null, QueryStreamStats? stats = null, Action<QueryNotice>? onNotice = null, [EnumeratorCancellation] CancellationToken ct = default)
@@ -405,7 +408,14 @@ namespace MDBNavigator.Providers.MongoDb
         {
             try
             {
-                return await MeasuredAsync(call, ct);
+                // Nothing is sent for a run that is stopped already: the call below doesn't get ct.
+                ct.ThrowIfCancellationRequested();
+                // FerretDB works on whatever happens to the call, so the call isn't ended with ct: only the waiting is (MongoLeftBehind).
+                // It always has a time limit there, so Patience is never null; were it, the call would have no end of its own.
+                return _isFerretDb && _time.Patience() is { } patience
+                    ? await _time.Measure(() => _left.AwaitAsync(
+                        MongoPatience.WithinAsync(patience, _clock, limited => MongoErrors.Run(() => call(limited)), CancellationToken.None), ct))
+                    : await MeasuredAsync(call, ct);
             }
             catch (MongoDatabaseException ex) when (ex.Code == MongoErrors.MaxTimeMSExpired)
             {

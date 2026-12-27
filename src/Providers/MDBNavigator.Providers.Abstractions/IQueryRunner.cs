@@ -9,6 +9,11 @@ namespace MDBNavigator.Providers.Abstractions
         // every command: FerretDB finishes a command whatever its client does, and stops only at a time that it was given with it.
         void LimitRun(TimeSpan timeLeft) { }
 
+        // Ends when the server has ended everything of this runner's that nobody waits for any more. Read after the stream is over. Completed
+        // already wherever a Stop reaches the server, which is everywhere but FerretDB: it finishes a command whatever its client does, so
+        // the provider lets a stopped read end in the background, and this says when it is over. Never fails.
+        Task ServerWork => Task.CompletedTask;
+
         // Runs the script statement by statement on this provider's connection. Each statement commits on its own
         // unless the script opens a transaction. The first failing statement ends the stream with its exception.
         // commandTimeoutSeconds: per statement; null keeps the provider default, 0 means no timeout.

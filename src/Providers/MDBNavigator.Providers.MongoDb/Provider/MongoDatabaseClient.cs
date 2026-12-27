@@ -76,7 +76,17 @@ namespace MDBNavigator.Providers.MongoDb
 
         public ValueTask DisposeAsync()
         {
-            _lease.Dispose();
+            // A read that FerretDB still works on (MongoLeftBehind) needs the shared client until its answer has come. Giving the lease back at
+            // once would let the idle sweep end the client under it, and the run's user would get the place back too early.
+            var work = Queries.ServerWork;
+            if (work.IsCompleted)
+            {
+                _lease.Dispose();
+            }
+            else
+            {
+                _ = work.ContinueWith(_ => _lease.Dispose(), TaskScheduler.Default);
+            }
             return ValueTask.CompletedTask;
         }
     }

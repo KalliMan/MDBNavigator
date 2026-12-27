@@ -34,6 +34,10 @@ namespace MDBNavigator.Workbench.Application.TableCopy.StartTableCopy
                 new[] { request.SourceConnectionId, request.TargetConnectionId }.Distinct().ToList(), request.CopyId, maxRunning);
             if (cancellation is null)
             {
+                if (_registry.EndingRuns(request.SessionId) > 0)
+                {
+                    throw new TooManyRequestsException(StoppedRuns.StillEnding);
+                }
                 throw new TooManyRequestsException(maxRunning == 1
                     ? "You already have a query or copy running. Wait for it to finish, or cancel it, then try again."
                     : $"You already have {maxRunning} queries or copies running. Wait for one to finish, or cancel one, then try again.");
