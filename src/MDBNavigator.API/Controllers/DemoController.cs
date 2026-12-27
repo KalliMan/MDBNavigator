@@ -14,7 +14,8 @@ namespace MDBNavigator.API.Controllers
 {
     // A demo guest's connections to the sample databases: PostgreSQL, or with serverType another one the demo has
     // (DemoSamples). The server fills in the settings itself (Demo:Connection, Demo:SqlServerConnection,
-    // Demo:MySqlConnection), so the passwords never reach the browser and a guest can't point a connection elsewhere.
+    // Demo:MySqlConnection, Demo:MongoDbConnection), so the passwords never reach the browser and a guest can't point a
+    // connection elsewhere.
     // The result names the server, user and database, like any connect: the UI shows them. The rest of /api/demo is in
     // Demo/DemoEndpoints.cs; these are a controller because they need the browser tab's session, like every other connect.
     public class DemoController : BaseApiController

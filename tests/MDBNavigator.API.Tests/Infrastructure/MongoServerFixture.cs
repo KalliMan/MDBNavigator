@@ -26,8 +26,8 @@ namespace MDBNavigator.API.Tests.Infrastructure
         public AppFixture App { get; } = new();
         // A second app, with the run limits of LimitsAppFixture, connecting to the same server.
         public LimitsAppFixture Limits { get; } = new();
-        // A third one, with the public demo on: its guests connect to this server and may not write.
-        public DemoMongoAppFixture Demo { get; } = new();
+        // A third one, with the public demo on and this server as its second sample: guests may not write.
+        public DemoMongoAppFixture Demo { get; private set; } = null!;
         public string Host { get; private set; } = "";
         public int Port { get; private set; }
 
@@ -43,8 +43,11 @@ namespace MDBNavigator.API.Tests.Infrastructure
         public async Task InitializeAsync()
         {
             var server = StartServerAsync();
-            await Task.WhenAll(server, App.InitializeAsync(), Limits.InitializeAsync(), Demo.InitializeAsync());
+            await Task.WhenAll(server, App.InitializeAsync(), Limits.InitializeAsync());
             (Host, Port) = await server;
+            // Its settings name the server, so only now.
+            Demo = new DemoMongoAppFixture(Host, Port);
+            await Demo.InitializeAsync();
             using var client = Client();
             await SeedAsync(client);
             await SeedOwnAsync(client);
@@ -52,7 +55,10 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
         public async Task DisposeAsync()
         {
-            await Demo.DisposeAsync();
+            if (Demo is not null)
+            {
+                await Demo.DisposeAsync();
+            }
             await Limits.DisposeAsync();
             await App.DisposeAsync();
             await StopServerAsync();

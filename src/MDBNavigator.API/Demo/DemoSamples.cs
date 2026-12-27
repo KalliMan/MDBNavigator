@@ -21,6 +21,10 @@ namespace MDBNavigator.API.Demo
             {
                 samples.Add(new(ServerType.MySQL, demo.MySqlConnection));
             }
+            if (demo.HasMongoDb)
+            {
+                samples.Add(new(ServerType.MongoDB, demo.MongoDbConnection));
+            }
             return samples;
         }
 
