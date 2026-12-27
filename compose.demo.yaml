@@ -269,8 +269,10 @@ services:
       DEMO_READER_PASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
     # The most memory one connection may take for itself (about 128 MB). A command that wants more ends with "out of memory".
     # Without this the kernel ends it, and PostgreSQL then restarts all connections.
-    ulimits:
-      data: 134217728
+    # Set inside the container (in KB), just before the image's own start script, and not with `ulimits`: that one also
+    # binds the program that starts the container. With more CPUs it needs more than 128 MB itself (GitHub's runners),
+    # and then the container never starts: "error adding seccomp filter rule … cannot allocate memory".
+    entrypoint: ["sh", "-c", 'ulimit -d 131072 && exec docker-entrypoint.sh "$$@"', "sh"]
     # Only FerretDB reaches it, the app doesn't.
     networks:
       - ferretdb-net

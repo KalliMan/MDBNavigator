@@ -315,6 +315,10 @@ jobs:
           refused 'permission denied' demo_reader demo-reader "begin read write; set local documentdb_core.bsonUseEJson = on; $write"
           refused 'permission denied to set parameter' demo_reader demo-reader "set documentdb.maxCustomCommandTimeoutLimit = 0"
           [ "$(sql demo_reader demo-reader 'show statement_timeout')" = 30s ] || { echo "demo_reader has no time limit."; exit 1; }
+          # The memory limit of one connection: PostgreSQL has it (process 1), and a command that wants more gets an error.
+          demo exec -T sample-db-ferretdb-postgres grep -qE '^Max data size +134217728 +134217728 ' /proc/1/limits \
+            || { echo "PostgreSQL has no memory limit per connection."; exit 1; }
+          refused 'out of memory' demo_reader demo-reader "select length(repeat('x', 400000000))"
           refused 'password authentication failed' sample sample "select 1"
           demo down -v
       # The encryption options with real certificates: after the demo's SQL Server was taken down, because two SQL Servers
