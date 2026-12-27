@@ -12,8 +12,19 @@ ARG PAGILA_DATA_SHA256=fb81bec377687c83e11d2a24916ae28656d85550bf0ada798305bf7e2
 
 RUN set -eux; \
     cd /docker-entrypoint-initdb.d; \
-    wget -q -O 10-pagila-schema.sql "https://raw.githubusercontent.com/devrimgunduz/pagila/${PAGILA_REF}/pagila-schema.sql"; \
-    wget -q -O 20-pagila-data.sql "https://raw.githubusercontent.com/devrimgunduz/pagila/${PAGILA_REF}/pagila-data.sql"; \
+    # GitHub's file server is too busy now and then ("503 Backend.max_conn reached" failed a CI run, and would fail the
+    # demo's weekly rebuild). So each file gets five tries, a little further apart each time. A file that arrives
+    # damaged is not tried again: the checksums below end the build.
+    fetch() { \
+        for try in 1 2 3 4 5; do \
+            if wget -q -T 60 -O "$1" "$2"; then return 0; fi; \
+            echo "Download of $1 failed (try $try of 5)." >&2; \
+            if [ "$try" != 5 ]; then sleep $((try * 5)); fi; \
+        done; \
+        return 1; \
+    }; \
+    fetch 10-pagila-schema.sql "https://raw.githubusercontent.com/devrimgunduz/pagila/${PAGILA_REF}/pagila-schema.sql"; \
+    fetch 20-pagila-data.sql "https://raw.githubusercontent.com/devrimgunduz/pagila/${PAGILA_REF}/pagila-data.sql"; \
     echo "${PAGILA_SCHEMA_SHA256}  10-pagila-schema.sql" | sha256sum -c -; \
     echo "${PAGILA_DATA_SHA256}  20-pagila-data.sql" | sha256sum -c -; \
     # Pagila's dump gives every object to a role called postgres, which does not exist here (the user is
