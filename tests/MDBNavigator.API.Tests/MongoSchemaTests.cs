@@ -12,6 +12,8 @@ namespace MDBNavigator.API.Tests
 
         protected MongoSchemaTests(MongoServerFixture fixture) => _fixture = fixture;
 
+        private bool IsFerretDb => _fixture.ProductName.StartsWith("FerretDB", StringComparison.Ordinal);
+
         // A fresh user and connection per fact; returns the body of the GET.
         private protected async Task<JsonElement> GetAsync(Func<string, string> route, object? body = null, HttpStatusCode expected = HttpStatusCode.OK)
         {
@@ -53,22 +55,26 @@ namespace MDBNavigator.API.Tests
         [Fact]
         public async Task A_collection_shows_its_sampled_fields()
         {
+            // In the order of the newest documents, and on FerretDB of the first ones.
+            string[] ofFirst = ["rating double 1", "tags array 1", "studio document 1"];
+            string[] ofLast = ["note string 2", "seen date 1"];
             var definition = await DefinitionAsync("films");
 
             Assert.Equal(3, definition.GetProperty("sampleSize").GetInt32());
-            Assert.Equal(["_id objectId 3", "title string 3", "year mixed 3", "note string 2", "seen date 1", "rating double 1", "tags array 1", "studio document 1"],
+            Assert.Equal(["_id objectId 3", "title string 3", "year mixed 3", .. IsFerretDb ? ofFirst : ofLast, .. IsFerretDb ? ofLast : ofFirst],
                 definition.GetProperty("columns").EnumerateArray().Select(field =>
                     $"{field.GetProperty("columnName").GetString()} {field.GetProperty("dataType").GetString()} {field.GetProperty("sampleCount").GetInt32()}"));
             Assert.Equal(JsonValueKind.Null, definition.GetProperty("constraints").ValueKind);
         }
 
+        // FerretDB would read the whole collection for the newest.
         [Fact]
-        public async Task The_sample_is_the_newest_hundred_documents()
+        public async Task The_sample_is_the_newest_hundred_documents_and_on_FerretDB_the_first()
         {
             var definition = await DefinitionAsync("many");
 
             Assert.Equal(100, definition.GetProperty("sampleSize").GetInt32());
-            Assert.Equal(["_id", "late"], definition.GetProperty("columns").Strings("columnName"));
+            Assert.Equal(["_id", IsFerretDb ? "early" : "late"], definition.GetProperty("columns").Strings("columnName"));
         }
 
         [Fact]

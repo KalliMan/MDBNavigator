@@ -77,12 +77,11 @@ namespace MDBNavigator.Providers.MongoDb
             return new Description(isView, options, isView ? null : await ListIndexesAsync(name, limited));
         }, ct);
 
-        // For the insert script. Of a collection only: nothing can be inserted into a view. FerretDB is asked for the first documents, as for
-        // autocomplete (MongoCompletion): any of them show what one looks like, and the newest cost it a look at the whole collection.
+        // For the insert script. Of a collection only: nothing can be inserted into a view.
         internal Task<List<MongoFields.Field>> SampledFieldsAsync(string collection, CancellationToken ct) => RequestAsync(async limited =>
         {
             var found = FoundOne(await ListAsync(limited, new BsonDocument("name", collection)), collection);
-            return found.GetValue("type", "") == "view" ? throw NotFound(collection) : MongoFields.Read(await _sampling.RunAsync(() => SampleAsync(collection, isNewest: !_isFerretDb, limited), limited));
+            return found.GetValue("type", "") == "view" ? throw NotFound(collection) : MongoFields.Read(await _sampling.RunAsync(() => SampleAsync(collection, limited), limited));
         }, ct);
 
         // Every request of the tree: with one time limit for all its commands, and its errors in this provider's words.
@@ -156,7 +155,7 @@ namespace MDBNavigator.Providers.MongoDb
         private async Task<TableDefinition> DefinitionAsync(string table, CancellationToken ct)
         {
             FoundOne(await ListAsync(ct, new BsonDocument("name", table)), table);
-            var sample = await SampleAsync(table, isNewest: true, ct);
+            var sample = await SampleAsync(table, ct);
             return new TableDefinition
             {
                 Columns = MongoFields.From(sample),
@@ -188,10 +187,12 @@ namespace MDBNavigator.Providers.MongoDb
         internal static BsonDocument ListCommand(BsonDocument? filter = null)
             => new() { { "listCollections", 1 }, { "nameOnly", true }, { "authorizedCollections", true }, { "filter", filter, filter is not null } };
 
-        // The newest documents: from the end in the order they are stored. MongoDB reads only those; FerretDB reads the whole collection to
-        // sort it. So on a collection too large for that the first documents are taken, which both find at once.
-        private async Task<List<BsonDocument>> SampleAsync(string collection, bool isNewest, CancellationToken ct)
+        // The newest documents: from the end in the order they are stored. MongoDB reads only those of a collection; a time series it has to
+        // sort, so when that takes too long the first documents are taken. FerretDB is asked for the first ones at once, as for autocomplete
+        // (MongoCompletion): for the newest it reads the whole collection, seconds of work for each click of each guest of the demo.
+        private async Task<List<BsonDocument>> SampleAsync(string collection, CancellationToken ct)
         {
+            var isNewest = !_isFerretDb;
             var find = new BsonDocument
             {
                 { "find", collection }, { "sort", new BsonDocument("$natural", -1), isNewest }, { "limit", SampleSize }, { "projection", MongoFields.Projection }, { "maxTimeMS", MaxTimeMs }

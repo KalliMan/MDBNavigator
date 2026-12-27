@@ -77,7 +77,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
         {
             var smoke = client.GetDatabase(Database);
             var films = smoke.GetCollection<BsonDocument>("films");
-            // One after another: the tree reads the newest first.
+            // One after another: the tree reads the newest first, on FerretDB the oldest.
             foreach (var film in new[]
             {
                 "{ title: 'Alien', year: 1979, rating: 8.5, tags: ['space'], studio: { name: 'Fox' } }",

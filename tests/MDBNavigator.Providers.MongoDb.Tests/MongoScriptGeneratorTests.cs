@@ -1,5 +1,6 @@
 using MDBNavigator.Providers.Abstractions;
 using MongoDB.Bson;
+using System.Collections.Concurrent;
 using static MDBNavigator.Providers.MongoDb.Tests.MongoScriptTesting;
 
 namespace MDBNavigator.Providers.MongoDb.Tests
@@ -273,25 +274,38 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal(19, Command<MongoInsertOne>(script).Document.ElementCount);
         }
 
-        // FerretDB would read the whole collection for the newest ones, in every one of these that a guest of the demo opens.
+        // FerretDB would read the whole collection for the newest ones, for every script and every node of the tree that a guest of the
+        // demo opens.
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public async Task The_sample_has_the_newest_documents_but_the_first_ones_of_FerretDB(bool isFerretDb)
         {
-            BsonDocument? asked = null;
+            var asked = new ConcurrentQueue<BsonDocument>();
             await using var server = new FakeMongoServer
             {
                 BuildInfo = () => new BsonDocument { { "version", "8.0.4" }, { "ferretdb", new BsonDocument("version", "v2.7.0"), isFerretDb }, { "ok", 1.0 } }.ToBson(),
-                Answer = command => FakeMongoServer.Cursor(command, 0, (command.GetElement(0).Name == "find" ? asked = command : null) is null
-                    ? [new BsonDocument { { "name", "films" }, { "type", "collection" } }] : [BsonDocument.Parse("{ f: [{ k: 'title', t: 'string' }] }")])
+                Answer = command =>
+                {
+                    if (command.GetElement(0).Name != "find")
+                    {
+                        return FakeMongoServer.Cursor(command, 0, [new BsonDocument { { "name", "films" }, { "type", "collection" }, { "key", new BsonDocument("_id", 1) } }]);
+                    }
+                    asked.Enqueue(command);
+                    return FakeMongoServer.Cursor(command, 0, [BsonDocument.Parse("{ f: [{ k: 'title', t: 'string' }] }")]);
+                }
             };
             await using var client = await MongoServerTesting.ConnectAsync(server, Shop);
 
             Assert.Contains("title: \"\"", await client.Scripts.GetInsertTableScript(Shop, "films").WaitAsync(MongoServerTesting.Limit));
+            Assert.Equal(["title"], (await client.Schema.GetTableDefinition(Shop, "films").WaitAsync(MongoServerTesting.Limit)).Columns.Select(column => column.ColumnName));
 
-            Assert.Equal(isFerretDb ? null : new BsonDocument("$natural", -1), asked!.GetValue("sort", null));
-            Assert.Equal(100, asked["limit"].ToInt32());
+            Assert.Equal(2, asked.Count);
+            Assert.All(asked, command =>
+            {
+                Assert.Equal(isFerretDb ? null : new BsonDocument("$natural", -1), command.GetValue("sort", null));
+                Assert.Equal(100, command["limit"].ToInt32());
+            });
         }
 
         [Fact]
