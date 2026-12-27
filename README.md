@@ -3,13 +3,13 @@
 [![CI](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml/badge.svg)](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live%20demo-try%20it-2ea44f)](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)
 
-An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL or MariaDB database server, or open SQLite files from a folder on the app's server, browse the databases, tables, views, functions and procedures, generate scripts, and run SQL. Nothing to install on your machine.
+An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL, MariaDB or MongoDB (or FerretDB) database server, or open SQLite files from a folder on the app's server, browse the databases, tables, views, functions and procedures, generate scripts, and run SQL, or mongosh's commands on MongoDB. Nothing to install on your machine.
 
 **Query results stream into the grid while the query is still running**: the first rows show at once, even for a million-row result, and the run can be cancelled at any time.
 
 ## Try the live demo
 
-**[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to read-only sample databases: Pagila on PostgreSQL, and Sakila on MS SQL Server and on MariaDB, each with a table of a million rows. SQLite is not part of the demo. Give your name and email, and the sign-in link comes by email.
+**[demo.mdbnavigator.com](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)** gives you a 10-minute session, already connected to read-only sample databases: Pagila on PostgreSQL, Sakila on MS SQL Server and on MariaDB, and Sakila as documents on FerretDB, each with a table (or a collection) of a million rows. **The demo's MongoDB is [FerretDB](https://github.com/FerretDB/FerretDB)**, an open-source server that understands MongoDB's commands, not MongoDB's own server; [what differs there](#ferretdb-in-the-demo). SQLite is not part of the demo. Give your name and email, and the sign-in link comes by email.
 
 ## Run it with Docker
 
@@ -98,6 +98,10 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 
 **MongoDB 8.0 and FerretDB 2.7** can be connected to, browsed, read and written: databases, collections with the fields found in their newest documents and with their indexes, and views with their source and pipeline. A query tab runs mongosh's commands. Those that read, such as `db.films.find({ year: 2006 }).sort({ title: 1 })`, `aggregate`, `countDocuments` and `distinct`, show the documents in the grid with a column for each field; nested parts are JSON in their cell. Those that write (`insertMany`, `updateMany`, `deleteOne`, `findOneAndUpdate`, `createIndex`, `drop`, `$merge` and more) answer with a row that says what they did, and the tree follows. There is no transaction around a script: what a command has done stays done, also when a later one fails or you press Stop. The tree's menus find and count documents, and write the commands that make, rename or drop a collection, a view or an index, or that insert a document with the collection's fields; none of these commands runs until you run it. Commands are read as data: variables, loops and functions aren't there. The editor colours the methods, operators and types it knows, so a typing mistake shows before the command runs, and an error of the server comes with a hint where the app has one ("Did you mean $gt?"). Autocomplete knows the collections, the fields of their documents down to `studio.address.city`, and what a pipeline's stages made of them; the AI assistant writes, explains and fixes commands from the same names. The whole list is in [MongoDB support](docs/specs/mongodb.md#the-query-language). The tests run on both servers; other versions may work but are not tested. Sign-in is with a user name and password (SCRAM), or with neither where the server has no access control. The Database field is the database opened first, and also the one the user is looked up in: `admin` when it is empty. A connection goes to one server, by host and port: no `mongodb+srv` address, no search for the other members of a replica set, and no service that picks the server by its name in the TLS handshake, such as MongoDB Atlas. [FerretDB](https://github.com/FerretDB/FerretDB) is an open-source server (Apache-2.0) that speaks MongoDB's protocol and keeps its data in PostgreSQL. It has no views and no collations, it gives every user the right to write, and it works on after Stop until the command's time limit ([details](docs/api.md#mongodb-and-ferretdb)).
 
+**Not there for MongoDB:** changing documents in the grid (Edit Data), the plan viewer (`explain` answers with a document), the diagram, the server's activity, copying a collection, and importing a file into one.
+
+<a id="ferretdb-in-the-demo"></a>**Why the demo and the sample run FerretDB.** MongoDB's own server is under the SSPL, which is not an open-source licence, so here it is used only by the automated tests. FerretDB is open source and answers most of the same commands. What you notice of the difference: there are no views, so the Views folder is empty; a `collation` has no effect; some errors have other words; and a stopped command goes on in the server until its time limit, although your query has ended. In the demo you can only read, as on its other databases.
+
 **Why MySQL and MariaDB share one entry.** MariaDB began in 2009 as a fork of MySQL. The two still speak the same network protocol and mostly the same SQL, so one provider serves both, and the connect dialog has one entry, MySQL / MariaDB. They are not identical: MariaDB has sequences and tables that keep their history, MySQL has indexes on expressions, and some error numbers and the query plans differ. The app recognises which one it is connected to, and the tests run against both. The public demo shows one of them, MariaDB, because it needs less memory; the [sample databases](#with-compose) have both.
 
 **SQLite files** are supported for the same work, except server activity, as there is no server. The administrator names one folder on the server (`Sqlite:Folder`), and every file directly in it (`.db`, `.sqlite`, `.sqlite3`) is a database of the connection "SQLite". Every user of the instance sees the same ones. They are read-only unless the administrator allows changes (`Sqlite:AllowWrites`), then for every user and every file: scripts can write, Edit Data works on tables with a primary key, and Import CSV and Copy Table fill new and existing tables. A table of a file that may only be read can still be copied to another server. It is off until the folder is set; [Compose](#with-compose) comes with two sample files. Scripts run on them, with the same limits and Stop as elsewhere, and a mistake is marked in the script. The tree writes scripts for their tables and views. The ER diagram shows a file's tables and foreign keys, and Explain shows a statement's plan. Autocomplete and the AI assistant know a file's tables, views and columns. SQLite runs inside the app and not in a server of its own, so offer it to people you trust; the public demo leaves it out for that reason. See [SQLite files](docs/security.md#sqlite-files).
@@ -173,6 +177,8 @@ Inside the Connections and Workbench modules:
   ```
 
   Or one from [With Compose](#with-compose), with sample data (Sakila and a table of a million rows): `docker compose --profile mysql up -d sample-db-mysql`, then connect to `127.0.0.1`, port 3306, as `sample` with the password `sample`. For MariaDB: `docker compose --profile mariadb up -d sample-db-mariadb`, port 3307.
+
+- Optionally, a MongoDB (8.0) or FerretDB (2.7) server. The one from [With Compose](#with-compose) is FerretDB, with sample data (Sakila as documents and a collection of a million): `docker compose --profile ferretdb up -d sample-db-ferretdb`, then connect to `127.0.0.1`, port 27017, server type MongoDB, as `sample` with the password `sample`. In development the connection guard refuses it until you switch the guard off, as for SQL Server above.
 
 - Optionally, SQLite files. Docker can make sample ones (Sakila and a table of a million rows) in a folder next to the checkout:
 
@@ -349,7 +355,50 @@ The first start loads the sample data, about a minute for each; don't interrupt 
   ```
 - The SSL modes `PREFERRED` and `REQUIRED` work. `VERIFY_IDENTITY` refuses these servers, because they made their certificates themselves.
 
-This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (`sample`'s password on SQL Server, MySQL and MariaDB is not set from `.env`: change it with `ALTER LOGIN` or `ALTER USER`, for MySQL and MariaDB also in the service's `healthcheck` in `docker-compose.yml`) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
+**MongoDB documents as well.** The profile `ferretdb` adds FerretDB 2.7 with sample data. FerretDB (Apache-2.0) speaks MongoDB's protocol and keeps its data in a PostgreSQL of its own, so there are two more containers. Together they need about 160 MB of memory (up to 350 MB while the data is loaded) and 3 GB of disk: 2.4 GB for the images, 0.6 GB for the data.
+
+```sh
+docker compose --profile ferretdb up --build
+```
+
+The first start loads the sample data, about half a minute; don't interrupt it. `docker compose ps` shows `sample-db-ferretdb` as `healthy` once it is ready. Then connect:
+
+| Field | Value |
+|---|---|
+| Server type | `MongoDB` |
+| Host | `sample-db-ferretdb` from the app in Compose; `127.0.0.1` from the app run outside Docker, mongosh or MongoDB Compass |
+| Port | `27017` (outside Docker: `MDBNAV_FERRETDB_PORT`, default 27017) |
+| User | `sample` |
+| Password | `sample` |
+| Database | empty |
+
+- **`sakila`** is the same DVD rental shop, laid out as one would for documents: `films` (1,000, each with its actors and categories inside), `customers` (599, with their address inside), `rentals` (16,044, with a reference to the film and the customer, and their payments inside) and `stores` (2, with their staff). The data is Sakila's SQLite port ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded and turned into documents when the image is built. Five payments that belong to no rental are left out.
+- **`demo.measurements`** has the same million rows as on PostgreSQL, as documents.
+- **To try:** `db.films.find({ "actors.lastName": "MONROE" }).sort({ title: 1 })`, or the films rented most often:
+
+  ```js
+  db.rentals.aggregate([
+    { $group: { _id: "$filmId", rentals: { $sum: 1 } } },
+    { $sort: { rentals: -1 } }, { $limit: 10 },
+    { $lookup: { from: "films", localField: "_id", foreignField: "_id", as: "film" } },
+    { $project: { _id: 0, rentals: 1, title: { $first: "$film.title" } } }
+  ])
+  ```
+
+- **`sample`** may do anything on this server.
+- **Only the database server,** for the app run from an IDE: `docker compose --profile ferretdb up -d sample-db-ferretdb`.
+- **Stopping:** commands without the profile leave the two containers alone, so use `docker compose --profile ferretdb down`. With `-v` it deletes the sample data, and everything else too: the app's accounts and saved connections, and the PostgreSQL sample.
+- **If it doesn't turn `healthy`,** look at the end of `docker compose logs sample-db-ferretdb-postgres`. If the first start was interrupted, start over.
+- **Starting over with this sample:** this deletes only its data and loads it again. It also helps after you dropped or renamed `demo.measurements`, which the health check looks for.
+
+  ```sh
+  docker compose rm -fs sample-db-ferretdb sample-db-ferretdb-postgres
+  docker volume rm mdbnavigator_sample-db-ferretdb-data
+  docker compose --profile ferretdb up -d sample-db-ferretdb
+  ```
+- This server has no TLS, so the SSL modes `require` and `verify-full` don't work with it; `prefer`, the default, does.
+
+This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (`sample`'s password on SQL Server, MySQL, MariaDB and FerretDB is not set from `.env`: change it with `ALTER LOGIN` or `ALTER USER`, for MySQL and MariaDB also in the service's `healthcheck` in `docker-compose.yml`; for FerretDB change it in both of its services in that file before the first start) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
 
 ### Public demo setup
 
@@ -359,10 +408,11 @@ docker compose -f docker-compose.yml -f compose.demo.yaml up -d --build
 
 The same two services, locked down for strangers, plus Caddy in front for HTTPS: connections only to the sample database as `demo_reader`, which only the app may use, run limits, the database on an internal network, container and log limits. Caddy gets the certificate for `MDBNAV_DOMAIN` (e.g. `demo.example.com`) from Let's Encrypt and redirects HTTP, and the other names in `MDBNAV_REDIRECT_DOMAINS` (by default `www.` in front of it), to it, so the server's ports 80 and 443 must be open and every one of those names must point at it in DNS. What it does and why: [public demo](docs/security.md#public-demo). Running it on a server, step by step (server, DNS and mail records, updates, monitoring): [docs/hosting.md](docs/hosting.md).
 
-Two more samples are optional, each with a read-only user too, and `COMPOSE_PROFILES` in `.env` switches them on (`mssql`, `mariadb` or `mssql,mariadb`):
+Three more samples are optional, each with a read-only user too, and `COMPOSE_PROFILES` in `.env` switches them on (one of the names below, or several separated by commas: `mssql,mariadb,ferretdb`):
 
 - `mssql`: Sakila on MS SQL Server Express. It needs about 2 GB of memory and an `MDBNAV_DEMO_MSSQL_SA_PASSWORD` in `.env`. See [docs/hosting.md](docs/hosting.md#13-ms-sql-server).
 - `mariadb`: Sakila on MariaDB, with at most 512 MB of memory. See [docs/hosting.md](docs/hosting.md#14-mariadb).
+- `ferretdb`: Sakila as MongoDB documents on FerretDB, with at most 768 MB of memory. See [docs/hosting.md](docs/hosting.md#15-ferretdb).
 
 Guests get in by invitation: send someone `https://<your address>/?code=<invite code>`. To let in everyone who finds the page, set `MDBNAV_DEMO_CODE_WEBSITE` as well: the address then works without a code. It opens a start page (what MDBNavigator is, with screenshots) whose "Try the demo" button leads on. Visitors give their name and email and agree to the demo terms, get a sign-in link by email, and press Start for a 10-minute session that is already connected to the sample databases. When the time is up they are signed out and the session's account is deleted. Returning visitors ask for a new link at `/demo/sign-in`. You get an email for every new visitor, naming the link they came by.
 
@@ -412,7 +462,8 @@ Settings live in `src/MDBNavigator.API/appsettings.json`. Any setting can be ove
 | `Demo:Connection:Name`, `ServerName`, `Port`, `UserName`, `Password`, `DatabaseName` | | The PostgreSQL database guests are connected to, and its name in the UI. The server connects them itself, so the password never reaches the browser. `Password` is a secret. |
 | `Demo:SqlServerConnection:Name`, `ServerName`, `Port`, `UserName`, `Password`, `DatabaseName` | `Name`: `SQL Server sample database`, `Port`: `1433` | Optional: an MS SQL Server database guests are connected to as well. No `ServerName` leaves it out; with one, the others are needed too. |
 | `Demo:MySqlConnection:Name`, `ServerName`, `Port`, `UserName`, `Password`, `DatabaseName` | `Name`: `MySQL sample database`, `Port`: `3306` | The same for a MySQL or MariaDB database. |
-| `Demo:SampleProfiles`, `Demo:SqlServerConnection:Profile`, `Demo:MySqlConnection:Profile` | | Optional: a sample with a `Profile` is offered only when `SampleProfiles`, a list separated by commas, has that name. The demo's Compose file passes its `COMPOSE_PROFILES`, so a sample is offered when it also runs. Without a `Profile` a sample is always offered. |
+| `Demo:MongoDbConnection:Name`, `ServerName`, `Port`, `UserName`, `Password`, `DatabaseName` | `Name`: `MongoDB sample database`, `Port`: `27017` | The same for MongoDB or FerretDB. The start page calls it FerretDB, which is what the demo's Compose file runs. |
+| `Demo:SampleProfiles`, `Demo:SqlServerConnection:Profile`, `Demo:MySqlConnection:Profile`, `Demo:MongoDbConnection:Profile` | | Optional: a sample with a `Profile` is offered only when `SampleProfiles`, a list separated by commas, has that name. The demo's Compose file passes its `COMPOSE_PROFILES`, so a sample is offered when it also runs. Without a `Profile` a sample is always offered. |
 | `Assistant:Providers` | | The AI services behind the query bar's assistant (Write SQL, Explain, Fix), tried in order; none set means the assistant is off. Each entry is set by its position: `Name` (shown to users), `BaseUrl` (an OpenAI-compatible API, up to and including `/v1`), `Model`, `ApiKey` (a secret; user secrets or an environment variable, e.g. `Assistant__Providers__0__ApiKey`; optional for a local Ollama) and optionally `ReasoningEffort` (`low`, `medium` or `high`). Only your text and the database's table and column names are sent, never rows. See [AI assistant](docs/security.md#ai-assistant). Planned setup: `0`: `Cloudflare Workers AI`, `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`, `@cf/openai/gpt-oss-120b`, `ReasoningEffort` `low` (Cloudflare accepts it, and answers are shorter and quicker); `1`: `Groq`, `https://api.groq.com/openai/v1`, `openai/gpt-oss-120b`. |
 | `Assistant:RequestsPerDay`, `RequestsPerUserPerDay`, `GuestRequestsPerDay` | `100`, `30`, `10` | Assistant requests per UTC day for the whole server, per user and per demo guest session (`0` means no limit). Counted in memory. |
 | `Assistant:TimeoutSeconds`, `MaxSchemaChars`, `MaxAnswerTokens` | `60`, `12000`, `2000` | How long one service may take before the next is tried, how many characters of table and column names go into a request, and the answer's token limit (the model's reasoning counts in it). |
@@ -476,7 +527,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL and MariaDB). |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-ferretdb`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL, MariaDB and FerretDB). |
 | `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |

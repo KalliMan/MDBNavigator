@@ -24,6 +24,7 @@ Never put real addresses, emails or secrets into this file.
 12. [When something is wrong](#12-when-something-is-wrong)
 13. [MS SQL Server](#13-ms-sql-server)
 14. [MariaDB](#14-mariadb)
+15. [FerretDB](#15-ferretdb)
 
 ## 1. What you need
 
@@ -206,7 +207,7 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_SMTP_USERNAME`, `MDBNAV_SMTP_PASSWORD` | Brevo's SMTP login and key |
 | `MDBNAV_AI_CLOUDFLARE_URL`, `MDBNAV_AI_CLOUDFLARE_TOKEN` | optional, the AI assistant: `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`, and a Workers AI token (Read and Edit) made for this server only, limited to its IP address if you like, so it can be revoked without touching your local one |
 | `MDBNAV_AI_GROQ_URL`, `MDBNAV_AI_GROQ_KEY` | optional, the assistant's fallback: `https://api.groq.com/openai/v1` and a Groq API key. With all four blank the assistant is off |
-| `COMPOSE_PROFILES` | optional, more sample databases: `mssql`, `mariadb` or `mssql,mariadb`. See sections 13 and 14 |
+| `COMPOSE_PROFILES` | optional, more sample databases: `mssql`, `mariadb`, `ferretdb`, or several with commas and no spaces: `mssql,mariadb,ferretdb`. See sections 13 to 15 |
 | `MDBNAV_DEMO_MSSQL_SA_PASSWORD` | needed with `mssql`: a random password (`openssl rand -base64 24`) |
 
 Copy the finished `.env` into the password manager. Then, once the `nslookup` checks of section 3 pass:
@@ -259,13 +260,13 @@ journalctl -u mdbnavigator-update -n 30 --no-pager     # ends without errors
 sh /opt/mdbnavigator/deploy/notify-failure.sh --test   # a test email arrives at MDBNAV_DEMO_OWNER_EMAIL
 ```
 
-Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample databases on fresh base images (.NET, Node, PostgreSQL 17, SQL Server 2022, MariaDB 11.8), restarts only what changed, and removes old images and build cache.
+Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample databases on fresh base images (.NET, Node, PostgreSQL 17, SQL Server 2022, MariaDB 11.8), restarts only what changed, and removes old images and build cache. FerretDB and its PostgreSQL stay at the versions in the repository.
 
 - It **never runs `git pull`**: new code goes live only when you pull it yourself (section 11).
 - A failed build leaves the running containers as they were, **and you get an email** with the last lines of the run (`deploy/notify-failure.sh`, sent through the app's SMTP account to `MDBNAV_DEMO_OWNER_EMAIL`). Nothing else would show it: the old containers still answer, so the uptime monitor stays green while the security fixes stop arriving. What to do then: section 12.
 - `sh deploy/update.sh` run by hand sends no email: you see its output.
 - A guest in a session at that moment loses it.
-- With MS SQL Server on, it is stopped while the images are built (the build needs its memory) and started again afterwards, also after a failed build. Guests have only the other samples meanwhile. The run ends only when SQL Server and MariaDB, if they are on, are ready; if they aren't within 15 minutes, you get the email.
+- With MS SQL Server on, it is stopped while the images are built (the build needs its memory) and started again afterwards, also after a failed build. Guests have only the other samples meanwhile. The run ends only when SQL Server, MariaDB and FerretDB, if they are on, are ready; if they aren't within 15 minutes, you get the email.
 - If something stays down, the uptime monitor (section 10) tells you.
 
 ## 10. Uptime monitor
@@ -299,7 +300,7 @@ In `/opt/mdbnavigator`:
 - **The rebuild failed (an email says so):** the demo keeps running on the old images meanwhile. The email has the last lines; `journalctl -u mdbnavigator-update -n 100 --no-pager` shows more. `error NU1901` to `NU1904`: a NuGet package has a new security advisory, and the Release build refuses it. Update the version in `Directory.Packages.props`, push, then "Put new code live" (section 11). A download or registry that didn't answer: run `sh deploy/update.sh` by hand, or wait for next Sunday. `no space left on device`: `df -h /`, then `docker system prune`.
 - **No email after a failed rebuild:** `journalctl -u mdbnavigator-update-failed -n 20 --no-pager` shows why (a setting missing from `.env`, or the mail server's answer). `sh deploy/notify-failure.sh --test` tries again.
 - **The build is killed (out of memory):** `free -h` must show the swap (section 5).
-- **MS SQL Server or MariaDB isn't there or not healthy:** section 13 or 14.
+- **MS SQL Server, MariaDB or FerretDB isn't there or not healthy:** section 13, 14 or 15.
 
 ## 13. MS SQL Server
 
@@ -315,7 +316,7 @@ git pull --ff-only && sh deploy/update.sh    # ends when SQL Server has its data
 docker compose ps               # sample-db-mssql is "healthy"; a new guest session shows both connections
 ```
 
-With MariaDB already on, there is a `COMPOSE_PROFILES` line: make it `COMPOSE_PROFILES=mssql,mariadb` instead of adding a second one.
+With another sample already on, there is a `COMPOSE_PROFILES` line: put `mssql` into it (`COMPOSE_PROFILES=mssql,mariadb`) instead of adding a second one.
 
 Copy the two new lines into the password manager's copy of `.env`, then `rm .env.before-mssql` (it holds the same secrets).
 
@@ -349,7 +350,7 @@ Optional: guests get a further connection, the Sakila sample on MariaDB 11.8. It
 ```sh
 free -h && df -h /              # at least 1 GB "available" and 3 GB free disk
 grep '^MDBNAV_DEMO_READER_PASSWORD=' .env | grep -cv '^[A-Za-z0-9+/=._-]*$'    # 0: MariaDB's loader accepts the password
-nano .env                       # COMPOSE_PROFILES=mssql,mariadb (without SQL Server: COMPOSE_PROFILES=mariadb); one such line only
+nano .env                       # add mariadb to COMPOSE_PROFILES, e.g. COMPOSE_PROFILES=mssql,mariadb; one such line only
 git pull --ff-only && sh deploy/update.sh    # ends when MariaDB has its data
 docker compose ps               # sample-db-mariadb is "healthy"; a new guest session shows the connection
 ```
@@ -374,3 +375,53 @@ When something is wrong:
 
 - **It stays "health: starting" or "unhealthy", or restarts again and again:** its log. A first start that was cut off leaves a volume that never gets ready: start over (above). `DEMO_READER_PASSWORD may contain only …`: change the password in `.env`, then start over; SQL Server's sample takes the new one only after a new load too (section 13).
 - **It restarted by itself:** `docker inspect -f '{{.RestartCount}} {{.State.OOMKilled}}' mdbnavigator-sample-db-mariadb-1`. A query that uses up its 512 MB can do that; nothing is lost.
+
+## 15. FerretDB
+
+Optional: guests get a further connection, the Sakila sample as MongoDB documents, on FerretDB 2.7. FerretDB is an open-source server (Apache-2.0) that speaks MongoDB's protocol; the start page and the connection's name say that it is not MongoDB's own. It is two containers, FerretDB and the PostgreSQL it keeps its data in. Together they may use 768 MB of memory (about 170 MB after the start, 350 MB with its cache full) and need about 3 GB of disk: the images 2.4 GB, the data 620 MB. It needs no password of its own. What guests can and can't do there: [security.md](security.md#public-demo).
+
+**On the CX23 (4 GB) with SQL Server and MariaDB on as well,** the limits of all containers together are more than the server has, and the swap of section 5 is what is left when all are busy at once. After the start there is room. Look at `free -h` a day later too, and leave one of the samples off when "available" stays under 300 MB.
+
+**Switch it on**, in `/opt/mdbnavigator`:
+
+```sh
+free -h && df -h /              # at least 1 GB "available" and 5 GB free disk
+grep '^MDBNAV_DEMO_READER_PASSWORD=' .env | grep -cv '^[A-Za-z0-9+/=._-]*$'    # 0: the loader accepts the password
+nano .env                       # add ferretdb to COMPOSE_PROFILES, e.g. COMPOSE_PROFILES=mssql,mariadb,ferretdb; one such line only
+git pull --ff-only && sh deploy/update.sh    # ends when FerretDB has its data; the first time it also downloads 2.4 GB
+docker compose ps               # both sample-db-ferretdb and sample-db-ferretdb-postgres are "healthy"; a new guest session shows the connection
+```
+
+Then update the password manager's copy of `.env`.
+
+**Switch it off:** take `ferretdb` out of `COMPOSE_PROFILES`, then
+
+```sh
+docker compose rm -fs sample-db-ferretdb sample-db-ferretdb-postgres && docker compose up -d
+```
+
+The first command is needed: Compose doesn't stop a service whose profile is switched off. The data stays. To free its disk as well: `docker volume rm mdbnavigator_sample-db-ferretdb-data` and `docker image rm mdbnavigator-sample-db-ferretdb:local ghcr.io/ferretdb/ferretdb:2.7.0`.
+
+| Task | How |
+|---|---|
+| Logs | `docker compose logs sample-db-ferretdb` (FerretDB), `docker compose logs sample-db-ferretdb-postgres` (its PostgreSQL, the load, and every command of the guests) |
+| What guests ran | The commands stand in PostgreSQL's log as bytes. Below: they are turned into text again |
+| Start over, or after changing `MDBNAV_DEMO_READER_PASSWORD` | `docker compose rm -fs sample-db-ferretdb sample-db-ferretdb-postgres && docker volume rm mdbnavigator_sample-db-ferretdb-data && docker compose up -d`: loads the data again. The password is set only while loading, and nobody can sign in who could change it, so this is the only way to change anything in it |
+
+The commands guests ran, oldest first and each once, as long as the log has them (five files of 10 MB):
+
+```sh
+{ echo 'set documentdb_core.bsonUseEJson = on;'
+  docker compose logs sample-db-ferretdb-postgres | grep -oE "'.x[0-9a-f]+'" | awk '!seen[$0]++' \
+    | sed 's/.*/select documentdb_core.bson_from_bytea(&);/'
+} | docker compose exec -T sample-db-ferretdb-postgres psql -U sample -d postgres -X -At
+```
+
+A line reads `{ "find" : "films", "filter" : { … }, … "$db" : "sakila" }`. A command longer than 16 KB is cut in the log and can't be turned back, so it is left out here; its line in the log ends with `...'`.
+
+When something is wrong:
+
+- **It stays "health: starting" or "unhealthy", or restarts again and again:** the log of `sample-db-ferretdb-postgres`. A first start that was cut off leaves a volume that never gets ready: start over (above). `DEMO_READER_PASSWORD may contain only …`: change the password in `.env`, then start over; the other samples take the new one only after a new load too (sections 13 and 14).
+- **`password authentication failed for user "demo_reader"` in either log:** the password in `.env` is newer than the data. Start over.
+- **It restarted by itself:** `docker inspect -f '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' $(docker compose ps -aq sample-db-ferretdb sample-db-ferretdb-postgres)`. Nothing is lost.
+- **It answers slowly:** a guest's stopped commands work on for up to 30 seconds each ([security.md](security.md#public-demo)). `docker stats --no-stream` shows it.
