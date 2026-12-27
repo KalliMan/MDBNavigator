@@ -42,8 +42,8 @@ namespace MDBNavigator.Providers.MongoDb
         internal static MongoWriteAnswer OfUpdate(RawBsonDocument answer)
         {
             var upserted = answer.GetValue("upserted", BsonNull.Value) is BsonArray { Count: > 0 } list ? list[0]["_id"] : null;
-            var modified = CountOf(answer, "nModified");
-            var row = new BsonDocument { { "matchedCount", CountOf(answer, "n") - (upserted is null ? 0 : 1) }, { "modifiedCount", modified } };
+            var modified = LongCountOf(answer, "nModified");
+            var row = new BsonDocument { { "matchedCount", Number(LongCountOf(answer, "n") - (upserted is null ? 0 : 1)) }, { "modifiedCount", Number(modified) } };
             if (upserted is not null)
             {
                 row.Add("upsertedId", upserted);
@@ -53,8 +53,8 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal static MongoWriteAnswer OfDelete(RawBsonDocument answer)
         {
-            var deleted = CountOf(answer, "n");
-            return Counted(answer, new BsonDocument("deletedCount", deleted), deleted);
+            var deleted = LongCountOf(answer, "n");
+            return Counted(answer, new BsonDocument("deletedCount", Number(deleted)), deleted);
         }
 
         // The document itself. None: nothing was found, or an upsert made one and the user wants what was there before.
@@ -74,8 +74,8 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal static RawBsonDocument Raw(BsonDocument document) => new(document.ToBson());
 
-        private static MongoWriteAnswer Counted(RawBsonDocument answer, BsonDocument row, int documents)
-            => FirstError(answer) is var (error, _, _) ? new(null, documents) { Error = error } : new(Raw(row), documents);
+        private static MongoWriteAnswer Counted(RawBsonDocument answer, BsonDocument row, long documents)
+            => FirstError(answer) is var (error, _, _) ? new(null, Fitting(documents)) { Error = error } : new(Raw(row), Fitting(documents));
 
         // The first of "writeErrors", the place of its document, and how many there are. One by one: a hundred thousand documents can each
         // have failed.
@@ -93,6 +93,14 @@ namespace MDBNavigator.Providers.MongoDb
             return first;
         }
 
-        private static int CountOf(RawBsonDocument answer, string name) => (int)Math.Clamp(answer.GetValue(name, 0).ToInt64(), 0, int.MaxValue);
+        private static int CountOf(RawBsonDocument answer, string name) => Fitting(LongCountOf(answer, name));
+
+        private static long LongCountOf(RawBsonDocument answer, string name) => Math.Max(answer.GetValue(name, 0).ToInt64(), 0);
+
+        // The type of the column: "int" as before, and "long" only for a count that needs it.
+        private static BsonValue Number(long count) => count <= int.MaxValue ? (int)count : count;
+
+        // RecordsAffected is an int for every type of server, as ADO.NET has it. The row has the whole number.
+        private static int Fitting(long count) => (int)Math.Min(count, int.MaxValue);
     }
 }

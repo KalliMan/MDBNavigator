@@ -10,6 +10,7 @@ namespace MDBNavigator.Providers.MongoDb
         internal const string PlainNameExpected = "A name is missing here. A collection whose name isn't a plain word (one with a \"-\", a blank or a digit in front) is written db.getCollection(\"my-films\").";
         internal const string OnlyCollection = "This is only a collection. What to do with it is missing, such as .find().";
         internal const string NoCommand = "This is only the database. A command is missing, such as db.films.find() or db.getCollectionNames().";
+        internal const string NoOutputInFilter = "$out and $merge are stages of aggregate. They can't be anywhere in the filter of a count.";
         internal const string EndExpected = "The command is over here. The next one begins in a new line, or after a \";\".";
 
         // Usage: with the brackets, as in the messages.
@@ -20,10 +21,10 @@ namespace MDBNavigator.Providers.MongoDb
             ["find"] = new("find(filter, projection)", 0, 2, Find),
             ["findOne"] = new("findOne(filter, projection)", 0, 2, (name, call) => Find(name, call) with { Limit = 1 }),
             ["aggregate"] = new("aggregate([stages], options)", 0, int.MaxValue, Aggregate),
-            ["countDocuments"] = new("countDocuments(filter)", 0, 1, (name, call) => new MongoCount(name, call.Filter())),
+            ["countDocuments"] = new("countDocuments(filter)", 0, 1, (name, call) => Counting(new(name, call.Filter()), call)),
             ["estimatedDocumentCount"] = new("estimatedDocumentCount()", 0, 0, (name, _) => new MongoEstimatedCount(name)),
             // Deprecated in mongosh, and what everybody types.
-            ["count"] = new("count(filter)", 0, 1, (name, call) => call.Count == 0 ? new MongoEstimatedCount(name) : new MongoCount(name, call.Filter())),
+            ["count"] = new("count(filter)", 0, 1, (name, call) => call.Count == 0 ? new MongoEstimatedCount(name) : Counting(new(name, call.Filter()), call)),
             ["distinct"] = new("distinct(\"field\", filter)", 1, 2, (name, call) => new MongoDistinct(name, call.Text(0, "The field of distinct"), call.Filter(1))),
             ["getIndexes"] = new("getIndexes()", 0, 0, (name, _) => new MongoGetIndexes(name)),
             ["insertOne"] = new("insertOne(document)", 1, 1, (name, call) => new MongoInsertOne(name, call.Document(0, "The document"))),
@@ -64,7 +65,7 @@ namespace MDBNavigator.Providers.MongoDb
             ["collation"] = (find, call) => find with { Collation = call.Document(0, "The collation") },
             ["maxTimeMS"] = (find, call) => find with { MaxTimeMs = call.Number() },
             ["pretty"] = (find, _) => find,
-            ["count"] = (find, _) => Count(find),
+            ["count"] = Count,
             ["explain"] = (find, call) => find with { Explain = Verbosity(call) },
             ["toArray"] = (find, _) => find
         };
@@ -344,9 +345,14 @@ namespace MDBNavigator.Providers.MongoDb
             => call.IsText(0) && call.Value(0) == "*" ? throw call.Wrong(0, "Only one index at a time is dropped here: write its name.") : new MongoDropIndex(collection, call.Index());
 
         // With nothing that needs the documents, the server's own notes will do, as in mongosh.
-        private static MongoCommand Count(MongoFind find)
+        private static MongoCommand Count(MongoFind find, MongoCall call)
             => find is { Filter.ElementCount: 0, Limit: null, Skip: null, Hint: null, Collation: null } ? new MongoEstimatedCount(find.Collection) { MaxTimeMs = find.MaxTimeMs }
-                : new MongoCount(find.Collection, find.Filter) { Limit = find.Limit, Skip = find.Skip, Hint = find.Hint, Collation = find.Collation, MaxTimeMs = find.MaxTimeMs };
+                : Counting(new(find.Collection, find.Filter) { Limit = find.Limit, Skip = find.Skip, Hint = find.Hint, Collation = find.Collation, MaxTimeMs = find.MaxTimeMs }, call);
+
+        // A count is sent as a pipeline, and MongoCommands sends none with these names in it, wherever they are. No server knows them in a
+        // filter either, so this is a mistake in the text and no attempt to write.
+        private static MongoCount Counting(MongoCount count, MongoCall call)
+            => MongoReading.HasOutput(count.Filter) ? throw call.Wrong(NoOutputInFilter) : count;
 
         private static string Verbosity(MongoCall call)
         {

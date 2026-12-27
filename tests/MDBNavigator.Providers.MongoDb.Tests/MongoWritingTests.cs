@@ -3,6 +3,7 @@ using MDBNavigator.Providers.Abstractions.Queries;
 using MongoDB.Bson;
 using MongoDB.Bson.IO;
 using MongoDB.Driver;
+using System.Globalization;
 using System.Net;
 
 namespace MDBNavigator.Providers.MongoDb.Tests
@@ -72,6 +73,23 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal(["matchedCount", "modifiedCount", "upsertedId"], run.Columns);
             Assert.Equal([0, 0, 7], Assert.Single(run.Batch.Rows).Select(Convert.ToInt32));
             Assert.Equal(1, run.Items.OfType<StatementFinished>().Single().RecordsAffected);
+        }
+
+        // RecordsAffected is an int for every type of server; what the user reads is the row.
+        [Theory]
+        [InlineData("db.films.deleteMany({})", "{ n: NumberLong('5000000000'), ok: 1 }", new[] { "deletedCount" }, new[] { 5_000_000_000 })]
+        [InlineData("db.films.updateMany({}, { $set: { a: 1 } })", "{ n: NumberLong('5000000001'), nModified: NumberLong('5000000000'), ok: 1 }",
+            new[] { "matchedCount", "modifiedCount" }, new[] { 5_000_000_001, 5_000_000_000 })]
+        public async Task A_count_can_be_larger_than_an_int(string command, string answer, string[] columns, long[] counts)
+        {
+            await using var server = Answering(answer);
+
+            var run = await RunAsync(server, command);
+
+            Assert.Equal(columns, run.Columns);
+            Assert.All(run.Batch.Columns!, column => Assert.Equal("long", column.DataTypeName));
+            Assert.Equal(counts, Assert.Single(run.Batch.Rows).Select(value => Convert.ToInt64(value, CultureInfo.InvariantCulture)));
+            Assert.Equal(int.MaxValue, run.Stats.RecordsAffected);
         }
 
         [Fact]
@@ -229,6 +247,8 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             var run = await RunAsync(server, script, isFerretDb ? FerretDb : MongoDb, ct: stop.Token);
 
             Assert.StartsWith(message, Assert.IsType<ChangesKeptException>(run.Error).Message);
+            // The log takes the message of an error that has none behind it (LoggedError), and this one names the collection.
+            Assert.IsType<OperationCanceledException>(run.Error.InnerException, exactMatch: false);
             // MongoDB doesn't end a write by itself; FerretDB would only say that it does.
             Assert.Equal(isFerretDb ? 0 : 1, server.Commands.Count(name => name == "killSessions"));
             // The tree looks again although nobody knows what happened; an update without upsert makes no collection.

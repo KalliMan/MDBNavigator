@@ -299,6 +299,15 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         [InlineData("db.stats()¦.objects", MongoCommandReader.EndExpected)]
         public void Nothing_follows_the_end_of_a_command(string marked, string message) => Refuses(marked, message);
 
+        // A mistake in the text, not an attempt at something the app keeps away. Until this was read here, it ended as an error of the app's own.
+        [Theory]
+        [InlineData("db.films.countDocuments(¦{ $merge: 1 })")]
+        [InlineData("db.films.countDocuments(¦{ $or: [{ $out: 1 }] })")]
+        [InlineData("db.films.count(¦{ a: { $out: 1 } })")]
+        [InlineData("db.films.find({ $out: 1 }).¦count()")]
+        [InlineData("db.films.find({ a: { $elemMatch: { $merge: 1 } } }).limit(5).¦count()")]
+        public void A_count_has_no_stage_that_writes_in_its_filter(string marked) => Refuses(marked, MongoCommandReader.NoOutputInFilter);
+
         [Fact]
         public void A_long_or_strange_name_doesn_t_spoil_a_message()
         {

@@ -9,12 +9,14 @@ namespace MDBNavigator.Providers.MongoDb
         internal const string EmptyUpdate = "This update is empty, so it would change nothing. An operator needs its fields, such as { $set: { year: 2006 } }.";
 
         private readonly IReadOnlyList<MongoArgument> _arguments;
+        private readonly int _offset;
 
         // usage: how the call is written, for a wrong number of arguments. offset: the method name's place.
         internal MongoCall(string method, string usage, int min, int max, int offset, IReadOnlyList<MongoArgument> arguments)
         {
             Method = method;
             _arguments = arguments;
+            _offset = offset;
             if (arguments.Count < min)
             {
                 throw new MongoScriptException($"Something is missing in the brackets: {usage}.", offset);
@@ -136,5 +138,8 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         internal MongoScriptException Wrong(int index, string message) => new(message, _arguments[index].Offset);
+
+        // Of what the call is about, which can be before it: at its first argument, or at its name.
+        internal MongoScriptException Wrong(string message) => new(message, Count > 0 ? Offset(0) : _offset);
     }
 }

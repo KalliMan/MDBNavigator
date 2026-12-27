@@ -193,7 +193,8 @@ namespace MDBNavigator.Providers.MongoDb
                 if (!write.IsPlan && (ct.IsCancellationRequested || error is null or { Code: 0, Message: not (MongoErrors.TooBusy or MongoErrors.TooOld) }))
                 {
                     var isEnded = !_isFerretDb && await _writer!.EndAsync(session);
-                    throw new ChangesKeptException(MongoWriteTexts.NoAnswer(write, statement, _isFerretDb, isEnded), Explained(error));
+                    // Always with the error behind it: without one the log would take this text, and it names the collection.
+                    throw new ChangesKeptException(MongoWriteTexts.NoAnswer(write, statement, _isFerretDb, isEnded), Explained(error) ?? ex);
                 }
                 if (write.InParts && !_isFerretDb && MongoErrors.IsInterruption(error?.Code ?? 0))
                 {
