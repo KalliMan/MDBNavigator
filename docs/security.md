@@ -335,7 +335,7 @@ It is FerretDB 2.7, an open-source server that speaks MongoDB's protocol, not Mo
 - **Every command is logged** by PostgreSQL, up to 16 KB of each. How to read them: [hosting.md](hosting.md#15-ferretdb).
 - **Networks:** FerretDB is on the internal network with the app. Its PostgreSQL is on another one, where only FerretDB is: the app, and so a guest, can't reach it. No port is published, and there is no way out. FerretDB's reports to its makers are off, and its page of measurements listens inside the container only.
 - **`explain` and `$collStats` name the server's host.** Here that is the container's id: it says nothing about the demo's server, and it leads nowhere outside the internal network. So it is left as it is.
-- **Its two versions are fixed** and belong together, so the weekly rebuild doesn't renew them; a new one comes with a change of the code.
+- **Its two versions are fixed** and belong together: FerretDB 2.7.0 and DocumentDB 0.107, the newest there are (November 2025). A fix in one of them comes only with a new release and a change of the code. The PostgreSQL under them does not wait for that: its image updates PostgreSQL 17 to the current minor release and Debian's packages at every build, and the weekly rebuild builds it in full. The extensions DocumentDB is built on (pgvector, PostGIS, RUM, pg_cron) stay at the versions FerretDB tested.
 - If it is down or still loading, guests work with the other samples and see a message that this connection failed.
 
 **The app**

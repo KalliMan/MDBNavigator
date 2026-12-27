@@ -42,9 +42,15 @@ fi
 
 # Caddy is a ready-made image. The app and the sample databases are built here on fresh base images (.NET, Node,
 # PostgreSQL 17, SQL Server 2022, MariaDB 11.8), so their security fixes arrive without a code change. Not FerretDB and
-# its PostgreSQL: their versions are fixed and belong together, so new ones come with a change of the code.
+# DocumentDB: their versions are fixed and belong together, so new ones come with a change of the code.
 compose pull --ignore-buildable
 compose build --pull
+# The PostgreSQL under FerretDB is built on that fixed image, and gets PostgreSQL's minor releases and Debian's fixes
+# from a step that updates its packages (docker/sample-db-ferretdb/Dockerfile). With the same image below it, the build
+# cache would hand back that step's first result for ever, also after the prune at the end. So this one is built in full.
+if [ -n "$ferret_db" ]; then
+    compose build --no-cache sample-db-ferretdb-postgres
+fi
 # Recreates only the containers whose image or settings changed. Data stays in the volumes.
 compose up -d --remove-orphans
 # Old images and build cache would fill the disk over the weeks.

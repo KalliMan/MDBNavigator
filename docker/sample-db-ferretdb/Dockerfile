@@ -29,6 +29,16 @@ RUN node --disable-warning=ExperimentalWarning make-documents.mjs /make /files
 # (docker-compose.yml names the other). It also contains PostGIS (GPL); it is never part of the app's image.
 FROM ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0
 
+# FerretDB has had no release since 2.7.0 (November 2025), and this image is as old: PostgreSQL 17.6 and Debian's packages of
+# that day. So their fixes come from the packages themselves, at every build (deploy/update.sh builds every week):
+# PostgreSQL 17's current minor release, which needs no change of the data, and Debian's updates.
+# Not the extensions DocumentDB is built on: they stay as FerretDB tested them (pgvector's next one is a major version).
+RUN apt-get update \
+    && apt-mark hold postgresql-17-cron postgresql-17-pgvector postgresql-17-postgis-3 postgresql-17-postgis-3-scripts \
+        postgresql-17-rum libproj25 \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends -o Dpkg::Options::=--force-confold \
+    && rm -rf /var/lib/apt/lists/*
+
 # Made first, for the reason docker/sample-db-mysql/Dockerfile gives.
 RUN install -d -m 755 /usr/local/share/mdbnavigator/sample
 COPY --from=make --chmod=644 /files/ /usr/local/share/mdbnavigator/sample/

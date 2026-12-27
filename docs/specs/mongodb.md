@@ -182,7 +182,7 @@ Where nothing is said, MongoDB behaves as PostgreSQL does in `docs/api.md`.
 
 ### Sample database, demo and docs (2.15h)
 
-- **Compose:** `--profile ferretdb` adds FerretDB with its PostgreSQL (the two images of decision 19; about 160 MB of memory together, 2.4 GB of images and 0.6 GB of data).
+- **Compose:** `--profile ferretdb` adds FerretDB with its PostgreSQL (the two images of decision 19; about 160 MB of memory together, 2.9 GB of images and 0.6 GB of data).
   - `sakila`: `films` (with their actors and categories inside), `customers` (with their address), `rentals` (with references to both, and their payments) and `stores` (with their staff). Four collections and not the 16 tables again: nested documents, arrays and references are what there is to see in MongoDB. Each has a few indexes, some unique, some of two fields, one inside an array.
   - `demo.measurements`: the same million rows as in the other samples.
   - The documents are made from the Sakila data the repository already uses, when the image is built. PostgreSQL loads them itself at its first start, through the functions of DocumentDB that FerretDB calls too. So there is no loader container, and no mongosh.

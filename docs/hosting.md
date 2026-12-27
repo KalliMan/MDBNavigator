@@ -260,7 +260,7 @@ journalctl -u mdbnavigator-update -n 30 --no-pager     # ends without errors
 sh /opt/mdbnavigator/deploy/notify-failure.sh --test   # a test email arrives at MDBNAV_DEMO_OWNER_EMAIL
 ```
 
-Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample databases on fresh base images (.NET, Node, PostgreSQL 17, SQL Server 2022, MariaDB 11.8), restarts only what changed, and removes old images and build cache. FerretDB and its PostgreSQL stay at the versions in the repository.
+Every Sunday at 03:30 UTC, `deploy/update.sh` pulls Caddy's latest 2.11 release, rebuilds the app and the sample databases on fresh base images (.NET, Node, PostgreSQL 17, SQL Server 2022, MariaDB 11.8), restarts only what changed, and removes old images and build cache. FerretDB and DocumentDB stay at the versions in the repository: FerretDB has had no release since November 2025. The PostgreSQL under them is built again in full every time, so it gets PostgreSQL 17's minor releases and Debian's fixes as packages; that restarts the FerretDB sample once a week.
 
 - It **never runs `git pull`**: new code goes live only when you pull it yourself (section 11).
 - A failed build leaves the running containers as they were, **and you get an email** with the last lines of the run (`deploy/notify-failure.sh`, sent through the app's SMTP account to `MDBNAV_DEMO_OWNER_EMAIL`). Nothing else would show it: the old containers still answer, so the uptime monitor stays green while the security fixes stop arriving. What to do then: section 12.
@@ -378,7 +378,7 @@ When something is wrong:
 
 ## 15. FerretDB
 
-Optional: guests get a further connection, the Sakila sample as MongoDB documents, on FerretDB 2.7. FerretDB is an open-source server (Apache-2.0) that speaks MongoDB's protocol; the start page and the connection's name say that it is not MongoDB's own. It is two containers, FerretDB and the PostgreSQL it keeps its data in. Together they may use 768 MB of memory (about 170 MB after the start, 350 MB with its cache full) and need about 3 GB of disk: the images 2.4 GB, the data 620 MB. It needs no password of its own. What guests can and can't do there: [security.md](security.md#public-demo).
+Optional: guests get a further connection, the Sakila sample as MongoDB documents, on FerretDB 2.7. FerretDB is an open-source server (Apache-2.0) that speaks MongoDB's protocol; the start page and the connection's name say that it is not MongoDB's own. It is two containers, FerretDB and the PostgreSQL it keeps its data in. Together they may use 768 MB of memory (about 170 MB after the start, 350 MB with its cache full) and need about 3.5 GB of disk: the images 2.9 GB (2.4 GB as downloaded, the rest the package updates on top), the data 620 MB. It needs no password of its own. What guests can and can't do there: [security.md](security.md#public-demo).
 
 **On the CX23 (4 GB) with SQL Server and MariaDB on as well,** the limits of all containers together are more than the server has, and the swap of section 5 is what is left when all are busy at once. After the start there is room. Look at `free -h` a day later too, and leave one of the samples off when "available" stays under 300 MB.
 
