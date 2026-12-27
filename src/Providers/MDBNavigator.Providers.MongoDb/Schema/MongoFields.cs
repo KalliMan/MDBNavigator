@@ -11,6 +11,7 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal const string Mixed = "mixed";
         internal const string Null = "null";
+        internal const string Unknown = "unknown";
 
         // The server sends only each field's name and its type, never a value: a document can be 16 MB.
         internal static BsonDocument Projection => BsonDocument.Parse(
@@ -19,14 +20,14 @@ namespace MDBNavigator.Providers.MongoDb
         // Name: as it is in the documents, however long. Count: how many documents of the sample have it.
         internal sealed record Field(string Name, string Type, int Count);
 
-        // For the tree, with names and types that aren't too long to show.
+        // For the tree, with names that aren't too long to show.
         internal static List<TableColumn> From(IReadOnlyList<BsonDocument> sample)
         {
             var shown = new Dictionary<string, int>(StringComparer.Ordinal);
             // Nullable: nothing in a collection promises a field.
             return Read(sample).Select(field => new TableColumn
             {
-                ColumnName = MongoText.Name(field.Name, shown), DataType = MongoText.Shorten(field.Type), IsNullable = true, SampleCount = field.Count
+                ColumnName = MongoText.Name(field.Name, shown), DataType = field.Type, IsNullable = true, SampleCount = field.Count
             }).ToList();
         }
 
@@ -56,7 +57,14 @@ namespace MDBNavigator.Providers.MongoDb
 
         internal static string Merged(string known, string type) => known == type || type == Null ? known : known == Null ? type : Mixed;
 
-        // MongoDB's own names of the types ($type), but "document" for its "object".
-        internal static string TypeName(string type) => type == "object" ? "document" : type;
+        // MongoDB's own names of the types ($type), but "document" for its "object". Every name a server can give: what else it answers is
+        // no type, and could be a text for the assistant, whose prompt has these names.
+        internal static string TypeName(string type) => type == "object" ? "document" : Types.Contains(type) ? type : Unknown;
+
+        private static readonly HashSet<string> Types = new(StringComparer.Ordinal)
+        {
+            "double", "string", "array", "binData", "undefined", "objectId", "bool", "date", "null", "regex", "dbPointer", "javascript", "symbol",
+            "javascriptWithScope", "int", "timestamp", "long", "decimal", "minKey", "maxKey"
+        };
     }
 }

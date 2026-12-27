@@ -28,6 +28,34 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         public void An_object_is_called_a_document()
             => Assert.Equal(["a:document:1", "b:array:1"], Fields("a:object b:array"));
 
+        // Every type that BSON has, by the names of $type.
+        [Theory]
+        [InlineData("double")]
+        [InlineData("string")]
+        [InlineData("array")]
+        [InlineData("binData")]
+        [InlineData("undefined")]
+        [InlineData("objectId")]
+        [InlineData("bool")]
+        [InlineData("date")]
+        [InlineData("null")]
+        [InlineData("regex")]
+        [InlineData("dbPointer")]
+        [InlineData("javascript")]
+        [InlineData("symbol")]
+        [InlineData("javascriptWithScope")]
+        [InlineData("int")]
+        [InlineData("timestamp")]
+        [InlineData("long")]
+        [InlineData("decimal")]
+        [InlineData("minKey")]
+        [InlineData("maxKey")]
+        public void The_type_is_called_as_the_server_calls_it(string type) => Assert.Equal([$"a:{type}:1"], Fields($"a:{type}"));
+
+        [Fact]
+        public void What_is_no_type_is_unknown()
+            => Assert.Equal(["a:unknown:1", "b:unknown:1", "c:mixed:2"], Fields("a:text b:String c:text", "c:int"));
+
         [Fact]
         public void Every_field_is_nullable_and_none_has_a_length()
             => Assert.All(MongoFields.From([Document("_id:objectId a:string")]), field => Assert.True(field is { IsNullable: true, MaxLength: null }));

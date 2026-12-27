@@ -67,7 +67,7 @@ namespace MDBNavigator.Providers.MongoDb
             => $"{element.Name}: {(element.Value.IsString ? element.Value.AsString : JsonOf(element.Value))}";
 
         // The driver writes at most a hundred levels and throws then; a server keeps more. One such stage must not hide a whole list of views.
-        private static string JsonOf(BsonValue value)
+        internal static string JsonOf(BsonValue value)
         {
             try
             {

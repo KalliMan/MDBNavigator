@@ -216,7 +216,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal((CutName, CutName), (view.Name, view.ViewOn));
             var definition = await client.Schema.GetTableDefinition("shop", "films").WaitAsync(MongoServerTesting.Limit);
             var field = Assert.Single(definition.Columns);
-            Assert.Equal((CutName, CutName), (field.ColumnName, field.DataType));
+            Assert.Equal((CutName, MongoFields.Unknown), (field.ColumnName, field.DataType));
             var index = Assert.Single(definition.Indexes!);
             Assert.Equal((CutName, CutName), (index.IndexName, index.Detail));
             Assert.Equal(1, await RunAsync(client, "db.getCollectionNames()", batch => Assert.Equal(CutName, Assert.Single(batch.Rows)[0])).WaitAsync(MongoServerTesting.Limit));

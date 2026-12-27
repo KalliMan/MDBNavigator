@@ -149,6 +149,22 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Command<MongoCreateIndex>(script);
         }
 
+        // Made by an old server, or answered by an odd one: the rest of the script has to be there all the same.
+        [Theory]
+        [InlineData("null")]
+        [InlineData("true")]
+        [InlineData("[1]")]
+        [InlineData("{ b: 1 }")]
+        public async Task An_index_with_an_odd_key_does_not_hide_the_script(string key)
+        {
+            var script = await ScriptOf(Collection("{}"), scripts => scripts.GetCreateTableScript(Shop, "films"),
+                $"{{ key: {{ a: {key} }}, name: 'odd' }}", "{ key: { c: 1 }, name: 'c_1' }");
+
+            Assert.StartsWith("db.createCollection(\"films\")\n", script);
+            Assert.Contains("odd", script);
+            Assert.EndsWith("db.films.createIndex({ c: 1 })", script);
+        }
+
         [Fact]
         public async Task The_index_on_id_is_the_servers_own()
         {
@@ -269,7 +285,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         [InlineData("{ f: [{ k: '_id', t: 'objectId' }] }", "// Without an _id the document gets a new ObjectId.\ndb.films.insertOne({})")]
         [InlineData(null, "// This collection is empty, so there are no fields to show.\ndb.films.insertOne({ field: \"value\" })")]
         // A line end in the name of a type, which only a server that wants to harm has.
-        [InlineData("{ f: [{ k: 'a', t: 'x\\ndb.films.drop()' }] }", "db.films.insertOne({\n  a: null // x db.films.drop()\n})")]
+        [InlineData("{ f: [{ k: 'a', t: 'x\\ndb.films.drop()' }] }", "db.films.insertOne({\n  a: null // unknown\n})")]
         public async Task A_document_without_fields_can_be_inserted_too(string? sample, string expected)
         {
             var script = await ScriptOf(sample is null ? Sample() : Sample(sample), scripts => scripts.GetInsertTableScript(Shop, "films"));

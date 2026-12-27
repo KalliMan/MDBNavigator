@@ -135,9 +135,11 @@ namespace MDBNavigator.Providers.MongoDb
             }) { Changes = [new(index.Collection, ObjectChange.Definition)], DuplicatesHint = MongoDuplicates.Hint(index) };
         }
 
-        // The name that mongosh and every driver give an index: year_-1_title_1.
+        // The name that mongosh and every driver give an index: year_-1_title_1. The keys can be a server's too, and there anything can stand
+        // for the 1: an old index can have true or an empty document.
         internal static string NameOf(BsonDocument keys)
-            => string.Join('_', keys.Select(key => $"{key.Name}_{(key.Value.IsString ? key.Value.AsString : Convert.ToString(key.Value.ToDouble(), CultureInfo.InvariantCulture))}"));
+            => string.Join('_', keys.Select(key => $"{key.Name}_{(key.Value.IsString ? key.Value.AsString
+                : key.Value.IsNumeric ? Convert.ToString(key.Value.ToDouble(), CultureInfo.InvariantCulture) : MongoText.JsonOf(key.Value))}"));
 
         private static MongoWriteCommand Aggregate(MongoAggregate aggregate, string database)
         {

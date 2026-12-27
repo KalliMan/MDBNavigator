@@ -231,7 +231,7 @@ namespace MDBNavigator.Providers.MongoDb
                 _ => null
             };
             return (literal ?? "null", field.Name == "_id" ? "a value of its own for every document"
-                : literal is null && field.Type != MongoFields.Null ? MongoText.Shorten(field.Type.ReplaceLineEndings(" "), 40) : null);
+                : literal is null && field.Type != MongoFields.Null ? field.Type : null);
         }
 
         private static void AddIndex(MongoTreeScript script, string collection, BsonDocument index, bool hasCollation)
