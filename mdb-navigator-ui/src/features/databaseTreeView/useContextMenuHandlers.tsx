@@ -444,9 +444,9 @@ export default function useContextMenuHandlers({
 
   // A collection's fields and indexes, read again in their place. As every Refresh of names here, also for the editor's list.
   async function handleRefreshTable(targetNode: TreeViewNodeData | undefined) {
-    await withTable(targetNode, (connectionId, databaseName, schema, table) => {
+    await withTable(targetNode, async (connectionId, databaseName, schema, table) => {
       invalidateCompletionSchema(connectionId, databaseName);
-      return fetchTableDefinition(connectionId, databaseName, schema, table);
+      await fetchTableDefinition(connectionId, databaseName, schema, table);
     });
   }
 
