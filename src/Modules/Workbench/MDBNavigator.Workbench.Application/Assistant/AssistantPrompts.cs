@@ -101,6 +101,20 @@ namespace MDBNavigator.Workbench.Application.Assistant
         private static string Fix(Dialect dialect) =>
             $"The user's SQL failed with the {dialect.ErrorName} error shown. Answer with the whole corrected SQL in a single ```sql code block, changed as little as possible, then one or two short sentences on what was wrong. If the fix needs something the schema doesn't show, say what instead of guessing.";
 
+        // MongoDB says of a document that breaks its collection's rules which value did, in the lines that MongoErrorDescriber puts behind
+        // "DETAIL:". They are the user's to read: the document may be anybody's, and the first line of the error and the hint say what to fix.
+        // Here, and not where an error is picked for a Fix, so that no way to ask for one can forget it. To the last "HINT:", which is the
+        // app's own text: a field can have any name, that one too.
+        private static string? WithoutDetail(string? error)
+        {
+            if (error?.IndexOf("\nDETAIL: ", StringComparison.Ordinal) is not (>= 0 and var detail))
+            {
+                return error;
+            }
+            var hint = error.LastIndexOf("\nHINT: ", StringComparison.Ordinal);
+            return error[..detail] + (hint > detail ? error[hint..] : "");
+        }
+
         // question: Write. sql: Explain and Fix. error: Fix. Fields the task doesn't use are ignored. productName: the client's
         // ProductName, which only the prompts of MySQL, SQLite and MongoDB use. isReadOnly: the client's IsReadOnly, which only SQLite's uses.
         // commandRules: those of the client's Language, which only MongoDB has; they say what isReadOnly does.
@@ -122,7 +136,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
             {
                 AssistantTask.Write => $"Request:\n{question}",
                 AssistantTask.Explain => $"{label}:\n{sql}",
-                _ => $"{label}:\n{sql}\n\nError:\n{error}"
+                _ => $"{label}:\n{sql}\n\nError:\n{(serverType == ServerType.MongoDB ? WithoutDetail(error) : error)}"
             };
 
             return new AssistantPrompt(system, user);

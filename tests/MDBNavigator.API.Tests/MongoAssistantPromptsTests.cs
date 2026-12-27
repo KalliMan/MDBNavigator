@@ -29,6 +29,31 @@ namespace MDBNavigator.API.Tests
             Assert.Contains("from FerretDB 2.7 or from the app", Prompt(AssistantTask.Fix).System);
         }
 
+        private const string First = "Document failed validation.";
+        private const string Detail = "\nDETAIL: email: regular expression did not match (rule: {\"pattern\": \"^x\"}, value: \"ada@example.org\")\nyear: comparison failed (rule: {\"minimum\": 1900}, value: 1800)";
+        private const string Hint = "\nHINT: Look at the rules.";
+
+        private static string ErrorIn(ServerType serverType, string error) => AssistantPrompts.For(serverType, AssistantTask.Fix, "S", null, "C", error).User.Split("\n\nError:\n")[1];
+
+        // The values of a stored document, which nobody typed and the dialog doesn't show.
+        [Theory]
+        [InlineData(First + Detail + Hint, First + Hint)]
+        [InlineData(First + Detail, First)]
+        // Of a run that was given up: more of the app's own words, behind the error.
+        [InlineData(First + Detail + Hint + "\nLook at \"people\".", First + Hint + "\nLook at \"people\".")]
+        // A field called like a part of the error.
+        [InlineData(First + "\nDETAIL: a\nHINT: ada@example.org: wrong" + Hint, First + Hint)]
+        [InlineData(First + Hint, First + Hint)]
+        [InlineData(First, First)]
+        public void The_values_of_a_document_that_breaks_the_rules_stay_here(string error, string sent) => Assert.Equal(sent, ErrorIn(ServerType.MongoDB, error));
+
+        [Theory]
+        [InlineData(ServerType.PostgreSQL)]
+        [InlineData(ServerType.MSSQLServer)]
+        [InlineData(ServerType.MySQL)]
+        [InlineData(ServerType.SQLite)]
+        public void The_errors_of_the_others_go_as_they_are(ServerType serverType) => Assert.Equal(First + Detail + Hint, ErrorIn(serverType, First + Detail + Hint));
+
         [Theory]
         [InlineData(AssistantTask.Write)]
         [InlineData(AssistantTask.Explain)]

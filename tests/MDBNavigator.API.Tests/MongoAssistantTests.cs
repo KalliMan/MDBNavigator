@@ -14,11 +14,11 @@ namespace MDBNavigator.API.Tests
     // provider is a fake. As SqliteAssistantTests, with an app of its own.
     public abstract class MongoAssistantTests : IAsyncLifetime
     {
-        private readonly MongoServerFixture _fixture;
+        protected readonly MongoServerFixture _fixture;
         private readonly FakeAssistantHandler _handler = new();
         private readonly ApiFactory _factory;
-        private readonly MongoClient _client;
-        private readonly string _name = $"assistant_{Guid.NewGuid():N}";
+        protected readonly MongoClient _client;
+        protected readonly string _name = $"assistant_{Guid.NewGuid():N}";
 
         protected MongoAssistantTests(MongoServerFixture fixture)
         {
@@ -54,7 +54,7 @@ namespace MDBNavigator.API.Tests
             File.Delete(_factory.AppDbPath);
         }
 
-        private async Task<(string System, string User, JsonElement Answer)> AskAsync(string reply, string task, string? question = null, string? sql = null, string? error = null)
+        protected async Task<(string System, string User, JsonElement Answer)> AskAsync(string reply, string task, string? question = null, string? sql = null, string? error = null)
         {
             _handler.Answer(FakeAssistantHandler.PrimaryHost, reply);
             using var client = await SqliteAppFixture.NewUserAsync(_factory);
@@ -130,7 +130,25 @@ namespace MDBNavigator.API.Tests
     }
 
     [Collection(MongoCollection.Name)]
-    public sealed class MongoAssistantTestsOnMongoDb(MongoAppFixture fixture) : MongoAssistantTests(fixture);
+    public sealed class MongoAssistantTestsOnMongoDb(MongoAppFixture fixture) : MongoAssistantTests(fixture)
+    {
+        // The error as the browser gets it, and as it goes on from there. FerretDB has no such rules.
+        [Fact]
+        public async Task Fix_does_not_send_the_values_of_a_document_that_breaks_the_rules()
+        {
+            var rules = new BsonDocument { { "collMod", "people" }, { "validator", BsonDocument.Parse("{ $jsonSchema: { properties: { name: { pattern: '^x' } } } }") } };
+            await _client.GetDatabase(_name).RunCommandAsync<BsonDocument>(rules);
+            const string Script = "db.people.updateMany({}, { $set: { checked: true } })";
+            var error = (await _fixture.RunAsync(Script, _name)).Finished.GetProperty("error").GetString()!;
+            Assert.Contains("Ada Secret", error);
+
+            var (_, user, _) = await AskAsync("```js\ndb.people.find({})\n```", "Fix", sql: Script, error: error);
+
+            Assert.Contains("Error:\nDocument failed validation", user);
+            Assert.Contains("\nHINT: ", user);
+            Assert.DoesNotContain("Ada", user);
+        }
+    }
 
     [Collection(FerretDbCollection.Name)]
     public sealed class MongoAssistantTestsOnFerretDb(FerretDbAppFixture fixture) : MongoAssistantTests(fixture);
