@@ -77,7 +77,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             await using var server = Server(["films"], command => Films(asked = command));
             using var client = new MongoClient(new MongoClientSettings { Server = new MongoServerAddress("127.0.0.1", server.Port), DirectConnection = true });
 
-            await new MongoSchemaReader(client, "shop", null, isFerretDb: true, TimeProvider.System).GetCompletionSchema().WaitAsync(MongoServerTesting.Limit);
+            await new MongoSchemaReader(client, "shop", null, isFerretDb: true, new MongoSampling(), TimeProvider.System).GetCompletionSchema().WaitAsync(MongoServerTesting.Limit);
 
             Assert.False(asked!.Contains("sort"));
         }
@@ -123,6 +123,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             var schema = await ReadAsync(server);
 
             Assert.True(Assert.Single(schema.Relations).ColumnsUnknown);
+            Assert.False(schema.ColumnsMissingForNow);
             Assert.InRange(clock.Elapsed, MongoCompletion.SampleTime * 0.9, TimeSpan.FromSeconds(20));
         }
 

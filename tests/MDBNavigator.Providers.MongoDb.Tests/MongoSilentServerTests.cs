@@ -29,7 +29,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         {
             await using var server = new FakeMongoServer { Answer = _ => FakeMongoServer.Silence };
             using var client = Client(server);
-            var schema = new MongoSchemaReader(client, "shop", null, false, Clock);
+            var schema = new MongoSchemaReader(client, "shop", null, false, new MongoSampling(), Clock);
 
             foreach (var request in new Func<Task>[] { () => schema.GetDatabases(), () => schema.GetTables(), () => schema.GetViews(), () => schema.GetTableDefinition("shop", "films") })
             {
@@ -44,7 +44,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             await using var server = new FakeMongoServer { Answer = command => command.Contains("getMore") ? FakeMongoServer.Silence : FakeMongoServer.Cursor(command, 7, [new BsonDocument("name", "films")]) };
             using var client = Client(server);
 
-            Assert.Equal(MongoPatience.NoAnswer(MongoPatience.Answer), await ErrorOf(new MongoSchemaReader(client, "shop", null, false, Clock).GetTables()));
+            Assert.Equal(MongoPatience.NoAnswer(MongoPatience.Answer), await ErrorOf(new MongoSchemaReader(client, "shop", null, false, new MongoSampling(), Clock).GetTables()));
         }
 
         [Fact]
@@ -53,11 +53,11 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             await using var server = new FakeMongoServer { Answer = command => FakeMongoServer.Cursor(command, 0, []) };
             using var client = Client(server);
             // Connects without haste.
-            Assert.Empty(await new MongoSchemaReader(client, "shop", null, false, TimeProvider.System).GetTables().WaitAsync(MongoServerTesting.Limit));
+            Assert.Empty(await new MongoSchemaReader(client, "shop", null, false, new MongoSampling(), TimeProvider.System).GetTables().WaitAsync(MongoServerTesting.Limit));
 
             server.Drips = true;
 
-            Assert.Equal(MongoPatience.NoAnswer(MongoPatience.Answer), await ErrorOf(new MongoSchemaReader(client, "shop", null, false, Clock).GetTables()));
+            Assert.Equal(MongoPatience.NoAnswer(MongoPatience.Answer), await ErrorOf(new MongoSchemaReader(client, "shop", null, false, new MongoSampling(), Clock).GetTables()));
         }
 
         private static async Task DrainAsync(MongoQueryRunner runner, string script, int? commandTimeoutSeconds, CancellationToken ct = default)
@@ -131,7 +131,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             var clock = Stopwatch.StartNew();
 
             var connect = MongoServerTesting.ConnectAsync(server, ct: stop.Token);
-            var request = new MongoSchemaReader(client, "shop", null, false, TimeProvider.System).GetTables(stop.Token);
+            var request = new MongoSchemaReader(client, "shop", null, false, new MongoSampling(), TimeProvider.System).GetTables(stop.Token);
             var command = DrainAsync(new MongoQueryRunner(client.GetDatabase("shop"), null, MongoDb, TimeProvider.System), "db.films.find()", 5, stop.Token);
 
             foreach (var work in new[] { connect, request, command })

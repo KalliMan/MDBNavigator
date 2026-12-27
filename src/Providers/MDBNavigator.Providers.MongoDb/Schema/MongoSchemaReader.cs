@@ -31,16 +31,18 @@ namespace MDBNavigator.Providers.MongoDb
         private readonly string _name;
         private readonly string? _connectionDatabase;
         private readonly bool _isFerretDb;
+        private readonly MongoSampling _sampling;
         private readonly TimeProvider _clock;
 
         // connectionDatabase: the Database field of the connection, for a user who may not list the databases.
-        public MongoSchemaReader(IMongoClient client, string databaseName, string? connectionDatabase, bool isFerretDb, TimeProvider clock)
+        public MongoSchemaReader(IMongoClient client, string databaseName, string? connectionDatabase, bool isFerretDb, MongoSampling sampling, TimeProvider clock)
         {
             _client = client;
             _database = client.GetDatabase(databaseName);
             _name = databaseName;
             _connectionDatabase = string.IsNullOrWhiteSpace(connectionDatabase) ? null : connectionDatabase;
             _isFerretDb = isFerretDb;
+            _sampling = sampling;
             _clock = clock;
         }
 
@@ -79,7 +81,7 @@ namespace MDBNavigator.Providers.MongoDb
         internal Task<List<MongoFields.Field>> SampledFieldsAsync(string collection, CancellationToken ct) => RequestAsync(async limited =>
         {
             var found = FoundOne(await ListAsync(limited, new BsonDocument("name", collection)), collection);
-            return found.GetValue("type", "") == "view" ? throw NotFound(collection) : MongoFields.Read(await SampleAsync(collection, limited));
+            return found.GetValue("type", "") == "view" ? throw NotFound(collection) : MongoFields.Read(await _sampling.RunAsync(() => SampleAsync(collection, limited), limited));
         }, ct);
 
         // Every request of the tree: with one time limit for all its commands, and its errors in this provider's words.
@@ -176,7 +178,7 @@ namespace MDBNavigator.Providers.MongoDb
             => throw new FeatureNotAvailableException(ServerType.MongoDB, DatabaseFeature.Diagram);
 
         public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
-            => RequestAsync(async limited => await new MongoCompletion(_database, _isFerretDb, _clock).ReadAsync(await ListAsync(limited), limited), ct);
+            => RequestAsync(async limited => await new MongoCompletion(_database, _isFerretDb, _sampling, _clock).ReadAsync(await ListAsync(limited), limited), ct);
 
         // Names and types only, of the collections the user may read: that needs no right to list them.
         private Task<List<BsonDocument>> ListAsync(CancellationToken ct, BsonDocument? filter = null)

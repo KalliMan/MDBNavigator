@@ -33,13 +33,15 @@ namespace MDBNavigator.Providers.MongoDb
         private readonly IMongoDatabase _database;
         private readonly string _name;
         private readonly bool _isFerretDb;
+        private readonly MongoSampling _sampling;
         private readonly TimeProvider _clock;
 
-        internal MongoCompletion(IMongoDatabase database, bool isFerretDb, TimeProvider clock)
+        internal MongoCompletion(IMongoDatabase database, bool isFerretDb, MongoSampling sampling, TimeProvider clock)
         {
             _database = database;
             _name = database.DatabaseNamespace.DatabaseName;
             _isFerretDb = isFerretDb;
+            _sampling = sampling;
             _clock = clock;
         }
 
@@ -52,7 +54,7 @@ namespace MDBNavigator.Providers.MongoDb
                     && !MongoSchemaReader.IsOwn(entry.Name))
                 .OrderBy(entry => entry.Name, MongoSchemaReader.ByName)
                 .ToList();
-            var (samples, areAll) = await SampleAsync([.. found.Take(MaxSampled)], ct);
+            var (samples, areAll, isForNow) = await SampleAsync([.. found.Take(MaxSampled)], ct);
             var isCut = !areAll || found.Count > MaxSampled;
 
             var room = MaxText;
@@ -99,7 +101,8 @@ namespace MDBNavigator.Providers.MongoDb
                 Relations = relations,
                 // MongoDB's operators are in the UI (mongoWords.ts), which knows them without a server.
                 Functions = [],
-                Truncated = isCut
+                Truncated = isCut,
+                ColumnsMissingForNow = isForNow
             };
         }
 
@@ -110,11 +113,12 @@ namespace MDBNavigator.Providers.MongoDb
 
         // Null for a collection whose fields aren't known: the user may not read it, its view fails, or the time was over.
         // AreAll: each was asked. A slow server, or one with much to say, is asked for fewer.
-        private async Task<(Sample?[] Samples, bool AreAll)> SampleAsync(IReadOnlyList<(string Name, BsonValue Type)> collections, CancellationToken ct)
+        // IsForNow: the time was over while others had all the places (MongoSampling). The editor then asks again soon, not after minutes.
+        private async Task<(Sample?[] Samples, bool AreAll, bool IsForNow)> SampleAsync(IReadOnlyList<(string Name, BsonValue Type)> collections, CancellationToken ct)
         {
             var samples = new Sample?[collections.Count];
             long left = MaxAllBytes;
-            var asked = 0;
+            var (asked, sent) = (0, 0);
             using var timer = new CancellationTokenSource(SampleTime, _clock);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
             try
@@ -128,13 +132,15 @@ namespace MDBNavigator.Providers.MongoDb
                     Interlocked.Increment(ref asked);
                     try
                     {
-                        samples[i] = await MongoErrors.Run(async () =>
+                        // One that gets no place before the time is over isn't asked: its collection is there without fields.
+                        samples[i] = await _sampling.RunAsync(() => MongoErrors.Run(async () =>
                         {
+                            Interlocked.Increment(ref sent);
                             var (documents, isWhole) = await MongoCursor.ReadFirstAsync(_database, CommandFor(collections[i]), MongoSchemaReader.SampleSize, MaxSampleBytes, _isFerretDb, limited);
                             Interlocked.Add(ref left, -documents.Sum(document => (long)document.ToBson().Length));
                             // None that fits the limit isn't an empty collection.
                             return isWhole || documents.Count > 0 ? new Sample(MongoFieldPaths.Read(documents, out var isCut), isCut) : null;
-                        });
+                        }), limited);
                     }
                     // Without a connection there is nothing to go on with, and names without fields would stay in the editor for minutes.
                     catch (MongoDatabaseException ex) when (stop.IsCancellationRequested || ex.Message is not (MongoErrors.ConnectionLost or MongoErrors.TooBusy))
@@ -145,7 +151,7 @@ namespace MDBNavigator.Providers.MongoDb
             catch (OperationCanceledException) when (timer.IsCancellationRequested && !ct.IsCancellationRequested)
             {
             }
-            return (samples, asked == collections.Count && !timer.IsCancellationRequested);
+            return (samples, asked == collections.Count && !timer.IsCancellationRequested, sent < asked);
         }
 
         // The newest documents of a collection, as in the tree. FerretDB would read the whole collection for that and sort it, and it has to be

@@ -33,6 +33,7 @@ export interface CompletionSchema {
   functions: CompletionFunction[];
   // True when the server cut the lists at its caps.
   truncated: boolean;
-  // Only from SQLite, and only when true: the server had no time or no place to read the columns of all views, and a later load may have them.
+  // Only from SQLite and MongoDB, and only when true: the server had no time or no place to read the columns of all views, or the fields of
+  // all collections, and a later load may have them.
   columnsMissingForNow?: boolean;
 }

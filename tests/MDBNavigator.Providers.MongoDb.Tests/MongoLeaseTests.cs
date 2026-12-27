@@ -53,6 +53,42 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal(0, MongoServerTesting.ClientsInUse());
         }
 
+        // Someone closes the tab while the client is being looked at. The others would each have had to connect and sign in anew.
+        [Fact]
+        public async Task A_request_that_is_given_up_leaves_the_shared_client_to_the_others()
+        {
+            var isSilent = false;
+            var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var server = new FakeMongoServer
+            {
+                Answer = _ =>
+                {
+                    if (!Volatile.Read(ref isSilent))
+                    {
+                        return FakeMongoServer.Ok();
+                    }
+                    asked.TrySetResult();
+                    return FakeMongoServer.Silence;
+                }
+            };
+            await (await MongoServerTesting.ConnectAsync(server)).DisposeAsync();
+
+            Volatile.Write(ref isSilent, true);
+            using var stop = new CancellationTokenSource();
+            var givenUp = MongoServerTesting.ConnectAsync(server, ct: stop.Token);
+            await asked.Task.WaitAsync(MongoServerTesting.Limit);
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givenUp);
+            Volatile.Write(ref isSilent, false);
+
+            await using (await MongoServerTesting.ConnectAsync(server))
+            {
+                // Each new client begins with this command.
+                Assert.Single(server.Commands, "buildInfo");
+            }
+            Assert.Equal(0, MongoServerTesting.ClientsInUse());
+        }
+
         // The Database field with only spaces is an empty one for the sign-in, so it is here too.
         [Theory]
         [InlineData(null)]

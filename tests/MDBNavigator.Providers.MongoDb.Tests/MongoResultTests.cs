@@ -112,7 +112,7 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             await using var server = Counting(calls);
             using var client = Client(server);
 
-            await new MongoSchemaReader(client, "shop", null, isFerretDb, TimeProvider.System).GetTables().WaitAsync(MongoServerTesting.Limit);
+            await new MongoSchemaReader(client, "shop", null, isFerretDb, new MongoSampling(), TimeProvider.System).GetTables().WaitAsync(MongoServerTesting.Limit);
 
             Assert.Equal(["listCollections", "getMore", "getMore"], calls.Select(call => call.GetElement(0).Name));
             Assert.Equal([true, isFerretDb, isFerretDb], calls.Select(call => call.Contains("maxTimeMS")));

@@ -45,6 +45,7 @@ namespace MDBNavigator.Providers.MongoDb
         {
             public MongoClient Client { get; } = client;
             public MongoServerInfo Server { get; } = server;
+            public MongoSampling Sampling { get; } = new();
             public int Leases { get; set; }
             public DateTime LastUsedUtc { get; set; }
         }
@@ -61,10 +62,13 @@ namespace MDBNavigator.Providers.MongoDb
                 _cluster = cluster;
                 Client = cluster.Client;
                 Server = cluster.Server;
+                Sampling = cluster.Sampling;
             }
 
             public IMongoClient Client { get; }
             public MongoServerInfo Server { get; }
+            // One for all who share the client.
+            public MongoSampling Sampling { get; }
 
             internal static async Task<Lease> TakeAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, CancellationToken ct)
             {
@@ -83,7 +87,11 @@ namespace MDBNavigator.Providers.MongoDb
                     }
                     catch (Exception)
                     {
-                        Forget(key, existing);
+                        // Not when the caller has gone: that says nothing about the server, and the others would all have to connect anew.
+                        if (!ct.IsCancellationRequested)
+                        {
+                            Forget(key, existing);
+                        }
                         lease.Dispose();
                         ct.ThrowIfCancellationRequested();
                     }
