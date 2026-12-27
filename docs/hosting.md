@@ -209,6 +209,7 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_AI_GROQ_URL`, `MDBNAV_AI_GROQ_KEY` | optional, the assistant's fallback: `https://api.groq.com/openai/v1` and a Groq API key. With all four blank the assistant is off |
 | `COMPOSE_PROFILES` | optional, more sample databases: `mssql`, `mariadb`, `ferretdb`, or several with commas and no spaces: `mssql,mariadb,ferretdb`. See sections 13 to 15 |
 | `MDBNAV_DEMO_MSSQL_SA_PASSWORD` | needed with `mssql`: a random password (`openssl rand -base64 24`) |
+| `MDBNAV_DEMO_FERRETDB_PASSWORD` | with `ferretdb`: a random password (`openssl rand -base64 24`) for the read-only user there, used nowhere else; only letters, digits and `+ / = . _ -`. Left out, it is `MDBNAV_DEMO_READER_PASSWORD` |
 
 Copy the finished `.env` into the password manager. Then, once the `nslookup` checks of section 3 pass:
 
@@ -378,7 +379,7 @@ When something is wrong:
 
 ## 15. FerretDB
 
-Optional: guests get a further connection, the Sakila sample as MongoDB documents, on FerretDB 2.7. FerretDB is an open-source server (Apache-2.0) that speaks MongoDB's protocol; the start page and the connection's name say that it is not MongoDB's own. It is two containers, FerretDB and the PostgreSQL it keeps its data in. Together they may use 768 MB of memory (about 170 MB after the start, 350 MB with its cache full) and need about 3.5 GB of disk: the images 2.9 GB (2.4 GB as downloaded, the rest the package updates on top), the data 620 MB. It needs no password of its own. What guests can and can't do there: [security.md](security.md#public-demo).
+Optional: guests get a further connection, the Sakila sample as MongoDB documents, on FerretDB 2.7. FerretDB is an open-source server (Apache-2.0) that speaks MongoDB's protocol; the start page and the connection's name say that it is not MongoDB's own. It is two containers, FerretDB and the PostgreSQL it keeps its data in. Together they may use 768 MB of memory (about 170 MB after the start, 350 MB with its cache full) and need about 3.5 GB of disk: the images 2.9 GB (2.4 GB as downloaded, the rest the package updates on top), the data 620 MB. Its read-only user gets a password of its own, `MDBNAV_DEMO_FERRETDB_PASSWORD`: FerretDB holds that password itself, and should know none that signs in to SQL Server or MariaDB. Without the setting it is `MDBNAV_DEMO_READER_PASSWORD`, as for the other samples. What guests can and can't do there: [security.md](security.md#public-demo).
 
 **On the CX23 (4 GB) with SQL Server and MariaDB on as well,** the limits of all containers together are more than the server has, and the swap of section 5 is what is left when all are busy at once. After the start there is room. Look at `free -h` a day later too, and leave one of the samples off when "available" stays under 300 MB.
 
@@ -386,7 +387,7 @@ Optional: guests get a further connection, the Sakila sample as MongoDB document
 
 ```sh
 free -h && df -h /              # at least 1 GB "available" and 5 GB free disk
-grep '^MDBNAV_DEMO_READER_PASSWORD=' .env | grep -cv '^[A-Za-z0-9+/=._-]*$'    # 0: the loader accepts the password
+printf '\nMDBNAV_DEMO_FERRETDB_PASSWORD=%s\n' "$(openssl rand -base64 24)" >> .env    # its own password, in characters the loader accepts
 nano .env                       # add ferretdb to COMPOSE_PROFILES, e.g. COMPOSE_PROFILES=mssql,mariadb,ferretdb; one such line only
 git pull --ff-only && sh deploy/update.sh    # ends when FerretDB has its data; the first time it also downloads 2.4 GB
 docker compose ps               # both sample-db-ferretdb and sample-db-ferretdb-postgres are "healthy"; a new guest session shows the connection
@@ -406,7 +407,7 @@ The first command is needed: Compose doesn't stop a service whose profile is swi
 |---|---|
 | Logs | `docker compose logs sample-db-ferretdb` (FerretDB), `docker compose logs sample-db-ferretdb-postgres` (its PostgreSQL, the load, and every command of the guests) |
 | What guests ran | The commands stand in PostgreSQL's log as bytes. Below: they are turned into text again |
-| Start over, or after changing `MDBNAV_DEMO_READER_PASSWORD` | `docker compose rm -fs sample-db-ferretdb sample-db-ferretdb-postgres && docker volume rm mdbnavigator_sample-db-ferretdb-data && docker compose up -d`: loads the data again. The password is set only while loading, and nobody can sign in who could change it, so this is the only way to change anything in it |
+| Start over, or after setting or changing `MDBNAV_DEMO_FERRETDB_PASSWORD` (`MDBNAV_DEMO_READER_PASSWORD`, while it has none of its own) | `docker compose rm -fs sample-db-ferretdb sample-db-ferretdb-postgres && docker volume rm mdbnavigator_sample-db-ferretdb-data && docker compose up -d`: loads the data again. The password is set only while loading, and nobody can sign in who could change it, so this is the only way to change anything in it |
 
 The commands guests ran, oldest first and each once, as long as the log has them (five files of 10 MB):
 

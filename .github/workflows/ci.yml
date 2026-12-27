@@ -294,6 +294,8 @@ jobs:
           MDBNAV_SMTP_USERNAME: ci
           MDBNAV_SMTP_PASSWORD: ci
           COMPOSE_PROFILES: ferretdb
+          # A password of its own, as docs/hosting.md has it. The other samples' is the default, demo-reader.
+          MDBNAV_DEMO_FERRETDB_PASSWORD: ferret-reader
         run: |
           demo() { docker compose -f docker-compose.yml -f compose.demo.yaml "$@"; }
           sql() { # user, password, statement; over the network, where a password is asked for
@@ -307,19 +309,22 @@ jobs:
           if ! demo up -d --wait --wait-timeout 600 sample-db-ferretdb; then
             demo logs sample-db-ferretdb sample-db-ferretdb-postgres | tail -60; exit 1
           fi
-          [ "$(sql demo_reader demo-reader "select count(*) from documentdb_api.collection('sakila', 'films')")" = 1000 ] || { echo "films is incomplete."; exit 1; }
+          [ "$(sql demo_reader ferret-reader "select count(*) from documentdb_api.collection('sakila', 'films')")" = 1000 ] || { echo "films is incomplete."; exit 1; }
           write="select documentdb_api.insert_one('sakila', 'films', '{\"a\": 1}')"
-          refused 'read-only' demo_reader demo-reader "$write"
-          refused 'read-only transaction' demo_reader demo-reader "alter role demo_reader password 'x'"
+          refused 'read-only' demo_reader ferret-reader "$write"
+          refused 'read-only transaction' demo_reader ferret-reader "alter role demo_reader password 'x'"
           # Also in a transaction that may write, by its rights alone. The answer is a document, readable with that setting.
-          refused 'permission denied' demo_reader demo-reader "begin read write; set local documentdb_core.bsonUseEJson = on; $write"
-          refused 'permission denied to set parameter' demo_reader demo-reader "set documentdb.maxCustomCommandTimeoutLimit = 0"
-          [ "$(sql demo_reader demo-reader 'show statement_timeout')" = 30s ] || { echo "demo_reader has no time limit."; exit 1; }
+          refused 'permission denied' demo_reader ferret-reader "begin read write; set local documentdb_core.bsonUseEJson = on; $write"
+          refused 'permission denied to set parameter' demo_reader ferret-reader "set documentdb.maxCustomCommandTimeoutLimit = 0"
+          [ "$(sql demo_reader ferret-reader 'show statement_timeout')" = 30s ] || { echo "demo_reader has no time limit."; exit 1; }
           # The memory limit of one connection: PostgreSQL has it (process 1), and a command that wants more gets an error.
           demo exec -T sample-db-ferretdb-postgres grep -qE '^Max data size +134217728 +134217728 ' /proc/1/limits \
             || { echo "PostgreSQL has no memory limit per connection."; exit 1; }
-          refused 'out of memory' demo_reader demo-reader "select length(repeat('x', 400000000))"
+          refused 'out of memory' demo_reader ferret-reader "select length(repeat('x', 400000000))"
           refused 'password authentication failed' sample sample "select 1"
+          # Its own password went to all three that need it, the app, FerretDB and the loader, and the other samples' opens nothing here.
+          [ "$(demo config | grep -c ': ferret-reader$')" = 3 ] || { echo "FerretDB's password is not in its three places."; exit 1; }
+          refused 'password authentication failed' demo_reader demo-reader "select 1"
           demo down -v
       # The encryption options with real certificates: after the demo's SQL Server was taken down, because two SQL Servers
       # at once need too much memory. Its own containers and network are removed at the end (tools/tls-check/README.md).

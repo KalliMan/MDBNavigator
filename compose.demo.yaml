@@ -93,7 +93,9 @@ services:
       Demo__MongoDbConnection__ServerName: sample-db-ferretdb
       Demo__MongoDbConnection__Port: "27017"
       Demo__MongoDbConnection__UserName: demo_reader
-      Demo__MongoDbConnection__Password: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+      # A password of its own, when .env has MDBNAV_DEMO_FERRETDB_PASSWORD: FerretDB holds it as well (below), and its
+      # program gets no fixes at present. What it knows then signs in to no other sample. Left out: the others' password.
+      Demo__MongoDbConnection__Password: ${MDBNAV_DEMO_FERRETDB_PASSWORD:-${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}}
       Demo__MongoDbConnection__DatabaseName: sakila
       # The AI assistant (README, "Configuration", Assistant). A provider without an address is left out, so with neither
       # MDBNAV_AI_* address set in .env the assistant is off. Guests may use it: it only reads table and column names.
@@ -247,7 +249,7 @@ services:
       # 20 connections: a stopped command keeps its own until its 30 seconds are over, and the others need some too.
       FERRETDB_POSTGRESQL_URL: postgres://sample-db-ferretdb-postgres:5432/postgres?pool_max_conns=20&pool_max_conn_idle_time=1m
       PGUSER: demo_reader
-      PGPASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+      PGPASSWORD: ${MDBNAV_DEMO_FERRETDB_PASSWORD:-${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}}
       GOMEMLIMIT: 200MiB
     ports: !reset []
     read_only: true
@@ -266,7 +268,8 @@ services:
     environment:
       # Switches load-sample.sh to the locked-down mode. Used only at the first start, when the volume is empty; the
       # superuser's password of docker-compose.yml is taken away at the end of it.
-      DEMO_READER_PASSWORD: ${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}
+      # The password is the one FerretDB and the app have above: MDBNAV_DEMO_FERRETDB_PASSWORD, or the other samples'.
+      DEMO_READER_PASSWORD: ${MDBNAV_DEMO_FERRETDB_PASSWORD:-${MDBNAV_DEMO_READER_PASSWORD:-demo-reader}}
     # The most memory one connection may take for itself (about 128 MB). A command that wants more ends with "out of memory".
     # Without this the kernel ends it, and PostgreSQL then restarts all connections.
     # Set inside the container (in KB), just before the image's own start script, and not with `ulimits`: that one also
