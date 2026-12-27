@@ -77,6 +77,29 @@ namespace MDBNavigator.Providers.MongoDb.Tests
         [InlineData("{ errInfo: { details: 'x' } }")]
         public void Without_reasons_there_are_none(string answer) => Assert.Null(MongoValidationText.Read(BsonDocument.Parse(answer)));
 
+        // The driver writes 100 levels at most, and MongoDB keeps more.
+        [Theory]
+        [InlineData(50)]
+        [InlineData(100)]
+        [InlineData(180)]
+        [InlineData(250)]
+        public void A_value_of_any_depth_can_be_shown(int levels)
+            => Assert.StartsWith("too deep (value: {\"a\": {\"a\": ", MongoValidationText.Read(new BsonDocument("errInfo", new BsonDocument("details", TooDeep(levels)))));
+
+        // It is only the more of an error, and the error itself has to reach the user.
+        [Fact]
+        public void What_can_not_be_read_is_left_out() => Assert.Null(MongoValidationText.Read(new BsonDocument("errInfo", new BsonDocument("details", TooDeep(251)))));
+
+        internal static BsonDocument TooDeep(int levels)
+        {
+            BsonValue value = 1;
+            for (var i = 0; i < levels; i++)
+            {
+                value = new BsonDocument("a", value);
+            }
+            return new BsonDocument { { "operatorName", "$jsonSchema" }, { "reason", "too deep" }, { "consideredValue", value } };
+        }
+
         [Fact]
         public void Many_lines_long_values_and_deep_schemas_are_cut()
         {

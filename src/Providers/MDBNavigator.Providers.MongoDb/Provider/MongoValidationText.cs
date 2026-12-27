@@ -17,9 +17,24 @@ namespace MDBNavigator.Providers.MongoDb
         private const int MaxLength = 200;
         // A schema has as many levels as the documents it describes. No reader follows one further down.
         private const int MaxDepth = 30;
+        // Of a value: as many levels as a cell shows. The driver's own limit is 100, and a real server keeps more.
+        private static readonly BsonBinaryWriterSettings Deep = new() { MaxSerializationDepth = MongoJson.MaxDepth + 2 };
 
         // Null for an answer without it, or with one that this doesn't understand.
+        // Never throws: it runs while another error is handled (MongoErrors.Run), and that one would be lost for the driver's.
         internal static string? Read(BsonDocument answer)
+        {
+            try
+            {
+                return LinesOf(answer);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string? LinesOf(BsonDocument answer)
         {
             if (answer.GetValue("errInfo", BsonNull.Value) is not BsonDocument info || info.GetValue("details", BsonNull.Value) is not BsonDocument details)
             {
@@ -117,7 +132,7 @@ namespace MDBNavigator.Providers.MongoDb
         // As a cell shows it.
         private static string Json(BsonValue value)
         {
-            using var reader = new BsonBinaryReader(new MemoryStream(new BsonDocument("v", value).ToBson()), MongoColumns.Lenient);
+            using var reader = new BsonBinaryReader(new MemoryStream(new BsonDocument("v", value).ToBson(writerSettings: Deep)), MongoColumns.Lenient);
             reader.ReadStartDocument();
             var type = reader.ReadBsonType();
             reader.SkipName();

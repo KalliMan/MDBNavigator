@@ -32,6 +32,9 @@ namespace MDBNavigator.Providers.MongoDb
         // Nobody reads more of an error, and a server can send megabytes.
         internal const int MaxMessageLength = 10_000;
 
+        // What is looked at to find those: what stands before the reason, and the command in the middle, are longer than any reason.
+        private const int MaxReadLength = 10 * MaxMessageLength;
+
         // Where in the server's own code an error came from. MongoDB puts it before the reason, some of it several lines long with the whole
         // query, and " :: caused by :: " between the two.
         private const string CausedBy = " :: caused by :: ";
@@ -116,6 +119,8 @@ namespace MDBNavigator.Providers.MongoDb
         // session numbers; its first word is its name.
         internal static string Describe(string message, string? codeName)
         {
+            // First, so that nothing here works through megabytes. The mark stays at the end, unless the next cut puts its own there.
+            message = MongoText.Shorten(message, MaxReadLength);
             var command = message.IndexOf(ExecuteCommand, StringComparison.Ordinal);
             if (command >= 0)
             {
@@ -128,15 +133,29 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // "PlanExecutor error during aggregation :: caused by :: Invalid $project :: caused by :: Unknown expression $divid": what comes after the
-        // wrappers, as "Invalid $project: Unknown expression $divid".
-        private static string Reason(string message)
+        // wrappers, as "Invalid $project: Unknown expression $divid". By the place in the text: a copy of the rest for each wrapper took minutes
+        // for a text of nothing else, and no Stop ends that.
+        internal static string Reason(string message)
         {
-            while (Wrappers.Any(wrapper => message.StartsWith(wrapper, StringComparison.Ordinal)) && message.IndexOf(CausedBy, StringComparison.Ordinal) is > 0 and var at
-                && at + CausedBy.Length < message.Length)
+            var rest = message.AsSpan();
+            while (IsWrapped(rest) && rest.IndexOf(CausedBy, StringComparison.Ordinal) is > 0 and var at && at + CausedBy.Length < rest.Length)
             {
-                message = message[(at + CausedBy.Length)..].TrimStart();
+                rest = rest[(at + CausedBy.Length)..].TrimStart();
             }
+            message = rest.ToString();
             return message.EndsWith(CausedBy, StringComparison.Ordinal) ? message : message.Replace(CausedBy, ": ", StringComparison.Ordinal);
+        }
+
+        private static bool IsWrapped(ReadOnlySpan<char> message)
+        {
+            foreach (var wrapper in Wrappers)
+            {
+                if (message.StartsWith(wrapper, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

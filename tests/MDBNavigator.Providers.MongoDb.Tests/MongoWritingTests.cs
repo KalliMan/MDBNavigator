@@ -1,6 +1,7 @@
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Queries;
 using MongoDB.Bson;
+using MongoDB.Bson.IO;
 using MongoDB.Driver;
 using System.Net;
 
@@ -141,6 +142,24 @@ namespace MDBNavigator.Providers.MongoDb.Tests
 
             Assert.Equal("Document failed validation. This is about document 2 of the 2 in the list. The one before it was inserted and stays."
                 + "\nDETAIL: comparison failed (rule: {\"year\": {\"$gte\": 1900}}, value: 3)\nHINT: " + MongoErrorHints.ValidatorHint, new MongoErrorDescriber().Describe(error));
+        }
+
+        // The driver's exception came through instead, with its own words, and what may stay changed wasn't said.
+        [Theory]
+        [InlineData("db.films.findOneAndUpdate({}, { $set: { a: 1 } })", "Document failed validation")]
+        [InlineData("db.films.aggregate([{ $merge: 'copy' }])", "Document failed validation. " + MongoWriteTexts.PartStays)]
+        public async Task A_deep_value_in_the_reason_does_not_hide_the_error(string command, string message)
+        {
+            var answer = new BsonDocument
+            {
+                { "ok", 0.0 }, { "code", 121 }, { "errmsg", "Document failed validation" }, { "errInfo", new BsonDocument("details", MongoValidationTextTests.TooDeep(120)) }
+            }.ToBson(writerSettings: new BsonBinaryWriterSettings { MaxSerializationDepth = 1000 });
+            await using var server = new FakeMongoServer { Answer = _ => answer };
+
+            var error = Assert.IsType<MongoDatabaseException>((await RunAsync(server, command)).Error);
+
+            Assert.Equal((message, 121), (error.Message, error.Code));
+            Assert.StartsWith("too deep (value: ", error.Detail);
         }
 
         [Fact]

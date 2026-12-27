@@ -4,6 +4,7 @@ using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
 using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Core.Servers;
+using System.Diagnostics;
 using System.Net;
 
 namespace MDBNavigator.Providers.MongoDb.Tests
@@ -88,6 +89,33 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             var command = new MongoCommandException(Connection, "x", new BsonDocument("find", "films"), new BsonDocument { { "ok", 0 }, { "errmsg", new string('x', 1_000_000) }, { "codeName", "Odd" } });
 
             Assert.Equal(new string('x', MongoErrors.MaxMessageLength) + "… (Odd).", MongoErrors.From(command)!.Message);
+        }
+
+        // What a server that means harm sends: with a copy of the rest for each of them, two megabytes kept a processor core busy for 25 seconds.
+        [Fact]
+        public void Any_number_of_wrappers_is_taken_off_at_once()
+        {
+            var clock = Stopwatch.StartNew();
+
+            Assert.Equal("the reason", MongoErrors.Reason(Wrapped(2_000_000, "the reason")));
+
+            Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        }
+
+        [Fact]
+        public void Only_the_beginning_of_an_endless_text_is_read()
+        {
+            Assert.Equal("the reason", MongoErrors.Describe(Wrapped(50_000, "the reason"), null));
+
+            var text = MongoErrors.Describe(Wrapped(2_000_000, "the reason"), null);
+            Assert.DoesNotContain("the reason", text);
+            Assert.EndsWith("…", text);
+        }
+
+        internal static string Wrapped(int length, string reason)
+        {
+            const string Wrapper = "Executor error during  :: caused by :: ";
+            return string.Concat(Enumerable.Repeat(Wrapper, length / Wrapper.Length)) + reason;
         }
 
         [Fact]
