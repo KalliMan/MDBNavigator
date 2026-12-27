@@ -13,9 +13,9 @@ describe('treeMenuItems', () => {
     expect(treeMenuItems(NodeType.Servers, ALL, false)).toEqual(['NewConnection'])
     expect(treeMenuItems(NodeType.Server, ALL, false)).toEqual(['Disconnect', 'Reconnect', 'ServerActivity'])
     expect(treeMenuItems(NodeType.Database, ALL, false)).toEqual(['NewQuery', 'ShowDiagram'])
-    expect(treeMenuItems(NodeType.Tables, ALL, false)).toEqual(['CreateNewTable', 'ImportCsv', 'NewQuery', 'Refresh'])
+    expect(treeMenuItems(NodeType.Tables, ALL, false)).toEqual(['CreateNewTable', 'ImportCsv', 'ImportExcel', 'NewQuery', 'Refresh'])
     expect(treeMenuItems(NodeType.Table, ALL, false)).toEqual([
-      'SelectTop100', 'SelectAll', 'EditData', 'CopyTable', 'ImportCsv',
+      'SelectTop100', 'SelectAll', 'EditData', 'CopyTable', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
       'Separator', 'InsertRowsScript',
     ])
@@ -30,7 +30,7 @@ describe('treeMenuItems', () => {
   it("keeps a guest's menu as before", () => {
     expect(treeMenuItems(NodeType.Server, ALL, true)).toEqual(['Disconnect', 'Reconnect'])
     expect(treeMenuItems(NodeType.Table, ALL, true)).toEqual([
-      'SelectTop100', 'SelectAll', 'ImportCsv',
+      'SelectTop100', 'SelectAll', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
       'Separator', 'InsertRowsScript',
     ])
@@ -38,7 +38,7 @@ describe('treeMenuItems', () => {
 
   it('offers a guest Copy Table when there is a review to see', () => {
     expect(treeMenuItems(NodeType.Table, ALL, true, true)).toEqual([
-      'SelectTop100', 'SelectAll', 'CopyTable', 'ImportCsv',
+      'SelectTop100', 'SelectAll', 'CopyTable', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
       'Separator', 'InsertRowsScript',
     ])
@@ -72,7 +72,7 @@ describe('treeMenuItems', () => {
 
   it("hides only Copy Table when the server type can't copy", () => {
     expect(treeMenuItems(NodeType.Table, NO_COPY, false)).toEqual([
-      'SelectTop100', 'SelectAll', 'EditData', 'ImportCsv',
+      'SelectTop100', 'SelectAll', 'EditData', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
       'Separator', 'InsertRowsScript',
     ])

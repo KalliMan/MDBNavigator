@@ -154,7 +154,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **2.14** Two-pane transfer view | M | A separate view with a connection tree on each side, to copy several tables from one side to the other. Not available in the read-only live demo. |
 | **2.15** MongoDB | L | The first database without SQL. Documents have no fixed columns, so it needs a provider contract of its own: browse collections, run queries, read documents. |
 | **2.16** Copy between SQL and MongoDB | L | A collection into a table (columns suggested from a sample of its documents, nested parts kept as JSON, what doesn't fit shown for review before anything is written) and a table into a collection. Builds on the shared column types of 2.11. |
-| **2.17** Excel import and export | S–M | Import Excel… next to Import CSV…: one sheet or named table of an `.xlsx` file, then the same preview, suggested column types, column mapping and Open as script as for a CSV file. The file is uploaded for the import, as a CSV file is. In the result grid, download as `.xlsx` next to CSV and JSON. Builds on 2.7. |
+| **2.17** Excel import and export | S–M | Import Excel… next to Import CSV…: one sheet or named table of an `.xlsx` file, then the same preview, suggested column types, column mapping and Open as script as for a CSV file. The workbook is read in the browser, and the chosen sheet is uploaded as CSV text, so the server never unpacks a file. In the result grid, download as `.xlsx` next to CSV and JSON. Builds on 2.7. Built. Plan: [plans/2.17-excel.md](plans/2.17-excel.md). |
 
 Order after SQLite (2.13): 2.15 and 2.16, which build on 2.11. 2.12, 2.14 and 2.17 have no fixed place.
 

@@ -8,7 +8,7 @@ export type TreeMenuItem =
   | 'NewConnection'
   | 'Disconnect' | 'Reconnect' | 'ServerActivity'
   | 'NewQuery' | 'ShowDiagram'
-  | 'CreateNewTable' | 'ImportCsv' | 'Refresh'
+  | 'CreateNewTable' | 'ImportCsv' | 'ImportExcel' | 'Refresh'
   | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable'
   | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript'
   | 'CreateNewProcedure' | 'CreateNewFunction' | 'CreateNewView'
@@ -52,6 +52,8 @@ export function treeMenuItems(
         ['CreateNewTable', has('Scripts')],
         // Shown to demo guests too: they get the preview and the script; the dialog leaves out Import.
         ['ImportCsv', has('ImportCsv')],
+        // The same import: the browser turns the sheet into CSV, so the server can't tell the two apart.
+        ['ImportExcel', has('ImportCsv')],
         ['NewQuery', true],
         ['Refresh', true],
       ]];
@@ -67,6 +69,7 @@ export function treeMenuItems(
           ['CopyTable', isGuest ? guestCanReview : has('CopyTable') || canCopyElsewhere],
           // Shown to demo guests too: they get the preview and the script; the dialog leaves out Import.
           ['ImportCsv', has('ImportCsv')],
+          ['ImportExcel', has('ImportCsv')],
         ],
         [['CreateTableScript', has('Scripts')], ['DropTableScript', has('Scripts')]],
         [['InsertRowsScript', has('Scripts')]],

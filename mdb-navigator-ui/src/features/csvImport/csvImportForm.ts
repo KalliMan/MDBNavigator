@@ -4,6 +4,7 @@ import type {
 import { IMPORT_COLUMN_TYPES } from '../../models/csvImport/csvImport';
 import { sqlDialect, type SqlDialect } from '../../models/connect/sqlDialect';
 import { NAME_MAX_LENGTH } from '../../models/csvImport/csvImportLimits';
+import type { ExcelSource } from '../excel/excelWorkbook';
 
 // What the Import CSV dialog's form holds. Pure helpers, so the rules have unit tests. The schema and table lists reuse
 // targetSchemas, defaultSchema and tablesIn from tableCopyForm.
@@ -29,6 +30,25 @@ export interface ImportForm {
   emptyAsNull: boolean;
   // One per file column, from the preview.
   columns: ImportColumnChoice[];
+}
+
+// The name the server suggests a table name from: a named table's own name; the workbook's file name (without its
+// extension) when the workbook has one sheet; otherwise the sheet's name. Always ends with ".csv".
+export function excelCsvFileName(workbookFileName: string, source: ExcelSource, sheetCount: number): string {
+  const name = source.kind === 'sheet' && sheetCount === 1 ? workbookFileName.replace(/\.[^.]*$/, '') : source.name;
+  return `${name}.csv`;
+}
+
+// "Sheet: Orders", "Sheet: Old (hidden)", "Table: Sales (on Orders)".
+export function excelSourceLabel(source: ExcelSource): string {
+  return source.kind === 'table'
+    ? `Table: ${source.name} (on ${source.sheetName})`
+    : `Sheet: ${source.name}${source.hidden ? ' (hidden)' : ''}`;
+}
+
+// The source the dialog picks first: the first sheet that isn't hidden, else the first source.
+export function defaultExcelSource(sources: ExcelSource[]): ExcelSource | undefined {
+  return sources.find(s => s.kind === 'sheet' && !s.hidden) ?? sources[0];
 }
 
 // How the dialog names a file column: its header, or its place when the file has none (or that cell is empty).
