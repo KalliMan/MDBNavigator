@@ -356,16 +356,25 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("matchedCount=2, modifiedCount=2", Row(run, 1));
         }
 
-        // Explaining changes nothing here.
-        [Fact]
-        public async Task An_explained_out_writes_nothing()
+        // Explaining changes nothing here, also with the two that carry out the rest of the pipeline. The app relies on it (MongoWriteCommand.IsPlan).
+        [Theory]
+        [InlineData("{ $out: 'made' }")]
+        [InlineData("{ $out: 'kept' }")]
+        [InlineData("{ $merge: 'made' }")]
+        [InlineData("{ $merge: { into: 'kept', whenMatched: 'replace', whenNotMatched: 'insert' } }")]
+        public async Task An_explained_out_or_merge_writes_nothing(string stage)
         {
-            await CompletedAsync("db.films.insertOne({ _id: 1 })");
+            await CompletedAsync("db.films.insertMany([{ _id: 1, a: 'new' }, { _id: 2, a: 'new' }]); db.kept.insertOne({ _id: 1, a: 'old' })");
 
-            var run = await CompletedAsync("db.films.aggregate([{ $out: 'copy' }]).explain('executionStats')");
+            foreach (var verbosity in new[] { "queryPlanner", "executionStats", "allPlansExecution" })
+            {
+                var run = await CompletedAsync($"db.films.aggregate([{{ $match: {{}} }}, {stage}]).explain('{verbosity}')");
 
-            Assert.Contains("stages=", Row(run));
-            Assert.Equal(["films"], await CollectionsAsync());
+                Assert.Contains("stages=", Row(run));
+                Assert.Empty(Changed(run));
+                Assert.Equal(["films", "kept"], await CollectionsAsync());
+                Assert.Equal("{ \"_id\" : 1, \"a\" : \"old\" }", await DocumentsAsync("kept"));
+            }
         }
 
         // FerretDB takes a validator and doesn't look at it.

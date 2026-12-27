@@ -300,9 +300,32 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal(MongoErrors.Unreadable, Assert.IsType<ChangesKeptException>((await RunAsync(odd, "db.films.insertOne({})")).Error).InnerException!.Message);
         }
 
+        // The server is asked for the plan and never for the work. That it writes nothing then is a fact about MongoDB (MongoWriteTests of
+        // the API tests); FerretDB doesn't get it, see below.
+        [Theory]
+        [InlineData("{ $out: 'x' }", "queryPlanner")]
+        [InlineData("{ $out: 'x' }", "executionStats")]
+        [InlineData("{ $merge: { into: 'x' } }", "executionStats")]
+        [InlineData("{ $merge: { into: 'x' } }", "allPlansExecution")]
+        public async Task An_explained_out_or_merge_is_sent_inside_explain(string stage, string verbosity)
+        {
+            BsonDocument? sent = null;
+            await using var server = new FakeMongoServer { Answer = command => { sent = command; return Answer("{ stages: [], ok: 1 }"); } };
+
+            var run = await RunAsync(server, $"db.films.aggregate([{{ $match: {{}} }}, {stage}]).explain('{verbosity}')");
+
+            Assert.Null(run.Error);
+            Assert.Equal(["explain"], server.Commands.Where(name => name != "buildInfo"));
+            Assert.Equal(("explain", verbosity), (sent!.GetElement(0).Name, sent["verbosity"].AsString));
+            Assert.Equal(new BsonArray { BsonDocument.Parse("{ $match: {} }"), BsonDocument.Parse(stage) }, sent["explain"]["pipeline"]);
+            // The tree has nothing to look at again.
+            Assert.Empty(run.Stats.ChangedObjects);
+        }
+
         [Theory]
         [InlineData("db.createView('v', 'films', [])")]
         [InlineData("db.films.aggregate([{ $out: 'x' }]).explain()")]
+        [InlineData("db.films.aggregate([{ $merge: 'x' }]).explain('executionStats')")]
         [InlineData("db.createCollection('x', { collation: { locale: 'en' } })")]
         public async Task What_FerretDB_must_not_get_stops_the_whole_script(string command)
         {
