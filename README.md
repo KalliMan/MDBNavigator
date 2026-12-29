@@ -3,7 +3,7 @@
 [![CI](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml/badge.svg)](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live%20demo-try%20it-2ea44f)](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)
 
-An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL, MariaDB or MongoDB (or FerretDB) database server, or open SQLite files from a folder on the app's server, browse the databases, tables, views, functions and procedures, generate scripts, and run SQL, or mongosh's commands on MongoDB. Nothing to install on your machine.
+An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL, MariaDB or MongoDB (or FerretDB) database server, or open SQLite files from a folder on the app's server, browse the databases, tables, views, functions and procedures, generate scripts, and run SQL, or mongosh's commands on MongoDB. A built-in AI assistant, off until you give it an AI service, writes, explains and fixes queries. Nothing to install on your machine.
 
 **Query results stream into the grid while the query is still running**: the first rows show at once, even for a million-row result, and the run can be cancelled at any time.
 
@@ -13,17 +13,20 @@ An open-source database navigator and SQL client that runs in the browser: conne
 
 ## Run it with Docker
 
-One command, nothing to build. Change the email and the password in it first:
+You need [Docker](https://docs.docker.com/get-started/get-docker/) and [Git](https://git-scm.com/downloads). Three lines build the app on your own computer and start it, with sample databases to look at:
 
 ```sh
-docker run -d --name mdbnavigator --restart unless-stopped -p 127.0.0.1:8080:8080 -v mdbnavigator-data:/app/data -e Auth__SignUp=Closed -e Auth__Admin__Email=you@example.com -e Auth__Admin__Password=change-this-password ghcr.io/kalliman/mdbnavigator
+git clone https://github.com/KalliMan/MDBNavigator.git
+cd MDBNavigator
+docker compose up --build
 ```
 
-Then open http://localhost:8080 and sign in with them.
+The first start takes a few minutes. Then open http://localhost:8080 and sign in as `admin@example.com` with the password `change-this-password`. Only this computer can reach the page.
 
-- **Databases on the same machine** are at the host `host.docker.internal`, not `localhost`. On Linux add `--add-host=host.docker.internal:host-gateway` to the command.
+- **Your own email and password:** copy `.env.example` to `.env` and change them there before the first start. The account is made only once, at that start.
+- **Databases on the same machine** are at the host `host.docker.internal`, not `localhost`. On Linux that name needs [one more setting](#with-compose).
 - **Free and open source** (Apache 2.0), for x86-64 and ARM, Macs with Apple chips included.
-- Updates, settings and HTTPS: see [Docker](#docker). With sample databases to look at: [With Compose](#with-compose).
+- The sample databases, and more of them: [With Compose](#with-compose). The app alone, updates, settings and HTTPS: [Docker](#docker).
 
 ## A short tour
 
@@ -70,8 +73,8 @@ Taken in the live demo, on the sample database. The same images are on the demo'
 - **ER diagram.** The database's menu in the tree has Show diagram: its tables as boxes with their columns, and the foreign keys as lines from column to column (a bar at the referenced table, a crow's foot at the referencing one, dashed when the columns can be null). Laid out automatically; zoom with the wheel, pan, drag tables, click one to highlight its relations, double-click to see its rows. Up to 200 tables; positions are not saved.
 - **Server activity.** A tab per server with its sessions and what each is running, who blocks whom, the locks, and the largest tables of a database. Cancel a running query or end a session, when the database user is allowed to. The sessions refresh every 5 seconds while the tab is on screen. On MS SQL Server there is no cancelling, only ending the session. On MySQL and MariaDB a database user without the `PROCESS` privilege sees only their own sessions, and MariaDB lists a lock only while a session waits for it. Not available in the public demo. See [server activity](docs/security.md#server-activity).
 - **Edit table data.** Edit Data in a table's menu opens its rows (up to 1,000, filtered by a `WHERE` condition if you like) for editing: change cells, set NULL, add and delete rows. Review changes shows the statements; Apply runs them in one transaction, and stops if someone else changed a row in the meantime. Tables with a primary key only. On MS SQL Server, MySQL and MariaDB a value that its column would change (round, cut, store as another character) is refused, with the reason. On MySQL and MariaDB timestamps are shown in UTC here, and tables that can't roll back, such as MyISAM's, are read-only. Not available in the public demo. See [editing table data](docs/security.md#editing-table-data).
-- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, to another database on the same or another connected server: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server, with progress and Stop; nothing is written unless the whole copy succeeds. On MS SQL Server, MySQL, MariaDB and SQLite a copy that would change a value is refused, and one that succeeds names what the new table doesn't have. MySQL and MariaDB count as one type, so a table can go from one to the other. Between SQLite files a new table also keeps its checks and unique constraints. See [copying tables](docs/security.md#copying-tables). Not available in the public demo.
-- **Copy a table to another database type.** Copy Table… also goes between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite files, in every direction (into a file only with `Sqlite:AllowWrites`). A review comes first: each column's type on the other server, what is lost, and which values would stop the copy. A new table gets the columns, `NOT NULL`, the primary key and automatic numbering, but no defaults, indexes, foreign keys or triggers; its `CREATE TABLE` statement can be opened as a script instead. A value that the other server can't hold stops the copy, and nothing is written. In the public demo you get the review and the script, not the copy. See [copying between database types](docs/api.md#copying-between-database-types).
+- **Copy a table.** Copy Table… in a table's menu copies it, structure and rows, within its server, to the same or another database, and Copy Table to Another Server… to another connected one: as a new table (columns, types, defaults, identity and the primary key) or into an existing one, matching columns by name. Rows go server to server, with progress and Stop; nothing is written unless the whole copy succeeds. On MS SQL Server, MySQL, MariaDB and SQLite a copy that would change a value is refused, and one that succeeds names what the new table doesn't have. MySQL and MariaDB count as one type, so a table can go from one to the other. Between SQLite files a new table also keeps its checks and unique constraints. See [copying tables](docs/security.md#copying-tables). Not available in the public demo.
+- **Copy a table to another database type.** Copy Table to Another Server… also goes between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite files, in every direction (into a file only with `Sqlite:AllowWrites`). A review comes first: each column's type on the other server, what is lost, and which values would stop the copy. A new table gets the columns, `NOT NULL`, the primary key and automatic numbering, but no defaults, indexes, foreign keys or triggers; its `CREATE TABLE` statement can be opened as a script instead. A value that the other server can't hold stops the copy, and nothing is written. In the public demo you get the review and the script, not the copy. See [copying between database types](docs/api.md#copying-between-database-types).
 - **Import CSV.** Import CSV… in a table's menu adds a file's rows to it; in a database's Tables menu, it makes a new table. The dialog detects the delimiter, suggests column names and types from the first 1 MB, and maps the file's columns to the table's by name. Open as script shows the `CREATE TABLE` and `INSERT` statements; Import sends the whole file (up to 100 MB), written in one transaction, with progress and Stop. In SQL Server, MySQL, MariaDB and SQLite a value that its column wouldn't hold exactly (one that would be rounded, for example) ends the import, with its line and column. In the public demo you get the preview and the script, not the import. See [importing CSV files](docs/security.md#importing-csv-files).
 - **Import Excel.** Import Excel… in the same menus takes an `.xlsx` workbook: pick one sheet or named table, and it goes through the same preview, suggested types, column mapping, Open as script and Import as a CSV file. The workbook is read in your browser and never uploaded: the server gets the chosen sheet as CSV text (up to 100 MB). Dates and times arrive as dates and times, a formula gives its last calculated value, empty rows are skipped, and cells with an Excel error such as `#N/A` are imported as empty, which the dialog says. Old `.xls` files and workbooks with a password aren't read.
 - **AI assistant.** Ask AI in the query bar writes SQL from a description or explains a query (the selection, or the whole editor), and the Error tab's Suggest a fix proposes a corrected statement for a failed run. What it writes goes into the editor, where you can undo it; it never runs by itself. It uses the free AI services you configure (`Assistant:Providers`, e.g. Cloudflare Workers AI, with Groq as a fallback), sends only your text and the database's table and column names, never rows, and is off until a provider is set. For MongoDB it writes mongosh's commands from the collections and their fields, and says when an answer wouldn't run here. Daily allowances apply; the public demo's guests may use it. See [AI assistant](docs/security.md#ai-assistant).
@@ -222,23 +225,21 @@ The Docker image does these three steps for you: see [Docker](#docker).
 
 ## Docker
 
-One image holds the whole app: the API with the built UI in it. It is published as `ghcr.io/kalliman/mdbnavigator`; [Run it with Docker](#run-it-with-docker) has the command. The command makes one admin account and closes sign-up. Leave `Auth__SignUp=Closed` out and anybody who reaches the page can create an account; the app then refuses databases on private addresses, your own machine's included (see [connection guardrails](docs/security.md#connection-guardrails)).
-
-To build it yourself, from the repository root:
+One image holds the whole app: the API with the built UI in it. To run the app alone, without the sample databases, build the image from the repository root and start it. Change the email and the password first:
 
 ```sh
 docker build -t mdbnavigator:local .
+docker run -d --name mdbnavigator --restart unless-stopped -p 127.0.0.1:8080:8080 -v mdbnavigator-data:/app/data -e Auth__SignUp=Closed -e Auth__Admin__Email=you@example.com -e Auth__Admin__Password=change-this-password mdbnavigator:local
 ```
 
-Then use the same command with `mdbnavigator:local` as the image.
+Then open http://localhost:8080 and sign in with them. The command makes one admin account and closes sign-up. Leave `Auth__SignUp=Closed` out and anybody who reaches the page can create an account; the app then refuses databases on private addresses, your own machine's included (see [connection guardrails](docs/security.md#connection-guardrails)).
 
-- **Versions:** `latest` is the newest release, `1.0` the newest `1.0.x`, and `1.0.0` never changes. All are on the [releases page](https://github.com/KalliMan/MDBNavigator/releases).
-- **Update:** `docker pull ghcr.io/kalliman/mdbnavigator`, `docker rm -f mdbnavigator`, then the same `docker run` command again. The data stays in the volume, and the app updates its database when it starts. Going back to an older version isn't supported, so copy the volume first if you may want to.
+- **Update:** `git pull`, build the image again, `docker rm -f mdbnavigator`, then the same `docker run` command again. The data stays in the volume, and the app updates its database when it starts. Going back to an older version isn't supported, so copy the volume first if you may want to.
 - **Remembering database passwords** is off until you set a key: add `-e SavedConnections__PasswordKey=<key>`, made once with `openssl rand -base64 32`, and use the same key every time.
 - **Data:** the app's SQLite database is in `/app/data`. Keep it in a volume, or accounts, saved connections and saved queries are gone with the container.
 - **Settings** are environment variables, with `__` between section and key (see [Configuration](#configuration)). Secrets such as `SavedConnections__PasswordKey` and `Auth__Admin__Password` belong there, never in the image.
 - **HTTPS:** the container speaks plain HTTP on port 8080. Put a reverse proxy with TLS in front of it and set `ReverseProxy__TrustedNetworks__0` to the proxy's address or network. The sign-in cookie is `Secure`, so without HTTPS signing in works only on `http://localhost`.
-- **Your databases:** inside the container, `localhost` is the container itself. To reach a PostgreSQL on the Docker host use `host.docker.internal`, and with open sign-up allow it (see [connection guardrails](docs/security.md#connection-guardrails)).
+- **Your databases:** inside the container, `localhost` is the container itself. To reach a PostgreSQL on the Docker host use `host.docker.internal` (on Linux add `--add-host=host.docker.internal:host-gateway` to the command), and with open sign-up allow it (see [connection guardrails](docs/security.md#connection-guardrails)).
 - **Health:** `GET /health` answers `200 Healthy` when the app's own database is reachable, for a proxy or an uptime monitor.
 - **`Auth:Mode = None` is not for containers:** it serves only requests from the same machine, and your browser is outside the container.
 - The image runs as a non-root user.
@@ -265,8 +266,17 @@ Connect to the bundled PostgreSQL:
 
 - **Pagila** is PostgreSQL's usual sample: a DVD rental shop with about 20 tables, views and functions.
 - **`demo.measurements`** has a million rows. `select * from demo.measurements` shows rows arriving while the query runs, the row limit, and Cancel.
-- **Your own databases** on this machine are at the host `host.docker.internal`.
+- **Your own databases** on this machine are at the host `host.docker.internal`. Docker Desktop knows that name by itself. On Linux put this into a file `docker-compose.override.yml` next to `docker-compose.yml`; Compose reads it by itself. If you use other settings from this section in that file too, put them all under the same `app:`.
+
+  ```yaml
+  services:
+    app:
+      extra_hosts:
+        - "host.docker.internal:host-gateway"
+  ```
+
 - **Settings:** copy `.env.example` to `.env` to change the admin's email and password, the port, or to set a key so saved connections can remember passwords.
+- **Update:** `git pull`, then `docker compose up --build` again. The data stays.
 - **Starting over:** `docker compose down -v` removes the app's data, the sample database and the volume with the SQLite files; the next `up` creates them again.
 - **Read-only user:** `demo_reader` (password `demo-reader`, or `MDBNAV_DEMO_READER_PASSWORD` in `.env`) may only read the sample data, as guests of the public demo do. It is created with the sample database, so an existing setup gets it after `docker compose down -v`.
 
@@ -502,7 +512,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 - Tests: `dotnet test MDBNavigator.slnx` runs the backend's tests (xUnit): unit tests of the PostgreSQL, SQL Server, MySQL, SQLite and MongoDB providers, unit tests of the value forms they share, unit tests of the domain entities, API smoke tests against PostgreSQL, SQL Server, MySQL, MariaDB, MongoDB and FerretDB in throwaway containers (they need Docker running; SQL Server's needs about 2 GB of memory and up to a minute to start, MySQL and MariaDB's about 500 MB together, MongoDB and FerretDB's about 1 GB; MongoDB's image is under the SSPL, not an open-source licence, and is used for these tests only) and against a temporary folder of SQLite files (no container), and the architecture tests. `npm test` in `mdb-navigator-ui` runs the UI's unit tests (Vitest).
 - UI: `npm run check` (type check plus type-aware ESLint with zero warnings allowed) and `npm run build` in `mdb-navigator-ui`.
 - TLS: `tools/tls-check` connects the image to PostgreSQL, SQL Server, MySQL, MariaDB and MongoDB servers with real certificates (needs Docker); see [its README](tools/tls-check/README.md).
-- Image: `tools/image-check` starts an app image as [Run it with Docker](#run-it-with-docker) says, and signs in (needs Docker); see [its README](tools/image-check/README.md).
+- Image: `tools/image-check` starts an app image as [Docker](#docker) says, and signs in (needs Docker); see [its README](tools/image-check/README.md).
 - Licences: `tools/third-party-notices` writes `THIRD-PARTY-NOTICES.txt`, needed again after a package was added, removed or replaced; see [its README](tools/third-party-notices/README.md).
 - Accessibility: `tools/a11y-scan` scans the main screens with axe-core and checks the keyboard paths; see [its README](tools/a11y-scan/README.md).
 - CI (GitHub Actions, `.github/workflows/ci.yml`) runs all of the above on every push and pull request, and builds and starts the Docker images, the app's on ARM too.

@@ -1,24 +1,37 @@
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 import useAuth from "../../contexts/auth/useAuth";
 import { buttonClass } from "../../ui/common/controlStyles";
 import { ButtonType } from "../../ui/common/ButtonType.enum";
 import { countVisit } from "./countVisit";
-import { demoServerNames, ferretDbNote, joinNames } from "../demo/demoSamples";
+import { demoServerNames, ferretDbNote } from "../demo/demoSamples";
 import { START_PAGE_VIDEO } from "./startPageMedia";
 
 const GITHUB_URL = 'https://github.com/KalliMan/MDBNavigator';
+
+// The same lines as in the README, "Run it with Docker": change both together. They build the app, because no image of it
+// is published yet.
+const RUN_COMMANDS = `git clone https://github.com/KalliMan/MDBNavigator.git
+cd MDBNavigator
+docker compose up --build`;
+
+// What the app connects to, named right under the heading: before, a visitor (and a search engine) had to find the
+// names in the small print and in the cards below.
+const DATABASES = ['PostgreSQL', 'MS SQL Server', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB'];
 
 const FEATURES = [
   { title: 'Streamed results', text: 'The first rows of a million-row result show at once; cancel at any time.' },
   { title: 'Autocomplete', text: 'The connected database\'s own tables and columns as you type, and a failed statement\'s error marked in place.' },
   { title: 'ER diagram', text: 'Tables and their foreign keys, laid out automatically; zoom, pan and drag.' },
   { title: 'Query plans', text: 'Explain and Explain Analyze as a tree, with the expensive steps and bad row estimates marked.' },
+  // Only where the server has an assistant set up (settings.assistant): a page must not promise what its own
+  // installation doesn't offer.
+  { title: 'AI assistant', text: 'Ask AI writes a query from your description, explains one, or suggests a fix for a failed one. It never runs anything by itself.', assistantOnly: true },
   { title: 'Grid, history, saved queries', text: 'One tab per result set with sort, filter and export; every run remembered; queries saved by name.' },
   { title: 'Copy tables across databases', text: 'Between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite. A review comes first: each column\'s new type, and what would be lost.' },
   { title: 'MongoDB documents', text: 'Collections with their fields in the tree, and mongosh\'s commands in the editor: find, aggregate, insert and more. FerretDB too.' },
   { title: 'SQLite files', text: 'On your own installation: name a folder, and each file in it opens like a database. Not part of this demo.' },
-  { title: 'Open source', text: 'ASP.NET Core, React and PostgreSQL, under the Apache 2.0 licence.' },
+  { title: 'Open source', text: 'ASP.NET Core and React, under the Apache 2.0 licence. Free to run on your own computer or server.' },
 ];
 
 // Taken as a demo guest on the sample database, so they show what a visitor gets (and no one's own servers or
@@ -53,8 +66,8 @@ export default function StartPage() {
   const canJoin = !!(code ?? settings?.demo?.publicInviteCode);
   const minutes = settings?.demo?.sessionMinutes ?? 10;
   const servers = demoServerNames(settings?.demo);
-  const samples = servers.length > 1 ? `sample databases on ${joinNames(servers)}` : 'a sample PostgreSQL database';
   const note = ferretDbNote(settings?.demo);
+  const features = FEATURES.filter(feature => !feature.assistantOnly || !!settings?.assistant);
 
   useEffect(countVisit, []);
 
@@ -75,17 +88,30 @@ export default function StartPage() {
         <section className="grid justify-items-center gap-4 pt-6 text-center sm:pt-10">
           <h1 className="text-3xl font-semibold sm:text-4xl">A database navigator and SQL client in your browser</h1>
           <p className="max-w-2xl text-fg-muted">
-            Connect to a server, browse its databases, and run SQL with results that stream in while the query runs.
-            Nothing to install.
+            Connect to a server, browse its databases, and run SQL or MongoDB commands with results that stream in
+            while the query runs. Nothing to install.
           </p>
+          <ul aria-label="Supported databases" className="flex max-w-2xl flex-wrap justify-center gap-2">
+            {DATABASES.map(name => (
+              <li key={name} className="rounded-full border border-line bg-chrome px-3 py-1 text-sm font-semibold">{name}</li>
+            ))}
+          </ul>
           {canJoin ? (
             <>
               <Link to={code ? `/demo?code=${encodeURIComponent(code)}` : '/demo'} className={buttonClass(ButtonType.primary, 'lg')}>
                 Try the demo
               </Link>
-              <p className="text-sm text-fg-muted">
-                Free: a {minutes}-minute session with {samples}. You get a sign-in link by email.
-                {note && <><br />{note}</>}
+              {/* The servers' names in the page's own text colour: in the muted line they were easy to miss. */}
+              <p className="max-w-2xl text-fg-muted">
+                Free: a {minutes}-minute session with {servers.length > 1 ? 'sample databases on ' : 'a sample database on '}
+                {servers.map((name, index) => (
+                  <Fragment key={name}>
+                    {index > 0 && (index === servers.length - 1 ? ' and ' : ', ')}
+                    <strong className="font-semibold text-fg">{name}</strong>
+                  </Fragment>
+                ))}
+                . You get a sign-in link by email.
+                {note && <><br /><span className="text-sm">{note}</span></>}
               </p>
             </>
           ) : (
@@ -122,12 +148,24 @@ export default function StartPage() {
         </section>
 
         <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map(feature => (
+          {features.map(feature => (
             <div key={feature.title}>
               <h2 className="font-semibold">{feature.title}</h2>
               <p className="text-sm text-fg-muted">{feature.text}</p>
             </div>
           ))}
+        </section>
+
+        {/* A guest reaches only the samples, and a public server must not take anyone's database password. Their own
+            databases they connect from their own copy. The lines wrap, so there is no region to scroll. */}
+        <section className="grid gap-3">
+          <h2 className="text-xl font-semibold">Connect your own databases</h2>
+          <p className="text-fg-muted">The demo connects only to its sample databases. To work with your own, run MDBNavigator on your own computer, so your passwords never leave it. You need Docker and Git, and these three lines:</p>
+          <pre className="select-text whitespace-pre-wrap break-words rounded-md border border-line bg-chrome px-3 py-2 font-mono text-[13px]">{RUN_COMMANDS}</pre>
+          <p className="text-sm text-fg-muted">
+            The first start takes a few minutes. Then open http://localhost:8080; the README has the sign-in and how to reach a database on the same computer. It connects to PostgreSQL, MS SQL Server 2019 or later, MySQL 8.4 or later, MariaDB 11.4 or later, MongoDB 8.0 and FerretDB 2.7, and opens SQLite files.{' '}
+            <a href={`${GITHUB_URL}#run-it-with-docker`} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-strong hover:underline">More in the README</a>
+          </p>
         </section>
 
         {SHOWCASE.map(shot => (

@@ -1,6 +1,6 @@
 # Image check
 
-Starts an app image with the command that the [README](../../README.md#run-it-with-docker) gives to people, and checks what they would do first. An image can build and still not start, on another processor for example.
+Starts an app image with the command that the [README](../../README.md#docker) gives to people, and checks what they would do first. An image can build and still not start, on another processor for example.
 
 | Line | What it checks |
 |---|---|
