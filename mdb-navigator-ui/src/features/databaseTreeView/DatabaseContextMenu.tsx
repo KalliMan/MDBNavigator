@@ -5,7 +5,7 @@ import { NodeType } from "./NodeType";
 import { PiPlugsConnectedFill, PiRows } from "react-icons/pi";
 import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
-import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTablePlus, TbTrash } from "react-icons/tb";
+import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTableExport, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
 import { LuActivity, LuCopy, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPencil, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
@@ -14,7 +14,7 @@ import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
 import { changesDocuments } from "../../models/connect/sqlDialect";
 import type { ImportFileKind } from "../../models/csvImport/csvImport";
-import { copyTargetConnections } from "../tableCopy/tableCopyForm";
+import { copyTargetsFor, type CopyDestination } from "../tableCopy/tableCopyForm";
 import { tableItemText, treeMenuItems, TreeMenuItem } from "./menuItems";
 
 interface DatabaseContextMenuProps {
@@ -37,7 +37,7 @@ interface DatabaseContextMenuProps {
     handleSelectTop100Records: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleSelectAllRecords: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleEditTableData: (node: TreeViewNodeData | undefined) => void;
-    handleCopyTable: (node: TreeViewNodeData | undefined) => void;
+    handleCopyTable: (node: TreeViewNodeData | undefined, destination: CopyDestination) => void;
     handleImport: (node: TreeViewNodeData | undefined, fileKind: ImportFileKind) => void;
     handleDropTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshProcedures: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -70,8 +70,8 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   // Only what the connection's server type can do (features in the connect result) and the user may do.
   const hasDocuments = changesDocuments(dialectOf(databaseServerConnections, connectionId));
   const queryIcon = hasDocuments ? <LuFileCode /> : <BsFiletypeSql />;
-  const hasCopyTarget = copyTargetConnections(databaseServerConnections, connectionId, isGuest).length > 0;
-  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, isGuest && hasCopyTarget, !isGuest && hasCopyTarget, hasDocuments);
+  const hasOtherServer = copyTargetsFor('OtherServer', databaseServerConnections, connectionId, isGuest).length > 0;
+  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, hasOtherServer, hasDocuments);
 
   // A node without any item has no menu. handleOnNodeClick already keeps no position for it; this covers the moment
   // the features change while a menu is open.
@@ -179,8 +179,14 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
         );
       case 'CopyTable':
         return (
-          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuCopy />} onClick={() => handlers.handleCopyTable(currentNode)}>
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuCopy />} onClick={() => handlers.handleCopyTable(currentNode, 'SameServer')}>
             Copy Table…
+          </Menus.MenuItem>
+        );
+      case 'CopyTableToServer':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading || !hasOtherServer} icon={<TbTableExport />} onClick={() => handlers.handleCopyTable(currentNode, 'OtherServer')}>
+            Copy Table to Another Server…
           </Menus.MenuItem>
         );
       case 'CreateTableScript':

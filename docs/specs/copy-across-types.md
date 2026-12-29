@@ -185,7 +185,8 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 
 ### The dialog
 
-- **Copy Table…** lists every connected server that can take the table: of the source's type as today, and of another type when both features are there (decision 15).
+- The table's menu has two entries since 2026-12-29. **Copy Table…** stays on the table's own server and has no Server field. **Copy Table to Another Server…** lists every other connected server that can take the table: of the source's type, and of another type when both features are there (decision 15). It is greyed out while there is none.
+- Above the fields the dialog shows From and To; To follows every choice.
 - With a target of another type, the dialog gets a step between the form and the copy: **Review**.
 - The review is a table of the columns: name, the source's type, the target's type, and a remark where there is something to say. Above it: what the new table does not get (non-goals), in one sentence. Below it: **Open as script** (for a new table), **Back**, **Copy**.
 - The review is asked for again each time: Back drops it, and a change in the form cancels one that is on its way.
@@ -312,7 +313,7 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 ### Guests of the demo
 
 - `POST tableCopy/review` is open to guests; `POST tableCopy` stays `403`.
-- The tree offers Copy Table… to a guest who is connected to servers of two types. The dialog ends at the review: no Copy button, a sentence that the demo's databases are read-only, and Open as script.
+- The tree offers Copy Table to Another Server…, and not Copy Table…, to a guest who is connected to servers of two types. The dialog ends at the review: no Copy button, a sentence that the demo's databases are read-only, and Open as script.
 - The list of servers has only those of another type: a copy within one type has no review, so there is nothing a guest could see.
 - The review doesn't look at the login's rights to write, so on the demo's read-only logins it is the same as for everyone. An existing table can be picked too; that review has no script, as for everyone.
 - A review reads catalogs only, and counts as one request against the limits a guest already has.
@@ -435,5 +436,5 @@ Faults that the steps found in the copy within one type, in Import CSV and in Ed
 - Choosing a column's target type in the review.
 - Plain indexes, unique constraints and foreign keys to tables that are already on the target.
 - Defaults that are plain constants.
-- Several tables in one go: the two-pane view (2.14).
+- Several tables in one go: Copy Tables… (2.14).
 - MongoDB (2.16) as new halves. SQLite's came with 2.13k.

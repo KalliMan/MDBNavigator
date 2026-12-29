@@ -23,14 +23,15 @@ import { objectText } from '../databaseTreeView/objectText';
 import CopyTableReview from './CopyTableReview';
 import TablePlace from './TablePlace';
 import {
-  cannotStartReason, copyTargetConnections, defaultCopyName, defaultSchema, isAcrossTypes, nameForServer, serverChoices, tablesIn,
-  targetSchemas, targetTableName, type CopyForm,
+  cannotStartReason, copyTargetsFor, defaultCopyName, defaultSchema, isAcrossTypes, nameForServer, serverChoices, tablesIn,
+  targetSchemas, targetTableName, targetTableText, type CopyDestination, type CopyForm,
 } from './tableCopyForm';
 import { failureText, formatElapsed, progressFraction, progressText, shownView, type CopyPhase, type ReviewedCopy } from './tableCopyState';
 import useTableCopy from './useTableCopy';
 
 interface Props {
   source: TableRef;
+  destination: CopyDestination;
   onClose: () => void;
 }
 
@@ -111,7 +112,7 @@ interface BodyProps extends Props {
   onCloseModal?: () => void;
 }
 
-function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, onStop, onBack }: BodyProps) {
+function CopyTableBody({ source, destination, onClose, phase, onReview, onEdited, onStart, onStop, onBack }: BodyProps) {
   const ids = useId();
   // In the public demo: only servers of another type, and the review is where it ends (the API answers 403 to a copy).
   const { user } = useAuth();
@@ -121,7 +122,7 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
   const { openQueryText } = useOpenQueryText();
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const targets = copyTargetConnections(databaseServerConnections, source.connectionId, isGuest);
+  const targets = copyTargetsFor(destination, databaseServerConnections, source.connectionId, isGuest);
   const connected = targets
     .flatMap(c => (c.connectedResult ? [{ connection: c, result: c.connectedResult }] : []));
 
@@ -136,7 +137,7 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
       newTable: defaultCopyName(source.table, nameMaxLengthOf(source.connectionId)),
       existingTable: '',
     };
-    // The source's own server is not in a guest's list, nor in anybody's when its type can't copy (SQLite files that may only be read).
+    // To another server: the source's own isn't in the list, so the first one that is.
     return connected.length > 0 && !connected.some(e => e.result.connectionId === source.connectionId) ? onServer(own, connected[0].result.connectionId) : own;
   });
   const [schemaState, setSchemaState] = useState<SchemaState>({ state: 'loading' });
@@ -241,11 +242,19 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
     };
   }
 
+  // Both clear the schema, which only comes back when the server or database really changed, so picking the
+  // one already chosen must do nothing.
   function handleServerChange(connectionId: string) {
+    if (connectionId === form.connectionId) {
+      return;
+    }
     setForm(f => onServer(f, connectionId));
   }
 
   function handleDatabaseChange(name: string) {
+    if (name === databaseName) {
+      return;
+    }
     setForm(f => ({ ...f, databaseName: name, schema: '' }));
   }
 
@@ -384,52 +393,73 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
             disabled={starting}
             className="m-0 grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-2 border-0 px-4 py-3"
           >
-            <div className="col-span-2 mb-1">
-              <TablePlace label="From" place={sourceTarget} table={sourceText} />
+            {/* Where the table goes stands out, and follows every choice below. */}
+            <div className="col-span-2 mb-1 overflow-hidden rounded-[3px] border border-line">
+              <div className="bg-surface px-3 py-1.5">
+                <TablePlace label="From" place={sourceTarget} table={sourceText} />
+              </div>
+              <div data-copy-target className="border-t border-line bg-selected px-3 py-1.5 text-on-selected">
+                <TablePlace
+                  label="To"
+                  place={queryTargetFor(form.connectionId, databaseName, databaseServerConnections)}
+                  table={targetTableText(effective, showSchema)}
+                  highlighted
+                />
+              </div>
             </div>
 
-            <FormField label="Server" htmlFor={`${ids}-server`} layout="side">
-              <Select id={`${ids}-server`} value={form.connectionId} values={serverChoices(targets)} onChange={handleServerChange} />
-            </FormField>
-            <FormField label="Database" htmlFor={`${ids}-database`} layout="side">
-              <Select
-                id={`${ids}-database`}
-                value={dbList.state === 'loaded' ? databaseName : ''}
-                values={databaseValues}
-                disabled={dbList.state !== 'loaded'}
-                onChange={handleDatabaseChange}
-              />
-            </FormField>
-            {dbList.state === 'failed' && (
-              <div className="col-span-2">
-                <Notice tone="error">
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Couldn&apos;t load the databases: {dbList.message}</span>
-                    <Button type={ButtonType.secondary} onClick={() => void fetchDatabases(form.connectionId)}>Retry</Button>
-                  </div>
-                </Notice>
-              </div>
-            )}
-
-            {showSchema && (
-              <FormField label="Schema" htmlFor={`${ids}-schema`} layout="side">
+            <div role="group" aria-labelledby={`${ids}-destination`} className="col-span-2 grid grid-cols-subgrid gap-y-2">
+              <p id={`${ids}-destination`} className="col-span-2 font-semibold">Destination</p>
+              {destination === 'OtherServer' && (
+                <FormField label="Server" htmlFor={`${ids}-server`} layout="side">
+                  <Select
+                    id={`${ids}-server`}
+                    value={form.connectionId}
+                    values={serverChoices(targets, serverTypeOf(databaseServerConnections, source.connectionId))}
+                    onChange={handleServerChange}
+                  />
+                </FormField>
+              )}
+              <FormField label="Database" htmlFor={`${ids}-database`} layout="side">
                 <Select
-                  id={`${ids}-schema`}
-                  value={loaded ? form.schema : ''}
-                  values={schemaValues}
-                  disabled={!loaded}
-                  onChange={schema => setForm(f => ({ ...f, schema }))}
+                  id={`${ids}-database`}
+                  value={dbList.state === 'loaded' ? databaseName : ''}
+                  values={databaseValues}
+                  disabled={dbList.state !== 'loaded'}
+                  onChange={handleDatabaseChange}
                 />
               </FormField>
-            )}
-            {schemaState.state === 'failed' && (
-              <div className="col-span-2">
-                <Notice tone="error">Couldn&apos;t load the {showSchema ? 'schemas' : 'tables'}: {schemaState.message}</Notice>
-              </div>
-            )}
+              {dbList.state === 'failed' && (
+                <div className="col-span-2">
+                  <Notice tone="error">
+                    <div className="flex items-center justify-between gap-3">
+                      <span>Couldn&apos;t load the databases: {dbList.message}</span>
+                      <Button type={ButtonType.secondary} onClick={() => void fetchDatabases(form.connectionId)}>Retry</Button>
+                    </div>
+                  </Notice>
+                </div>
+              )}
+
+              {showSchema && (
+                <FormField label="Schema" htmlFor={`${ids}-schema`} layout="side">
+                  <Select
+                    id={`${ids}-schema`}
+                    value={loaded ? form.schema : ''}
+                    values={schemaValues}
+                    disabled={!loaded}
+                    onChange={schema => setForm(f => ({ ...f, schema }))}
+                  />
+                </FormField>
+              )}
+              {schemaState.state === 'failed' && (
+                <div className="col-span-2">
+                  <Notice tone="error">Couldn&apos;t load the {showSchema ? 'schemas' : 'tables'}: {schemaState.message}</Notice>
+                </div>
+              )}
+            </div>
 
             <fieldset className="col-span-2 m-0 my-1 flex min-w-0 flex-col gap-2 border-0 p-0">
-              <legend className="mb-1 p-0">What to copy into</legend>
+              <legend className="mb-1 p-0 font-semibold">What to copy into</legend>
               {([
                 ['Create', 'A new table', acrossTypes ? CREATE_HINT_ACROSS_TYPES : targetDialect.copyKeepsChecks ? CREATE_HINT_WITH_CHECKS : CREATE_HINT],
                 ['Append', 'An existing table',
@@ -571,16 +601,16 @@ function CopyTableBody({ source, onClose, phase, onReview, onEdited, onStart, on
   );
 }
 
-// Copies one table to another database, on the same server or on another connected one, which can be of another type: then the
-// form is followed by a review. While the copy runs the dialog can't be closed (Stop is the way out): closing it would leave a
+// Copies one table to another database, on the same server or on another connected one (destination: the menu has an entry for
+// each), which can be of another type: then the form is followed by a review. While the copy runs the dialog can't be closed (Stop is the way out): closing it would leave a
 // copy nobody can stop or see the end of. A review only reads, so closing the dialog just cancels it.
-export default function CopyTableDialog({ source, onClose }: Props) {
+export default function CopyTableDialog({ source, destination, onClose }: Props) {
   const { phase, review, edited, start, stop, back } = useTableCopy(source);
   const canClose = phase.kind !== 'starting' && phase.kind !== 'running';
   return (
-    <ModalWindow name="copyTable" title="Copy table" canClose={canClose} onClose={onClose}>
+    <ModalWindow name="copyTable" title={destination === 'SameServer' ? 'Copy table' : 'Copy table to another server'} canClose={canClose} onClose={onClose}>
       <CopyTableBody
-        source={source} onClose={onClose} phase={phase}
+        source={source} destination={destination} onClose={onClose} phase={phase}
         onReview={review} onEdited={edited} onStart={start} onStop={stop} onBack={back}
       />
     </ModalWindow>

@@ -14,6 +14,7 @@ import useCommandQueryContext from "../../contexts/commandQuery/useCommandQueryC
 import useDatabaseConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
 import { viewInputFor } from "../workspace/viewSources";
+import type { CopyDestination } from "../tableCopy/tableCopyForm";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
 import type { ImportCsvTarget, ImportFileKind } from "../../models/csvImport/csvImport";
 
@@ -21,8 +22,8 @@ interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
   setContextMenuTarget: (target: CoordPosition) => void;
   setCurrentNode: (node: TreeViewNodeData | undefined) => void;
-  // Opens the Copy Table dialog for this table (the tree view renders it).
-  openCopyTable: (source: TableRef) => void;
+  // Opens the Copy Table dialog for this table, on its own server or to another one (the tree view renders it).
+  openCopyTable: (copy: { source: TableRef; destination: CopyDestination }) => void;
   // Opens the Import CSV dialog (the tree view renders it).
   openImportCsv: (target: ImportCsvTarget) => void;
 }
@@ -90,7 +91,7 @@ export default function useContextMenuHandlers({
     // disconnected connection hides nothing). The same call as DatabaseContextMenu's.
     const connectionId = findFirstParentOfType(node, NodeType.Server)?.id ?? '';
     const hasDocuments = changesDocuments(dialectOf(databaseServerConnections, connectionId));
-    const hasItems = treeMenuItems(node.type as NodeType, featuresOf(databaseServerConnections, connectionId), !!user?.guest, false, false, hasDocuments).length > 0;
+    const hasItems = treeMenuItems(node.type as NodeType, featuresOf(databaseServerConnections, connectionId), !!user?.guest, false, hasDocuments).length > 0;
     setContextMenuTarget(hasItems ? e : EmptyPosition);
 
     // A click on a database or anything inside it: the empty workspace's "New query" opens there (NoQueryOpen).
@@ -225,7 +226,7 @@ export default function useContextMenuHandlers({
     }
   }
 
-  function handleCopyTable(targetNode: TreeViewNodeData | undefined) {
+  function handleCopyTable(targetNode: TreeViewNodeData | undefined, destination: CopyDestination) {
     setContextMenuTarget(EmptyPosition);
 
     if (!targetNode) {
@@ -235,10 +236,13 @@ export default function useContextMenuHandlers({
     const nodes = getNodeHierarchy(targetNode);
     if (nodes) {
       openCopyTable({
-        connectionId: nodes.serverNode.id,
-        databaseName: nodes.databaseNode.nodeName,
-        schema: targetNode.metaData || "",
-        table: targetNode.nodeName,
+        source: {
+          connectionId: nodes.serverNode.id,
+          databaseName: nodes.databaseNode.nodeName,
+          schema: targetNode.metaData || "",
+          table: targetNode.nodeName,
+        },
+        destination,
       });
     }
   }

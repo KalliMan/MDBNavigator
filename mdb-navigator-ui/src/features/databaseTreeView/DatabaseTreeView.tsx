@@ -8,6 +8,7 @@ import useDatabaseTreeState from "./useDatabaseTreeState";
 import useContextMenuHandlers from "./useContextMenuHandlers";
 import DatabaseContextMenu from "./DatabaseContextMenu";
 import CopyTableDialog from "../tableCopy/CopyTableDialog";
+import type { CopyDestination } from "../tableCopy/tableCopyForm";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
 import ImportCsvDialog from "../csvImport/ImportCsvDialog";
 import type { ImportCsvTarget } from "../../models/csvImport/csvImport";
@@ -19,12 +20,12 @@ export default function DatabaseTreeView() {
   const { root } = useDatabaseTreeState(databaseSchemas, databaseServerConnections);
   const [contextMenuTarget, setContextMenuTarget] = useState(EmptyPosition);
   const [currentNode, setCurrentNode] = useState<TreeViewNodeData>();
-  // The table the Copy Table dialog is open for; null when it is closed.
-  const [copySource, setCopySource] = useState<TableRef | null>(null);
+  // The table the Copy Table dialog is open for, and which of the two menu entries opened it; null when it is closed.
+  const [tableCopy, setTableCopy] = useState<{ source: TableRef; destination: CopyDestination } | null>(null);
   // Where the Import CSV dialog is open: a table, or a database's Tables node; null when it is closed.
   const [importTarget, setImportTarget] = useState<ImportCsvTarget | null>(null);
 
-  const handlers = useContextMenuHandlers({ root, setContextMenuTarget, setCurrentNode, openCopyTable: setCopySource, openImportCsv: setImportTarget });
+  const handlers = useContextMenuHandlers({ root, setContextMenuTarget, setCurrentNode, openCopyTable: setTableCopy, openImportCsv: setImportTarget });
 
   if (!root) {
     return null;
@@ -47,7 +48,7 @@ export default function DatabaseTreeView() {
         handlers={handlers}
         isLoading={isLoading}
       />
-      {copySource && <CopyTableDialog source={copySource} onClose={() => setCopySource(null)} />}
+      {tableCopy && <CopyTableDialog source={tableCopy.source} destination={tableCopy.destination} onClose={() => setTableCopy(null)} />}
       {importTarget && <ImportCsvDialog target={importTarget} onClose={() => setImportTarget(null)} />}
     </>
   );

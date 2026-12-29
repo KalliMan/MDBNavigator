@@ -9,7 +9,7 @@ export type TreeMenuItem =
   | 'Disconnect' | 'Reconnect' | 'ServerActivity'
   | 'NewQuery' | 'ShowDiagram'
   | 'CreateNewTable' | 'ImportCsv' | 'ImportExcel' | 'Refresh'
-  | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable'
+  | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable' | 'CopyTableToServer'
   | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript'
   | 'CreateNewProcedure' | 'CreateNewFunction' | 'CreateNewView'
   | 'QueryDefinition' | 'DropScript'
@@ -20,16 +20,14 @@ export type TreeMenuEntry = TreeMenuItem | 'Separator';
 
 // A node's menu: the items the connection's server type (features; null when unknown, which hides nothing) and the
 // user (isGuest) allow, in their groups, with a Separator only between two groups that both kept an item. Empty for a
-// node without a menu (a column, an index, ...). guestCanReview: there is a server that a guest can review a copy to.
-// canCopyElsewhere: for others, there is a server of another type that takes the table, though its own type can't copy it: the SQLite files that may only
-// be read. hasDocuments: the tables are collections (changesDocuments of the dialect). Their indexes have a menu too, and what can be asked of a
+// node without a menu (a column, an index, ...). hasOtherServer: another connected server can take a table of this one (for a
+// guest: they can review a copy to it). hasDocuments: the tables are collections (changesDocuments of the dialect). Their indexes have a menu too, and what can be asked of a
 // collection can be asked of a view.
 export function treeMenuItems(
   nodeType: NodeType | undefined,
   features: ReadonlySet<DatabaseFeature> | null,
   isGuest: boolean,
-  guestCanReview = false,
-  canCopyElsewhere = false,
+  hasOtherServer = false,
   hasDocuments = false
 ): TreeMenuEntry[] {
   const has = (feature: DatabaseFeature) => offersFeature(features, feature);
@@ -70,8 +68,11 @@ export function treeMenuItems(
           ['CountDocuments', hasDocuments && has('Scripts') && has('RunQueries')],
           // Off for demo guests, as Server activity is: the API refuses too, and the demo's database role can't write.
           ['EditData', !isGuest && has('EditData')],
-          // Demo guests get the review of a copy to another database type, and nothing within one type, which has no review.
-          ['CopyTable', isGuest ? guestCanReview : has('CopyTable') || canCopyElsewhere],
+          // Not for demo guests: a copy on the same server has no review, and the review is all they get.
+          ['CopyTable', !isGuest && has('CopyTable')],
+          // Without another server it is shown disabled, so people learn that it exists. Not to guests, who can't connect to
+          // one. CopyToOtherTypes alone: the SQLite files that may only be read.
+          ['CopyTableToServer', isGuest ? hasOtherServer : has('CopyTable') || has('CopyToOtherTypes')],
           // Shown to demo guests too: they get the preview and the script; the dialog leaves out Import.
           ['ImportCsv', has('ImportCsv')],
           ['ImportExcel', has('ImportCsv')],

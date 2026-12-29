@@ -3,10 +3,12 @@ import { DATABASE_FEATURES, DatabaseFeature } from '../../models/connect/databas
 import { NodeType } from './NodeType'
 import { tableItemText, treeMenuItems } from './menuItems'
 
-// PostgreSQL has every feature; a server type that is still being built has none; the third lacks only Copy Table.
+// PostgreSQL has every feature; a server type that is still being built has none; the third lacks only Copy Table (as SQLite
+// files that may only be read), the last also the copy to other types.
 const ALL = new Set<DatabaseFeature>(DATABASE_FEATURES)
 const NONE = new Set<DatabaseFeature>()
 const NO_COPY = new Set<DatabaseFeature>(DATABASE_FEATURES.filter(f => f !== 'CopyTable'))
+const NO_COPY_AT_ALL = new Set<DatabaseFeature>(DATABASE_FEATURES.filter(f => f !== 'CopyTable' && f !== 'CopyToOtherTypes'))
 
 describe('treeMenuItems', () => {
   it('offers PostgreSQL everything, as before', () => {
@@ -15,7 +17,7 @@ describe('treeMenuItems', () => {
     expect(treeMenuItems(NodeType.Database, ALL, false)).toEqual(['NewQuery', 'ShowDiagram'])
     expect(treeMenuItems(NodeType.Tables, ALL, false)).toEqual(['CreateNewTable', 'ImportCsv', 'ImportExcel', 'NewQuery', 'Refresh'])
     expect(treeMenuItems(NodeType.Table, ALL, false)).toEqual([
-      'SelectTop100', 'SelectAll', 'EditData', 'CopyTable', 'ImportCsv', 'ImportExcel',
+      'SelectTop100', 'SelectAll', 'EditData', 'CopyTable', 'CopyTableToServer', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
       'Separator', 'InsertRowsScript',
     ])
@@ -36,25 +38,30 @@ describe('treeMenuItems', () => {
     ])
   })
 
-  it('offers a guest Copy Table when there is a review to see', () => {
+  it('offers a guest only the copy to another server, when there is a review to see', () => {
     expect(treeMenuItems(NodeType.Table, ALL, true, true)).toEqual([
-      'SelectTop100', 'SelectAll', 'CopyTable', 'ImportCsv', 'ImportExcel',
+      'SelectTop100', 'SelectAll', 'CopyTableToServer', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
       'Separator', 'InsertRowsScript',
     ])
     // Whatever the server type can do within itself.
-    expect(treeMenuItems(NodeType.Table, NO_COPY, true, true)).toContain('CopyTable')
+    expect(treeMenuItems(NodeType.Table, NO_COPY, true, true)).toContain('CopyTableToServer')
   })
 
-  it("does not ask for a review target when the user isn't a guest", () => {
-    expect(treeMenuItems(NodeType.Table, ALL, false, false)).toContain('CopyTable')
+  it('shows the copy to another server to others also when there is none yet', () => {
+    expect(treeMenuItems(NodeType.Table, ALL, false, false)).toContain('CopyTableToServer')
+    expect(treeMenuItems(NodeType.Table, ALL, false, true)).toContain('CopyTableToServer')
+  })
+
+  it('offers a table that only another server type can take no copy on its own server', () => {
+    expect(treeMenuItems(NodeType.Table, NO_COPY, false, true)).toContain('CopyTableToServer')
     expect(treeMenuItems(NodeType.Table, NO_COPY, false, true)).not.toContain('CopyTable')
   })
 
-  it('offers Copy Table for a table that only another server type can take', () => {
-    expect(treeMenuItems(NodeType.Table, NO_COPY, false, false, true)).toContain('CopyTable')
-    // For a guest it is the review that counts.
-    expect(treeMenuItems(NodeType.Table, NO_COPY, true, false, true)).not.toContain('CopyTable')
+  it('offers neither where tables can\'t be copied (MongoDB)', () => {
+    const items = treeMenuItems(NodeType.Table, NO_COPY_AT_ALL, false, true)
+    expect(items).not.toContain('CopyTable')
+    expect(items).not.toContain('CopyTableToServer')
   })
 
   it('offers a server type without features only browsing', () => {
@@ -76,8 +83,8 @@ describe('treeMenuItems', () => {
     expect(treeMenuItems(NodeType.Tables, queries, false)).toEqual(['NewQuery', 'Refresh'])
   })
 
-  it("hides only Copy Table when the server type can't copy", () => {
-    expect(treeMenuItems(NodeType.Table, NO_COPY, false)).toEqual([
+  it("hides only the copies when the server type can't copy", () => {
+    expect(treeMenuItems(NodeType.Table, NO_COPY_AT_ALL, false)).toEqual([
       'SelectTop100', 'SelectAll', 'EditData', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
       'Separator', 'InsertRowsScript',
@@ -114,7 +121,7 @@ describe('treeMenuItems', () => {
 describe('the menus of a server with collections', () => {
   // What MongoProvider.cs declares.
   const MONGODB = new Set<DatabaseFeature>(['RunQueries', 'Scripts'])
-  const items = (type: NodeType, isGuest = false, features = MONGODB) => treeMenuItems(type, features, isGuest, false, false, true)
+  const items = (type: NodeType, isGuest = false, features = MONGODB) => treeMenuItems(type, features, isGuest, false, true)
 
   it('have scripts for a collection, a view and an index, and nothing that MongoDB lacks', () => {
     expect(items(NodeType.Server)).toEqual(['Disconnect', 'Reconnect'])

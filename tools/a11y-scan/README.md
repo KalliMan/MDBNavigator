@@ -20,7 +20,7 @@ The walk, in order (A = axe scan, K = keyboard check):
 | Explain | A `plan` |
 | Show diagram (from the tree's menu, by keyboard) | A `diagram` |
 | The tabs' menu, pin, unpin, move (by keyboard) | K11 Shift+F10 opens the menu on Pin; K12 the pinned tab is first and has the focus; A `tabs-pinned`; K13 Ctrl+Shift+Right moves the tab and keeps the focus |
-| Copy Table… to a server of another type, up to its review | K8 the focus is on the review's heading; K10 Tab from the heading goes to the table of columns; A `copy-review`; K9 Escape closes it and the focus is on the tree again |
+| Copy Table to Another Server…, one of another type, up to its review | K8 the focus is on the review's heading; K10 Tab from the heading goes to the table of columns; A `copy-review`; K9 Escape closes it and the focus is on the tree again |
 | Dark theme | A `diagram-dark`, A `workspace-dark`, A `copy-review-dark` |
 
 Each scan and check prints one line (`ok`, or the rule ids with their counts). `out/results.json` has every violation with up to 6 elements each and every check; a screenshot `out/<name>.png` is saved for each failed step. `out/` is git-ignored.

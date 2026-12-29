@@ -5,8 +5,8 @@ import type { DatabaseServerConnection } from '../../contexts/databaseServerConn
 import { DATABASE_FEATURES, type DatabaseFeature } from '../../models/connect/databaseFeature';
 import { ServerType } from '../../types/serverTypeOptions';
 import {
-  cannotStartReason, copyRequest, copyTargetConnections, defaultCopyName, defaultSchema, isAcrossTypes, nameForServer, serverChoices,
-  tablesIn, targetSchemas, targetTableName, type CopyForm,
+  cannotStartReason, copyRequest, copyTargetConnections, copyTargetsFor, defaultCopyName, defaultSchema, isAcrossTypes, nameForServer,
+  serverChoices, tablesIn, targetSchemas, targetTableName, targetTableText, type CopyForm,
 } from './tableCopyForm';
 
 const source: TableRef = { connectionId: 'c1', databaseName: 'pagila', schema: 'public', table: 'film' };
@@ -96,6 +96,19 @@ describe('targetTableName', () => {
   it('trims a typed name, never a picked one', () => {
     expect(targetTableName(form({ newTable: ' film ' }))).toBe('film');
     expect(targetTableName(form({ mode: 'Append', existingTable: ' film' }))).toBe(' film');
+  });
+});
+
+describe('targetTableText', () => {
+  it('names the table of the picked mode, with its schema where there is one', () => {
+    expect(targetTableText(form(), true)).toBe('public.film_copy');
+    expect(targetTableText(form({ mode: 'Append' }), true)).toBe('public.actor');
+    expect(targetTableText(form({ schema: 'sakila' }), false)).toBe('film_copy');
+  });
+
+  it('leaves out what is not known yet', () => {
+    expect(targetTableText(form({ schema: '' }), true)).toBe('film_copy');
+    expect(targetTableText(form({ newTable: ' ' }), true)).toBe('public.…');
   });
 });
 
@@ -213,6 +226,33 @@ describe('copyTargetConnections', () => {
   });
 });
 
+describe('copyTargetsFor', () => {
+  const all = [...DATABASE_FEATURES];
+  const c1 = connection('c1', ServerType.PostgreSQL, all);
+  const c2 = connection('c2', ServerType.PostgreSQL, all);
+  const sql = connection('sql', ServerType.MSSQLServer, all);
+
+  it("splits the targets into the source's own connection and the others", () => {
+    expect(copyTargetsFor('SameServer', [c1, c2, sql], 'c1')).toEqual([c1]);
+    expect(copyTargetsFor('OtherServer', [c1, c2, sql], 'c1')).toEqual([c2, sql]);
+  });
+
+  it('has no other server when only the source is connected', () => {
+    expect(copyTargetsFor('OtherServer', [c1], 'c1')).toEqual([]);
+  });
+
+  it('gives a demo guest nothing on the same server, and only other types elsewhere', () => {
+    expect(copyTargetsFor('SameServer', [c1, c2, sql], 'c1', true)).toEqual([]);
+    expect(copyTargetsFor('OtherServer', [c1, c2, sql], 'c1', true)).toEqual([sql]);
+  });
+
+  it('gives SQLite files that may only be read no target of their own', () => {
+    const readOnly = connection('lite', ServerType.SQLite, ['CopyToOtherTypes']);
+    expect(copyTargetsFor('SameServer', [readOnly, c1], 'lite')).toEqual([]);
+    expect(copyTargetsFor('OtherServer', [readOnly, c1], 'lite')).toEqual([c1]);
+  });
+});
+
 describe('isAcrossTypes', () => {
   const pg = connection('pg', ServerType.PostgreSQL, []);
   const pg2 = connection('pg2', ServerType.PostgreSQL, []);
@@ -246,6 +286,11 @@ describe('serverChoices', () => {
     expect(serverChoices([pg, sql]).map(c => c.text)).toEqual([
       'pg · PostgreSQL (user@localhost:5432)', 'sql · MS SQL Server (user@localhost:5432)',
     ]);
+  });
+
+  it("adds the types when the only server is of another type than the source", () => {
+    expect(serverChoices([sql], ServerType.PostgreSQL).map(c => c.text)).toEqual(['sql · MS SQL Server (user@localhost:5432)']);
+    expect(serverChoices([pg2], ServerType.PostgreSQL).map(c => c.text)).toEqual(['pg2 (user@localhost:5432)']);
   });
 
   it('adds the types when there is more than one', () => {

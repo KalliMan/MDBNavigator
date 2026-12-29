@@ -2,9 +2,14 @@ import type { DatabaseServerConnection } from '../../contexts/databaseServerConn
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import type { TableCopyMode, TableCopyRequest, TableRef } from '../../models/tableCopy/tableCopy';
 import { TABLE_NAME_MAX_LENGTH } from '../../models/tableCopy/tableCopyLimits';
-import { serverTypeText } from '../../types/serverTypeOptions';
+import { serverTypeText, type ServerType } from '../../types/serverTypeOptions';
 import { connectionAddress } from '../../utils/connectionColor';
 import { featuresOf, serverTypeOf } from '../connect/connectionFeatures';
+import { objectText } from '../databaseTreeView/objectText';
+
+// Which of the menu's two entries opened the dialog: Copy Table… stays on the source's own connection, Copy Table to Another
+// Server… offers only the others.
+export type CopyDestination = 'SameServer' | 'OtherServer';
 
 // What the Copy Table dialog's form holds. Pure helpers, so the rules have unit tests.
 export interface CopyForm {
@@ -42,6 +47,14 @@ export function copyTargetConnections(
   });
 }
 
+// The connections one of the two entries offers. A second connection to the same server is another server here, as in the tree.
+export function copyTargetsFor(
+  destination: CopyDestination, connections: DatabaseServerConnection[], sourceConnectionId: string, isGuest = false,
+): DatabaseServerConnection[] {
+  return copyTargetConnections(connections, sourceConnectionId, isGuest)
+    .filter(c => (c.connectedResult?.connectionId === sourceConnectionId) === (destination === 'SameServer'));
+}
+
 // Whether the copy goes to another database type: then the dialog shows a review first.
 export function isAcrossTypes(connections: DatabaseServerConnection[], sourceConnectionId: string, targetConnectionId: string): boolean {
   const source = serverTypeOf(connections, sourceConnectionId);
@@ -49,10 +62,15 @@ export function isAcrossTypes(connections: DatabaseServerConnection[], sourceCon
   return source !== null && target !== null && source !== target;
 }
 
-// The choices of the Server field. The type is named only when there is more than one: names and addresses rarely tell it.
-export function serverChoices(targets: DatabaseServerConnection[]): { value: string; text: string }[] {
+// The choices of the Server field. The type is named only when there is more than one, the source's (sourceType) included: names
+// and addresses rarely tell it.
+export function serverChoices(targets: DatabaseServerConnection[], sourceType: ServerType | null = null): { value: string; text: string }[] {
   const connected = targets.flatMap(c => (c.connectedResult ? [{ name: c.name, result: c.connectedResult }] : []));
-  const hasTypes = new Set(connected.map(c => c.result.serverType)).size > 1;
+  const types = new Set(connected.map(c => c.result.serverType));
+  if (sourceType !== null) {
+    types.add(sourceType);
+  }
+  const hasTypes = types.size > 1;
   return connected.map(({ name, result }) => ({
     value: result.connectionId,
     text: `${name}${hasTypes ? ` · ${serverTypeText(result.serverType)}` : ''} (${connectionAddress(result)})`,
@@ -96,6 +114,12 @@ export function nameForServer(name: string, table: string, oldMaxLength: number,
 // always a slip. A picked table's name stays as it is: " film" is another table than "film".
 export function targetTableName(form: CopyForm): string {
   return form.mode === 'Create' ? form.newTable.trim() : form.existingTable;
+}
+
+// The table on the dialog's "To" line, while the form is filled in: a schema that is still loading is left out, and a name that
+// isn't there yet is "…".
+export function targetTableText(form: CopyForm, showSchema: boolean): string {
+  return objectText(form.schema, targetTableName(form) || '…', showSchema && form.schema !== '');
 }
 
 // Which table goes where, for the review and for the copy itself.

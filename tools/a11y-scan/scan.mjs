@@ -184,7 +184,7 @@ async function openCopyReview(page) {
   await page.locator('[role=tree][aria-label="Connections"]').focus();
   if (!(await walkTreeTo(page, COPY_TABLE, [CONNECTION_NAME, 'Databases', DB.name, 'Tables']))) throw new Error(`Could not reach ${COPY_TABLE} by keyboard`);
   await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: 'Copy Table…' }).click();
+  await page.getByRole('menuitem', { name: 'Copy Table to Another Server…' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Server', { exact: true }).selectOption(OTHER.id);
   // A database list the app couldn't read would leave the field on "Loading…", a state no real server leaves it in.
