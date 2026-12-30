@@ -21,7 +21,8 @@ The walk, in order (A = axe scan, K = keyboard check):
 | Show diagram (from the tree's menu, by keyboard) | A `diagram` |
 | The tabs' menu, pin, unpin, move (by keyboard) | K11 Shift+F10 opens the menu on Pin; K12 the pinned tab is first and has the focus; A `tabs-pinned`; K13 Ctrl+Shift+Right moves the tab and keeps the focus |
 | Copy Table to Another Server…, one of another type, up to its review | K8 the focus is on the review's heading; K10 Tab from the heading goes to the table of columns; A `copy-review`; K9 Escape closes it and the focus is on the tree again |
-| Dark theme | A `diagram-dark`, A `workspace-dark`, A `copy-review-dark` |
+| Convert to… (from a view's menu), up to its review | A `convert-form` (a taken name, the warning of a long definition); K14 the focus is on the review's heading; A `convert-review`; K15 Escape closes it and the focus is on the tree again |
+| Dark theme | A `diagram-dark`, A `workspace-dark`, A `copy-review-dark`, A `convert-form-dark`, A `convert-review-dark` |
 
 Each scan and check prints one line (`ok`, or the rule ids with their counts). `out/results.json` has every violation with up to 6 elements each and every check; a screenshot `out/<name>.png` is saved for each failed step. `out/` is git-ignored.
 
@@ -69,7 +70,8 @@ axe-core is MPL-2.0. It is allowed here as a development tool only, never as a d
 ## Things to know
 
 - **Don't silence axe.** No disabled rules, and no excluded parts beyond the Monaco editor. A violation is fixed in the app.
-- **The server of another type isn't real.** The review of a copy between two database types needs one, and a SQL Server only for this screen would cost CI minutes and 2 GB. The script answers its requests itself (`connectOtherServer`: connect, the databases, their names, the review), with every kind of remark in the review. When one of those answers changes in the API, change it there too.
+- **The server of another type isn't real.** The reviews of a copy between two database types and of Convert to… need one, and a SQL Server only for these screens would cost CI minutes and 2 GB. The script answers its requests itself (`connectOtherServer`: connect, the databases, their names, the copy's review, and Convert to…'s `check` and `convert`), with every kind of remark and check in the reviews. When one of those answers changes in the API, change it there too.
+- **No AI service is asked.** The script adds `assistant` to the app's settings answer, so the menus have Convert to…, and answers `convert` itself.
 - **What the script relies on:** if a step fails after a UI change, it is usually one of these:
   - a new query tab starts with template text (Ctrl+A, Delete first)
   - Monaco's suggestion list takes Enter (Escape first)

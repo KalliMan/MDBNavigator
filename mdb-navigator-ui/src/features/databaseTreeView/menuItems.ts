@@ -12,7 +12,7 @@ export type TreeMenuItem =
   | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable' | 'CopyTableToServer'
   | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript'
   | 'CreateNewProcedure' | 'CreateNewFunction' | 'CreateNewView'
-  | 'QueryDefinition' | 'DropScript'
+  | 'QueryDefinition' | 'ConvertObject' | 'DropScript'
   // Only of collections and their indexes.
   | 'CountDocuments' | 'RenameScript' | 'CreateNewIndex' | 'CreateIndexScript' | 'DropIndexScript';
 
@@ -22,13 +22,14 @@ export type TreeMenuEntry = TreeMenuItem | 'Separator';
 // user (isGuest) allow, in their groups, with a Separator only between two groups that both kept an item. Empty for a
 // node without a menu (a column, an index, ...). hasOtherServer: another connected server can take a table of this one (for a
 // guest: they can review a copy to it). hasDocuments: the tables are collections (changesDocuments of the dialect). Their indexes have a menu too, and what can be asked of a
-// collection can be asked of a view.
+// collection can be asked of a view. canConvert: the AI assistant is on and the user may use Convert to….
 export function treeMenuItems(
   nodeType: NodeType | undefined,
   features: ReadonlySet<DatabaseFeature> | null,
   isGuest: boolean,
   hasOtherServer = false,
-  hasDocuments = false
+  hasDocuments = false,
+  canConvert = false
 ): TreeMenuEntry[] {
   const has = (feature: DatabaseFeature) => offersFeature(features, feature);
 
@@ -101,7 +102,7 @@ export function treeMenuItems(
       const isAsked = hasDocuments && nodeType === NodeType.View && has('Scripts') && has('RunQueries');
       groups = [
         [['SelectTop100', isAsked], ['SelectAll', isAsked], ['CountDocuments', isAsked]],
-        [['QueryDefinition', has('Scripts')], ['DropScript', has('Scripts')]],
+        [['QueryDefinition', has('Scripts')], ['ConvertObject', canConvert && has('Scripts')], ['DropScript', has('Scripts')]],
       ];
       break;
     }

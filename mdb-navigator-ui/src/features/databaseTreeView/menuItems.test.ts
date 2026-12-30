@@ -109,6 +109,17 @@ describe('treeMenuItems', () => {
     }
   })
 
+  it('offers Convert to… for a procedure, function or view, where it can be used', () => {
+    for (const type of [NodeType.StoredProcedure, NodeType.Function, NodeType.View]) {
+      expect(treeMenuItems(type, ALL, false, false, false, true)).toEqual(['QueryDefinition', 'ConvertObject', 'DropScript'])
+      expect(treeMenuItems(type, ALL, false, false, false, false)).not.toContain('ConvertObject')
+      expect(treeMenuItems(type, NONE, false, false, false, true)).toEqual([])
+    }
+    // Nothing else gets it.
+    expect(treeMenuItems(NodeType.Table, ALL, false, false, false, true)).not.toContain('ConvertObject')
+    expect(treeMenuItems(NodeType.Views, ALL, false, false, false, true)).not.toContain('ConvertObject')
+  })
+
   it('has no menu for other nodes', () => {
     expect(treeMenuItems(NodeType.TableColumn, ALL, false)).toEqual([])
     expect(treeMenuItems(NodeType.Loader, ALL, false)).toEqual([])

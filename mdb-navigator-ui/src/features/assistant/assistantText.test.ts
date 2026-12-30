@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType } from '../../types/serverTypeOptions';
-import { assistantTexts, cannotAsk, cleanAnswerText, problemNotice, providerList, sentToNotice } from './assistantText';
+import { assistantTexts, cannotAsk, cleanAnswerText, CUT_OFF_NOTICE, problemNotice, providerList, sentToNotice } from './assistantText';
 
 // Built from code points, so the test file holds no invisible characters.
 const NARROW_NO_BREAK_SPACE = String.fromCharCode(0x202f);
 const NO_BREAK_SPACE = String.fromCharCode(0x00a0);
 const FIGURE_SPACE = String.fromCharCode(0x2007);
+
+describe('CUT_OFF_NOTICE', () => {
+  it('says that the end is missing', () => {
+    expect(CUT_OFF_NOTICE).toBe('The answer was cut off, so its end is missing.');
+  });
+});
 
 describe('providerList', () => {
   it('names one provider as it is', () => {

@@ -26,7 +26,8 @@ namespace MDBNavigator.Workbench.Application.ObjectConversion
 
     public class ObjectCreatedDto
     {
-        // "Created", "Failed", or "Unknown": the server didn't answer in time or the connection broke.
+        // "Created" (also when only the DROP of the old object failed: Note says so), "Failed", or "Unknown": the server didn't answer
+        // in time or the connection broke.
         public required string Status { get; init; }
         public string? Error { get; init; }
         public string? Note { get; init; }

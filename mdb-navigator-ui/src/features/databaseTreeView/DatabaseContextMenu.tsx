@@ -7,7 +7,7 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTableExport, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuCopy, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPencil, LuTableProperties } from "react-icons/lu";
+import { LuActivity, LuArrowRightLeft, LuCopy, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPencil, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
@@ -15,6 +15,8 @@ import { dialectOf, featuresOf } from "../connect/connectionFeatures";
 import { changesDocuments } from "../../models/connect/sqlDialect";
 import type { ImportFileKind } from "../../models/csvImport/csvImport";
 import { copyTargetsFor, type CopyDestination } from "../tableCopy/tableCopyForm";
+import { convertTargetsFor } from "../objectConversion/convertForm";
+import type { ObjectKind } from "../../models/objectConversion/objectConversion";
 import { tableItemText, treeMenuItems, TreeMenuItem } from "./menuItems";
 
 interface DatabaseContextMenuProps {
@@ -38,6 +40,7 @@ interface DatabaseContextMenuProps {
     handleSelectAllRecords: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleEditTableData: (node: TreeViewNodeData | undefined) => void;
     handleCopyTable: (node: TreeViewNodeData | undefined, destination: CopyDestination) => void;
+    handleConvert: (node: TreeViewNodeData | undefined) => void;
     handleImport: (node: TreeViewNodeData | undefined, fileKind: ImportFileKind) => void;
     handleDropTable: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshProcedures: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -62,7 +65,7 @@ interface DatabaseContextMenuProps {
 export default function DatabaseContextMenu({ targetPosition, currentNode, isLoading, handlers }: DatabaseContextMenuProps) {
   const currentNodeType = currentNode?.type as NodeType;
   // Off for demo guests: they share one database role, so each would see the others' queries (the API refuses too).
-  const { user } = useAuth();
+  const { user, settings } = useAuth();
   const isGuest = !!user?.guest;
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   // The server node's id is the connection's id.
@@ -71,7 +74,10 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   const hasDocuments = changesDocuments(dialectOf(databaseServerConnections, connectionId));
   const queryIcon = hasDocuments ? <LuFileCode /> : <BsFiletypeSql />;
   const hasOtherServer = copyTargetsFor('OtherServer', databaseServerConnections, connectionId, isGuest).length > 0;
-  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, hasOtherServer, hasDocuments);
+  // Not for demo guests (the API answers 403), and only where the server has an AI assistant.
+  const canConvert = !isGuest && settings?.assistant != null;
+  const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, hasOtherServer, hasDocuments, canConvert);
+  const objectKind: ObjectKind = currentNodeType === NodeType.View ? 'View' : currentNodeType === NodeType.StoredProcedure ? 'Procedure' : 'Function';
 
   // A node without any item has no menu. handleOnNodeClick already keeps no position for it; this covers the moment
   // the features change while a menu is open.
@@ -235,6 +241,16 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
               ? handlers.handleQueryViewDefinition(currentNode)
               : handlers.handleQueryProcedureDefinition(currentNode)}>
             Query Definition
+          </Menus.MenuItem>
+        );
+      case 'ConvertObject':
+        return (
+          <Menus.MenuItem
+            key={item}
+            disabled={isLoading || convertTargetsFor(databaseServerConnections, connectionId, objectKind).length === 0}
+            icon={<LuArrowRightLeft />}
+            onClick={() => handlers.handleConvert(currentNode)}>
+            Convert to…
           </Menus.MenuItem>
         );
       case 'DropScript':

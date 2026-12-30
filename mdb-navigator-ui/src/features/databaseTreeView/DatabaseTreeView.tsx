@@ -12,6 +12,8 @@ import type { CopyDestination } from "../tableCopy/tableCopyForm";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
 import ImportCsvDialog from "../csvImport/ImportCsvDialog";
 import type { ImportCsvTarget } from "../../models/csvImport/csvImport";
+import ConvertDialog from "../objectConversion/ConvertDialog";
+import type { ConvertSource } from "../../models/objectConversion/objectConversion";
 
 export default function DatabaseTreeView() {
   const { databaseServerConnections } = useDatabaseConnectContext();
@@ -25,7 +27,12 @@ export default function DatabaseTreeView() {
   // Where the Import CSV dialog is open: a table, or a database's Tables node; null when it is closed.
   const [importTarget, setImportTarget] = useState<ImportCsvTarget | null>(null);
 
-  const handlers = useContextMenuHandlers({ root, setContextMenuTarget, setCurrentNode, openCopyTable: setTableCopy, openImportCsv: setImportTarget });
+  // What the Convert to… dialog is open for; null when it is closed.
+  const [convertSource, setConvertSource] = useState<ConvertSource | null>(null);
+
+  const handlers = useContextMenuHandlers({
+    root, setContextMenuTarget, setCurrentNode, openCopyTable: setTableCopy, openImportCsv: setImportTarget, openConvert: setConvertSource,
+  });
 
   if (!root) {
     return null;
@@ -50,6 +57,7 @@ export default function DatabaseTreeView() {
       />
       {tableCopy && <CopyTableDialog source={tableCopy.source} destination={tableCopy.destination} onClose={() => setTableCopy(null)} />}
       {importTarget && <ImportCsvDialog target={importTarget} onClose={() => setImportTarget(null)} />}
+      {convertSource && <ConvertDialog source={convertSource} onClose={() => setConvertSource(null)} />}
     </>
   );
 }

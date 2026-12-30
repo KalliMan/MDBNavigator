@@ -22,6 +22,9 @@ import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } f
 import type { ApplyResult, TableChange, TableData } from '../models/tableData/tableData';
 import type { StartTableCopyRequest, TableCopyRequest, TableCopyReview } from '../models/tableCopy/tableCopy';
 import type { AssistantAnswer, AssistantRequest } from '../models/assistant/assistant';
+import type {
+  Conversion, ConversionCheckResult, ConversionRequest, ConvertRequest, CreateObjectRequest, ObjectCreated,
+} from '../models/objectConversion/objectConversion';
 import type { CsvImportRequest, CsvImportResult, CsvImportScript, CsvPreview, CsvPreviewRequest } from '../models/csvImport/csvImport';
 
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
@@ -277,6 +280,22 @@ const tableCopyApi = {
     requests.post<void>(`/tableCopy/cancel/${encodeURIComponent(copyId)}`, {}),
 };
 
+// Convert to… (2.12): what the target holds under a name, the AI service's rewrite of a procedure, function or view, and
+// its creation on the target. Not for demo guests (403); check and convert answer 404 when the assistant is off. Quiet:
+// the dialog shows the errors itself.
+const objectConversionApi = {
+  // signal: the dialog was closed, or the name or the target changed.
+  check: (request: ConversionRequest, signal: AbortSignal): Promise<ConversionCheckResult> =>
+    axios.post<ConversionCheckResult>('/objectConversion/check', request, { quiet: true, signal }).then(responseBody),
+  // No timeout: the server ends the wait for the AI service itself, and its setting can allow minutes. signal: Cancel.
+  convert: (request: ConvertRequest, signal: AbortSignal): Promise<Conversion> =>
+    axios.post<Conversion>('/objectConversion/convert', request, { quiet: true, timeout: 0, signal }).then(responseBody),
+  // 200 also when the database refuses the statement. The server has 45 seconds for it and 15 to put a replaced object back,
+  // which is more than the usual timeout.
+  create: (request: CreateObjectRequest): Promise<ObjectCreated> =>
+    axios.post<ObjectCreated>('/objectConversion/create', request, { quiet: true, timeout: 120_000 }).then(responseBody),
+};
+
 // The body of a CSV call: "options" (JSON) first and "file" second, in that order, because the server reads the upload as
 // it arrives. No Content-Type is set, so the browser adds the multipart boundary itself.
 function csvForm(options: object, file: Blob): FormData {
@@ -333,6 +352,7 @@ const agent = {
   serverActivityApi,
   tableDataApi,
   tableCopyApi,
+  objectConversionApi,
   csvImportApi
 };
 

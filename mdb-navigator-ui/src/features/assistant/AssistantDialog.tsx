@@ -12,7 +12,7 @@ import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Kbd from '../../ui/common/Kbd';
 import Notice from '../../ui/common/Notice';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
-import { cannotAsk, cleanAnswerText, problemNotice, sentToNotice } from './assistantText';
+import { cannotAsk, cleanAnswerText, CUT_OFF_NOTICE, problemNotice, sentToNotice } from './assistantText';
 import type { AssistantTexts } from './assistantText';
 
 interface Props {
@@ -225,6 +225,7 @@ function AssistantBody({
         <div className="flex flex-col gap-2" aria-live="polite">
           {answer && (
             <>
+              {answer.cutOff && <Notice tone="warning">{CUT_OFF_NOTICE}</Notice>}
               {answer.sql && (
                 <pre className="max-h-64 select-text overflow-auto whitespace-pre rounded-[3px] border border-line bg-surface px-3 py-2 font-mono text-[13px] leading-5">{answer.sql}</pre>
               )}

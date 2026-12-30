@@ -1,4 +1,4 @@
-// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K13). See README.md.
+// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K15). See README.md.
 // Exit code 1 when a scan has a violation or a check fails, 0 otherwise. Results and screenshots of failed steps go
 // into out/ (git-ignored).
 import fs from 'node:fs';
@@ -21,8 +21,9 @@ const DB = {
   password: env('A11Y_DB_PASSWORD', 'demo-reader'),
 };
 const CONNECTION_NAME = 'Accessibility scan';
-// The first table of the sample database, copied to a server of another type.
+// The first table of the sample database, copied to a server of another type, and a view converted for it.
 const COPY_TABLE = 'public.actor';
+const CONVERT_VIEW = 'public.actor_info';
 const BROWSER_CHANNEL = env('A11Y_BROWSER_CHANNEL', 'msedge');
 const QUERY = 'select film_id, title, rating, length from film order by title limit 40';
 
@@ -125,7 +126,7 @@ async function walkTreeTo(page, label, pathLabels) {
 
 // --- a server of another type --------------------------------------------------------------------------------------
 
-// The review step of Copy Table needs a connected server of another type. The scan is about the screen, so it answers for one
+// The reviews of Copy Table and Convert to… need a connected server of another type. The scan is about the screen, so it answers for one
 // itself instead of starting a second database: these are the API's answers (docs/api.md), with every kind of remark in them.
 const OTHER = { id: 'a11y-other-server', name: 'Other type', database: 'shop' };
 const REVIEW = {
@@ -146,11 +147,29 @@ const REVIEW = {
   script: 'CREATE TABLE [dbo].[actor_copy] ([actor_id] int);',
 };
 
+// The answers of api/objectConversion for that server: no AI service is asked. A taken name and a long definition, so the
+// form shows its choice and its warning, and every kind of check in the review.
+const CONVERSION_CHECK = { problem: null, existingKind: 'view', whyNotReplace: null, mayBeCutOff: true };
+const CONVERSION = {
+  notConverted: null,
+  statement: 'CREATE VIEW [dbo].[actor_info] AS SELECT actor_id FROM dbo.actor',
+  whyNotCreate: null,
+  script: '-- Converted from PostgreSQL 17 by Cloudflare Workers AI. Check it before you run it.\n'
+    + 'CREATE OR ALTER VIEW [dbo].[actor_info] AS SELECT actor_id FROM dbo.actor\nGO\n',
+  checks: [
+    { kind: 'Missing', text: 'The table "film_actor" isn\'t in the target database.' },
+    { kind: 'Changed', text: 'The procedure became a function.' },
+    { kind: 'Check', text: 'Texts are compared without regard to case in the target.' },
+  ],
+  provider: 'Cloudflare Workers AI',
+  schemaTruncated: true,
+};
+
 async function connectOtherServer(page) {
   const json = body => route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/databaseConnection/connect', json({
     connectionId: OTHER.id, connectionName: OTHER.name, serverName: 'other', port: 1433, serverType: 'MS SQL Server', userName: 'sa',
-    databaseName: OTHER.database, savedConnectionId: null, features: ['CopyTable', 'CopyFromOtherTypes'],
+    databaseName: OTHER.database, savedConnectionId: null, features: ['CopyTable', 'CopyFromOtherTypes', 'Scripts', 'RunQueries'],
     encryption: 'mandatory', trustServerCertificate: true, hostNameInCertificate: null,
   }));
   await page.route(`**/api/databaseSchema/databases/${OTHER.id}`, json({
@@ -161,6 +180,8 @@ async function connectOtherServer(page) {
     functions: [], caseSensitive: false, truncated: false,
   }));
   await page.route('**/api/tableCopy/review', json(REVIEW));
+  await page.route('**/api/objectConversion/check', json(CONVERSION_CHECK));
+  await page.route('**/api/objectConversion/convert', json(CONVERSION));
 
   await page.getByRole('button', { name: 'New connection', exact: true }).first().click();
   const dialog = page.getByRole('dialog');
@@ -182,6 +203,7 @@ async function connectOtherServer(page) {
 // From the tree to the review, by keyboard but for the server's list (a native select opens the system's own window).
 async function openCopyReview(page) {
   await page.locator('[role=tree][aria-label="Connections"]').focus();
+  await page.keyboard.press('Home');
   if (!(await walkTreeTo(page, COPY_TABLE, [CONNECTION_NAME, 'Databases', DB.name, 'Tables']))) throw new Error(`Could not reach ${COPY_TABLE} by keyboard`);
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: 'Copy Table to Another Server…' }).click();
@@ -196,6 +218,30 @@ async function openCopyReview(page) {
   await dialog.getByRole('heading', { name: 'Review the copy into a new table' }).waitFor({ timeout: 10000 });
 }
 
+// From the tree to the form of Convert to…, and on to the review.
+async function openConvertForm(page) {
+  await page.locator('[role=tree][aria-label="Connections"]').focus();
+  // The arrow keys only walk down here, and past an open list of tables too far: it is closed on the way.
+  await page.keyboard.press('Home');
+  if (!(await walkTreeTo(page, 'Tables', [CONNECTION_NAME, 'Databases', DB.name]))) throw new Error('Could not reach Tables by keyboard');
+  if ((await activeNodeExpanded(page)) === 'true') await page.keyboard.press('ArrowLeft');
+  if (!(await walkTreeTo(page, CONVERT_VIEW, ['Programmability', 'Views']))) throw new Error(`Could not reach ${CONVERT_VIEW} by keyboard`);
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Convert to…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Server', { exact: true }).selectOption(OTHER.id);
+  await dialog.getByRole('radio', { name: 'Replace the existing one' }).waitFor({ timeout: 10000 });
+  return dialog;
+}
+
+async function openConvertReview(page, dialog) {
+  await dialog.getByRole('radio', { name: 'Replace the existing one' }).check();
+  await dialog.getByLabel('Name', { exact: true }).focus();
+  await dialog.locator('[data-actions] button[type=submit]:not([disabled])').waitFor({ timeout: 10000 });
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('heading', { name: 'Review the new view' }).waitFor({ timeout: 10000 });
+}
+
 // --- the walk ------------------------------------------------------------------------------------------------------
 
 const browser = await chromium.launch({ channel: BROWSER_CHANNEL, headless: true });
@@ -205,9 +251,13 @@ let step = 'start';
 
 try {
   // SQLite is offered only by a server that has a folder for its files. The scanned one has none, so the answer says it has.
+  // Convert to… is in the menus only with an AI assistant, which the scanned server doesn't have either.
   await page.route('**/api/auth/settings', async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), sqliteEnabled: true } });
+    await route.fulfill({
+      response,
+      json: { ...await response.json(), sqliteEnabled: true, assistant: { providers: ['Cloudflare Workers AI'] } },
+    });
   });
 
   // 1. The sign-in pages, signed out.
@@ -383,7 +433,20 @@ try {
   record('K9 Escape closes the review and the focus is on the tree again',
     await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
 
-  // 10. The dark theme.
+  // 10. Convert to…, of a view: the form, then the review.
+  step = 'convert-form';
+  let dialog = await openConvertForm(page);
+  await scan(page, 'convert-form');
+  step = 'convert-review';
+  await openConvertReview(page, dialog);
+  record('K14 the focus is on the heading of the conversion\'s review',
+    await eventually(page, () => document.activeElement?.tagName === 'H2' && !!document.activeElement.closest('[role=dialog]')), await describeFocus(page));
+  await scan(page, 'convert-review');
+  await page.keyboard.press('Escape');
+  record('K15 Escape closes the conversion and the focus is on the tree again',
+    await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
+
+  // 11. The dark theme.
   step = 'dark';
   await page.getByRole('button', { name: 'Switch to dark theme' }).click();
   await sleep(600);
@@ -394,6 +457,12 @@ try {
   step = 'copy-review-dark';
   await openCopyReview(page);
   await scan(page, 'copy-review-dark');
+  await page.keyboard.press('Escape');
+  step = 'convert-review-dark';
+  dialog = await openConvertForm(page);
+  await scan(page, 'convert-form-dark');
+  await openConvertReview(page, dialog);
+  await scan(page, 'convert-review-dark');
 } catch (error) {
   // A step that can't go on (an element never showed up) fails the run; the screenshot shows where it stood.
   failed = true;

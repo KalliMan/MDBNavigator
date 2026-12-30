@@ -39,6 +39,9 @@ export function providerList(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
 }
 
+// Above an answer that the AI service stopped at its token limit.
+export const CUT_OFF_NOTICE = 'The answer was cut off, so its end is missing.';
+
 // The dialog's notice: what leaves this server, and to whom.
 export function sentToNotice(providers: string[], names: string): string {
   return `Your text and this database's ${names} names are sent to ${providerList(providers)}. Check what it suggests before you run it.`;

@@ -62,7 +62,8 @@ export function reviewErrorText(error: unknown): string {
   return `Couldn't review the copy. ${reasonOf(error)}`;
 }
 
-function reasonOf(error: unknown): string {
+// Why a quiet request of a dialog failed, in a sentence. The Convert to… dialog's requests fail for the same reasons.
+export function reasonOf(error: unknown): string {
   if (error instanceof AxiosError) {
     if (error.code === AxiosError.ECONNABORTED || error.code === AxiosError.ETIMEDOUT) {
       return 'The server did not respond in time.';

@@ -86,14 +86,18 @@ namespace MDBNavigator.API.Tests
             Assert.DoesNotContain("old", server.Ran);
         }
 
-        [Fact]
-        public async Task A_drop_that_fails_behind_the_create_is_said()
+        // The new object is there, so it isn't "Failed".
+        [Theory]
+        [InlineData(false, "The old procedure wasn't dropped: not allowed")]
+        [InlineData(true, "It isn't known whether the old procedure was dropped: not allowed")]
+        public async Task A_drop_that_fails_behind_the_create_is_said(bool unanswered, string note)
         {
-            var server = new Server(new CreateSteps(["create", "drop old"], Note: "Lost.")) { Fails = { ["drop old"] = new ServerError("not allowed") } };
+            Exception failure = unanswered ? new TimeoutException("not allowed") : new ServerError("not allowed");
+            var server = new Server(new CreateSteps(["create", "drop old"], Note: "Lost.")) { Fails = { ["drop old"] = failure } };
 
             var dto = await CreateAsync(server);
 
-            Assert.Equal(("Failed", "not allowed", "The new object was created, but the old procedure wasn't dropped."), (dto.Status, dto.Error, dto.Note));
+            Assert.Equal(("Created", null, note, null), (dto.Status, dto.Error, dto.Note, dto.OldDefinition));
         }
 
         public static TheoryData<Exception> Unanswered => new()

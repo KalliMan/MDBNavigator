@@ -16,6 +16,7 @@ import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
 import { viewInputFor } from "../workspace/viewSources";
 import type { CopyDestination } from "../tableCopy/tableCopyForm";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
+import type { ConvertSource } from "../../models/objectConversion/objectConversion";
 import type { ImportCsvTarget, ImportFileKind } from "../../models/csvImport/csvImport";
 
 interface UseContextMenuHandlersProps {
@@ -26,6 +27,8 @@ interface UseContextMenuHandlersProps {
   openCopyTable: (copy: { source: TableRef; destination: CopyDestination }) => void;
   // Opens the Import CSV dialog (the tree view renders it).
   openImportCsv: (target: ImportCsvTarget) => void;
+  // Opens the Convert to… dialog for this procedure, function or view (the tree view renders it).
+  openConvert: (source: ConvertSource) => void;
 }
 
 export default function useContextMenuHandlers({
@@ -34,6 +37,7 @@ export default function useContextMenuHandlers({
   setCurrentNode,
   openCopyTable,
   openImportCsv,
+  openConvert,
 }: UseContextMenuHandlersProps) {
 
   const {
@@ -243,6 +247,23 @@ export default function useContextMenuHandlers({
           table: targetNode.nodeName,
         },
         destination,
+      });
+    }
+  }
+
+  // Of a procedure, function or view.
+  function handleConvert(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes && targetNode) {
+      const type = targetNode.type as NodeType;
+      openConvert({
+        connectionId: nodes.serverNode.id,
+        databaseName: nodes.databaseNode.nodeName,
+        schema: targetNode.metaData || "",
+        name: targetNode.nodeName,
+        kind: type === NodeType.View ? 'View' : type === NodeType.StoredProcedure ? 'Procedure' : 'Function',
       });
     }
   }
@@ -552,6 +573,7 @@ export default function useContextMenuHandlers({
     handleSelectAllRecords,
     handleEditTableData,
     handleCopyTable,
+    handleConvert,
     handleImport,
     handleNewQueryForTables,
     handleQueryProcedureDefinition,

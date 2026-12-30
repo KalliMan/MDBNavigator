@@ -31,7 +31,7 @@ Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the pla
 ## Non-goals
 
 - Defaults, computed and generated columns as such (their values are copied, as plain columns), indexes, unique constraints, foreign keys, checks, triggers, collations, comments, partitions. All but the last three are expressions in the source's own SQL dialect, or depend on other tables.
-- Views, procedures and functions: roadmap 2.12, with the AI assistant.
+- Views, procedures and functions: Convert to… (roadmap 2.12, with the AI assistant; [plan](../plans/2.12-convert-with-ai.md)).
 - Several tables at once: roadmap 2.14.
 - Choosing another target type for a column in the review. The script of the review can be changed and run by hand, and the rows then added to that table.
 - Keeping two tables in step (replication, change capture).

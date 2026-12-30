@@ -21,4 +21,6 @@ export interface AssistantAnswer {
   provider: string;
   // True when only part of the database's tables and views was sent.
   schemaTruncated: boolean;
+  // The service stopped at its token limit, so the end of the answer is missing; missing: it isn't.
+  cutOff?: boolean;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import useAuth from '../../contexts/auth/useAuth';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useDatabaseSchemaContext from '../../contexts/databaseSchema/useDatabaseSchema';
@@ -28,6 +28,7 @@ import {
 } from './tableCopyForm';
 import { failureText, formatElapsed, progressFraction, progressText, shownView, type CopyPhase, type ReviewedCopy } from './tableCopyState';
 import useTableCopy from './useTableCopy';
+import useViewSettle from './useViewSettle';
 
 interface Props {
   source: TableRef;
@@ -53,9 +54,6 @@ type SchemaState =
   | { state: 'loaded'; schemas: string[]; searchPath: string[]; relations: CompletionRelation[] };
 
 const LOADING = [{ text: 'Loading…', value: '' }];
-
-// How long clicks do nothing after the form and the review changed places.
-const VIEW_SETTLE_MS = 500;
 
 // "A new table": what it gets, and what it doesn't.
 const CREATE_HINT = 'Columns, types, NOT NULL, defaults, identity and generated columns, and the primary key. Indexes, foreign keys, other constraints and triggers are not copied.';
@@ -143,34 +141,7 @@ function CopyTableBody({ source, destination, onClose, phase, onReview, onEdited
   const [schemaState, setSchemaState] = useState<SchemaState>({ state: 'loading' });
   const [target, setTarget] = useState<CopyTarget | null>(null);
 
-  // A click meant for the view that was on screen must not act on the one that replaced it: the review often
-  // arrives between the two clicks of a double click on Review, and the second would land on Copy, on Open as
-  // script or outside the dialog, before anything was read. So for a moment after the form and the review change
-  // places, clicks do nothing. Keyboard "clicks" (Enter or Space on a button) have detail 0 and are let through:
-  // the focus rules below cover those.
-  const view = shownView(phase);
-  const previousView = useRef(view);
-  const viewChangedAt = useRef(Number.NEGATIVE_INFINITY);
-  // A layout effect: the time is set before the new view can be painted and clicked.
-  useLayoutEffect(() => {
-    if (previousView.current !== view) {
-      if (previousView.current !== null && view !== null) {
-        viewChangedAt.current = performance.now();
-      }
-      previousView.current = view;
-    }
-  }, [view]);
-  useEffect(() => {
-    const swallow = (e: MouseEvent) => {
-      if (e.detail > 0 && performance.now() - viewChangedAt.current < VIEW_SETTLE_MS) {
-        e.stopPropagation();
-        e.preventDefault();
-      }
-    };
-    // On the window and capturing, so it comes before ModalWindow's outside click, which listens on the document.
-    window.addEventListener('click', swallow, true);
-    return () => window.removeEventListener('click', swallow, true);
-  }, []);
+  useViewSettle(shownView(phase));
 
   // Of the picked server, which can be of another type than the source.
   const nameMaxLength = nameMaxLengthOf(form.connectionId);

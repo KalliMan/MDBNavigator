@@ -102,9 +102,14 @@ namespace MDBNavigator.Workbench.Application.ObjectConversion.CreateObject
                     _ => new ObjectCreatedDto { Status = status, Error = error, OldDefinition = steps.OldDefinition }
                 };
             }
-            // Only a routine of the other kind has a script behind the CREATE and nothing to restore: the DROP of the old one.
-            var note = steps.OldGoneAfter is null && failed > 0 ? $"The new object was created, but the old {old} wasn't dropped." : null;
-            return new ObjectCreatedDto { Status = status, Error = error, Note = note };
+            // Only a routine of the other kind has a script behind the CREATE and nothing to restore: the DROP of the old one. The new
+            // object is there by then, so this is "Created", or the report would deny it.
+            if (steps.OldGoneAfter is null && failed > 0)
+            {
+                var dropped = status == "Unknown" ? $"It isn't known whether the old {old} was dropped" : $"The old {old} wasn't dropped";
+                return new ObjectCreatedDto { Status = "Created", Note = $"{dropped}: {error}" };
+            }
+            return new ObjectCreatedDto { Status = status, Error = error };
         }
 
         private enum Restored
