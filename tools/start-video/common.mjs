@@ -10,7 +10,7 @@ export const REPO = path.resolve(HERE, '..', '..');
 export const WORK = path.join(HERE, 'work');
 export const BUILD = path.join(WORK, 'build');           // the API with the UI in wwwroot (Visual Studio locks bin/)
 export const UI = path.join(REPO, 'mdb-navigator-ui');
-export const START_MEDIA = path.join(UI, 'public', 'start');
+export const START_MEDIA = path.join(REPO, 'website', 'public', 'start');   // the website's pictures and videos
 
 // The recording API runs on 5199, the demo-mode check on 5198: never 3000-3002, which the owner's VS and Vite use.
 export const RECORD_PORT = 5199;

@@ -1,5 +1,5 @@
 // Frames to a movie, a poster and a sheet of stills to look at: node cut.mjs ai|copy|convert [--install]
-// --install also copies the movie and its poster into mdb-navigator-ui/public/start/.
+// --install also copies the movie and its poster into website/public/start/.
 // cues.json, next to the frames, holds the moments the scene named (seconds, the frames' own clock):
 //   start          the movie begins here
 //   wait, waited   the AI service is answering: however long it took, the movie shows WAIT seconds of it

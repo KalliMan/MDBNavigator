@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'react-toastify';
-import { copyText } from '../../utils/clipboard';
 import { container, focusOutline, focusOutlineOnPanel, sectionHeading } from './startPageStyles';
 
 // The same lines as in the README, "Run it with Docker": change both together. They build the app, because no image of it
@@ -13,30 +11,37 @@ const QUESTIONS = [
   {
     question: 'What does the AI assistant see?',
     answer: "Your question or query, and the names of your tables and columns. For a failed query it also gets the error, and for a plan its text. It doesn't get the rows of your tables. In your own copy the assistant is off until you add an AI service.",
-    assistantOnly: true,
   },
   { question: 'Is it free?', answer: 'Yes. The code is open source under the Apache 2.0 licence, for your own computer or a server.' },
   { question: 'Can I use my own database in the demo?', answer: "No. A public server shouldn't ask for your database password. Run your own copy for that." },
   { question: 'Which versions does it work with?', answer: 'PostgreSQL, MS SQL Server 2019 or later, MySQL 8.4 or later, MariaDB 11.4 or later, MongoDB 8.0, FerretDB 2.7, and SQLite files.' },
 ];
 
+const BUTTON_TEXT = { ready: 'Copy the commands', copied: 'Copied', failed: 'Select and copy the lines' };
+
 // A guest reaches only the samples, and a public server must not take anyone's database password. Their own databases
 // they connect from their own copy.
-export default function RunItYourself({ hasAssistant }: { hasAssistant: boolean }) {
-  const [copied, setCopied] = useState(false);
+export default function RunItYourself() {
+  const [copyState, setCopyState] = useState<'ready' | 'copied' | 'failed'>('ready');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const questions = QUESTIONS.filter(q => !q.assistantOnly || hasAssistant);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  function copyCommands() {
-    void copyText(RUN_COMMANDS)
-      .then(() => {
-        setCopied(true);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), 2000);
-      })
-      .catch(() => toast.error("Couldn't copy to the clipboard. It needs HTTPS or localhost."));
+  function show(state: 'copied' | 'failed', milliseconds: number) {
+    setCopyState(state);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopyState('ready'), milliseconds);
+  }
+
+  async function copyCommands() {
+    try {
+      // Throws without HTTPS or localhost too: navigator.clipboard is missing there.
+      await navigator.clipboard.writeText(RUN_COMMANDS);
+      show('copied', 2000);
+    } catch {
+      // The button says what to do instead, long enough to be read.
+      show('failed', 4000);
+    }
   }
 
   return (
@@ -52,10 +57,10 @@ export default function RunItYourself({ hasAssistant }: { hasAssistant: boolean 
           <pre className="select-text whitespace-pre-wrap break-words font-mono text-[15px] leading-[1.8]">{RUN_COMMANDS}</pre>
           <button
             type="button"
-            onClick={copyCommands}
+            onClick={() => void copyCommands()}
             className={`mt-3.5 min-h-11 cursor-pointer rounded border border-[#6f737a] px-4 text-[15px] font-semibold text-white ${focusOutlineOnPanel}`}
           >
-            <span aria-live="polite">{copied ? 'Copied' : 'Copy the commands'}</span>
+            <span aria-live="polite">{BUTTON_TEXT[copyState]}</span>
           </button>
         </div>
         <p className="mt-3.5 text-[15px] text-fg-muted">
@@ -73,7 +78,7 @@ export default function RunItYourself({ hasAssistant }: { hasAssistant: boolean 
       </div>
       <div className="min-w-0 flex-[1_1_400px]">
         <h2 className={`${sectionHeading} mb-3.5`}>Questions</h2>
-        {questions.map(({ question, answer }, index) => (
+        {QUESTIONS.map(({ question, answer }, index) => (
           <details key={question} open={index === 0} className="border-t border-line py-3 last:border-b">
             <summary className={`min-h-7 cursor-pointer font-semibold ${focusOutline}`}>{question}</summary>
             <p className="mt-2 mb-1 text-base text-fg-muted">{answer}</p>

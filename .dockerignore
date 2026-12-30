@@ -9,6 +9,8 @@ deploy
 tests
 # The video scripts' work folder holds a build and thousands of frames: none of it belongs in the build context.
 tools
+# The website of mdbnavigator.com is published by itself (.github/workflows/website.yml), not part of the app.
+website
 **/bin
 **/obj
 **/node_modules

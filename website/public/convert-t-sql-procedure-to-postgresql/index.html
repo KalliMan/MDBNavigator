@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Convert a T-SQL procedure to PostgreSQL | MDB Navigator</title>
+    <meta name="description" content="How to convert a T-SQL procedure to a PostgreSQL function: one worked example in both languages, what has to change, and a tool that writes a first version." />
+    <link rel="canonical" href="https://mdbnavigator.com/convert-t-sql-procedure-to-postgresql/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="MDB Navigator" />
+    <meta property="og:title" content="Convert a T-SQL procedure to PostgreSQL" />
+    <meta property="og:description" content="One worked example in both languages, what has to change and why, and a free, open-source tool that writes a first version." />
+    <meta property="og:url" content="https://mdbnavigator.com/convert-t-sql-procedure-to-postgresql/" />
+    <meta property="og:image" content="https://mdbnavigator.com/topics/convert-form.png" />
+    <meta property="og:image:width" content="2400" />
+    <meta property="og:image:height" content="1260" />
+    <meta property="og:image:alt" content="The dialog that converts a SQL Server procedure for PostgreSQL in MDB Navigator" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/topics/topics.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header class="bar">
+      <nav aria-label="MDB Navigator">
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />MDB Navigator</a>
+        <a href="https://demo.mdbnavigator.com/demo">Live demo</a>
+        <a href="https://github.com/KalliMan/MDBNavigator">GitHub</a>
+      </nav>
+    </header>
+    <main id="content">
+      <h1>Convert a <span class="together">T-SQL</span> procedure to PostgreSQL</h1>
+      <p class="lead">A T-SQL procedure doesn't run in PostgreSQL as it is. This page shows what has to change, with one procedure in both languages, and how MDB Navigator can write the first version for you.</p>
+      <p>MDB Navigator is a free, open-source database client that you run with Docker and use in the browser. It connects to SQL Server and PostgreSQL side by side.</p>
+      <p class="actions">
+        <a class="button primary" href="https://github.com/KalliMan/MDBNavigator#run-it-with-docker">Run it with Docker</a>
+        <a class="button" href="https://demo.mdbnavigator.com/demo">See the live demo</a>
+      </p>
+
+      <h2>A worked example</h2>
+      <p>This procedure lists the customers of a store who paid the most. It uses the Sakila sample database on SQL Server:</p>
+      <pre tabindex="0" role="region" aria-label="The procedure in T-SQL"><code>CREATE PROCEDURE dbo.top_customers
+    @store_id int,
+    @top int = 5
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT TOP (@top)
+           c.customer_id,
+           c.first_name + ' ' + c.last_name AS customer,
+           COUNT(*) AS payments,
+           SUM(p.amount) AS total
+    FROM dbo.customer AS c
+    JOIN dbo.payment AS p ON p.customer_id = c.customer_id
+    WHERE c.store_id = @store_id
+    GROUP BY c.customer_id, c.first_name, c.last_name
+    ORDER BY total DESC, c.customer_id;
+END</code></pre>
+      <p>The same in PostgreSQL. It becomes a function, because it returns rows:</p>
+      <pre tabindex="0" role="region" aria-label="The function in PL/pgSQL"><code>CREATE FUNCTION public.top_customers(
+    p_store_id integer,
+    p_top integer DEFAULT 5
+)
+RETURNS TABLE (customer_id integer, customer text, payments integer, total numeric)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT c.customer_id,
+           c.first_name || ' ' || c.last_name,
+           COUNT(*)::integer,
+           SUM(p.amount)
+    FROM public.customer AS c
+    JOIN public.payment AS p ON p.customer_id = c.customer_id
+    WHERE c.store_id = p_store_id
+    GROUP BY c.customer_id, c.first_name, c.last_name
+    ORDER BY SUM(p.amount) DESC, c.customer_id
+    LIMIT p_top;
+END;
+$$;</code></pre>
+      <p>You call them like this, the first in SQL Server and the second in PostgreSQL:</p>
+      <pre tabindex="0" role="region" aria-label="The two calls"><code>EXEC dbo.top_customers @store_id = 1;
+
+SELECT * FROM public.top_customers(1);</code></pre>
+      <p>Both return the same five rows:</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="The rows that both return">
+        <table>
+          <thead>
+            <tr><th scope="col" class="number">customer_id</th><th scope="col">customer</th><th scope="col" class="number">payments</th><th scope="col" class="number">total</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="number">148</td><td>ELEANOR HUNT</td><td class="number">46</td><td class="number">216.54</td></tr>
+            <tr><td class="number">144</td><td>CLARA SHAW</td><td class="number">42</td><td class="number">195.58</td></tr>
+            <tr><td class="number">459</td><td>TOMMY COLLAZO</td><td class="number">38</td><td class="number">186.62</td></tr>
+            <tr><td class="number">468</td><td>TIM CARY</td><td class="number">39</td><td class="number">175.61</td></tr>
+            <tr><td class="number">236</td><td>MARCIA DEAN</td><td class="number">42</td><td class="number">175.58</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The PostgreSQL version here was written by hand and run on both servers to compare the rows. An AI service may write yours differently.</p>
+
+      <h2 id="changes">What has to change</h2>
+      <p>The right column is what PostgreSQL answers when the T-SQL way stays in.</p>
+      <div class="scroll wide" tabindex="0" role="region" aria-labelledby="changes">
+        <table>
+          <thead>
+            <tr><th scope="col">T-SQL</th><th scope="col">PostgreSQL</th><th scope="col">Otherwise</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">A procedure that returns rows with <code>SELECT</code></th><td>A function with <code>RETURNS TABLE</code> and <code>RETURN QUERY</code></td><td><code>query has no destination for result data</code></td></tr>
+            <tr><th scope="row"><code>SELECT TOP 5</code></th><td><code>LIMIT 5</code> at the end of the query</td><td><code>syntax error at or near "5"</code></td></tr>
+            <tr><th scope="row"><code>+</code> between texts</th><td><code>||</code></td><td><code>operator does not exist: text + unknown</code></td></tr>
+            <tr><th scope="row"><code>COUNT(*)</code> as an <code>int</code></th><td><code>COUNT(*)::integer</code>, because PostgreSQL counts in <code>bigint</code></td><td><code>structure of query does not match function result type</code></td></tr>
+            <tr><th scope="row">A column name without its table</th><td><code>c.customer_id</code>, because the names in <code>RETURNS TABLE</code> are variables in the function</td><td><code>column reference "customer_id" is ambiguous</code></td></tr>
+            <tr><th scope="row"><code>@store_id</code></th><td>A name without <code>@</code>. A prefix such as <code>p_</code> keeps it apart from the columns</td><td></td></tr>
+            <tr><th scope="row"><code>SET NOCOUNT ON</code></th><td>Leave it out</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>PostgreSQL finds some of these errors only when the function runs, not when it is created. So call it at least once with real parameters. For the types of parameters and columns, see <a href="/copy-tables-sql-server-to-postgresql/#types">SQL Server types in PostgreSQL</a>.</p>
+
+      <h2>Let MDB Navigator write the first version</h2>
+      <p>With an AI service set up, a procedure, function or view has <strong>Convert to…</strong> in its menu:</p>
+      <ol>
+        <li>Connect to both servers. The tables that the procedure uses should already be in PostgreSQL: <a href="/copy-tables-sql-server-to-postgresql/">copy them first</a>.</li>
+        <li>Open the menu of the procedure and choose <strong>Convert to…</strong></li>
+        <li>Pick the PostgreSQL server, the database, the schema and the name, and press <strong>Convert</strong>.</li>
+        <li>Read the new statement and the list of things to check. Lines marked <strong>Missing</strong> name tables and routines that the PostgreSQL database doesn't have.</li>
+        <li>Press <strong>Open as script</strong> to go on in the editor, or <strong>Create</strong> to create it in PostgreSQL. Nothing runs before that.</li>
+        <li>Call the old and the new one with the same parameters, and compare the rows.</li>
+      </ol>
+      <figure>
+        <a href="/topics/convert-form.png"><img src="/topics/convert-form.png" alt="The dialog Convert procedure: from dbo.top_customers on SQL Server to public.top_customers on PostgreSQL, with a note on what is sent to the AI service" width="2400" height="1260" /></a>
+        <figcaption>The dialog says what is sent, and to which service, before you press Convert.</figcaption>
+      </figure>
+
+      <h3>What goes to the AI service</h3>
+      <p>The definition of the procedure, with its comments and values, and the names of the tables and columns in both databases. Never the rows of your tables.</p>
+      <p>You choose the service. Any one with an OpenAI-compatible address can be set up, a local Ollama included. Without one, Convert to… isn't there.</p>
+
+      <h2>Limits</h2>
+      <ul>
+        <li><strong>The answer can be wrong.</strong> "Created" means that PostgreSQL took the statement, not that it does the same as the old one.</li>
+        <li><strong>One object at a time,</strong> with at most 20,000 characters in its definition.</li>
+        <li><strong>Encrypted procedures and CLR procedures</strong> can't be converted, because their text can't be read.</li>
+        <li><strong>Time:</strong> by default an AI service gets up to 240 seconds for an answer. One that is cut off gives no script.</li>
+        <li><strong>Not in the live demo.</strong> There you can look around in SQL Server and PostgreSQL, but Convert to… needs your own installation.</li>
+      </ul>
+    </main>
+    <footer>
+      <div class="foot">
+        <h2>More guides</h2>
+        <ul>
+          <li><a href="/copy-tables-sql-server-to-postgresql/">Copy tables from SQL Server to PostgreSQL</a></li>
+          <li><a href="/sql-server-client-browser-mac-linux/">SQL Server client in the browser, for Mac and Linux</a></li>
+          <li><a href="/ferretdb-gui/">A GUI for FerretDB</a></li>
+        </ul>
+        <h2>MDB Navigator</h2>
+        <ul>
+          <li><a href="/">Start page</a></li>
+          <li><a href="https://demo.mdbnavigator.com/demo">Live demo</a></li>
+          <li><a href="https://github.com/KalliMan/MDBNavigator">Source code and documentation on GitHub</a> (Apache 2.0)</li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -331,8 +331,6 @@ try {
       const start = await visitor.newPage();
       await start.goto(START_URL);
       await start.locator('h1').waitFor();
-      // The movie starts by itself; paused, the screen holds still for the scan.
-      await start.getByRole('button', { name: 'Pause the movie' }).click();
       await scan(start, name);
       await visitor.close();
     }

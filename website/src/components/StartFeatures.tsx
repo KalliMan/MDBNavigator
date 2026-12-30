@@ -48,12 +48,7 @@ function Picture({ src, width, height, alt }: typeof PLAN) {
   return <img src={src} width={width} height={height} alt={alt} loading="lazy" className="block h-auto w-full rounded" />;
 }
 
-interface Props {
-  hasAssistant: boolean;
-  canReviewCopy: boolean;   // a demo guest has two SQL servers to copy between
-}
-
-export default function StartFeatures({ hasAssistant, canReviewCopy }: Props) {
+export default function StartFeatures() {
   return (
     <>
       <div id="features" className={`${container} scroll-mt-4`}>
@@ -64,16 +59,12 @@ export default function StartFeatures({ hasAssistant, canReviewCopy }: Props) {
               Copy one table or many between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite. Before anything is
               written, a review shows each column's new type and names what would be lost.
             </p>
-            {hasAssistant && (
-              <p className="mb-3.5 text-fg-muted">
-                Procedures, functions and views can move too. The AI assistant rewrites them for the new database, and
-                you check the result first.
-              </p>
-            )}
+            <p className="mb-3.5 text-fg-muted">
+              Procedures, functions and views can move too. The AI assistant rewrites them for the new database, and
+              you check the result first.
+            </p>
             <p className="text-[15px] text-fg-muted">
-              {canReviewCopy
-                ? 'In the demo you can review a copy of one table. Copying runs in your own installation.'
-                : 'Copying runs in your own installation.'}
+              In the demo you can review a copy of one table. Copying runs in your own installation.
             </p>
           </div>
           <div className={`${pictureColumn} bg-panel-navy p-[clamp(14px,2.6vw,32px)]`}>
@@ -102,8 +93,8 @@ export default function StartFeatures({ hasAssistant, canReviewCopy }: Props) {
           <div className="mb-7 flex flex-wrap items-end gap-x-[72px] gap-y-3.5">
             <h2 className={`${sectionHeading} flex-[1_1_340px]`}>Find the step that makes a query slow</h2>
             <p className="flex-[1.35_1_420px] text-fg-muted">
-              The query plan is a tree with real times, and the expensive steps and wrong row estimates are marked.
-              {hasAssistant && ' Ask AI about the plan, and it names the costly step and what could help, such as an index.'}
+              The query plan is a tree with real times, and the expensive steps and wrong row estimates are marked. Ask AI
+              about the plan, and it names the costly step and what could help, such as an index.
             </p>
           </div>
           <div className={`rounded-md bg-panel-blue ${picturePadding}`}>
@@ -130,7 +121,7 @@ export default function StartFeatures({ hasAssistant, canReviewCopy }: Props) {
             <h2 className={`${sectionHeading} mb-3.5`}>Write SQL without looking up names</h2>
             <p className="text-fg-muted">
               Autocomplete knows the tables and columns of the database you are connected to. When a statement fails, the
-              error is marked at its place in the editor{hasAssistant ? ', and the assistant can suggest a fix.' : '.'}
+              error is marked at its place in the editor, and the assistant can suggest a fix.
             </p>
           </div>
           <div className={`${pictureColumn} bg-panel-blue ${picturePadding}`}>

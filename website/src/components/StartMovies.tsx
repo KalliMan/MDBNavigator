@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { LuPause, LuPlay } from 'react-icons/lu';
-import { moviesFor, nextMovie, START_PAGE_MOVIE_SIZE, type MovieKey } from './startPageMovies';
+import { filmedMovies, nextMovie, START_PAGE_MOVIE_SIZE, type MovieKey } from './startPageMovies';
 import { container, focusOutlineOnPanel } from './startPageStyles';
 
 function play(video: HTMLVideoElement | null) {
@@ -11,8 +11,8 @@ function play(video: HTMLVideoElement | null) {
 }
 
 // The short movies under the list of databases, one after the other in a coloured panel.
-export default function StartMovies({ hasAssistant }: { hasAssistant: boolean }) {
-  const movies = moviesFor(hasAssistant);
+export default function StartMovies() {
+  const movies = filmedMovies();
   const [key, setKey] = useState<MovieKey>(movies[0].key);
   const [playing, setPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);

@@ -1,6 +1,6 @@
 # Hosting the public demo
 
-How the demo at `demo.mdbnavigator.com` is run: one small server, Docker Compose with `compose.demo.yaml` (the app, the sample databases and Caddy in front for HTTPS), DNS at Cloudflare, and email sent through Brevo. For now `mdbnavigator.com` and `www.mdbnavigator.com` redirect to the demo; the root stays free for something else later.
+How the demo at `demo.mdbnavigator.com` is run: one small server, Docker Compose with `compose.demo.yaml` (the app, the sample databases and Caddy in front for HTTPS), DNS at Cloudflare, and email sent through Brevo. The root, `mdbnavigator.com` (with `www.`), is not on this server: it is the project's [website](#16-the-website), static pages on GitHub Pages.
 
 Anyone can run their own the same way with their own domain: replace `<domain>` everywhere below with the domain itself (e.g. `mdbnavigator.com`). The demo then runs at `demo.<domain>`; the emails come from `support@<domain>`.
 
@@ -25,6 +25,7 @@ Never put real addresses, emails or secrets into this file.
 13. [MS SQL Server](#13-ms-sql-server)
 14. [MariaDB](#14-mariadb)
 15. [FerretDB](#15-ferretdb)
+16. [The website](#16-the-website)
 
 ## 1. What you need
 
@@ -76,16 +77,17 @@ Cloudflare → the domain → DNS → Records. **Every record "DNS only" (grey c
 | Type | Name | Content | Proxy |
 |---|---|---|---|
 | A | `demo` | the server's IPv4 address | DNS only |
-| A | `@` | the server's IPv4 address | DNS only |
-| CNAME | `www` | `<domain>` | DNS only |
+| A | `@` | four records: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` | DNS only |
+| AAAA | `@` | four records: `2606:50c0:8000::153`, `2606:50c0:8001::153`, `2606:50c0:8002::153`, `2606:50c0:8003::153` | DNS only |
+| CNAME | `www` | `kalliman.github.io` | DNS only |
 
-`demo` is the demo itself; `@` (the domain) and `www` only redirect to it. A subdomain costs nothing: it is just a record. When the domain later serves something else, point `@` and `www` elsewhere and take them out of `MDBNAV_REDIRECT_DOMAINS` (section 7).
+`demo` is the demo itself; `@` (the domain) and `www` are the project's website on GitHub Pages (section 16). A subdomain costs nothing: it is just a record. With only a demo, leave `@` and `www` out, or point them at the server (an A record with its address for `@`, a CNAME to `<domain>` for `www`) and name them in `MDBNAV_REDIRECT_DOMAINS` (section 7).
 
-No `AAAA` records: Docker hands IPv6 connections to a container from an address of its own, so every IPv6 visitor would share one address and its limits.
+No `AAAA` records for names that lead to the server: Docker hands IPv6 connections to a container from an address of its own, so every IPv6 visitor would share one address and its limits.
 
 DNS → Settings → **DNSSEC: Enable**.
 
-Check from your own machine; all three give the server's address:
+Check from your own machine; `demo` gives the server's address, the other two GitHub's (or the server's, when you pointed them there):
 
 ```sh
 nslookup demo.<domain> 1.1.1.1
@@ -202,7 +204,7 @@ The repository is cloned over HTTPS, so the server holds no GitHub credentials. 
 | `MDBNAV_DEMO_OWNER_EMAIL` | your own inbox (new visitors, and a failed weekly rebuild) |
 | `MDBNAV_DEMO_CONTACT_EMAIL` | `support@<domain>` |
 | `MDBNAV_DOMAIN` | `demo.<domain>` |
-| `MDBNAV_REDIRECT_DOMAINS` | `<domain> www.<domain>` (the names that redirect to the demo, separated by spaces) |
+| `MDBNAV_REDIRECT_DOMAINS` | names that redirect to the demo, separated by spaces. Without any: `http://www.demo.<domain>`. Caddy needs a name there, and with `http://` it asks for no certificate |
 | `MDBNAV_EMAIL_FROM` | `support@<domain>` |
 | `MDBNAV_SMTP_USERNAME`, `MDBNAV_SMTP_PASSWORD` | Brevo's SMTP login and key |
 | `MDBNAV_AI_CLOUDFLARE_URL`, `MDBNAV_AI_CLOUDFLARE_TOKEN` | optional, the AI assistant: `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`, and a Workers AI token (Read and Edit) made for this server only, limited to its IP address if you like, so it can be revoked without touching your local one |
@@ -215,7 +217,7 @@ Copy the finished `.env` into the password manager. Then, once the `nslookup` ch
 
 ```sh
 docker compose up -d --build     # the first build takes a while on two vCPUs; the sample data loads after it
-docker compose logs -f caddy     # wait for "certificate obtained successfully" for demo.<domain>, <domain> and www.<domain>; Ctrl+C
+docker compose logs -f caddy     # wait for "certificate obtained successfully" for demo.<domain> (and each redirect name without http://); Ctrl+C
 docker compose ps                # app, sample-db and caddy are up
 ```
 
@@ -232,6 +234,8 @@ From your own machine:
 | `curl -s https://demo.<domain>/health` | `Healthy` |
 | `curl -m 5 http://<server address>:8080/` | times out (the app's own port is not reachable from outside) |
 | `ssh root@<server address>` | `Permission denied (publickey)` |
+
+The two `301` rows apply only with redirect names (`MDBNAV_REDIRECT_DOMAINS`, section 7).
 
 The `strict-transport-security` line also proves the app trusts Caddy: the app sends it only when it believes the request came over HTTPS.
 
@@ -426,3 +430,20 @@ When something is wrong:
 - **`password authentication failed for user "demo_reader"` in either log:** the password in `.env` is newer than the data. Start over.
 - **It restarted by itself:** `docker inspect -f '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' $(docker compose ps -aq sample-db-ferretdb sample-db-ferretdb-postgres)`. Nothing is lost.
 - **It answers slowly:** a guest's stopped commands work on for up to 30 seconds each ([security.md](security.md#public-demo)). `docker stats --no-stream` shows it.
+
+## 16. The website
+
+`https://mdbnavigator.com/` is made of the static pages in `website/`, hosted by GitHub Pages: nothing of it runs on the server, and it stays up when the demo is down. `.github/workflows/website.yml` builds, checks and publishes it on every push to `master` that changes it (or by hand: Actions → Website → Run workflow).
+
+Set up once, in this order, so that the website is live before the demo changes:
+
+1. **Keep the domain yours:** github.com → your profile's Settings → Pages → Add a domain → `<domain>`. Add the TXT record it shows (`_github-pages-challenge-<account>`) at Cloudflare, then Verify. Leave the record there for good: it stops others from using the domain on their own Pages.
+2. Repository → Settings → Pages → Source: **GitHub Actions**. Then run the workflow.
+3. When it is green: Settings → Pages → Custom domain → `<domain>` → Save. The DNS check fails until the next step. There is no `CNAME` file: with a workflow GitHub ignores it.
+4. Cloudflare → DNS: the `@` and `www` records of section 3. **Leave the MX and TXT records:** they carry the mail.
+5. Wait for the certificate, then tick **Enforce HTTPS**. GitHub says up to 24 hours; until then `https://<domain>` shows a certificate warning. The demo is not affected.
+6. On the server, in `.env`: `MDBNAV_REDIRECT_DOMAINS=http://www.demo.<domain>`, then `git pull --ff-only && sh deploy/update.sh`.
+
+**Way back:** put the old A and CNAME records back, remove the AAAA records, and restore the old line in `.env`.
+
+The website's "Try the demo" buttons lead to `https://demo.<domain>/demo`, which needs the public code (`MDBNAV_DEMO_CODE_WEBSITE`). **If you switch that code off,** `/demo` says that the demo is by invitation: change the website's buttons too (`website/src/`).

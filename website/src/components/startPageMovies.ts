@@ -1,4 +1,4 @@
-// The three short movies at the top of the start page. tools/start-video records them (movies.mjs).
+// The three short movies at the top of the front page. tools/start-video records them (movies.mjs).
 export type MovieKey = 'ai' | 'copy' | 'convert';
 
 export interface StartPageMovie {
@@ -11,7 +11,7 @@ export interface StartPageMovie {
   poster: string;
   panel: string;           // the background behind the movie
   ink: string;             // the chosen button's text
-  needsAssistant: boolean;
+  filmed: boolean;         // false: not filmed with the real AI service yet, so not shown (docs/plans/0.5g-start-page.md, step 9)
 }
 
 // In the order they play. The class names are written out in full, or Tailwind doesn't find them.
@@ -26,7 +26,7 @@ export const START_PAGE_MOVIES: readonly StartPageMovie[] = [
     poster: '/start/movie-ai-poster.jpg',
     panel: 'bg-panel-blue',
     ink: 'text-[#1e3a8a]',
-    needsAssistant: true,
+    filmed: false,
   },
   {
     key: 'copy',
@@ -38,7 +38,7 @@ export const START_PAGE_MOVIES: readonly StartPageMovie[] = [
     poster: '/start/movie-copy-poster.jpg',
     panel: 'bg-panel-navy',
     ink: 'text-[#172554]',
-    needsAssistant: false,
+    filmed: true,
   },
   {
     key: 'convert',
@@ -50,15 +50,15 @@ export const START_PAGE_MOVIES: readonly StartPageMovie[] = [
     poster: '/start/movie-convert-poster.jpg',
     panel: 'bg-panel-violet',
     ink: 'text-[#5b21b6]',
-    needsAssistant: true,
+    filmed: false,
   },
 ];
 
 export const START_PAGE_MOVIE_SIZE = { width: 1440, height: 810 };
 
-// The page promises only what the server offers: without an AI service, only the movie that needs none.
-export function moviesFor(hasAssistant: boolean): StartPageMovie[] {
-  return START_PAGE_MOVIES.filter(movie => hasAssistant || !movie.needsAssistant);
+// A movie whose answers were written by hand must not go live, so only the filmed ones show.
+export function filmedMovies(movies: readonly StartPageMovie[] = START_PAGE_MOVIES): StartPageMovie[] {
+  return movies.filter(movie => movie.filmed);
 }
 
 // The movie that plays after this one; after the last one, the first again.

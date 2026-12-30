@@ -1,6 +1,6 @@
-# Start page video
+# The website's videos
 
-Scripts that record the video on the public start page (`mdb-navigator-ui/public/start/tour.mp4`). A headless Edge
+Scripts that record the video on the website (`website/public/start/tour.mp4`). A headless Edge
 walks through the app against sample databases on PostgreSQL, MS SQL Server and MariaDB at a human pace, and nothing
 shows on screen while it runs:
 - the pointer moves in slight curves and sometimes overshoots
@@ -73,18 +73,21 @@ The take stops with an error when a scene went wrong: the assistant's query fail
 run), or Stop came after the last of the million rows (`STREAM_MS`, the wait before Stop, is 600 by default). Record
 again.
 
-## Putting it on the start page
+## Putting it on the website
 
 ```sh
-npm run install-video   # copies both files into mdb-navigator-ui/public/start/
+npm run install-video   # copies both files into website/public/start/
 ```
 
-If the frame size changed, update `width` and `height` in `mdb-navigator-ui/src/features/start/startPageMedia.ts`.
-Rebuild (`npm run build-app`), then check the start page as a visitor sees it:
+If the frame size changed, update `width` and `height` in `website/src/components/startPageMedia.ts`.
+Then build and check the website ([tools/a11y-scan](../a11y-scan/README.md), "The website").
+
+The demo's own start page is small and has no video. It is checked here too:
 
 ```sh
+npm run build-app
 npm run api:demo      # port 5198 with the demo on; stop the other API first or keep both
-npm run check-page    # one line per check: the movies and the tour play, nothing is wider than the window, no errors
+npm run check-page    # one line per check: the links, nothing is wider than the window, no errors
 ```
 
 `check-page` leaves `work/start-page.png`, `start-page-dark.png` and `start-page-390.png`.
@@ -93,7 +96,7 @@ Afterwards: Ctrl+C the API, `npm run db:down` (removes the three containers with
 
 ## The three short movies
 
-The start page shows three short movies above the tour: a question to the AI assistant (`ai`), four tables copied from
+The website has three short movies above the tour: a question to the AI assistant (`ai`), four tables copied from
 PostgreSQL to SQL Server (`copy`), and a stored procedure converted to PostgreSQL (`convert`). They are filmed at
 1440×810 with an account and two connections of their own, and need PostgreSQL and SQL Server only. `ai` and `convert`
 need the real AI service (the user secrets, as for the tour), because its name shows in the dialogs.
@@ -105,7 +108,8 @@ npm run movie -- ai && npm run cut -- ai        # then copy and convert
 ```
 
 `cut` makes `work/movie-<name>.mp4`, its poster and `work/sheet-<name>.jpg`. Look at the sheet and watch the movie,
-then `npm run cut -- <name> --install` copies both files into `mdb-navigator-ui/public/start/`. A scene names moments
+then `npm run cut -- <name> --install` copies both files into `website/public/start/`. The website shows a movie only
+when `filmed` is true for it in `website/src/components/startPageMovies.ts`: `ai` and `convert` aren't yet. A scene names moments
 (cues), which `cut` reads from `work/frames-<name>/cues.json`:
 
 - `start`: the movie begins here

@@ -1,0 +1,78 @@
+/* The values are the app's (mdb-navigator-ui/src/index.css): change both. */
+@import "tailwindcss";
+
+/* The website follows the system's theme, by CSS alone. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+/* Colors by role, once per theme. */
+:root {
+  color-scheme: light;
+  --canvas: #ffffff;
+  --surface: #f4f5f7;
+  --chrome: #eaecf0;
+  --line: #d0d4db;
+  --line-subtle: #e8eaee;
+  --fg: #1f2328;
+  --fg-muted: #5b6470;
+  --fg-faint: #717884;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-strong: #1d4ed8;
+  --on-accent: #ffffff;
+  --hover: #dfe3e9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #1e1f22;
+    --surface: #26282b;
+    --chrome: #2b2d30;
+    --line: #393b40;
+    --line-subtle: #2f3136;
+    --fg: #dfe1e5;
+    --fg-muted: #9ca0a8;
+    --fg-faint: #6f737a;
+    --accent: #2f6fde;
+    --accent-hover: #3d7ce8;
+    --accent-strong: #8ab4ff;
+    --on-accent: #ffffff;
+    --hover: #2e3034;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-chrome: var(--chrome);
+  --color-line: var(--line);
+  --color-line-subtle: var(--line-subtle);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-faint: var(--fg-faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-strong: var(--accent-strong);
+  --color-on-accent: var(--on-accent);
+  --color-hover: var(--hover);
+}
+
+/* System fonts: no font files to ship. */
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+
+  /* The coloured panels. The same in both themes, because the text on them is always white. */
+  --color-panel-blue: #1d4ed8;
+  --color-panel-navy: #172554;
+  --color-panel-violet: #6d28d9;
+}
+
+@layer base {
+  body {
+    background-color: var(--canvas);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+  }
+}
