@@ -183,7 +183,7 @@ namespace MDBNavigator.Providers.MySql
         // goes back afterwards, also after an error: the connection stays in use. A routine's text is the one it was made with and
         // doesn't depend on the session's mode.
         // The table's triggers are listed too, so that the script can say what it leaves out.
-        private async Task<MySqlDefinition?> ReadDefinition(MySqlObjectKind kind, string schema, string name, CancellationToken ct)
+        internal async Task<MySqlDefinition?> ReadDefinition(MySqlObjectKind kind, string schema, string name, CancellationToken ct)
         {
             var quoted = InDatabase(schema, name);
             if (kind is MySqlObjectKind.Procedure or MySqlObjectKind.Function)

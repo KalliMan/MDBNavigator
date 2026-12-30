@@ -13,8 +13,9 @@ namespace MDBNavigator.Providers.SqlServer
 
         // As the tree lists them (SqlServerSchemaReader): T-SQL and CLR procedures; scalar, inline table-valued and
         // multi-statement functions, and CLR ones.
-        private const string ProcedureTypes = "'P', 'PC'";
-        private const string RoutineTypes = ProcedureTypes + ", 'FN', 'IF', 'TF', 'FS', 'FT'";
+        internal const string ProcedureTypes = "'P', 'PC'";
+        internal const string FunctionTypes = "'FN', 'IF', 'TF', 'FS', 'FT'";
+        private const string RoutineTypes = ProcedureTypes + ", " + FunctionTypes;
 
         public SqlServerScriptGenerator(SqlConnection connection)
         {
@@ -137,17 +138,20 @@ WHERE s.name = @Schema AND o.name = @Name AND o.type IN ({RoutineTypes});", new 
             };
         }
 
-        private async Task<string> GetDefinition(string kind, string types, string schema, string name, CancellationToken ct)
-        {
-            using var multi = await _connection.QueryMultipleAsync(SqlServerCommands.Command($@"
+        // types: the sys.objects.type values of what is looked for. Null when there is no such object. Also for Convert to….
+        internal static Task<SqlServerModuleInfo?> ReadModuleAsync(SqlConnection connection, string types, string schema, string name, CancellationToken ct)
+            => connection.QuerySingleOrDefaultAsync<SqlServerModuleInfo?>(SqlServerCommands.Command($@"
 DECLARE @id int = (SELECT o.object_id FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
     WHERE s.name = @Schema AND o.name = @Name AND o.type IN ({types}));
-{ModuleSql}
-{IndexesSql}
-{ViewLeftOutSql}", new { Schema = schema, Name = name }, ct));
+{ModuleSql}", new { Schema = schema, Name = name }, ct));
 
-            var module = await multi.ReadSingleOrDefaultAsync<SqlServerModuleInfo>()
+        private async Task<string> GetDefinition(string kind, string types, string schema, string name, CancellationToken ct)
+        {
+            var module = await ReadModuleAsync(_connection, types, schema, name, ct)
                 ?? throw new DatabaseObjectNotFoundException($"{kind} {schema}.{name} was not found.");
+            using var multi = await _connection.QueryMultipleAsync(SqlServerCommands.Command($@"
+{IndexesSql}
+{ViewLeftOutSql}", new { id = module.Id }, ct));
             var indexes = (await multi.ReadAsync<SqlServerIndexInfo>()).AsList();
             var indexColumns = (await multi.ReadAsync<SqlServerIndexColumnInfo>()).AsList();
             var notMadeAgain = (await multi.ReadAsync<SqlServerLeftOutInfo>()).AsList();

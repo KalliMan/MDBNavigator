@@ -18,7 +18,9 @@ namespace MDBNavigator.Providers.Sqlite
             DataSource = databaseName ?? ServerTypes.NameOf(ServerType.SQLite);
             var work = databaseName is null ? null : new SqliteWorkReads(places, folder, databaseName);
             Schema = new SqliteSchemaReader(folder, connection, work);
-            Scripts = new SqliteScriptGenerator(connection, work);
+            var scripts = new SqliteScriptGenerator(connection, work);
+            Scripts = scripts;
+            Conversion = new SqliteObjectConverter(scripts, IsReadOnly);
             Queries = new SqliteQueryRunner(folder, places, databaseName);
             Activity = new SqliteActivityReader();
             TableData = new SqliteTableEditor(folder, places, databaseName);
@@ -46,6 +48,7 @@ namespace MDBNavigator.Providers.Sqlite
         public ITableImporter TableImport { get; }
         public ITableTransferReader TransferReader { get; }
         public ITableTransferWriter TransferWriter { get; }
+        public IObjectConverter Conversion { get; }
 
         internal static SqliteClient Open(SqliteFolder folder, SqliteWorkPlaces places, string? databaseName)
         {

@@ -60,9 +60,10 @@ namespace MDBNavigator.API.Tests.Infrastructure
         // A provider that can't be reached.
         public void Unreachable(string host) => Answer(host, () => throw new HttpRequestException("No route to host."));
 
-        public static HttpResponseMessage Completion(string content) => Json(HttpStatusCode.OK, new
+        // finishReason: "stop" or "length"; null when the service says nothing about it.
+        public static HttpResponseMessage Completion(string content, string? finishReason = null) => Json(HttpStatusCode.OK, new
         {
-            choices = new[] { new { message = new { role = "assistant", content } } },
+            choices = new[] { new { message = new { role = "assistant", content }, finish_reason = finishReason } },
             usage = new { prompt_tokens = 11, completion_tokens = 7 }
         });
 

@@ -113,6 +113,22 @@ namespace MDBNavigator.Providers.Sqlite
             }, ct);
         }
 
+        // For Convert to…: the view's own text, then those of its triggers.
+        internal Task<List<string>> ViewTexts(string schema, string name, CancellationToken ct)
+        {
+            InMain(schema, name);
+            return Read(connection => Texts(connection, Find(connection, "view", name)?.Name ?? throw new DatabaseObjectNotFoundException($"View {name} was not found.")), ct);
+        }
+
+        // For Convert to…: what has the name, ignoring case (a view before anything else), and whether it has triggers.
+        internal Task<(string? Type, bool HasTriggers)> NameTaken(string schema, string name, CancellationToken ct)
+        {
+            InMain(schema, name);
+            return Read(connection => connection.QuerySingle<(string?, bool)>(@"
+SELECT (SELECT type FROM sqlite_schema WHERE name = @Name COLLATE NOCASE ORDER BY type <> 'view' LIMIT 1),
+       EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = @Name COLLATE NOCASE);", new { Name = name }), ct);
+        }
+
         // Every column that takes a value, each with its default: SQLite has no DEFAULT in an INSERT. NULL gives an integer primary key
         // the next number. In any other primary key (id int, integer primary key desc) SQLite keeps the NULL, in as many rows as you
         // like, so a comment asks for a value.

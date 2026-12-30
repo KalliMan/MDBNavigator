@@ -203,6 +203,24 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public async Task A_cut_off_answer_says_so_and_no_other_provider_is_asked()
+        {
+            Providers.Answer(FakeAssistantHandler.PrimaryHost, () => FakeAssistantHandler.Completion("```sql\nselect id", "length"));
+            var (session, connectionId) = await ConnectedUserAsync();
+            using var signedIn = session;
+
+            var answer = await (await AskAsync(session, connectionId, Write()).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.True(answer.GetProperty("cutOff").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, answer.GetProperty("sql").ValueKind);
+            Assert.Single(Providers.Requests);
+
+            Providers.Answer(FakeAssistantHandler.PrimaryHost, () => FakeAssistantHandler.Completion("```sql\nselect 1\n```", "stop"));
+            var finished = await (await AskAsync(session, connectionId, Write()).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            Assert.False(finished.TryGetProperty("cutOff", out _));
+        }
+
+        [Fact]
         public async Task The_daily_allowance_of_a_user_ends_in_429_with_retry_after()
         {
             var (session, connectionId) = await ConnectedUserAsync();

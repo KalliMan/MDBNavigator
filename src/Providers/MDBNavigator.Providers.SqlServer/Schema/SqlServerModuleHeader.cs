@@ -1,3 +1,4 @@
+using MDBNavigator.Providers.Abstractions.ObjectConversion;
 using System.Text;
 
 namespace MDBNavigator.Providers.SqlServer
@@ -8,7 +9,8 @@ namespace MDBNavigator.Providers.SqlServer
     // VerbEnd: the index after CREATE. IsPlainCreate: CREATE without OR ALTER.
     // NameStart, NameEnd: where the whole name is in the text, all its parts. Schema: the part before the last, or null
     // (empty for ".p"). Name: the last part. Both unquoted ("My Proc] x" for [dbo].[My Proc]] x]).
-    internal sealed record SqlServerModuleHeader(int VerbEnd, bool IsPlainCreate, int NameStart, int NameEnd, string? Schema, string Name)
+    // Kind: what is made; null for a trigger.
+    internal sealed record SqlServerModuleHeader(int VerbEnd, bool IsPlainCreate, int NameStart, int NameEnd, string? Schema, string Name, ObjectKind? Kind)
     {
         private static readonly HashSet<string> ModuleKinds = new(StringComparer.Ordinal) { "PROC", "PROCEDURE", "FUNCTION", "TRIGGER", "VIEW" };
 
@@ -51,6 +53,13 @@ namespace MDBNavigator.Providers.SqlServer
             {
                 return null;
             }
+            ObjectKind? kind = word switch
+            {
+                "PROC" or "PROCEDURE" => ObjectKind.Procedure,
+                "FUNCTION" => ObjectKind.Function,
+                "VIEW" => ObjectKind.View,
+                _ => null
+            };
 
             SkipTrivia(text, ref i);
             var nameStart = i;
@@ -72,7 +81,7 @@ namespace MDBNavigator.Providers.SqlServer
                     previous = part;
                     continue;
                 }
-                return new SqlServerModuleHeader(verbEnd, isPlainCreate, nameStart, nameEnd, previous, part);
+                return new SqlServerModuleHeader(verbEnd, isPlainCreate, nameStart, nameEnd, previous, part, kind);
             }
         }
 

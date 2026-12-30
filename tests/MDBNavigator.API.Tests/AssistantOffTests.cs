@@ -32,5 +32,19 @@ namespace MDBNavigator.API.Tests
             await session.Client.PostAsJsonAsync($"/api/assistant/{Guid.NewGuid()}",
                 new { database = AppFixture.Database, task = "Write", question = "all the items" }).ShouldBeAsync(HttpStatusCode.NotFound);
         }
+
+        [Fact]
+        public async Task Converting_is_not_found_too()
+        {
+            var (session, _, _) = await _fixture.NewUserAsync();
+            using var signedIn = session;
+            var place = new ConversionCalls.Place(Guid.NewGuid().ToString(), AppFixture.Database, "public", "v");
+
+            foreach (var route in new[] { "check", "convert" })
+            {
+                await session.Client.PostAsJsonAsync($"/api/objectConversion/{route}", ConversionCalls.Body(place, place, "View"))
+                    .ShouldBeAsync(HttpStatusCode.NotFound);
+            }
+        }
     }
 }

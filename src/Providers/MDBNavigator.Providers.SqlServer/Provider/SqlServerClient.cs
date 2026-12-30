@@ -42,6 +42,7 @@ namespace MDBNavigator.Providers.SqlServer
             TableImport = new SqlServerTableImporter(connection);
             TransferReader = new SqlServerTransferReader(connection, DisposeAfter);
             TransferWriter = new SqlServerTransferWriter(this, connection);
+            Conversion = new SqlServerObjectConverter(connection);
         }
 
         public string DataSource => _connection.DataSource;
@@ -56,6 +57,7 @@ namespace MDBNavigator.Providers.SqlServer
         public ITableImporter TableImport { get; }
         public ITableTransferReader TransferReader { get; }
         public ITableTransferWriter TransferWriter { get; }
+        public IObjectConverter Conversion { get; }
 
         // For SqlServerTableCopier, which reads from another client's connection.
         internal SqlConnection Connection => _connection;

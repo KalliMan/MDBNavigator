@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.Abstractions.ObjectConversion;
 using MongoDB.Bson;
 using System.Globalization;
 using System.Text;
@@ -156,6 +157,23 @@ namespace MDBNavigator.Providers.MongoDb
             });
         }
 
+        // For Convert to…: the createView command alone, whether or not it could run here.
+        internal Task<ObjectSource> ReadViewSource(string schema, string name, CancellationToken ct)
+        {
+            Collection(schema, name);
+            return MongoErrors.Run(async () =>
+            {
+                var view = await _schema.DescribeAsync(name, ct);
+                if (!view.IsView)
+                {
+                    throw new DatabaseObjectNotFoundException($"The view {name} doesn't exist, or you may not read it.");
+                }
+                return view.Options is not { } options || !options.Contains("viewOn")
+                    ? ObjectSource.NotRead($"You may not see how the view {name} is made.")
+                    : ObjectSource.Of(MongoTreeScript.Call("db.createView", [name, options["viewOn"], options.GetValue("pipeline", new BsonArray())]));
+            });
+        }
+
         // Every field of a sample, with an empty value of its type.
         public Task<string> GetInsertTableScript(string schema, string table, CancellationToken ct = default)
         {
@@ -307,7 +325,7 @@ namespace MDBNavigator.Providers.MongoDb
             return MongoCommandReader.IsCollectionName(name) ? MongoNames.Collection(name) : throw new ArgumentException(MongoCommandReader.BadCollectionName);
         }
 
-        private void CheckSchema(string schema)
+        internal void CheckSchema(string schema)
         {
             if (schema != _database)
             {

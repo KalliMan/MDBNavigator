@@ -45,6 +45,7 @@ namespace MDBNavigator.Providers.MySql
             TableImport = new MySqlTableImporter(this);
             TransferReader = new MySqlTransferReader(this);
             TransferWriter = new MySqlTransferWriter(this);
+            Conversion = new MySqlObjectConverter(connection, _server);
         }
 
         // For MySqlTableCopier, which works with two clients, and for what fills a table (MySqlTableFill).
@@ -74,6 +75,7 @@ namespace MDBNavigator.Providers.MySql
         public ITableImporter TableImport { get; }
         public ITableTransferReader TransferReader { get; }
         public ITableTransferWriter TransferWriter { get; }
+        public IObjectConverter Conversion { get; }
 
         // The addresses come from IConnectionGuard; settings.ServerName is never handed to the driver (see IDatabaseProvider).
         internal static string ConnectionString(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName)

@@ -21,7 +21,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy
             }
 
             var script = new StringBuilder();
-            void Comment(string text) => script.Append("-- ").Append(InComment(text)).Append('\n');
+            void Comment(string text) => script.Append("-- ").Append(ScriptComment.Of(text)).Append('\n');
             void Remark(TransferRemark remark, string about) => Comment($"{(remark.Weight == TransferRemarkWeight.Blocks ? "Copy Table can't do this. " : "")}{about}{remark.Text}");
 
             Comment($"The table {source} of {sourceProduct}, made for {targetProduct}. This makes the table without its rows.");
@@ -39,16 +39,5 @@ namespace MDBNavigator.Workbench.Application.TableCopy
             }
             return script.Append(statement).Append('\n').ToString();
         }
-
-        // A name can have a line break in it, and what follows would then be run. Which characters end a line differs by server, so
-        // none of the possible ones stays. As InComment of the providers, which is their own.
-        private static string InComment(string text)
-            => string.Create(text.Length, text, static (span, source) =>
-            {
-                for (var i = 0; i < span.Length; i++)
-                {
-                    span[i] = char.IsControl(source[i]) || source[i] is (char)0x2028 or (char)0x2029 ? ' ' : source[i];
-                }
-            });
     }
 }

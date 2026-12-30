@@ -19,7 +19,9 @@ namespace MDBNavigator.Providers.MongoDb
             DataSource = $"{settings.ServerName}:{settings.Port}";
             var schema = new MongoSchemaReader(lease.Client, database, settings.DatabaseName, lease.Server.IsFerretDb, lease.Sampling, TimeProvider.System);
             Schema = schema;
-            Scripts = new MongoScriptGenerator(database, schema, lease.Server.IsFerretDb);
+            var scripts = new MongoScriptGenerator(database, schema, lease.Server.IsFerretDb);
+            Scripts = scripts;
+            Conversion = new MongoObjectConverter(scripts, schema, lease.Server.IsFerretDb, settings.IsReadOnly);
             var own = lease.Client.GetDatabase(database);
             IsReadOnly = settings.IsReadOnly;
             Language = new MongoCommandLanguage(settings.IsReadOnly, lease.Server.IsFerretDb);
@@ -40,6 +42,7 @@ namespace MDBNavigator.Providers.MongoDb
         public ITableImporter TableImport { get; } = new MongoTableImporter();
         public ITableTransferReader TransferReader { get; } = new MongoTransferReader();
         public ITableTransferWriter TransferWriter { get; } = new MongoTransferWriter();
+        public IObjectConverter Conversion { get; }
 
         internal static async Task<MongoDatabaseClient> OpenAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName, CancellationToken ct)
         {

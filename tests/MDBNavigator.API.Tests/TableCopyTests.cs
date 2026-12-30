@@ -506,5 +506,20 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("Not available in the demo.", await response.ErrorMessageAsync());
             await guest.Client.PostAsync($"/api/tableCopy/cancel/{id}", content: null).ShouldBeAsync(HttpStatusCode.Forbidden);
         }
+
+        [Fact]
+        public async Task A_guest_cannot_convert_an_object()
+        {
+            using var guest = await _fixture.NewGuestAsync();
+            var id = Guid.NewGuid().ToString();
+            var place = new ConversionCalls.Place(id, "postgres", "public", "v");
+
+            foreach (var route in new[] { "check", "convert" })
+            {
+                var response = await guest.Client.PostAsJsonAsync($"/api/objectConversion/{route}", ConversionCalls.Body(place, place, "View"))
+                    .ShouldBeAsync(HttpStatusCode.Forbidden);
+                Assert.Equal("Not available in the demo.", await response.ErrorMessageAsync());
+            }
+        }
     }
 }

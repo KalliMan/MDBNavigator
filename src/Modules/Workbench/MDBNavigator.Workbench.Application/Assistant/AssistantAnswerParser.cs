@@ -7,12 +7,12 @@ namespace MDBNavigator.Workbench.Application.Assistant
     {
         // Some models put their reasoning into the content, between think tags.
         [GeneratedRegex(@"<think>.*?</think>", RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-        private static partial Regex ThinkSpan();
+        internal static partial Regex ThinkSpan();
 
         // A fenced block: ```sql, ```postgresql, any other language word, or none. A language word must end its line,
         // so "```select 1```" is a bare fence around "select 1". Unclosed fences (an answer cut by the token limit) don't match.
         [GeneratedRegex(@"```(?:[A-Za-z][\w+-]*[ \t]*\r?\n|[ \t]*\r?\n?)(.*?)```", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
-        private static partial Regex FencedBlock();
+        internal static partial Regex FencedBlock();
 
         [GeneratedRegex(@"(\r?\n){3,}")]
         private static partial Regex BlankLines();

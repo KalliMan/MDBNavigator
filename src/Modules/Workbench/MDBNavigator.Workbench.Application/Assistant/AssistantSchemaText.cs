@@ -131,7 +131,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
         }
 
         // Whole word, any case: "film" is named in "select * from Film", but not in "films of 2006".
-        private static bool IsNamedIn(string focusText, string name)
+        internal static bool IsNamedIn(string focusText, string name)
             => !string.IsNullOrEmpty(focusText) && !string.IsNullOrEmpty(name)
                 && Regex.IsMatch(focusText, @"\b" + Regex.Escape(name) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
                     TimeSpan.FromSeconds(1));

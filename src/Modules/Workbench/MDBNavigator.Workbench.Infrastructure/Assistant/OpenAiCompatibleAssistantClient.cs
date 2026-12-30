@@ -18,6 +18,7 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
     {
         public const string HttpClientName = "assistant";
 
+        private const string Timeout = "timeout";
         private static readonly TimeSpan DefaultCooldown = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan MaxCooldown = TimeSpan.FromHours(1);
 
@@ -48,8 +49,11 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
 
         public IReadOnlyList<string> ProviderNames { get; }
 
-        public async Task<AssistantCompletion> Complete(AssistantPrompt prompt, CancellationToken cancellationToken)
+        public async Task<AssistantCompletion> Complete(AssistantPrompt prompt, CancellationToken cancellationToken, AssistantCallLimits? limits = null)
         {
+            limits ??= new AssistantCallLimits(_options.MaxAnswerTokens, _options.TimeoutSeconds);
+
+            var timedOut = false;
             foreach (var provider in _providers)
             {
                 if (IsWaiting(provider))
@@ -58,7 +62,8 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
                 }
 
                 var started = Stopwatch.GetTimestamp();
-                var (content, failure, usage) = await TryProvider(provider, prompt, cancellationToken);
+                var (content, finishReason, failure, usage) = await TryProvider(provider, prompt, limits, cancellationToken);
+                timedOut = failure == Timeout;
                 if (content is null)
                 {
                     _logger.LogWarning("Assistant provider {Provider} failed: {Reason}", provider.Name, failure);
@@ -67,19 +72,19 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
 
                 _logger.LogInformation("Assistant answered by {Provider} in {ElapsedMs} ms ({PromptTokens}+{CompletionTokens} tokens)",
                     provider.Name, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, usage.Prompt, usage.Completion);
-                return new AssistantCompletion(content, provider.Name);
+                return new AssistantCompletion(content, provider.Name, CutOff: finishReason == "length", IsFinished: finishReason == "stop");
             }
 
-            throw new AssistantUnavailableException();
+            throw new AssistantUnavailableException(timedOut);
         }
 
         // The answer's content, or null with the reason it failed. The request's own cancellation is not a failure.
-        private async Task<(string? Content, string? Failure, (string Prompt, string Completion) Usage)> TryProvider(
-            AssistantProviderOptions provider, AssistantPrompt prompt, CancellationToken cancellationToken)
+        private async Task<(string? Content, string? FinishReason, string? Failure, (string Prompt, string Completion) Usage)> TryProvider(
+            AssistantProviderOptions provider, AssistantPrompt prompt, AssistantCallLimits limits, CancellationToken cancellationToken)
         {
             // The HttpClient's own timeout is off (see AddWorkbenchModule), so this one is told apart from the caller's.
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            attempt.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
+            attempt.CancelAfter(TimeSpan.FromSeconds(limits.TimeoutSeconds));
 
             try
             {
@@ -89,7 +94,7 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
                     {
                         Model = provider.Model,
                         Messages = [new ChatMessage("system", prompt.System), new ChatMessage("user", prompt.User)],
-                        MaxTokens = _options.MaxAnswerTokens,
+                        MaxTokens = limits.MaxAnswerTokens,
                         Temperature = 0.2,
                         ReasoningEffort = string.IsNullOrEmpty(provider.ReasoningEffort) ? null : provider.ReasoningEffort
                     })
@@ -107,7 +112,7 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
                     {
                         WaitFor(provider, response.Headers.RetryAfter);
                     }
-                    return (null, $"HTTP {(int)response.StatusCode}", default);
+                    return (null, null, $"HTTP {(int)response.StatusCode}", default);
                 }
 
                 await using var body = await response.Content.ReadAsStreamAsync(attempt.Token);
@@ -117,17 +122,24 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
                 if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0
                     || !choices[0].TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
                 {
-                    return (null, "bad answer", default);
+                    return (null, null, "bad answer", default);
                 }
+
+                var finishReason = choices[0].TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String
+                    ? reason.GetString()
+                    : null;
 
                 // null when the model spent every token on reasoning.
                 if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String
                     || string.IsNullOrWhiteSpace(content.GetString()))
                 {
-                    return (null, "empty answer", default);
+                    // Cut off at the token limit is an answer, not a failed service: the next one would run into the same limit.
+                    return finishReason == "length"
+                        ? ("", finishReason, null, ReadUsage(root))
+                        : (null, null, "empty answer", default);
                 }
 
-                return (content.GetString(), null, ReadUsage(root));
+                return (content.GetString(), finishReason, null, ReadUsage(root));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -136,15 +148,15 @@ namespace MDBNavigator.Workbench.Infrastructure.Assistant
             }
             catch (OperationCanceledException)
             {
-                return (null, "timeout", default);
+                return (null, null, Timeout, default);
             }
             catch (HttpRequestException)
             {
-                return (null, "network error", default);
+                return (null, null, "network error", default);
             }
             catch (JsonException)
             {
-                return (null, "bad answer", default);
+                return (null, null, "bad answer", default);
             }
         }
 

@@ -107,6 +107,7 @@ namespace MDBNavigator.API.Tests
             public ITableImporter TableImport => throw new NotSupportedException();
             public ITableTransferReader TransferReader => throw new NotSupportedException();
             public ITableTransferWriter TransferWriter => throw new NotSupportedException();
+            public IObjectConverter Conversion => throw new NotSupportedException();
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
 

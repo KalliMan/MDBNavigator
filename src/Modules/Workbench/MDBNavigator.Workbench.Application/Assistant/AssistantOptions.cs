@@ -24,6 +24,10 @@ namespace MDBNavigator.Workbench.Application.Assistant
         // Sent as max_tokens. gpt-oss counts its reasoning in it, so it must leave room for the answer too.
         public int MaxAnswerTokens { get; set; } = 2000;
 
+        // For a conversion (roadmap 2.12), whose answer is a whole procedure. As TimeoutSeconds and MaxAnswerTokens otherwise.
+        public int ConvertTimeoutSeconds { get; set; } = 240;
+        public int ConvertMaxAnswerTokens { get; set; } = 10000;
+
         // A provider counts when it has a Name, BaseUrl and Model. None: the assistant is off.
         public IReadOnlyList<AssistantProviderOptions> UsableProviders => Providers.Where(p =>
             !string.IsNullOrWhiteSpace(p.Name) && !string.IsNullOrWhiteSpace(p.BaseUrl) && !string.IsNullOrWhiteSpace(p.Model)).ToList();
@@ -57,6 +61,14 @@ namespace MDBNavigator.Workbench.Application.Assistant
             if (MaxAnswerTokens < 1)
             {
                 throw new InvalidOperationException("Assistant:MaxAnswerTokens must be at least 1.");
+            }
+            if (ConvertTimeoutSeconds < 1)
+            {
+                throw new InvalidOperationException("Assistant:ConvertTimeoutSeconds must be at least 1.");
+            }
+            if (ConvertMaxAnswerTokens < 1)
+            {
+                throw new InvalidOperationException("Assistant:ConvertMaxAnswerTokens must be at least 1.");
             }
             if (RequestsPerDay < 0)
             {

@@ -20,5 +20,9 @@ namespace MDBNavigator.Workbench.Application.Assistant
 
         // True when the schema sent was cut to MaxSchemaChars.
         public required bool SchemaTruncated { get; init; }
+
+        // The service stopped at the token limit, so the end of the answer is missing; not in the answer otherwise.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool CutOff { get; init; }
     }
 }

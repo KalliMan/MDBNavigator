@@ -128,14 +128,17 @@ namespace MDBNavigator.Providers.MySql
             return InComment(name) == name ? first + $"-- DROP {Word(definition.Kind).ToUpperInvariant()} IF EXISTS {name};\n" : first;
         }
 
-        private static string NotShown(MySqlDefinition definition, bool isMariaDb)
-            => InComment($"-- The definition of the {Word(definition.Kind)} {Quote(definition.Name)} is not shown: " + definition.Kind switch
+        private static string NotShown(MySqlDefinition definition, bool isMariaDb) => InComment("-- " + WhyNotShown(definition, isMariaDb));
+
+        // Why the server shows no text, in a sentence for the user. Also for Convert to….
+        internal static string WhyNotShown(MySqlDefinition definition, bool isMariaDb)
+            => $"The definition of the {Word(definition.Kind)} {Quote(definition.Name)} is not shown: " + definition.Kind switch
             {
                 _ when definition.IsServersOwn => "it is one of the server's own and has none.",
                 MySqlObjectKind.Table => "this user needs a privilege on the whole table, for example SELECT.",
                 MySqlObjectKind.View => "this user needs the SHOW VIEW and SELECT privileges on it.",
                 _ => $"this user isn't its owner (DEFINER) and needs the {(isMariaDb ? "SHOW CREATE ROUTINE" : "SHOW_ROUTINE")} privilege."
-            });
+            };
 
         private static string Word(MySqlObjectKind kind) => kind switch
         {
@@ -173,7 +176,7 @@ namespace MDBNavigator.Providers.MySql
         }
 
         // A list of words. Whatever else a server sends, it can't end the string.
-        private static string ModeText(string mode) => string.Concat(mode.Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or ','));
+        internal static string ModeText(string mode) => string.Concat(mode.Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or ','));
 
         // A quote after an odd number of backslashes: the only place where the modes disagree about the end of a string.
         [GeneratedRegex(@"(?<!\\)(\\\\)*\\['""]", RegexOptions.CultureInvariant)]

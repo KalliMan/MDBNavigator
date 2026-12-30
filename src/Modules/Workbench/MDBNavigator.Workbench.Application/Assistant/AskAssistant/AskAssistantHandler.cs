@@ -80,7 +80,8 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
                 // that costs one of the day's requests, so the app doesn't do it by itself.
                 Problem = sql is null ? null : language?.ProblemOf(sql),
                 Provider = completion.Provider,
-                SchemaTruncated = schemaText.Truncated
+                SchemaTruncated = schemaText.Truncated,
+                CutOff = completion.CutOff
             };
         }
     }

@@ -64,7 +64,7 @@ namespace MDBNavigator.Providers.MongoDb
         }
 
         // A list, which only a view has, with a stage in each line.
-        private static string Call(string start, BsonValue[] arguments)
+        internal static string Call(string start, BsonValue[] arguments)
         {
             var text = new StringBuilder(start).Append('(');
             var line = 0;

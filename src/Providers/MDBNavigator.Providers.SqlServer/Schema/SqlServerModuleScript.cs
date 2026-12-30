@@ -34,19 +34,12 @@ namespace MDBNavigator.Providers.SqlServer
         // notMadeAgain: what the view loses with them all the same (SqlServerScriptGenerator's ViewLeftOutSql).
         internal static string Definition(SqlServerModuleInfo module, IReadOnlyCollection<string> indexes, IEnumerable<SqlServerLeftOutInfo> notMadeAgain)
         {
-            var name = Qualified(module.Schema, module.Name);
-            if (module.AssemblyName is not null)
+            if (WhyNotShown(module) is { } why)
             {
-                return InComment($"-- {name} is a CLR module: its code is {module.AssemblyMember} in the assembly {Quote(module.AssemblyName)}, not T-SQL.");
+                return InComment("-- " + why);
             }
-            if (module.IsEncrypted)
-            {
-                return InComment($"-- The definition of {name} is encrypted.");
-            }
-            if (module.Definition is null)
-            {
-                return InComment($"-- The definition of {name} is not shown: this login needs the VIEW DEFINITION permission for it.");
-            }
+            // Not null: WhyNotShown.
+            var definition = module.Definition!;
 
             var offOptions = new List<string>();
             if (!module.UsesQuotedIdentifier) offOptions.Add("QUOTED_IDENTIFIER");
@@ -63,7 +56,7 @@ namespace MDBNavigator.Providers.SqlServer
             }
             // SQL Server resolves SELF to whoever runs the ALTER, so the same text run by someone else changes whose rights the
             // module's code uses. The catalog keeps only the resolved user, so the stored text says it (ExecutesAsSelf).
-            if (SqlServerModuleHeader.ExecutesAsSelf(module.Definition))
+            if (SqlServerModuleHeader.ExecutesAsSelf(definition))
             {
                 comments.Add("Running this makes the module run as you (EXECUTE AS SELF).");
             }
@@ -81,13 +74,28 @@ namespace MDBNavigator.Providers.SqlServer
                 script.AppendJoin('\n', comments.Select(comment => "-- " + InComment(comment))).Append("\nGO\n");
             }
             AppendOptions(script, offOptions, "OFF");
-            script.Append(SqlServerScriptSplitter.BracketGoLines(Runnable(module.Definition, module.Schema, module.Name))).Append("\nGO\n");
+            script.Append(SqlServerScriptSplitter.BracketGoLines(Runnable(definition, module.Schema, module.Name))).Append("\nGO\n");
             if (indexes.Count > 0)
             {
                 script.AppendJoin('\n', indexes).Append("\nGO\n");
             }
             AppendOptions(script, offOptions, "ON");
             return script.ToString();
+        }
+
+        // Why there is no T-SQL to show, in a sentence for the user; null when there is. Also for Convert to….
+        internal static string? WhyNotShown(SqlServerModuleInfo module)
+        {
+            var name = Qualified(module.Schema, module.Name);
+            if (module.AssemblyName is not null)
+            {
+                return $"{name} is a CLR module: its code is {module.AssemblyMember} in the assembly {Quote(module.AssemblyName)}, not T-SQL.";
+            }
+            if (module.IsEncrypted)
+            {
+                return $"The definition of {name} is encrypted.";
+            }
+            return module.Definition is null ? $"The definition of {name} is not shown: this login needs the VIEW DEFINITION permission for it." : null;
         }
 
         private static void AppendOptions(StringBuilder script, List<string> options, string value)
