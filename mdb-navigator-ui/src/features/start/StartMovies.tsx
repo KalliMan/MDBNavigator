@@ -37,7 +37,7 @@ export default function StartMovies({ hasAssistant }: { hasAssistant: boolean })
   }
 
   return (
-    <section aria-label="MDBNavigator at work" className={`${movie.panel} text-white transition-colors duration-500 motion-reduce:transition-none`}>
+    <section aria-label="MDB Navigator at work" className={`${movie.panel} text-white transition-colors duration-500 motion-reduce:transition-none`}>
       <div className={`${container} pb-[clamp(28px,4vw,56px)]`}>
         <div className="flex flex-wrap items-center gap-x-3.5 pt-3.5 pb-[22px]">
           {movies.length > 1 && (

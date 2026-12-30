@@ -29,12 +29,12 @@ export default function DemoJoinPage() {
         </>
       ) : (
         <p className="text-sm text-fg">
-          The MDBNavigator demo is by invitation. If someone sent you an invite link, please open that link.
+          The MDB Navigator demo is by invitation. If someone sent you an invite link, please open that link.
         </p>
       )}
       {code && (
         <p className="text-center text-sm text-fg-muted">
-          <Link to={linkCode ? `/?code=${encodeURIComponent(linkCode)}` : '/'} className="font-medium text-accent-strong hover:underline">What is MDBNavigator?</Link>
+          <Link to={linkCode ? `/?code=${encodeURIComponent(linkCode)}` : '/'} className="font-medium text-accent-strong hover:underline">What is MDB Navigator?</Link>
         </p>
       )}
       <p className="text-center text-sm text-fg-muted">

@@ -36,7 +36,7 @@ export const DB = {
 export const MSSQL = {
   image: 'mdbnav-video-sample-db-mssql:local',
   container: 'mdbnav-video-mssql',
-  port: 51433,
+  port: 41433,                    // below 49152: Windows reserves changing blocks of the ports above it
   database: 'sakila',
   user: 'sample',
   password: 'sample',

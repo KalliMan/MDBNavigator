@@ -46,7 +46,7 @@ export default function StartPage() {
       <header className={`${container} flex flex-wrap items-center gap-x-7 gap-y-2 py-3.5`}>
         <a href="#top" className={`flex min-h-11 items-center gap-2.5 text-[19px] font-semibold ${focusOutline}`}>
           <img src="/icon.svg" alt="" className="size-[34px]" />
-          MDBNavigator
+          MDB Navigator
         </a>
         {/* Plain links within the page: the browser keeps ?code= in the address. */}
         <nav aria-label="Page" className="flex grow flex-wrap gap-x-6 text-base max-[700px]:order-3 max-[700px]:basis-full max-[700px]:gap-x-4">
@@ -122,7 +122,7 @@ export default function StartPage() {
                 poster={START_PAGE_VIDEO.poster}
                 width={START_PAGE_VIDEO.width}
                 height={START_PAGE_VIDEO.height}
-                aria-label="Two-minute tour of MDBNavigator"
+                aria-label="Two-minute tour of MDB Navigator"
                 className="block h-auto w-full rounded-md bg-canvas shadow-[0_12px_32px_rgba(31,35,40,0.18)]"
               />
             </div>
@@ -152,7 +152,7 @@ export default function StartPage() {
       </main>
 
       <footer className={`${container} flex flex-wrap items-center gap-x-7 gap-y-1 pt-6 pb-8 text-[15px] text-fg-muted`}>
-        <span>MDBNavigator, open source</span>
+        <span>MDB Navigator, open source</span>
         <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={footerLink}>GitHub</a>
         <Link to="/contact" className={footerLink}>Contact me</Link>
         <Link to="/demo/sign-in" className={footerLink}>Get a new sign-in link</Link>

@@ -44,7 +44,7 @@ Scenes 7, 9 and 10 write, which guests of the public demo can't. `npm run db:res
 - An AI service for the Ask AI scene: `Assistant:Providers` in the API project's user secrets (root README,
   "Configuration"). `npm run api` hands those settings to its own process and writes them nowhere. The take sends a
   few requests.
-- Ports 5199, 5198, 5197 (the stand-in), 55432 (PostgreSQL), 51433 (SQL Server) and 53307 (MariaDB) free. The scripts never touch the
+- Ports 5199, 5198, 5197 (the stand-in), 55432 (PostgreSQL), 41433 (SQL Server) and 53307 (MariaDB) free. The scripts never touch the
   Compose stack, `src/MDBNavigator.API/data` or ports 3000–3002.
 
 ## Recording

@@ -58,7 +58,7 @@ export default function DemoStartPage() {
               phone. Said here, before Start: until then nothing is used, and the same link opens on a computer. */}
           <div className="lg:hidden">
             <Notice tone="info">
-              MDBNavigator needs a computer-sized screen. On a phone or a small window, open this link on a computer
+              MDB Navigator needs a computer-sized screen. On a phone or a small window, open this link on a computer
               instead: your session has not started yet, and the link still works there.
             </Notice>
           </div>

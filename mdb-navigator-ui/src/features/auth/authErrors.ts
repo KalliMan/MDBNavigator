@@ -34,7 +34,7 @@ const validationCodes: Record<string, { field: AuthField | 'form'; message: stri
 // ?error= codes the API sends back to the account page after linking a provider.
 const linkErrors: Record<string, string> = {
   'link-failed': 'Linking didn\'t work. Please try again.',
-  'link-in-use': 'That provider account is already linked to another MDBNavigator account.',
+  'link-in-use': 'That provider account is already linked to another MDB Navigator account.',
 };
 
 export const accountLinkError = (code: string | null) => (code ? linkErrors[code] ?? linkErrors['link-failed'] : undefined);

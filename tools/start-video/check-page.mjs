@@ -57,7 +57,7 @@ async function screenshot(page, name) {
   await page.screenshot({ path: workPath(name), fullPage: true });
 }
 
-const moviesOf = page => page.getByRole('region', { name: 'MDBNavigator at work' });
+const moviesOf = page => page.getByRole('region', { name: 'MDB Navigator at work' });
 const playing = file => s => s.src === file && !s.paused && s.time > 0;
 
 const page = await open();
@@ -78,7 +78,7 @@ await movies.getByRole('button', { name: 'Copy tables' }).click();
 await page.waitForTimeout(1000);
 await check('a paused visitor stays paused', movie, s => s.src === 'movie-copy.mp4' && s.paused, 3000);
 
-const tour = page.getByLabel('Two-minute tour of MDBNavigator');
+const tour = page.getByLabel('Two-minute tour of MDB Navigator');
 await tour.scrollIntoViewIfNeeded();
 const played = await tour.evaluate(async v => {
   v.muted = true;

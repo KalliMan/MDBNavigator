@@ -154,7 +154,7 @@ function App({ active }: Props) {
             <NavBar />
           </VerticalSidebar>
           <main id="main-content" tabIndex={-1} className="h-full min-h-0 overflow-hidden outline-none">
-            <h1 className="sr-only">MDBNavigator</h1>
+            <h1 className="sr-only">MDB Navigator</h1>
             <Mainbar />
           </main>
         </div>
