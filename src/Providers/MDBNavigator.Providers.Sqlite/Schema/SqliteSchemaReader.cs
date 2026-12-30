@@ -192,8 +192,61 @@ ORDER BY t.at, k.id DESC, k.seq;";
             return SqliteCompletion.Schema(tables, columns, isCut, isForNow);
         }
 
+        // Only ordinary tables are asked: the PRAGMA would look into a view, which fails when a table of it is gone, and start a virtual table's
+        // module, on the request's thread. Neither has indexes. Nothing is asked in a file whose names can't be told apart (SqliteVirtualTable).
+        public async Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default)
+            => tables.Count == 0 ? [] : await Read<IReadOnlyList<IndexKey>>(connection =>
+            {
+                if (SqliteVirtualTable.Look(connection) == SqliteVirtualTable.Catalog.OddNames)
+                {
+                    return [];
+                }
+                var ordinary = connection.Query<string>(OrdinaryTablesQuery, new { Tables = Json(tables) }).ToList();
+                return connection.Query<IndexKeyRow>(IndexKeysQuery, new { Tables = Json(ordinary) }).Select(row => new IndexKey
+                {
+                    Schema = MainSchema,
+                    Table = row.Table,
+                    Name = row.Name,
+                    Kind = row.Kind,
+                    Key = row.Key,
+                    // SQLite tells that there is a condition, but not which.
+                    Condition = row.IsPartial ? "" : null
+                }).ToList();
+            }, ct);
+
+        private const string OrdinaryTablesQuery = $@"
+SELECT t.value
+FROM temp.json_each(@Tables) AS t
+WHERE EXISTS (SELECT 1 FROM sqlite_schema AS s WHERE s.type = 'table' AND s.name = t.value AND {SqliteVirtualTable.IsOrdinarySql})
+ORDER BY t.key;";
+
+        // The second half is for INTEGER PRIMARY KEY, which has no index of its own: without it the AI would think that the table can't be
+        // searched by its id. The key of an index on an expression has no name.
+        private const string IndexKeysQuery = @"
+SELECT * FROM (
+    SELECT t.value AS ""Table"", l.name AS Name,
+           CASE WHEN l.origin = 'pk' THEN 'primary key' WHEN l.""unique"" THEN 'unique index' ELSE 'index' END AS Kind,
+           x.name || CASE WHEN x.""desc"" THEN ' DESC' ELSE '' END AS ""Key"", l.partial AS IsPartial, t.key AS TableAt, x.seqno AS KeyAt
+    FROM temp.json_each(@Tables) t, temp.pragma_index_list(t.value) l, temp.pragma_index_xinfo(l.name) x
+    WHERE x.key = 1
+    UNION ALL
+    SELECT t.value, 'rowid', 'primary key', c.name, 0, t.key, 0
+    FROM temp.json_each(@Tables) t, temp.pragma_table_xinfo(t.value) c
+    WHERE c.pk > 0 AND NOT EXISTS (SELECT 1 FROM temp.pragma_index_list(t.value) WHERE origin = 'pk')
+)
+ORDER BY TableAt, Kind <> 'primary key', Name, KeyAt;";
+
         private Task<T> Read<T>(Func<SqliteConnection, T> read, CancellationToken ct)
             => SqliteReads.Run(_connection ?? throw new ArgumentException("No database is chosen."), read, ct);
+
+        private sealed class IndexKeyRow
+        {
+            public string Table { get; init; } = "";
+            public string Name { get; init; } = "";
+            public string Kind { get; init; } = "";
+            public string? Key { get; init; }
+            public bool IsPartial { get; init; }
+        }
 
         private sealed class TableRow
         {

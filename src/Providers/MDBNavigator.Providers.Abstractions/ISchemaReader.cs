@@ -18,5 +18,9 @@ namespace MDBNavigator.Providers.Abstractions
 
         // Every table, view, column and function name of the database in one answer, for the editor's completion.
         Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default);
+
+        // The keys of every index that a query can use, of the tables with these names in any schema; ordered by table, then index (primary key
+        // first), then the key's place. Names that don't exist are left out.
+        Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default);
     }
 }

@@ -180,6 +180,9 @@ namespace MDBNavigator.Providers.MongoDb
         public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
             => RequestAsync(async limited => await new MongoCompletion(_database, _isFerretDb, _sampling, _clock).ReadAsync(await ListAsync(limited), limited), ct);
 
+        // For the AI's explanation of a query plan, and there are no plans here (AskAssistantHandler refuses before it asks).
+        public Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<IndexKey>>([]);
+
         // Names and types only, of the collections the user may read: that needs no right to list them.
         private Task<List<BsonDocument>> ListAsync(CancellationToken ct, BsonDocument? filter = null)
             => FirstToLastAsync(ListCommand(filter), ct);

@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace MDBNavigator.API.Controllers
 {
-    // The AI assistant: writes, explains and fixes SQL. Its answer is only text; nothing it proposes is run. Open to demo
+    // The AI assistant: writes, explains and fixes SQL, and explains a query's plan. Its answer is only text; nothing it proposes is run. Open to demo
     // guests too (they have a smaller daily allowance).
     public class AssistantController : BaseApiController
     {
@@ -18,6 +18,6 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> Ask(string connectionId, [FromBody] AssistantRequest value,
             [FromServices] IQueryHandler<AskAssistantQuery, AssistantAnswerDto> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new AskAssistantQuery(SessionId, connectionId, value.Database, GuestSessions.IsGuest(User),
-                value.Task, value.Question, value.Sql, value.Error), cancellationToken));
+                value.Task, value.Question, value.Sql, value.Error, value.Plan), cancellationToken));
     }
 }

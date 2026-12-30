@@ -374,6 +374,26 @@ where c.relispartition;", ct: ct)))
             };
         }
 
+        // An index that isn't valid (CREATE INDEX CONCURRENTLY failed or still runs) is used by no query, so it isn't listed. The bit of
+        // indoption is DESC; pg_get_indexdef doesn't write it when it is asked for one key. The keys after indnkeyatts are INCLUDE's.
+        public async Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default)
+            => tables.Count == 0 ? [] : (await _connection.QueryAsync<IndexKey>(PostgresCommands.Command(
+                @"select n.nspname as schema, t.relname as ""table"", i.relname as name,
+                         case when x.indisprimary then 'primary key' when x.indisunique then 'unique index' else 'index' end as kind,
+                         nullif(am.amname, 'btree') as method,
+                         pg_catalog.pg_get_indexdef(x.indexrelid, k.n, true)
+                           || case when k.n <= x.indnkeyatts and (x.indoption[k.n - 1] & 1) = 1 then ' DESC' else '' end as key,
+                         k.n > x.indnkeyatts as isincluded,
+                         pg_catalog.pg_get_expr(x.indpred, x.indrelid, true) as condition
+                  from pg_catalog.pg_index x
+                  join pg_catalog.pg_class t on t.oid = x.indrelid
+                  join pg_catalog.pg_class i on i.oid = x.indexrelid
+                  join pg_catalog.pg_namespace n on n.oid = t.relnamespace
+                  join pg_catalog.pg_am am on am.oid = i.relam
+                  cross join lateral generate_series(1, x.indnatts::int) as k(n)
+                  where t.relname = any(@Tables) and x.indisvalid
+                  order by 1, 2, not x.indisprimary, 3, k.n;", new { Tables = tables.ToArray() }, ct))).ToList();
+
         private sealed class CompletionRow
         {
             public string Schema { get; set; } = "";

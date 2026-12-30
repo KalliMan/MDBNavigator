@@ -17,8 +17,8 @@ namespace MDBNavigator.Workbench.Application.Assistant
         [GeneratedRegex(@"(\r?\n){3,}")]
         private static partial Regex BlankLines();
 
-        // Explain: the whole answer is the text. Write and Fix: the first fenced block is the SQL (null when there is
-        // none or it is empty), and the text is the rest.
+        // Explain: the whole answer is the text. Write, Fix and ExplainPlan: the first fenced block is the SQL (null
+        // when there is none or it is empty), and the text is the rest.
         public static (string Text, string? Sql) Parse(AssistantTask task, string content)
         {
             content = ThinkSpan().Replace(content, "").Trim();

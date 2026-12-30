@@ -55,6 +55,46 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public async Task ExplainPlan_sends_the_columns_and_indexes_of_the_named_tables()
+        {
+            // An index that no query can use has another word on each server. Only MySQL has indexes on an expression, and doesn't show it here.
+            var own = _fixture.IsMariaDb ? "CREATE INDEX IX_off ON plan_film (lang_id) IGNORED;"
+                : "CREATE INDEX IX_off ON plan_film (lang_id) INVISIBLE; CREATE INDEX IX_lower ON plan_film ((lower(title)));";
+            try
+            {
+                // Two tables whose names differ only in case: MariaDB compares them as one here.
+                await _fixture.RunScriptAsync($"""
+                    CREATE TABLE plan_film (film_id int NOT NULL PRIMARY KEY, title varchar(50) NOT NULL, len int, lang_id int,
+                        UNIQUE KEY UX_title (title), KEY IX_len (len DESC, title(10)), FULLTEXT KEY IX_text (title));
+                    CREATE TABLE Plan_Film (id int);
+                    {own}
+                    """);
+
+                await AskAsync(new
+                {
+                    database = MySqlServerFixture.Database,
+                    task = "ExplainPlan",
+                    sql = "SELECT title FROM plan_film WHERE lang_id = 3",
+                    plan = "Table scan on plan_film | rows 5"
+                });
+
+                var sent = Assert.Single(_app.Handler.Requests).UserMessage;
+                Assert.Contains("table smoke.plan_film(film_id int", sent);
+                Assert.DoesNotContain("smoke_items", sent);
+                var indexes = sent.Split("\n\nIndexes:\n")[1].Split("\n\nSQL:\n")[0].Split('\n');
+                Assert.Equal(["smoke.Plan_Film: no indexes",
+                    "smoke.plan_film: primary key PRIMARY (film_id); index IX_len (len DESC, title(10)); "
+                        + (_fixture.IsMariaDb ? "" : "index IX_lower ((expression)); ") + "index IX_text using fulltext (title); unique index UX_title (title)"],
+                    indexes.Order(StringComparer.Ordinal));
+                Assert.EndsWith("\n\nSQL:\nSELECT title FROM plan_film WHERE lang_id = 3\n\nPlan:\nTable scan on plan_film | rows 5", sent);
+            }
+            finally
+            {
+                await _fixture.RunScriptAsync("DROP TABLE IF EXISTS plan_film; DROP TABLE IF EXISTS Plan_Film;");
+            }
+        }
+
+        [Fact]
         public async Task Fix_names_the_servers_error()
         {
             await AskAsync(new

@@ -101,6 +101,17 @@ namespace MDBNavigator.Workbench.Application.Assistant
         private static string Fix(Dialect dialect) =>
             $"The user's SQL failed with the {dialect.ErrorName} error shown. Answer with the whole corrected SQL in a single ```sql code block, changed as little as possible, then one or two short sentences on what was wrong. If the fix needs something the schema doesn't show, say what instead of guessing.";
 
+        // The indexes and the plan are explained here and not in Opening, which is the same for every task.
+        private static string ExplainPlan(ServerType serverType) => string.Join("\n",
+            "The user's SQL has the query plan shown. Explain it to a developer who wants to know why the query is slow and what could help. First one or two sentences on where most of the work is: name the step and its table as the plan writes them, with its share. Then at most four short \"- \" points on what causes it and what could help.",
+            "Judge by the numbers in the plan. When its first line says \"estimated\", nothing was run: the rows and costs are the server's guesses, so say \"expects\" and give no times. When it says \"measured\", rows are written as expected -> actual, for each loop. Numbers that are far apart mean that the server guessed wrong, often because of old statistics."
+                + (serverType == ServerType.SQLite ? " SQLite's plan has only steps, without rows, costs, times or shares: judge by the steps and give no numbers." : ""),
+            "\"Indexes\" lists the indexes that the tables have. Don't suggest one whose leading columns an index in the list already has; when such an index isn't used, say what can keep the server from using it. When a table isn't in the list, say that its indexes aren't known.",
+            "Reading a whole table is right when it is small or when most of its rows are needed: don't call that a problem. When nothing is worth changing, say so and give no SQL.",
+            "When a change would clearly help, give it in a single ```sql code block: either CREATE INDEX statements or the whole query rewritten so that it returns the same rows, whichever helps more, never both. No DROP, no hints, no settings, nothing that changes data. For an index, say in half a sentence that it takes space and makes writing slower.",
+            "A ? in the plan stands for a value that was left out. Don't write it into the SQL.",
+            "At most 200 words besides the SQL.");
+
         // MongoDB says of a document that breaks its collection's rules which value did, in the lines that MongoErrorDescriber puts behind
         // "DETAIL:". They are the user's to read: the document may be anybody's, and the first line of the error and the hint say what to fix.
         // Here, and not where an error is picked for a Fix, so that no way to ask for one can forget it. To the last "HINT:", which is the
@@ -115,11 +126,12 @@ namespace MDBNavigator.Workbench.Application.Assistant
             return error[..detail] + (hint > detail ? error[hint..] : "");
         }
 
-        // question: Write. sql: Explain and Fix. error: Fix. Fields the task doesn't use are ignored. productName: the client's
+        // question: Write. sql: Explain, Fix and ExplainPlan. error: Fix. plan and indexText (AssistantIndexText): ExplainPlan, which MongoDB
+        // doesn't have. Fields the task doesn't use are ignored. productName: the client's
         // ProductName, which only the prompts of MySQL, SQLite and MongoDB use. isReadOnly: the client's IsReadOnly, which only SQLite's uses.
         // commandRules: those of the client's Language, which only MongoDB has; they say what isReadOnly does.
         public static AssistantPrompt For(ServerType serverType, AssistantTask task, string schemaText, string? question, string? sql, string? error,
-            string? productName = null, bool isReadOnly = false, string? commandRules = null)
+            string? productName = null, bool isReadOnly = false, string? commandRules = null, string? plan = null, string? indexText = null)
         {
             var dialect = DialectOf(serverType, productName, isReadOnly, commandRules);
 
@@ -128,6 +140,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
                 AssistantTask.Write => dialect.Own?.Write ?? Write,
                 AssistantTask.Explain => dialect.Own?.Explain ?? Explain,
                 AssistantTask.Fix => dialect.Own?.Fix ?? Fix(dialect),
+                AssistantTask.ExplainPlan when dialect.Own is null => ExplainPlan(serverType),
                 _ => throw new ArgumentOutOfRangeException(nameof(task), task, "Unknown assistant task.")
             };
 
@@ -136,6 +149,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
             {
                 AssistantTask.Write => $"Request:\n{question}",
                 AssistantTask.Explain => $"{label}:\n{sql}",
+                AssistantTask.ExplainPlan => $"Indexes:\n{indexText}\n\n{label}:\n{sql}\n\nPlan:\n{plan}",
                 _ => $"{label}:\n{sql}\n\nError:\n{(serverType == ServerType.MongoDB ? WithoutDetail(error) : error)}"
             };
 

@@ -8,6 +8,8 @@ namespace MDBNavigator.Workbench.Application.Assistant
         // Describe a query in plain words.
         Explain,
         // Propose a corrected statement for a failed run.
-        Fix
+        Fix,
+        // Say what is slow in a query's plan, and what could help.
+        ExplainPlan
     }
 }

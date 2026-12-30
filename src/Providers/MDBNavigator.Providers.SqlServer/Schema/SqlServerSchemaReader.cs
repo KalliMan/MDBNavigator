@@ -222,6 +222,28 @@ ORDER BY {SearchPathFirst}, s.name, o.name;";
             public string? ColumnName { get; init; }
         }
 
+        // Views too: one can have indexes. A columnstore index (5, 6) has all its columns marked as included, although they are what it is
+        // made of. On a partitioned table SQL Server adds the partition column to an index that doesn't name it. It isn't a key then
+        // (key_ordinal 0) and would come first, so the index would look as if it began with it. The other types than clustered (1) and
+        // nonclustered (2) have key_ordinal 0 for their own columns too.
+        public async Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default)
+            => tables.Count == 0 ? [] : (await _connection.QueryAsync<IndexKey>(SqlServerCommands.Command(@"
+SELECT s.name AS [Schema], t.name AS [Table], i.name AS Name,
+       CASE WHEN i.is_primary_key = 1 THEN 'primary key' WHEN i.is_unique = 1 THEN 'unique index' ELSE 'index' END AS Kind,
+       CASE WHEN i.type = 2 THEN NULL ELSE LOWER(i.type_desc) END AS Method,
+       c.name + CASE WHEN ic.is_descending_key = 1 THEN ' DESC' ELSE '' END AS [Key],
+       CAST(CASE WHEN ic.is_included_column = 1 AND i.type NOT IN (5, 6) THEN 1 ELSE 0 END AS bit) AS IsIncluded,
+       i.filter_definition AS Condition
+FROM sys.indexes i
+JOIN sys.objects t ON t.object_id = i.object_id AND t.type IN ('U', 'V')
+JOIN sys.schemas s ON s.schema_id = t.schema_id
+JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+WHERE t.name IN @Tables AND i.type > 0 AND i.is_hypothetical = 0 AND i.is_disabled = 0
+  AND NOT (i.type IN (1, 2) AND ic.key_ordinal = 0 AND ic.is_included_column = 0)
+ORDER BY s.name, t.name, i.is_primary_key DESC, i.name, ic.is_included_column, ic.key_ordinal, ic.index_column_id;",
+                new { Tables = tables }, ct))).ToList();
+
         // The columns (c) of each object (o) with their types, for the completion and the diagram. An object without columns
         // keeps its row. A graph table's own columns ($node_id_1A2B... and hidden ones) are left out: nobody writes those
         // names. A type the login may not see (t) gives its base type (b), as in GetTableDefinition.

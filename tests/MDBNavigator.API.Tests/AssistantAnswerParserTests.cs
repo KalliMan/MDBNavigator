@@ -16,6 +16,16 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public void A_plans_explanation_can_have_a_sql_block()
+        {
+            var (text, sql) = AssistantAnswerParser.Parse(AssistantTask.ExplainPlan,
+                "Most of the work is the Seq Scan on rental.\n```sql\ncreate index on rental (status);\n```");
+
+            Assert.Equal("create index on rental (status);", sql);
+            Assert.Equal("Most of the work is the Seq Scan on rental.", text);
+        }
+
+        [Fact]
         public void A_bare_fence_works()
         {
             var (text, sql) = AssistantAnswerParser.Parse(AssistantTask.Write, "Here:\n```\nselect 1\n```");

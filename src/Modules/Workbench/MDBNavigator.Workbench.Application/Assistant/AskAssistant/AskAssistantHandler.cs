@@ -10,6 +10,9 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
     // Not a ConnectionRequestHandler: when the assistant is off, the answer comes before any database is opened.
     public class AskAssistantHandler : IQueryHandler<AskAssistantQuery, AssistantAnswerDto>
     {
+        // ExplainPlan: at most this many tables and views go along. A plan rarely has more.
+        private const int MaxPlanRelations = 20;
+
         private readonly IDatabaseConnector _connector;
         private readonly IAssistantClient _client;
         private readonly IAssistantQuota _quota;
@@ -30,7 +33,15 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
                 throw new ObjectNotFoundException("The AI assistant is not set up on this server.");
             }
 
-            // Only the names and types of tables, views and columns are read, never rows. Errors pass through as for any
+            // Tables the user's own text names come first, in case the schema is cut. ExplainPlan sends only those that its texts name.
+            var focus = request.Task switch
+            {
+                AssistantTask.Write => request.Question,
+                AssistantTask.ExplainPlan => request.Sql + "\n" + request.Plan,
+                _ => request.Sql
+            } ?? "";
+
+            // Only the names and types of tables, views and columns are read, and for ExplainPlan the indexes, never rows. Errors pass through as for any
             // schema request (NotConnected, refusals).
             CompletionSchema schema;
             // The prompt names the database type, so the model writes its dialect.
@@ -40,6 +51,7 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             bool isReadOnly;
             // MongoDB's: what the app takes of its shell's language.
             ICommandLanguage? language;
+            IReadOnlyList<IndexKey> indexKeys = [];
             await using (var database = await _connector.OpenAsync(request.SessionId, request.ConnectionId, request.DatabaseName, cancellationToken))
             {
                 schema = await database.Schema.GetCompletionSchema(cancellationToken);
@@ -47,11 +59,21 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
                 productName = database.ProductName;
                 isReadOnly = database.IsReadOnly;
                 language = database.Language;
+                if (request.Task == AssistantTask.ExplainPlan)
+                {
+                    if (language is not null)
+                    {
+                        throw new InvalidScriptException("This database has no query plans here.");
+                    }
+                    schema = Named(schema, focus);
+                    indexKeys = await database.Schema.GetIndexKeys(schema.Relations.Select(relation => relation.Name).Distinct().ToList(), cancellationToken);
+                }
             }
 
-            // Tables the user's own text names come first, in case the schema is cut.
-            var focus = (request.Task == AssistantTask.Write ? request.Question : request.Sql) ?? "";
             var schemaText = AssistantSchemaText.Build(schema, focus, _options.MaxSchemaChars, AssistantPrompts.SearchPathLabel(serverType));
+            var indexText = request.Task == AssistantTask.ExplainPlan
+                ? AssistantIndexText.Build(indexKeys, schema.Relations, schema.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)
+                : null;
 
             // After the schema read, so a failed open uses up nothing.
             var userId = SessionKey.UserIdOf(request.SessionId);
@@ -61,7 +83,8 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             try
             {
                 completion = await _client.Complete(
-                    AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error, productName, isReadOnly, language?.Rules),
+                    AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error, productName, isReadOnly, language?.Rules,
+                        request.Plan, indexText),
                     cancellationToken);
             }
             catch (Exception ex) when (ex is AssistantUnavailableException or OperationCanceledException)
@@ -84,5 +107,17 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
                 CutOff = completion.CutOff
             };
         }
+
+        // The relations that the query or its plan names. One can be here by mistake, because a column or an alias has its name: that costs a
+        // line and does no harm.
+        private static CompletionSchema Named(CompletionSchema schema, string text) => new()
+        {
+            SearchPath = schema.SearchPath,
+            Schemas = schema.Schemas,
+            Relations = schema.Relations.Where(relation => AssistantSchemaText.IsNamedIn(text, relation.Name)).Take(MaxPlanRelations).ToList(),
+            Functions = schema.Functions,
+            CaseSensitive = schema.CaseSensitive,
+            Truncated = schema.Truncated
+        };
     }
 }

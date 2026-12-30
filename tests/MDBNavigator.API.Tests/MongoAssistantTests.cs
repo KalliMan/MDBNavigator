@@ -30,6 +30,8 @@ namespace MDBNavigator.API.Tests
                 ["Assistant:Providers:0:BaseUrl"] = $"https://{FakeAssistantHandler.PrimaryHost}/v1",
                 ["Assistant:Providers:0:Model"] = "m1",
                 ["Assistant:Providers:0:ApiKey"] = "k1",
+                // Every test asks once, as a user of its own.
+                ["Assistant:RequestsPerUserPerDay"] = "1",
             }, services => services.AddHttpClient(OpenAiCompatibleAssistantClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _handler));
         }
 
@@ -116,6 +118,23 @@ namespace MDBNavigator.API.Tests
 
             Assert.Equal("It drops the collection.", answer.GetProperty("text").GetString());
             Assert.False(answer.TryGetProperty("problem", out _));
+        }
+
+        [Fact]
+        public async Task ExplainPlan_is_refused_before_anything_is_sent_or_counted()
+        {
+            using var client = await SqliteAppFixture.NewUserAsync(_factory);
+            var connected = await (await client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody()).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            var url = $"/api/assistant/{connected.GetProperty("connectionId").GetString()}";
+
+            var refused = await client.PostAsJsonAsync(url, new { database = _name, task = "ExplainPlan", sql = "db.people.find()", plan = "COLLSCAN people" })
+                .ShouldBeAsync(HttpStatusCode.BadRequest);
+
+            Assert.Equal("This database has no query plans here.", await refused.ErrorMessageAsync());
+            Assert.Empty(_handler.Requests);
+            // The only one of the day is still there.
+            _handler.Answer(FakeAssistantHandler.PrimaryHost, "It reads the people.");
+            await client.PostAsJsonAsync(url, new { database = _name, task = "Explain", sql = "db.people.find()" }).ShouldBeAsync(HttpStatusCode.OK);
         }
 
         // The rules tell the model to write it like this.

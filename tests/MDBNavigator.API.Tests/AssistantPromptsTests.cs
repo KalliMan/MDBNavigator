@@ -49,6 +49,46 @@ namespace MDBNavigator.API.Tests
             Assert.DoesNotContain("PostgreSQL", fix);
         }
 
+        private static AssistantPrompt ExplainPlan(ServerType serverType)
+            => AssistantPrompts.For(serverType, AssistantTask.ExplainPlan, "S", "Q", "SQL", "E", plan: "P", indexText: "I");
+
+        [Theory]
+        [InlineData(ServerType.PostgreSQL)]
+        [InlineData(ServerType.MSSQLServer)]
+        [InlineData(ServerType.MySQL)]
+        [InlineData(ServerType.SQLite)]
+        public void ExplainPlan_has_the_schema_the_indexes_the_SQL_and_the_plan_in_this_order(ServerType serverType)
+        {
+            var prompt = ExplainPlan(serverType);
+
+            Assert.Equal("Schema:\nS\n\nIndexes:\nI\n\nSQL:\nSQL\n\nPlan:\nP", prompt.User);
+            // The opening, a blank line, and the task's seven paragraphs.
+            var task = prompt.System.Split("\n\n")[1].Split('\n');
+            Assert.Equal(7, task.Length);
+            Assert.StartsWith("The user's SQL has the query plan shown.", task[0]);
+            Assert.EndsWith("often because of old statistics." + (serverType == ServerType.SQLite
+                ? " SQLite's plan has only steps, without rows, costs, times or shares: judge by the steps and give no numbers." : ""), task[1]);
+            Assert.StartsWith("\"Indexes\" lists the indexes that the tables have.", task[2]);
+            Assert.Contains("in a single ```sql code block: either CREATE INDEX statements or the whole query rewritten", task[4]);
+            Assert.Equal("At most 200 words besides the SQL.", task[6]);
+            Assert.DoesNotContain("\r", prompt.System);
+        }
+
+        [Fact]
+        public void The_other_tasks_ignore_the_plan_and_the_indexes()
+        {
+            Assert.All(new[] { AssistantTask.Write, AssistantTask.Explain, AssistantTask.Fix }, task => Assert.Equal(
+                AssistantPrompts.For(ServerType.PostgreSQL, task, "S", "Q", "SQL", "E"),
+                AssistantPrompts.For(ServerType.PostgreSQL, task, "S", "Q", "SQL", "E", plan: "P", indexText: "I")));
+        }
+
+        // It has no plans, and no text for this task.
+        [Fact]
+        public void ExplainPlan_is_refused_for_MongoDB()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => ExplainPlan(ServerType.MongoDB));
+        }
+
         [Fact]
         public void A_server_type_without_a_prompt_is_refused()
         {

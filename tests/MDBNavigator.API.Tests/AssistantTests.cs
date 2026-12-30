@@ -126,6 +126,10 @@ namespace MDBNavigator.API.Tests
                 new { database = AppFixture.Database, task = "Fix", sql = "select 1", error = new string('x', 4001) },
                 new { database = "", task = "Write", question = "x" },
                 new { database = AppFixture.Database, task = "Delete", question = "x" },
+                new { database = AppFixture.Database, task = "ExplainPlan", sql = "select 1" },
+                new { database = AppFixture.Database, task = "ExplainPlan", sql = "select 1", plan = new string('x', 10_001) },
+                new { database = AppFixture.Database, task = "ExplainPlan", plan = "Result" },
+                new { database = AppFixture.Database, task = "ExplainPlan", sql = new string('x', 20_001), plan = "Result" },
             };
             foreach (var body in bodies)
             {
@@ -133,6 +137,101 @@ namespace MDBNavigator.API.Tests
             }
 
             Assert.Empty(Providers.Requests);
+            // More of them than the daily allowance, which is still whole.
+            Assert.True(bodies.Length > AssistantAppFixture.RequestsPerUserPerDay);
+            for (var i = 0; i < AssistantAppFixture.RequestsPerUserPerDay; i++)
+            {
+                await AskAsync(session, connectionId, Write()).ShouldBeAsync(HttpStatusCode.OK);
+            }
+        }
+
+        private static async Task ExecuteAsync(ApiSession session, string connectionId, string sql)
+        {
+            await using var hub = await session.ListenAsync();
+            var finished = (await session.RunAsync(connectionId, sql, hub)).Finished;
+            Assert.True(finished.GetProperty("status").GetString() == "Completed", finished.GetRawText());
+        }
+
+        [Fact]
+        public async Task ExplainPlan_sends_the_plan_with_the_columns_and_indexes_of_the_named_tables()
+        {
+            Providers.Answer(FakeAssistantHandler.PrimaryHost, "Most of the work is the Seq Scan.\n```sql\ncreate index on plan_film (lang_id);\n```");
+            var (session, connectionId) = await ConnectedUserAsync();
+            using var signedIn = session;
+            const string Drop = "drop table if exists plan_film; drop schema if exists plan_two cascade;";
+            try
+            {
+                await ExecuteAsync(session, connectionId, """
+                    create table plan_film (film_id int primary key, title text not null, len int, lang_id int, tags text[]);
+                    create index idx_len on plan_film (len desc, title) include (lang_id) where title <> 'x';
+                    create index idx_lower on plan_film (lower(title));
+                    create index idx_tags on plan_film using gin (tags);
+                    create unique index ux_title on plan_film (title);
+                    create index idx_failed on plan_film (lang_id);
+                    update pg_index set indisvalid = false where indexrelid = 'idx_failed'::regclass;
+                    create schema plan_two;
+                    create table plan_two.plan_film (id int);
+                    """);
+
+                var answer = await (await AskAsync(session, connectionId, new
+                {
+                    database = AppFixture.Database,
+                    task = "ExplainPlan",
+                    sql = "select title from plan_film where lang_id = 3",
+                    plan = "PostgreSQL, estimated, not run, total cost 91.25\nSeq Scan on plan_film | rows 5"
+                }).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+                Assert.Equal("create index on plan_film (lang_id);", answer.GetProperty("sql").GetString());
+                Assert.Equal("Most of the work is the Seq Scan.", answer.GetProperty("text").GetString());
+                // The whole of it: no other table (smoke_items), and not the index that no query can use.
+                Assert.Equal("""
+                    Schema:
+                    search_path: public
+                    table plan_two.plan_film(id integer)
+                    table public.plan_film(film_id integer, title text, len integer, lang_id integer, tags text[])
+
+                    Indexes:
+                    public.plan_film: primary key plan_film_pkey (film_id); index idx_len (len DESC, title) include (lang_id) where title <> 'x'::text; index idx_lower (lower(title)); index idx_tags using gin (tags); unique index ux_title (title)
+                    plan_two.plan_film: no indexes
+
+                    SQL:
+                    select title from plan_film where lang_id = 3
+
+                    Plan:
+                    PostgreSQL, estimated, not run, total cost 91.25
+                    Seq Scan on plan_film | rows 5
+                    """, Assert.Single(Providers.Requests).UserMessage, ignoreLineEndingDifferences: true);
+            }
+            finally
+            {
+                await ExecuteAsync(session, connectionId, Drop);
+            }
+        }
+
+        [Fact]
+        public async Task ExplainPlan_without_a_better_way_has_no_sql_and_nothing_of_it_is_logged()
+        {
+            var secret = $"secret-{Guid.NewGuid():N}";
+            Providers.Answer(FakeAssistantHandler.PrimaryHost, $"Nothing is worth changing, {secret}.");
+            var (session, connectionId) = await ConnectedUserAsync();
+            using var signedIn = session;
+
+            // A table that only the plan names, as one behind a view.
+            var answer = await (await AskAsync(session, connectionId, new
+            {
+                database = AppFixture.Database,
+                task = "ExplainPlan",
+                sql = $"select '{secret}'",
+                plan = $"Seq Scan on smoke_items | Filter: (name = '{secret}'::text)"
+            }).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.Equal(JsonValueKind.Null, answer.GetProperty("sql").ValueKind);
+            Assert.Equal($"Nothing is worth changing, {secret}.", answer.GetProperty("text").GetString());
+            var sent = Assert.Single(Providers.Requests).UserMessage;
+            Assert.Contains("Indexes:\npublic.smoke_items: primary key smoke_items_pkey (id)\n\nSQL:", sent);
+            Assert.Contains(secret, sent);
+            Assert.Empty(_fixture.Factory.Log.With(secret));
+            Assert.Empty(_fixture.Factory.Log.With("smoke_items_pkey"));
         }
 
         [Fact]

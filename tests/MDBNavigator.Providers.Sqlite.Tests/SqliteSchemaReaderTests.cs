@@ -68,6 +68,39 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.Equal(["body"], search.Columns.Select(column => column.ColumnName));
         }
 
+        private static string Text(IndexKey key) => $"{key.Schema}.{key.Table}|{key.Name}|{key.Kind}|{key.Key ?? "?"}|{key.Condition ?? "whole"}";
+
+        // broken can't be looked into, search is virtual, and nosuch isn't there: they are left out, and the others still come.
+        [Fact]
+        public async Task Index_keys_are_those_of_the_ordinary_tables()
+        {
+            var keys = await _reader.GetIndexKeys(["zeta", "broken", "v", "search", "nosuch", "copy", "Alpha"]);
+
+            Assert.Equal([
+                "main.zeta|rowid|primary key|id|whole",
+                "main.Alpha|sqlite_autoindex_Alpha_1|primary key|code|whole",
+                "main.Alpha|ix_n|index|n|whole",
+                "main.Alpha|ix_unique_n|unique index|n|whole",
+                "main.Alpha|ix_unique_n|unique index|code|whole",
+                "main.Alpha|sqlite_autoindex_Alpha_2|unique index|strict_code|whole"], keys.Select(Text));
+            Assert.Empty(await _reader.GetIndexKeys([]));
+        }
+
+        // What looks like a table can be anything there, as for the diagram.
+        [Fact]
+        public async Task A_file_with_odd_names_is_not_asked_for_index_keys()
+        {
+            _files.Create("odd.db", """
+                create table t (id integer primary key);
+                create table u (x);
+                pragma writable_schema = on;
+                update sqlite_schema set name = name || char(0) || 'x' where name = 'u';
+                """);
+            using var connection = _files.Open().Open("odd.db");
+
+            Assert.Empty(await new SqliteSchemaReader(_files.Open(), connection).GetIndexKeys(["t"]));
+        }
+
         [Fact]
         public async Task Indexes_have_their_kind()
         {

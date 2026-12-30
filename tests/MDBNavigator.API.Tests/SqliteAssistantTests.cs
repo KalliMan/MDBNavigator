@@ -15,15 +15,20 @@ namespace MDBNavigator.API.Tests
     {
         private readonly FakeAssistantHandler _handler = new();
         private readonly ApiFactory _factory;
+        private readonly SqliteAppFixture _fixture;
 
-        public SqliteAssistantTests(SqliteAppFixture fixture) => _factory = new ApiFactory(new Dictionary<string, string>
+        public SqliteAssistantTests(SqliteAppFixture fixture)
         {
-            ["Sqlite:Folder"] = fixture.Folder,
-            ["Assistant:Providers:0:Name"] = "Primary",
-            ["Assistant:Providers:0:BaseUrl"] = $"https://{FakeAssistantHandler.PrimaryHost}/v1",
-            ["Assistant:Providers:0:Model"] = "m1",
-            ["Assistant:Providers:0:ApiKey"] = "k1",
-        }, services => services.AddHttpClient(OpenAiCompatibleAssistantClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _handler));
+            _fixture = fixture;
+            _factory = new ApiFactory(new Dictionary<string, string>
+            {
+                ["Sqlite:Folder"] = fixture.Folder,
+                ["Assistant:Providers:0:Name"] = "Primary",
+                ["Assistant:Providers:0:BaseUrl"] = $"https://{FakeAssistantHandler.PrimaryHost}/v1",
+                ["Assistant:Providers:0:Model"] = "m1",
+                ["Assistant:Providers:0:ApiKey"] = "k1",
+            }, services => services.AddHttpClient(OpenAiCompatibleAssistantClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _handler));
+        }
 
         public Task InitializeAsync() => Task.CompletedTask;
 
@@ -65,6 +70,64 @@ namespace MDBNavigator.API.Tests
                 Request:
                 ten lines
                 """, user, ignoreLineEndingDifferences: true);
+        }
+
+        [Fact]
+        public async Task ExplainPlan_sends_the_columns_and_indexes_of_the_named_tables()
+        {
+            // The other tests list the folder, so it doesn't stay there.
+            const string Database = "plan.db";
+            var path = Path.Combine(_fixture.Folder, Database);
+            try
+            {
+                // Looking into film_gone is an error, and looking into film_text starts a module: neither is asked for indexes.
+                SqliteAppFixture.CreateDatabase(path, """
+                    create table film (film_id integer primary key, title text not null, len int, lang_id int);
+                    create index ix_len on film (len desc, title) where title <> 'x';
+                    create index ix_lower on film (lower(title));
+                    create unique index ux_title on film (title);
+                    create table "order line" (order_id int, line int, primary key (order_id, line));
+                    create table gone (x);
+                    create view film_gone as select x from gone;
+                    drop table gone;
+                    create virtual table film_text using fts5(title);
+                    create table other (x);
+                    """);
+
+                var (system, user, _) = await AskAsync(new
+                {
+                    database = Database,
+                    task = "ExplainPlan",
+                    sql = "select title from film join \"order line\" on line = film_id join film_text using (title) join film_gone",
+                    plan = "SQLite, steps only, not run\nSCAN film [full scan]"
+                });
+
+                Assert.Contains("SQLite's plan has only steps", system);
+                Assert.Equal("""
+                    Schema:
+                    schema: main
+                    table main.film(film_id INTEGER, title TEXT, len INT, lang_id INT)
+                    view main.film_gone (columns not known)
+                    table main.film_text(title)
+                    table main.order line(order_id INT, line INT)
+
+                    Indexes:
+                    main.film: primary key rowid (film_id); index ix_len (len DESC, title) for some of the rows; index ix_lower ((expression)); unique index ux_title (title)
+                    main.film_text: no indexes
+                    main.order line: primary key sqlite_autoindex_order line_1 (order_id, line)
+
+                    SQL:
+                    select title from film join "order line" on line = film_id join film_text using (title) join film_gone
+
+                    Plan:
+                    SQLite, steps only, not run
+                    SCAN film [full scan]
+                    """, user, ignoreLineEndingDifferences: true);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
         }
 
         [Fact]
