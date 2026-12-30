@@ -23,7 +23,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
         public const string OwnerEmail = "owner@example.test";
         public const string ContactEmail = "support@example.test";
         public const string ConnectionName = "Smoke sample";
-        public const string TermsVersion = "2026-12-27";
+        public const string TermsVersion = "2026-12-30";
         public const int SessionMinutes = 10;
         public const int SessionsPerVisitorPerDay = 2;
         public const int LinkEmailsPerAddressPerHour = 3;

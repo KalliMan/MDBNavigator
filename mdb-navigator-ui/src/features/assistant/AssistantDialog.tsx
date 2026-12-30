@@ -12,7 +12,7 @@ import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Kbd from '../../ui/common/Kbd';
 import Notice from '../../ui/common/Notice';
 import ModalWindow from '../../ui/modalWindow/ModalWindow';
-import { cannotAsk, cleanAnswerText, CUT_OFF_NOTICE, problemNotice, sentToNotice } from './assistantText';
+import { cannotAsk, cleanAnswerText, CUT_OFF_NOTICE, planSentToNotice, problemNotice, sentToNotice } from './assistantText';
 import type { AssistantTexts } from './assistantText';
 
 interface Props {
@@ -22,19 +22,23 @@ interface Props {
   texts: AssistantTexts;
   // The AI services the text goes to, in order (the server's settings), for the notice.
   providers: string[];
-  // 'Write' from Ask AI, 'Fix' from the Error tab's Suggest a fix.
+  // 'Write' from Ask AI, 'Fix' from the Error tab's Suggest a fix, 'ExplainPlan' from the plan viewer's Ask AI.
   initialTask: AssistantTask;
   // What Explain works on: the selection, or the whole editor (as the Explain button picks it).
   explainSql: string;
   explainFromSelection: boolean;
   // Set for 'Fix': the failed run's text and its error.
   fix: { sql: string; error: string } | null;
+  // Set for 'ExplainPlan': the SQL whose plan it is, and the plan as it is sent.
+  plan: { sql: string; text: string } | null;
   // Fix: the editor still has the failed text where it ran, so it can be replaced.
   canReplace: boolean;
   // Replace the selection, or insert at the cursor.
   onInsert: (sql: string) => void;
   // Fix: replace the failed run's text.
   onReplace: (sql: string) => void;
+  // ExplainPlan: opens the proposed SQL in a new tab on the server where the plan was made. null: that server isn't connected any more.
+  onOpenInTab: ((sql: string) => void) | null;
   onClose: () => void;
 }
 
@@ -60,8 +64,8 @@ function messageOf(error: unknown): string {
 }
 
 function AssistantBody({
-  connectionId, databaseName, texts, providers, initialTask, explainSql, explainFromSelection, fix, canReplace,
-  onInsert, onReplace, onClose,
+  connectionId, databaseName, texts, providers, initialTask, explainSql, explainFromSelection, fix, plan, canReplace,
+  onInsert, onReplace, onOpenInTab, onClose,
 }: BodyProps) {
   const ids = useId();
   const [task, setTask] = useState<AssistantTask>(initialTask);
@@ -82,7 +86,7 @@ function AssistantBody({
     return () => { open.current = false; };
   }, []);
 
-  const input = { question, sql: task === 'Fix' ? (fix?.sql ?? '') : explainSql, error: fix?.error ?? '' };
+  const input = { question, sql: (task === 'Fix' ? fix?.sql : task === 'ExplainPlan' ? plan?.sql : explainSql) ?? '', error: fix?.error ?? '' };
   const reason = cannotAsk(task, input);
 
   function ask(asked: AssistantTask) {
@@ -93,8 +97,9 @@ function AssistantBody({
     if (asked === 'Write') {
       request.question = question.trim();
     } else {
-      request.sql = asked === 'Fix' ? fix?.sql : explainSql;
+      request.sql = input.sql;
       if (asked === 'Fix') request.error = fix?.error;
+      if (asked === 'ExplainPlan') request.plan = plan?.text;
     }
     const id = ++requestId.current;
     setBusy(true);
@@ -113,7 +118,8 @@ function AssistantBody({
       });
   }
 
-  // Suggest a fix asks as soon as it opens: the failed text and its error are all it needs. Once; the ref keeps a
+  // Suggest a fix asks as soon as it opens: the failed text and its error are all it needs. (A plan waits for a click: the user should see
+  // first what is sent.) Once; the ref keeps a
   // StrictMode re-run of the effect from sending a second request (and using up a second allowance).
   const askedOnOpen = useRef(false);
   useEffect(() => {
@@ -155,13 +161,13 @@ function AssistantBody({
 
   const modeName = `${ids}-mode`;
   const questionId = `${ids}-question`;
-  const sendLabel = task === 'Write' ? texts.write : task === 'Explain' ? 'Explain' : 'Suggest a fix';
+  const sendLabel = task === 'Write' ? texts.write : task === 'Explain' ? 'Explain' : task === 'Fix' ? 'Suggest a fix' : 'Explain the plan';
   const firstErrorLine = fix?.error.split('\n')[0] ?? '';
 
   return (
     <div className="flex w-[min(640px,calc(100vw-4rem))] flex-col">
       <div className="flex flex-col gap-3 px-4 py-3">
-        {task !== 'Fix' && (
+        {(task === 'Write' || task === 'Explain') && (
           <fieldset disabled={busy} className="m-0 flex min-w-0 gap-4 border-0 p-0">
             <legend className="sr-only">What the assistant does</legend>
             {([['Write', texts.write], ['Explain', 'Explain query']] as [AssistantTask, string][]).map(([value, text]) => (
@@ -213,6 +219,22 @@ function AssistantBody({
           <div className="flex flex-col gap-1">
             <span className="font-medium text-fg">The query failed</span>
             <p className="break-words rounded-[3px] border border-danger/30 bg-danger-soft px-3 py-2 font-mono text-[13px] leading-5 text-danger">{firstErrorLine}</p>
+          </div>
+        )}
+
+        {task === 'ExplainPlan' && plan && (
+          <div className="flex flex-col gap-1">
+            <span className="font-medium text-fg">What is sent about the plan</span>
+            {/* All of it, not a preview: this is what leaves the browser. */}
+            <pre
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable text: focusable so the keyboard can scroll it
+              tabIndex={0}
+              role="region"
+              aria-label="Plan text"
+              className="max-h-48 select-text overflow-auto whitespace-pre rounded-[3px] border border-line bg-surface px-3 py-2 font-mono text-[13px] leading-5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+            >
+              {plan.text}
+            </pre>
           </div>
         )}
 
@@ -269,17 +291,31 @@ function AssistantBody({
             Replace in editor
           </Button>
         )}
+        {answer?.sql && task === 'ExplainPlan' && (
+          <Button
+            type={ButtonType.primary}
+            disabled={onOpenInTab === null}
+            title={onOpenInTab === null ? 'The server is no longer connected.' : undefined}
+            onClick={() => { onOpenInTab?.(answer.sql ?? ''); onClose(); }}
+          >
+            Open in new tab
+          </Button>
+        )}
       </div>
-      <p className="border-t border-line-subtle px-4 py-2 text-xs text-fg-muted">{sentToNotice(providers, texts.names)}</p>
+      <p className="border-t border-line-subtle px-4 py-2 text-xs text-fg-muted">
+        {task === 'ExplainPlan' ? planSentToNotice(providers) : sentToNotice(providers, texts.names)}
+      </p>
     </div>
   );
 }
 
-// The AI assistant: write SQL from a request, explain a query, or (from the Error tab) suggest a fix for a failed one.
-// What it answers only goes into the editor, never into a run: there is no Run button here on purpose.
+const TITLES: Record<AssistantTask, string> = { Write: 'Ask AI', Explain: 'Ask AI', Fix: 'Fix with AI', ExplainPlan: 'Ask AI about this plan' };
+
+// The AI assistant: write SQL from a request, explain a query, (from the Error tab) suggest a fix for a failed one, or (from the plan viewer) say
+// what is slow in a plan. What it answers only goes into an editor, never into a run: there is no Run button here on purpose.
 export default function AssistantDialog(props: Props) {
   return (
-    <ModalWindow name="assistant" title={props.initialTask === 'Fix' ? 'Fix with AI' : 'Ask AI'} onClose={props.onClose}>
+    <ModalWindow name="assistant" title={TITLES[props.initialTask]} onClose={props.onClose}>
       <AssistantBody {...props} />
     </ModalWindow>
   );

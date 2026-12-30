@@ -10,6 +10,7 @@ import { ERROR_TAB_ID, MESSAGES_TAB_ID } from './runStatus';
 import { locateError } from '../editor/errorLocation';
 import type { RunMessage } from '../../../models/databaseCommand/result/runMessage';
 import QueryPlanView from '../../queryPlan/QueryPlanView';
+import type { ParsedPlan } from '../../queryPlan/queryPlan';
 import MessagesView from './MessagesView';
 
 // Stable empty value so a command without messages doesn't look new on every render.
@@ -29,9 +30,11 @@ interface Props {
   onGoToError: () => void;
   // The Error tab's "Suggest a fix", passed on to the editor; undefined when the assistant is off or can't help.
   onSuggestFix?: () => void;
+  // The plan viewer's "Ask AI", in the same way.
+  onExplainPlan?: (plan: ParsedPlan) => void;
 }
 
-export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId, onActiveTabChange, onSelectionChange, executingLabel, documents, onGoToError, onSuggestFix }: Props) {
+export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId, onActiveTabChange, onSelectionChange, executingLabel, documents, onGoToError, onSuggestFix, onExplainPlan }: Props) {
   const { command, isExecuting, error, status, stats, resultSets } = useDatabaseCommandSelector(databaseCommandQueryId);
   // Table or CSV, for all of this query tab's results. It stays when a new run replaces them.
   const [mode, setMode] = useState<ResultMode>('table');
@@ -99,7 +102,7 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
       )}
       {planResult && (
         <div className={!resultsHidden ? 'min-h-0 flex-1' : 'hidden'}>
-          <QueryPlanView key={planResult.id} resultSet={planResult} tabs={tabs} isActive={!resultsHidden} />
+          <QueryPlanView key={planResult.id} resultSet={planResult} tabs={tabs} isActive={!resultsHidden} onAskAi={onExplainPlan} />
         </div>
       )}
       {!planResult && resultSets.map((resultSet, index) => {

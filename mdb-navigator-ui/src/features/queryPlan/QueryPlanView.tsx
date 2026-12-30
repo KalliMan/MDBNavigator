@@ -17,6 +17,8 @@ interface Props {
   tabs: ReactNode;
   // This result's tab is the one on screen (the Error tab of a failed run can be in front instead).
   isActive: boolean;
+  // The AI assistant for this plan; missing when it is off or can't help.
+  onAskAi?: (plan: ParsedPlan) => void;
 }
 
 // raw: the plan as the server sent it, JSON or XML; for SQLite as text.
@@ -57,8 +59,8 @@ function summaryOf(plan: ParsedPlan): ReactNode {
 }
 
 // The plan of one statement, or of one T-SQL batch, (Explain, Explain Analyze) in place of a result grid: a toolbar with
-// the summary, a Tree | JSON switch and Copy JSON (XML for SQL Server, Text for SQLite), then the steps as a tree with the selected step's details beside it.
-export default function QueryPlanView({ resultSet, tabs, isActive }: Props) {
+// the summary, a Tree | JSON switch, Copy JSON (XML for SQL Server, Text for SQLite) and Ask AI, then the steps as a tree with the selected step's details beside it.
+export default function QueryPlanView({ resultSet, tabs, isActive, onAskAi }: Props) {
   const cell = resultSet.rows[0]?.[0] ?? null;
   const format = resultSet.fields[0]?.dataTypeName;
   const parsed = useMemo(() => parsePlanCell(format, cell), [format, cell]);
@@ -134,6 +136,17 @@ export default function QueryPlanView({ resultSet, tabs, isActive }: Props) {
             className="h-6 flex-none rounded-[3px] border border-line px-2.5 text-fg hover:bg-hover cursor-pointer"
           >
             Copy {plan.format}
+          </button>
+        )}
+        {plan && onAskAi && (
+          <button
+            type="button"
+            onClick={() => onAskAi(plan)}
+            aria-label="Ask AI about this plan"
+            title="Ask the AI assistant what is slow here and what could help"
+            className="h-6 flex-none rounded-[3px] border border-line px-2.5 text-fg hover:bg-hover cursor-pointer"
+          >
+            Ask AI
           </button>
         )}
       </div>

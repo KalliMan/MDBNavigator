@@ -47,6 +47,12 @@ export function sentToNotice(providers: string[], names: string): string {
   return `Your text and this database's ${names} names are sent to ${providerList(providers)}. Check what it suggests before you run it.`;
 }
 
+// The same for a query's plan, whose text the dialog shows.
+export function planSentToNotice(providers: string[]): string {
+  return `The query, the plan text above, and the names, columns and indexes of its tables are sent to ${providerList(providers)}. `
+    + "A ? stands for a value that isn't in your query. Check what it suggests before you run it.";
+}
+
 // The model sometimes writes spaces that look like one but aren't: U+202F (narrow no-break space), U+00A0 (no-break
 // space) and U+2007 (figure space). Pasted into the editor they make PostgreSQL fail with a syntax error at a place
 // that looks right. Each becomes a plain space; nothing else is changed.
@@ -68,6 +74,10 @@ export function cannotAsk(task: AssistantTask, input: { question: string; sql: s
     case 'Fix':
       // The error is cut to ASSISTANT_ERROR_MAX_LENGTH by the caller, never refused.
       if (input.sql.length > ASSISTANT_SQL_MAX_LENGTH) return 'The failed query is too long to send.';
+      return null;
+    case 'ExplainPlan':
+      // planText keeps the plan within its limit.
+      if (input.sql.length > ASSISTANT_SQL_MAX_LENGTH) return 'The query is too long to send.';
       return null;
   }
 }

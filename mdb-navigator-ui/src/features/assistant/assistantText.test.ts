@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sqlDialect } from '../../models/connect/sqlDialect';
 import { ServerType } from '../../types/serverTypeOptions';
-import { assistantTexts, cannotAsk, cleanAnswerText, CUT_OFF_NOTICE, problemNotice, providerList, sentToNotice } from './assistantText';
+import { assistantTexts, cannotAsk, cleanAnswerText, CUT_OFF_NOTICE, planSentToNotice, problemNotice, providerList, sentToNotice } from './assistantText';
 
 // Built from code points, so the test file holds no invisible characters.
 const NARROW_NO_BREAK_SPACE = String.fromCharCode(0x202f);
@@ -39,6 +39,15 @@ describe('sentToNotice', () => {
     );
     expect(sentToNotice(['A'], assistantTexts(sqlDialect(ServerType.MongoDB)).names)).toBe(
       "Your text and this database's collection and field names are sent to A. Check what it suggests before you run it."
+    );
+  });
+});
+
+describe('planSentToNotice', () => {
+  it('says what is sent, to whom, and what a ? means', () => {
+    expect(planSentToNotice(['A', 'B'])).toBe(
+      'The query, the plan text above, and the names, columns and indexes of its tables are sent to A or B. '
+      + "A ? stands for a value that isn't in your query. Check what it suggests before you run it."
     );
   });
 });
@@ -112,5 +121,10 @@ describe('cannotAsk', () => {
 
   it('Fix: refuses SQL over the limit', () => {
     expect(cannotAsk('Fix', { ...none, sql: 'x'.repeat(20001), error: 'boom' })).toBe('The failed query is too long to send.');
+  });
+
+  it('ExplainPlan: refuses SQL over the limit, and allows exactly the limit', () => {
+    expect(cannotAsk('ExplainPlan', { ...none, sql: 'x'.repeat(20000) })).toBeNull();
+    expect(cannotAsk('ExplainPlan', { ...none, sql: 'x'.repeat(20001) })).toBe('The query is too long to send.');
   });
 });

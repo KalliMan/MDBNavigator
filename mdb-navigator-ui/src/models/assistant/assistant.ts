@@ -1,13 +1,16 @@
-// What the assistant is asked to do: write SQL (or MongoDB's commands; the names below say sql for both) from a request, explain a query, or fix the SQL of a failed run.
-export type AssistantTask = 'Write' | 'Explain' | 'Fix';
+// What the assistant is asked to do: write SQL (or MongoDB's commands; the names below say sql for both) from a request, explain a query, fix the
+// SQL of a failed run, or say what is slow in a query's plan.
+export type AssistantTask = 'Write' | 'Explain' | 'Fix' | 'ExplainPlan';
 
-// POST /api/assistant/{connectionId}. Write needs question, Explain needs sql, Fix needs sql and error.
+// POST /api/assistant/{connectionId}. Write needs question, Explain needs sql, Fix needs sql and error, ExplainPlan needs sql and plan.
 export interface AssistantRequest {
   database: string;
   task: AssistantTask;
   question?: string;
   sql?: string;
   error?: string;
+  // The plan as planText.ts writes it.
+  plan?: string;
 }
 
 export interface AssistantAnswer {

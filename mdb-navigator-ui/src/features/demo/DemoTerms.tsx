@@ -24,8 +24,8 @@ export default function DemoTerms({ contactEmail, agreed, error, onChange }: Pro
           write to <a href={`mailto:${contactEmail}`} className="font-medium text-accent-strong hover:underline">{contactEmail}</a>.
         </p>
         <p className="mt-1">
-          If you use the AI assistant, what you type into it, the queries you send it and the names in the sample
-          databases (tables, columns, collections, fields) go to the AI service it names.
+          If you use the AI assistant, what you type into it, the queries you send it, their plans, and the names in the
+          sample databases (tables, columns, indexes, collections, fields) go to the AI service it names.
         </p>
       </div>
       <Checkbox checked={agreed} onChange={onChange}>

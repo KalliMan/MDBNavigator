@@ -4,7 +4,7 @@ namespace MDBNavigator.Accounts.Demo
     // DEMO_TERMS_VERSION, and changes whenever the text does, so each visitor's record says which text they agreed to.
     public static class DemoTerms
     {
-        public const string Version = "2026-12-27";
+        public const string Version = "2026-12-30";
 
         // Promised in the terms text ("kept for 90 days after your last visit"), so not a setting.
         public const int VisitorRetentionDays = 90;

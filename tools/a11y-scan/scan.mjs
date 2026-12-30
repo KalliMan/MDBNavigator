@@ -165,6 +165,30 @@ const CONVERSION = {
   schemaTruncated: true,
 };
 
+// The assistant's answer on a query plan, with everything the dialog can show: the SQL, the points, and both of its remarks.
+const PLAN_ANSWER = {
+  text: 'Most of the work is the Seq Scan on actor.\n- It reads every row for the filter.\n- An index takes space and makes writing slower.',
+  sql: 'CREATE INDEX idx_actor_last_update ON public.actor (last_update);',
+  provider: 'Cloudflare Workers AI',
+  schemaTruncated: true,
+  cutOff: true,
+};
+
+// From the plan to the dialog, by keyboard.
+async function openPlanDialog(page) {
+  await page.getByRole('button', { name: 'Ask AI about this plan' }).filter({ visible: true }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Ask AI about this plan' });
+  await dialog.getByRole('region', { name: 'Plan text' }).waitFor({ timeout: 10000 });
+  return dialog;
+}
+
+async function askAboutPlan(dialog) {
+  await dialog.getByRole('button', { name: 'Explain the plan' }).click();
+  await dialog.getByRole('button', { name: 'Open in new tab' }).waitFor({ timeout: 10000 });
+  await sleep(500);       // Explain the plan fades from the primary to the secondary color
+}
+
 async function connectOtherServer(page) {
   const json = body => route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/databaseConnection/connect', json({
@@ -251,7 +275,7 @@ let step = 'start';
 
 try {
   // SQLite is offered only by a server that has a folder for its files. The scanned one has none, so the answer says it has.
-  // Convert to… is in the menus only with an AI assistant, which the scanned server doesn't have either.
+  // Convert to… and the plan's Ask AI are there only with an AI assistant, which the scanned server doesn't have either.
   await page.route('**/api/auth/settings', async route => {
     const response = await route.fetch();
     await route.fulfill({
@@ -387,6 +411,20 @@ try {
   await sleep(500);
   await scan(page, 'plan');
 
+  // The AI assistant for the plan, before and after its answer. The script answers itself: no AI service is asked.
+  step = 'plan-assistant';
+  await page.route('**/api/assistant/*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PLAN_ANSWER) }));
+  let planDialog = await openPlanDialog(page);
+  record('K16 the focus is on the plan text, which the keyboard can scroll',
+    await eventually(page, () => document.activeElement?.getAttribute('aria-label') === 'Plan text'), await describeFocus(page));
+  await scan(page, 'plan-assistant');
+  await askAboutPlan(planDialog);
+  await scan(page, 'plan-assistant-answer');
+  await page.keyboard.press('Escape');
+  record('K17 Escape closes the dialog and the focus is back on Ask AI',
+    await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('aria-label') === 'Ask AI about this plan'),
+    await describeFocus(page));
+
   // 8. The diagram, opened from the database's menu by keyboard.
   step = 'diagram';
   await page.locator('[role=tree][aria-label="Connections"]').focus();
@@ -454,6 +492,11 @@ try {
   await page.getByRole('tab').first().click();
   await sleep(600);
   await scan(page, 'workspace-dark');
+  step = 'plan-assistant-dark';
+  planDialog = await openPlanDialog(page);
+  await askAboutPlan(planDialog);
+  await scan(page, 'plan-assistant-dark');
+  await page.keyboard.press('Escape');
   step = 'copy-review-dark';
   await openCopyReview(page);
   await scan(page, 'copy-review-dark');

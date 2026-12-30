@@ -15,6 +15,7 @@ import { activeResultTabId, executingLabel } from './results/runStatus';
 import useRecordRun from '../queryHistory/useRecordRun';
 import { NOT_CONNECTED_CODE, reportNotConnected } from '../../services/connectionExpiry';
 import useAuth from '../../contexts/auth/useAuth';
+import type { ParsedPlan } from '../queryPlan/queryPlan';
 
 interface Props {
   databaseCommandQuery: DatabaseSQLCommandQuery;
@@ -32,6 +33,8 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
   const goToErrorRef = useRef<(() => void) | null>(null);
   // The same for the Error tab's "Suggest a fix": the editor opens the AI assistant for the failed run.
   const suggestFixRef = useRef<(() => void) | null>(null);
+  // And for the plan viewer's "Ask AI".
+  const explainPlanRef = useRef<((plan: ParsedPlan) => void) | null>(null);
   const { settings } = useAuth();
 
   // The tab of the result strip the user clicked last, and the run it was clicked in; null until then. A tab picked in
@@ -71,6 +74,10 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
     : null;
   // In the words of the server the run went to, which may not be the one the tab now points to.
   const documents = changesDocuments(dialectOf(databaseServerConnections, ranOn?.connectionId ?? target.connectionId));
+  // Suggest a fix and the plan viewer's Ask AI: only when the assistant is set up, and the run's text is known (a failed start has none), and
+  // the server type the run went to has the assistant (an unknown, disconnected one keeps it, as before).
+  const canAskAboutRun = !!settings?.assistant && !!command?.source && !!ranOn
+    && offersFeature(featuresOf(databaseServerConnections, ranOn.connectionId), 'Assistant');
   const runningLabel = executingLabel(command?.runningStatement ?? null, resultSets, command?.plan ?? null);
 
   // A run the server could not start because it no longer has the connection: tell the app, which shows one banner
@@ -93,7 +100,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
     <div className="flex h-full flex-col">
       <HorisontalSidebar>
         <div className="h-full">
-          <DatabaseCommand databaseCommandQuery={databaseCommandQuery} target={target} onTargetChange={onTargetChange} onTextChange={onTextChange} goToErrorRef={goToErrorRef} suggestFixRef={suggestFixRef} />
+          <DatabaseCommand databaseCommandQuery={databaseCommandQuery} target={target} onTargetChange={onTargetChange} onTextChange={onTextChange} goToErrorRef={goToErrorRef} suggestFixRef={suggestFixRef} explainPlanRef={explainPlanRef} />
         </div>
       </HorisontalSidebar>
       {/* min-h-0: the result grid scrolls itself instead of growing the page */}
@@ -106,11 +113,8 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
           executingLabel={runningLabel}
           documents={documents}
           onGoToError={() => goToErrorRef.current?.()}
-          // Only when the assistant is set up, and the failed run's text is known (a failed start has none), and the
-          // server type the run went to has the assistant (an unknown, disconnected one keeps it, as before).
-          onSuggestFix={settings?.assistant && command?.source && ranOn
-            && offersFeature(featuresOf(databaseServerConnections, ranOn.connectionId), 'Assistant')
-            ? () => suggestFixRef.current?.() : undefined}
+          onSuggestFix={canAskAboutRun ? () => suggestFixRef.current?.() : undefined}
+          onExplainPlan={canAskAboutRun ? plan => explainPlanRef.current?.(plan) : undefined}
         />
       </div>
       <DatabaseCommandStatusBar 

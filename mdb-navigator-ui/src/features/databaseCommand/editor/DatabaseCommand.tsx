@@ -18,8 +18,12 @@ import useTheme from "../../../contexts/theme/useTheme";
 import { MONO_FONT } from "../../../utils/fonts";
 import { PlanMode } from "../../../models/databaseCommand/query/planMode";
 import { asksBeforeAnalyze } from "../../queryPlan/queryPlan";
+import type { ParsedPlan } from "../../queryPlan/queryPlan";
+import { planText } from "../../queryPlan/planText";
+import useOpenQueryText from "../../../common/sharedHooks/useOpenQueryText";
 import AnalyzeConfirm from "../queryBar/AnalyzeConfirm";
 import QueryTargetPicker from "../queryBar/QueryTargetPicker";
+import { findConnection } from "../queryBar/queryTargets";
 import SaveQueryDialog from "../../savedQueries/SaveQueryDialog";
 import AssistantDialog from "../../assistant/AssistantDialog";
 import { assistantTexts } from "../../assistant/assistantText";
@@ -42,6 +46,8 @@ interface Props {
   // Set here once the editor is mounted: opens the AI assistant in Fix mode for the failed run (the Error tab's
   // "Suggest a fix").
   suggestFixRef: RefObject<(() => void) | null>;
+  // Set here once the editor is mounted: opens the AI assistant for the plan on screen (the plan viewer's "Ask AI").
+  explainPlanRef: RefObject<((plan: ParsedPlan) => void) | null>;
   execute?(query: string): void;
 }
 
@@ -54,7 +60,7 @@ const SCHEMA_CHANGING = /\b(create|alter|drop|rename|sp_rename)\b/i;
 
 // How the place the database reported for a failed run looks in the editor (classes in index.css).
 // What the assistant dialog was opened for. explainSql and explainFromSelection are what Explain works on, read when
-// the dialog opened. For Fix, the request goes where the run failed, which can differ from where the tab points now,
+// the dialog opened. For Fix and ExplainPlan, the request goes where the run went, which can differ from where the tab points now,
 // and replaceAt is where the failed text still is in the editor (null: the editor's text changed since the run).
 interface AssistantOpen {
   initialTask: AssistantTask;
@@ -64,6 +70,7 @@ interface AssistantOpen {
   explainFromSelection: boolean;
   fix: { sql: string; error: string } | null;
   replaceAt: { offset: number; length: number } | null;
+  plan: { sql: string; text: string } | null;
 }
 
 const ERROR_MARK: editor.IModelDecorationOptions = {
@@ -74,12 +81,13 @@ const ERROR_MARK: editor.IModelDecorationOptions = {
   stickiness: editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
 };
 
-export default function DatabaseCommand({ databaseCommandQuery, target, onTargetChange, onTextChange, goToErrorRef, suggestFixRef }: Props) {
+export default function DatabaseCommand({ databaseCommandQuery, target, onTargetChange, onTextChange, goToErrorRef, suggestFixRef, explainPlanRef }: Props) {
   const { executeDatabaseSQLCommand, cancelDatabaseSQLCommand } = useDatabaseCommandContext();
   const { command, isExecuting, error, hubStatus } = useDatabaseCommandSelector(databaseCommandQuery.id);
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   const { theme } = useTheme();
   const { settings } = useAuth();
+  const { openQueryText } = useOpenQueryText();
   // The AI assistant (null when the server has none set up): its button and dialog only exist then.
   const assistant = settings?.assistant ?? null;
   // A tab of a disconnected server stays open (its SQL is kept) but can't run.
@@ -108,9 +116,9 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
   const showAnalyze = offersAnalyze(features, serverType);
   // The editor's Ctrl+Enter command is bound once on mount, so it reads the current values through a ref
   // (otherwise it would keep calling the execute function and state of the first render).
-  const latest = useRef({ canExecute, showPlan, showAnalyze, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix });
+  const latest = useRef({ canExecute, showPlan, showAnalyze, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix, explainPlan });
   useEffect(() => {
-    latest.current = { canExecute, showPlan, showAnalyze, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix };
+    latest.current = { canExecute, showPlan, showAnalyze, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix, explainPlan };
   });
   const [sqlQuery, setSqlQuery] = useState<string>(databaseCommandQuery.cmdQuery);
   // The editor, for the selection: Explain works on the selected statement.
@@ -205,11 +213,12 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
     }
   }, [isExecuting]);
 
-  // The Error tab can't call into a disposed editor.
+  // The Error tab and the plan viewer can't call into a disposed editor.
   useEffect(() => () => {
     goToErrorRef.current = null;
     suggestFixRef.current = null;
-  }, [goToErrorRef, suggestFixRef]);
+    explainPlanRef.current = null;
+  }, [goToErrorRef, suggestFixRef, explainPlanRef]);
 
   function handleEditorChange(value: string | undefined) {
     setSqlQuery(value || "");
@@ -253,6 +262,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       explainFromSelection: fromSelection,
       fix: null,
       replaceAt: null,
+      plan: null,
     });
   }
 
@@ -273,6 +283,23 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       explainFromSelection: false,
       fix: { sql: source.text, error: parseRunError(error).message.slice(0, ASSISTANT_ERROR_MAX_LENGTH) },
       replaceAt: unchanged ? { offset, length: source.text.length } : null,
+      plan: null,
+    });
+  }
+
+  // The plan viewer's Ask AI. Where the plan was made, not where the tab points now: the tables and indexes are there.
+  function explainPlan(plan: ParsedPlan) {
+    const ranOn = command?.ranOn;
+    if (!source || !ranOn) return;
+    setAssistantOpen({
+      initialTask: 'ExplainPlan',
+      connectionId: ranOn.connectionId,
+      databaseName: ranOn.databaseName,
+      explainSql: '',
+      explainFromSelection: false,
+      fix: null,
+      replaceAt: null,
+      plan: { sql: source.text, text: planText(plan, source.text) },
     });
   }
 
@@ -348,6 +375,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
       mounted.focus();
     };
     suggestFixRef.current = () => latest.current.suggestFix();
+    explainPlanRef.current = plan => latest.current.explainPlan(plan);
     setEditorMounted(true);
     mounted.addCommand(KeyMod.CtrlCmd | KeyCode.Enter, () => {
       if (!latest.current.canExecute) return;
@@ -489,9 +517,14 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
           explainSql={assistantOpen.explainSql}
           explainFromSelection={assistantOpen.explainFromSelection}
           fix={assistantOpen.fix}
+          plan={assistantOpen.plan}
           canReplace={assistantOpen.replaceAt !== null}
           onInsert={insertAnswer}
           onReplace={replaceFailedText}
+          // Without the check the tab of a disconnected server would open on another one.
+          onOpenInTab={findConnection(databaseServerConnections, assistantOpen.connectionId)
+            ? sql => openQueryText(sql, 'AI suggestion', { connectionId: assistantOpen.connectionId, databaseName: assistantOpen.databaseName })
+            : null}
           onClose={() => setAssistantOpen(null)}
         />
       )}
