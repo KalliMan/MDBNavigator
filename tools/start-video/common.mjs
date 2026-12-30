@@ -63,6 +63,16 @@ export const CONNECTIONS = {
   mariadb: { name: 'MariaDB (Sakila)', serverType: 'MySQL / MariaDB', color: '#ea580c', db: MARIADB },
 };
 
+// The three short movies (movies.mjs). An account of their own, because the connect dialog lists all saved
+// connections, and the tour shows that list.
+export const MOVIE_ACCOUNT = { email: 'alex@example.org', password: 'video-password-123' };
+export const MOVIE_DATABASE = 'pagila_copy';              // the copy movie's empty target on SQL Server
+export const MOVIE_CONNECTIONS = {
+  postgres: { name: 'PostgreSQL', serverType: 'PostgreSQL', color: '#7c3aed', db: { ...DB, user: 'sample', password: 'sample' } },
+  mssql: { name: 'SQL Server', serverType: 'MS SQL Server', color: '#0284c7', db: MSSQL },
+};
+export const MOVIE_VIEW = { width: 1440, height: 810 };   // smaller than the tour: the text stays readable in a page's column
+
 // The browser: 1536×864 CSS pixels. The DevTools screencast delivers frames at this size whatever the device scale
 // (a larger scale doesn't give larger frames). 1.25 is what the first take used: keep it so a new take looks the same.
 export const VIEW = { width: 1536, height: 864 };

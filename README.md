@@ -30,7 +30,7 @@ The first start takes a few minutes. Then open http://localhost:8080 and sign in
 
 ## A short tour
 
-Two minutes, no sound, on three servers. PostgreSQL: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway. MS SQL Server: a query written by the AI assistant, and a CSV file imported into a new table. MariaDB: the ER diagram, a row edited, a table copied to another database. The same video is on the demo's start page.
+Two minutes, no sound, on three servers. PostgreSQL: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway. MS SQL Server: a query written by the AI assistant, and a CSV file imported into a new table. MariaDB: the ER diagram, a row edited, a table copied to another database. The same video is on the demo's start page. Three shorter movies are there too.
 
 <!-- GitHub plays a video in a README only from a file uploaded on github.com, not from a path in the repository.
      This is mdb-navigator-ui/public/start/tour.mp4; after a new take, upload it again and replace the address
@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/586f03bc-3d06-41ce-883f-fa7eb1e5f97f
 
 ## Screenshots
 
-Taken in the live demo, on the sample database. The same images are on the demo's start page (`mdb-navigator-ui/public/start`).
+Taken in the live demo, on the sample database. The ER diagram, the query plan and the autocomplete are also on the demo's start page (`mdb-navigator-ui/public/start`).
 
 ### A query and its result
 
@@ -426,7 +426,7 @@ Three more samples are optional, each with a read-only user too, and `COMPOSE_PR
 - `mariadb`: Sakila on MariaDB, with at most 512 MB of memory. See [docs/hosting.md](docs/hosting.md#14-mariadb).
 - `ferretdb`: Sakila as MongoDB documents on FerretDB, with at most 768 MB of memory. See [docs/hosting.md](docs/hosting.md#15-ferretdb).
 
-Guests get in by invitation: send someone `https://<your address>/?code=<invite code>`. To let in everyone who finds the page, set `MDBNAV_DEMO_CODE_WEBSITE` as well: the address then works without a code. It opens a start page (what MDBNavigator is, with screenshots) whose "Try the demo" button leads on. Visitors give their name and email and agree to the demo terms, get a sign-in link by email, and press Start for a 10-minute session that is already connected to the sample databases. When the time is up they are signed out and the session's account is deleted. Returning visitors ask for a new link at `/demo/sign-in`. You get an email for every new visitor, naming the link they came by.
+Guests get in by invitation: send someone `https://<your address>/?code=<invite code>`. To let in everyone who finds the page, set `MDBNAV_DEMO_CODE_WEBSITE` as well: the address then works without a code. It opens a start page (what MDBNavigator does, in short movies and screenshots) whose "Try the demo" button leads on. Visitors give their name and email and agree to the demo terms, get a sign-in link by email, and press Start for a 10-minute session that is already connected to the sample databases. When the time is up they are signed out and the session's account is deleted. Returning visitors ask for a new link at `/demo/sign-in`. You get an email for every new visitor, naming the link they came by.
 
 Visitors who want to write to you use the contact form at `/contact` (linked on the start page and in a guest's top bar): it sends the message to `Demo:OwnerEmail` as an email, with the visitor's address as its `Reply-To`, so your address stays hidden and "Reply" answers them. Nothing is stored. It is limited by the CAPTCHA, `Demo:ContactMessagesPerIpPerHour` and `Demo:ContactMessagesPerDay`.
 
@@ -541,7 +541,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
 | `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-ferretdb`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL, MariaDB and FerretDB). |
-| `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
+| `tools/start-video` | Scripts that record the start page's video and its three short movies. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |
 | `tools/image-check` | Starts an app image as people do, and signs in. See [its README](tools/image-check/README.md). |

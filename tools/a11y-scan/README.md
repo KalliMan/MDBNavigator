@@ -10,6 +10,7 @@ The walk, in order (A = axe scan, K = keyboard check):
 
 | Step | Checks |
 |---|---|
+| The public start page, only with `A11Y_START_URL` set, in the light and the dark theme | A `start-page`, A `start-page-dark` |
 | `/login`, `/register` | A |
 | Sign in; the connect dialog opens by itself | A `connect-dialog`; K1 the focus is inside the dialog; K2 30 Tabs never leave the dialog or the top bar; A `connect-dialog-sqlite` (SQLite chosen, no fields; the scan answers `auth/settings` so that SQLite is offered) |
 | Fill the dialog, Connect | none |
@@ -60,6 +61,7 @@ All settings come from environment variables:
 | `A11Y_DB_HOST`, `A11Y_DB_PORT` | `localhost`, `55432` |
 | `A11Y_DB_NAME`, `A11Y_DB_USER`, `A11Y_DB_PASSWORD` | `pagila`, `demo_reader`, `demo-reader` |
 | `A11Y_BROWSER_CHANNEL` | `msedge` |
+| `A11Y_START_URL` | none: the start page isn't scanned. It needs a server with the demo on, e.g. `npm run api:demo` in `../start-video` and `http://localhost:5198/?code=video-check-code-123456` |
 
 ## In CI
 

@@ -44,7 +44,7 @@ Scenes 7, 9 and 10 write, which guests of the public demo can't. `npm run db:res
 - An AI service for the Ask AI scene: `Assistant:Providers` in the API project's user secrets (root README,
   "Configuration"). `npm run api` hands those settings to its own process and writes them nowhere. The take sends a
   few requests.
-- Ports 5199, 5198, 55432 (PostgreSQL), 51433 (SQL Server) and 53307 (MariaDB) free. The scripts never touch the
+- Ports 5199, 5198, 5197 (the stand-in), 55432 (PostgreSQL), 51433 (SQL Server) and 53307 (MariaDB) free. The scripts never touch the
   Compose stack, `src/MDBNavigator.API/data` or ports 3000–3002.
 
 ## Recording
@@ -84,10 +84,39 @@ Rebuild (`npm run build-app`), then check the start page as a visitor sees it:
 
 ```sh
 npm run api:demo      # port 5198 with the demo on; stop the other API first or keep both
-npm run check-page    # the video is there and plays, with no browser errors
+npm run check-page    # one line per check: the movies and the tour play, nothing is wider than the window, no errors
 ```
 
+`check-page` leaves `work/start-page.png`, `start-page-dark.png` and `start-page-390.png`.
+
 Afterwards: Ctrl+C the API, `npm run db:down` (removes the three containers with their data).
+
+## The three short movies
+
+The start page shows three short movies above the tour: a question to the AI assistant (`ai`), four tables copied from
+PostgreSQL to SQL Server (`copy`), and a stored procedure converted to PostgreSQL (`convert`). They are filmed at
+1440×810 with an account and two connections of their own, and need PostgreSQL and SQL Server only. `ai` and `convert`
+need the real AI service (the user secrets, as for the tour), because its name shows in the dialogs.
+
+```sh
+npm run db -- postgres mssql && npm run build-app && npm run api   # the last one keeps running
+npm run setup:movies
+npm run movie -- ai && npm run cut -- ai        # then copy and convert
+```
+
+`cut` makes `work/movie-<name>.mp4`, its poster and `work/sheet-<name>.jpg`. Look at the sheet and watch the movie,
+then `npm run cut -- <name> --install` copies both files into `mdb-navigator-ui/public/start/`. A scene names moments
+(cues), which `cut` reads from `work/frames-<name>/cues.json`:
+
+- `start`: the movie begins here
+- `wait`, `waited`: the AI service is answering; however long it took, the movie shows 1.2 seconds of it
+- `poster`: the still picture before the movie plays
+
+The movie is played 1.25 times faster (`SPEED`); `CRF` changes the quality. Film the movies again when the Copy Tables
+or Convert dialogs change.
+
+To try the scripts without an AI service, run `npm run standin` (port 5197) and `npm run api:standin` in place of
+`npm run api`. The dialogs then name "Stand-in (not an AI)": such a movie is never installed.
 
 ## Putting it on GitHub
 

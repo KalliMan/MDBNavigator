@@ -3,10 +3,11 @@
 //   node db.mjs up      builds the images from docker/sample-db* and starts the containers (or starts them again)
 //   node db.mjs up postgres    only the named ones (postgres, mssql, mariadb): the accessibility scan needs one
 //   node db.mjs reset   puts back what a take changed (the imported table, the copied table, the edited rows)
+//   node db.mjs movies  the data of the short movies (movies.mjs): the copy's empty target and the procedure to convert
 //   node db.mjs down    removes the containers
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { DB, MARIADB, MSSQL, REPO, run } from './common.mjs';
+import { DB, MARIADB, MOVIE_DATABASE, MSSQL, REPO, run } from './common.mjs';
 
 const command = process.argv[2];
 // Which servers "up" is about: the names given, or all three.
@@ -37,10 +38,43 @@ function mariadb(sql, options = {}) {
     `-p${MARIADB.password}`, '-e', sql], options);
 }
 
+// The procedure the convert movie turns into a PostgreSQL function.
+const PROCEDURE = `create or alter procedure dbo.top_customers @count int
+as
+begin
+    set nocount on;
+
+    -- The customers who paid the most.
+    select top (@count) c.first_name, c.last_name, sum(p.amount) as total
+    from dbo.customer c
+    join dbo.payment p on p.customer_id = c.customer_id
+    group by c.customer_id, c.first_name, c.last_name
+    order by total desc;
+end`;
+
+// What the short movies need, and what they made last time taken away again.
+function movies() {
+  const inMaster = sql => sqlcmd(['-d', 'master', '-Q', sql], { stdio: 'inherit' });
+  const results = [
+    inMaster(`if db_id('${MOVIE_DATABASE}') is null create database ${MOVIE_DATABASE};`),
+    inMaster(`alter authorization on database::${MOVIE_DATABASE} to ${MSSQL.user};`),
+    sqlcmd(['-d', MOVIE_DATABASE, '-Q', 'drop table if exists dbo.actor, dbo.category, dbo.city, dbo.customer;'], { stdio: 'inherit' }),
+    sqlcmd(['-d', MSSQL.database, '-Q', PROCEDURE], { stdio: 'inherit' }),
+    spawnSync('docker', ['exec', DB.container, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'sample', '-d', DB.database,
+      '-c', 'drop routine if exists public.top_customers;'], { stdio: 'inherit' }),
+  ];
+  if (results.some(r => r.status !== 0)) throw new Error('The movies\' data failed: are PostgreSQL and SQL Server running (node db.mjs up postgres mssql)?');
+  console.log('The sample data is ready for the movies.');
+}
+
 // What a take changes, put back so the next one starts from the same data. The names are record.mjs's.
 function reset() {
   const results = [
     sqlcmd(['-d', MSSQL.database, '-Q', 'drop table if exists dbo.new_films;'], { stdio: 'inherit' }),
+    // The short movies' things too, or they would show in the tour's tree.
+    sqlcmd(['-d', MSSQL.database, '-Q', 'drop procedure if exists dbo.top_customers;'], { stdio: 'inherit' }),
+    sqlcmd(['-d', 'master', '-Q', `if db_id('${MOVIE_DATABASE}') is not null begin
+      alter database ${MOVIE_DATABASE} set single_user with rollback immediate; drop database ${MOVIE_DATABASE}; end`], { stdio: 'inherit' }),
     mariadb(`drop table if exists demo.rental_copy;
       update sakila.customer c join sakila.customer o on o.customer_id = 2
         set c.email = 'MARY.SMITH@sakilacustomer.org', c.last_update = o.last_update where c.customer_id = 1;`, { stdio: 'inherit' }),
@@ -101,11 +135,13 @@ if (command === 'up') {
   }
 } else if (command === 'reset') {
   reset();
+} else if (command === 'movies') {
+  movies();
 } else if (command === 'down') {
   for (const name of [DB.container, MSSQL.container, MARIADB.container]) {
     if (exists(name)) run('docker', ['rm', '-f', name]);
   }
 } else {
-  console.log('Usage: node db.mjs up [postgres] [mssql] [mariadb] | reset | down');
+  console.log('Usage: node db.mjs up [postgres] [mssql] [mariadb] | reset | movies | down');
   process.exit(1);
 }

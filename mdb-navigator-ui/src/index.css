@@ -102,6 +102,11 @@
 @theme {
   --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: Consolas, "Cascadia Mono", "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+
+  /* The coloured panels of the start page. The same in both themes, because the text on them is always white. */
+  --color-panel-blue: #1d4ed8;
+  --color-panel-navy: #172554;
+  --color-panel-violet: #6d28d9;
 }
 
 @layer base {

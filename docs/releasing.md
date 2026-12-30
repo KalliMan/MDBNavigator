@@ -30,7 +30,7 @@ A tag such as `v1.1.0-beta.1` publishes a version to try: only under its own nam
 
 ## The first release
 
-Look at the package's page once: github.com → your profile → Packages → `mdbnavigator`. If it says Private, open Package settings → Change visibility → Public. GitHub doesn't let a public package become private again. Then try `docker run` with the published image on a machine that isn't signed in to GitHub. Until then the README and the start page (`StartPage.tsx`) tell people to build the app themselves; when it works, put the command with the published image there.
+Look at the package's page once: github.com → your profile → Packages → `mdbnavigator`. If it says Private, open Package settings → Change visibility → Public. GitHub doesn't let a public package become private again. Then try `docker run` with the published image on a machine that isn't signed in to GitHub. Until then the README and the start page (`RunItYourself.tsx`) tell people to build the app themselves; when it works, put the command with the published image there.
 
 ## When a job fails
 

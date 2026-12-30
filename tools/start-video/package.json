@@ -11,12 +11,17 @@
     "build-app": "node build.mjs",
     "api": "node api.mjs",
     "api:demo": "node api.mjs --demo",
+    "api:standin": "node api.mjs --standin",
+    "standin": "node standin.mjs",
     "setup": "node setup.mjs",
     "setup:postgres": "node setup.mjs postgres",
+    "setup:movies": "node setup.mjs movies",
     "dry": "node record.mjs --dry",
     "record": "node record.mjs",
     "encode": "node encode.mjs",
     "install-video": "node encode.mjs --install",
+    "movie": "node movies.mjs",
+    "cut": "node cut.mjs",
     "check-page": "node check-page.mjs"
   },
   "devDependencies": {
