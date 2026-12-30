@@ -25,6 +25,8 @@ namespace MDBNavigator.Providers.Abstractions
         // The two halves of a copy between database types. Not to be mixed up with TableCopy, which copies within one type.
         ITableTransferReader TransferReader { get; }
         ITableTransferWriter TransferWriter { get; }
+        // For a copy into several existing tables: their foreign keys, and deleting their rows.
+        ITableSetWriter TableSets { get; }
         // Reading definitions and writing new objects for Convert to…
         IObjectConverter Conversion { get; }
     }

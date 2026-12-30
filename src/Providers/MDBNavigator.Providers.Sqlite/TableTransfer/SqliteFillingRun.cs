@@ -8,7 +8,7 @@ namespace MDBNavigator.Providers.Sqlite
     {
         // body: hands over the result before it saves the rows, so that it is there as soon as they are.
         // meanwhile: ends soon after its task does, which is when the work is over, or when nobody waits for it any more because SQLite doesn't answer. When it
-        // throws, the work is stopped, and its error is the outcome. timeout: for the wait for a free place, and noFreePlace the message when it is over.
+        // throws, or ends cancelled (an OperationCanceledException of the caller's), the work is stopped, and its error is the outcome. timeout: for the wait for a free place, and noFreePlace the message when it is over.
         internal static async Task<T> RunAsync<T>(SqliteWorkPlaces places, SqliteFolder folder, string database, Action<SqliteWork, Action<T>> body, Func<Task, Task> meanwhile,
             TimeSpan timeout, string noFreePlace, CancellationToken ct)
         {
@@ -17,7 +17,7 @@ namespace MDBNavigator.Providers.Sqlite
             var left = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var other = meanwhile(Task.WhenAny(work.Done, left.Task));
             var failed = new TaskCompletionSource();
-            _ = other.ContinueWith(_ => failed.SetResult(), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _ = other.ContinueWith(_ => failed.SetResult(), CancellationToken.None, TaskContinuationOptions.NotOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             try
             {
                 // Not only the other one: an error of the database ends the run at once.
@@ -43,7 +43,7 @@ namespace MDBNavigator.Providers.Sqlite
                 throw new OperationCanceledException(null, ex, ct);
             }
             // Thrown below, where it is awaited: the work only ended because of it.
-            catch (Exception) when (other.IsFaulted && !work.MayHaveSaved)
+            catch (Exception) when ((other.IsFaulted || other.IsCanceled) && !work.MayHaveSaved)
             {
                 await other;
                 throw;

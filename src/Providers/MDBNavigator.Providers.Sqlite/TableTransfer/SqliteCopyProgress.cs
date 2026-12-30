@@ -9,11 +9,24 @@ namespace MDBNavigator.Providers.Sqlite
         // The caller thins it out (TableCopyLimits.ProgressIntervalMs).
         private const int MsBetweenLooks = 250;
 
+        // How often the wait for onStarted looks whether the work has to stop.
+        private const int MsBetweenStopChecks = 50;
+
         private readonly TaskCompletionSource<TableCopyStarted> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Set when onStarted has returned, and never when it threw.
+        private readonly TaskCompletionSource _accepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private long _rows;
 
-        // On the work's thread: the checks are over.
-        internal void Start(TableCopyStarted started) => _started.TrySetResult(started);
+        // On the work's thread: the checks are over. Returns only when onStarted has returned: it may throw, and then nothing may be saved. A small
+        // table would otherwise be copied and committed beside it. When it throws, SqliteFillingRun stops the work, which ends the wait.
+        internal void Start(SqliteWork work, TableCopyStarted started)
+        {
+            _started.TrySetResult(started);
+            while (!_accepted.Task.Wait(MsBetweenStopChecks))
+            {
+                work.ThrowIfMustStop();
+            }
+        }
 
         // On the work's thread.
         internal void Report(long rows) => Interlocked.Exchange(ref _rows, rows);
@@ -26,6 +39,7 @@ namespace MDBNavigator.Providers.Sqlite
                 return false;
             }
             await onStarted(await _started.Task);
+            _accepted.TrySetResult();
             return true;
         }
 

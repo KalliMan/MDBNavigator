@@ -42,6 +42,7 @@ namespace MDBNavigator.Providers.MongoDb
         public ITableImporter TableImport { get; } = new MongoTableImporter();
         public ITableTransferReader TransferReader { get; } = new MongoTransferReader();
         public ITableTransferWriter TransferWriter { get; } = new MongoTransferWriter();
+        public ITableSetWriter TableSets { get; } = new MongoTableSetWriter();
         public IObjectConverter Conversion { get; }
 
         internal static async Task<MongoDatabaseClient> OpenAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName, CancellationToken ct)

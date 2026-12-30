@@ -130,7 +130,7 @@ namespace MDBNavigator.Providers.Sqlite
                 columns = SqliteTableCopySql.NewColumns(from, SqliteEditTable.IsUtf8(target));
             }
 
-            progress.Start(new TableCopyStarted { EstimatedRows = CountRows(source, from), SkippedColumns = skipped });
+            progress.Start(target, new TableCopyStarted { EstimatedRows = CountRows(source, from), SkippedColumns = skipped });
             fill.OpenRows(spec.TargetTable, columns.Select(column => column.Target.Name).ToList(), orAbort);
             var becameText = new bool[columns.Count];
             foreach (var row in SqliteTableRows.Read(source, spec.SourceTable, columns.Select(column => column.Source.Name).ToList(), asTexts: false))

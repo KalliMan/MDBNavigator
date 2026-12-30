@@ -29,8 +29,31 @@ namespace MDBNavigator.Workbench.Application.TableCopy
         }
 
         // Never throws. token: Stop, a disconnect, or the application shutting down.
-        public async Task<TableCopyOutcome> RunAsync(StartTableCopyCommand command,
+        public Task<TableCopyOutcome> RunAsync(StartTableCopyCommand command,
             Func<TableCopyStarted, Task> onStarted, Func<long, Task> onProgress, CancellationToken token)
+            => RunAsync(command, onStarted, onProgress, () => false, token);
+
+        // Runs the copy up to where its rows would begin, and undoes it. Completed: nothing speaks against it but perhaps the rows.
+        // Every copier and transfer writer calls onStarted after its checks and before its first row, and undoes everything when it
+        // throws (ITableCopier). Only for Append: with Create, MySQL would already have made a table.
+        public Task<TableCopyOutcome> CheckAsync(StartTableCopyCommand command, CancellationToken token)
+        {
+            if (command.Mode != TableCopyMode.Append)
+            {
+                throw new ArgumentException("Only a copy into an existing table can be checked.", nameof(command));
+            }
+
+            var isChecked = false;
+            return RunAsync(command, _ =>
+            {
+                isChecked = true;
+                throw new OperationCanceledException("The copy was only checked.");
+            }, _ => Task.CompletedTask, () => isChecked, token);
+        }
+
+        // isChecked: whether a rehearsal (CheckAsync) got to the rows.
+        private async Task<TableCopyOutcome> RunAsync(StartTableCopyCommand command,
+            Func<TableCopyStarted, Task> onStarted, Func<long, Task> onProgress, Func<bool> isChecked, CancellationToken token)
         {
             // The last count seen, for a copy that did not complete.
             long rows = 0;
@@ -68,6 +91,11 @@ namespace MDBNavigator.Workbench.Application.TableCopy
                     SkippedColumns = result.SkippedColumns,
                     Notes = result.Notes
                 };
+            }
+            // By the flag and not by the exception's type, which a provider may wrap.
+            catch (Exception) when (isChecked())
+            {
+                return new TableCopyOutcome { Status = CommandExecutionStatus.Completed, SkippedColumns = skipped };
             }
             catch (ChangesKeptException ex)
             {

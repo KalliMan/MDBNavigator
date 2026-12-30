@@ -1,4 +1,4 @@
-// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K19). See README.md.
+// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K21). See README.md.
 // Exit code 1 when a scan has a violation or a check fails, 0 otherwise. Results and screenshots of failed steps go
 // into out/ (git-ignored).
 import fs from 'node:fs';
@@ -184,6 +184,64 @@ const PLAN_ANSWER = {
   cutOff: true,
 };
 
+// A second server, of the sample database's own type, for Copy Tables… into existing tables: its schema has tables of the names
+// the walk ticks. Without a review, the foreign key check is asked from the form, where a refusal of it is shown.
+const SAME = { id: 'a11y-same-server', name: 'Same type', database: 'shop' };
+const EXISTING = {
+  connectionId: SAME.id, dataSource: 'same', databaseName: SAME.database, searchPath: ['public'], schemas: ['public'],
+  relations: COPY_TABLES.map(name => ({ schema: 'public', name, kind: 'table', columns: [] })),
+  functions: [], caseSensitive: true, truncated: false,
+};
+const REFUSAL = 'public.film_category refers to category and isn\'t picked, so the rows of category can\'t be replaced. '
+  + 'Pick it too, or leave category out.';
+// The end of a copy that added rows, with a table in each part of the report. The copy's id is the one that was posted.
+const BATCH_FINISHED = {
+  status: 'Failed', elapsedMs: 1200, error: null, errorCode: null, oldRows: null,
+  tables: [
+    { table: COPY_TABLES[0], status: 'Completed', rowsCopied: 200, notes: ['The identity column keeps the values of the source.'],
+      error: null, errorCode: null },
+    { table: COPY_TABLES[1], status: 'Failed', rowsCopied: 0, notes: [], errorCode: null,
+      error: 'duplicate key value violates unique constraint "category_pkey"' },
+  ],
+};
+
+// --- no copy is ever started ---------------------------------------------------------------------------------------
+
+// A Replace deletes rows, so no request that starts a copy of several tables may reach a server. The guard is on the whole
+// context and never passes one on: it answers the one that the report's step expects, which adds rows, and fails the run for
+// any other. A route of the page would take precedence over it, so none is ever made for this address.
+const START_OF_BATCH = /\/api\/tableCopy\/batch\/?(\?.*)?$/i;
+let answerStart = null;     // set by the step that starts a copy: it gets the request's body
+
+async function guardStarts(context) {
+  await context.route(START_OF_BATCH, async route => {
+    const body = route.request().postDataJSON();
+    const answer = answerStart;
+    answerStart = null;
+    if (!answer || body?.mode !== 'Append') {
+      record('no copy of several tables is started but the expected one', false, `mode ${body?.mode}`);
+      await route.abort();
+      return;
+    }
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: body.copyId }) });
+    answer(body);
+  });
+}
+
+// The hub's messages pass through, and the scan can put one of its own to the page: no copy runs that would send it. It has to
+// be in place before the app opens its socket.
+let hubSocket = null;
+
+async function listenToHub(page) {
+  await page.routeWebSocket(/\/batchCommandResult(\?|$)/, socket => {
+    socket.connectToServer();
+    hubSocket = socket;
+  });
+}
+
+// SignalR's JSON protocol: an invocation (type 1), ended by the record separator.
+const sendHubMessage = (target, message) => hubSocket.send(`${JSON.stringify({ type: 1, target, arguments: [message] })}\x1e`);
+
 // From the plan to the dialog, by keyboard.
 async function openPlanDialog(page) {
   await page.getByRole('button', { name: 'Ask AI about this plan' }).filter({ visible: true }).focus();
@@ -199,13 +257,43 @@ async function askAboutPlan(dialog) {
   await sleep(500);       // Explain the plan fades from the primary to the secondary color
 }
 
-async function connectOtherServer(page) {
-  const json = body => route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+const json = body => route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+
+// Fills the connect dialog for a server that the scan answers for.
+async function connectFakeServer(page, server, { type, host, user, connected }) {
   await page.route('**/api/databaseConnection/connect', json({
-    connectionId: OTHER.id, connectionName: OTHER.name, serverName: 'other', port: 1433, serverType: 'MS SQL Server', userName: 'sa',
-    databaseName: OTHER.database, savedConnectionId: null, features: ['CopyTable', 'CopyFromOtherTypes', 'Scripts', 'RunQueries'],
-    encryption: 'mandatory', trustServerCertificate: true, hostNameInCertificate: null,
+    connectionId: server.id, connectionName: server.name, serverName: host, serverType: type, userName: user,
+    databaseName: server.database, savedConnectionId: null, features: ['CopyTable', 'CopyFromOtherTypes', 'Scripts', 'RunQueries'],
+    hostNameInCertificate: null, ...connected,
   }));
+  await page.getByRole('button', { name: 'New connection', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  // With saved connections the dialog starts on one of them; its first button is the empty form.
+  const empty = dialog.getByRole('button', { name: 'New connection', exact: true });
+  await dialog.getByLabel('Host', { exact: true }).waitFor();
+  await sleep(500);
+  if (await empty.isVisible()) await empty.click();
+  await dialog.getByLabel('Server type').selectOption(type);
+  await dialog.getByLabel('Name', { exact: true }).fill(server.name);
+  await dialog.getByLabel('Host', { exact: true }).fill(host);
+  await dialog.getByLabel('User', { exact: true }).fill(user);
+  await dialog.getByLabel('Password', { exact: true }).fill('not-used');
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.unroute('**/api/databaseConnection/connect');
+}
+
+async function connectSameServer(page) {
+  await page.route(`**/api/databaseSchema/databases/${SAME.id}`, json({
+    connectionId: SAME.id, dataSource: 'same', databases: [{ internalId: '6', name: SAME.database }],
+  }));
+  await page.route(`**/api/databaseSchema/completion/${SAME.id}*`, json(EXISTING));
+  await connectFakeServer(page, SAME, {
+    type: 'PostgreSQL', host: 'same', user: 'postgres', connected: { port: 5432, encryption: 'prefer', trustServerCertificate: false },
+  });
+}
+
+async function connectOtherServer(page) {
   await page.route(`**/api/databaseSchema/databases/${OTHER.id}`, json({
     connectionId: OTHER.id, dataSource: 'other', databases: [{ internalId: '5', name: OTHER.database }],
   }));
@@ -217,22 +305,9 @@ async function connectOtherServer(page) {
   await page.route('**/api/tableCopy/batch/review', json(BATCH_REVIEW));
   await page.route('**/api/objectConversion/check', json(CONVERSION_CHECK));
   await page.route('**/api/objectConversion/convert', json(CONVERSION));
-
-  await page.getByRole('button', { name: 'New connection', exact: true }).first().click();
-  const dialog = page.getByRole('dialog');
-  // With saved connections the dialog starts on one of them; its first button is the empty form.
-  const empty = dialog.getByRole('button', { name: 'New connection', exact: true });
-  await dialog.getByLabel('Host', { exact: true }).waitFor();
-  await sleep(500);
-  if (await empty.isVisible()) await empty.click();
-  await dialog.getByLabel('Server type').selectOption('MS SQL Server');
-  await dialog.getByLabel('Name', { exact: true }).fill(OTHER.name);
-  await dialog.getByLabel('Host', { exact: true }).fill('other');
-  await dialog.getByLabel('User', { exact: true }).fill('sa');
-  await dialog.getByLabel('Password', { exact: true }).fill('not-used');
-  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
-  await page.unroute('**/api/databaseConnection/connect');
+  await connectFakeServer(page, OTHER, {
+    type: 'MS SQL Server', host: 'other', user: 'sa', connected: { port: 1433, encryption: 'mandatory', trustServerCertificate: true },
+  });
 }
 
 // From the tree to the review, by keyboard but for the server's list (a native select opens the system's own window).
@@ -253,8 +328,8 @@ async function openCopyReview(page) {
   await dialog.getByRole('heading', { name: 'Review the copy into a new table' }).waitFor({ timeout: 10000 });
 }
 
-// From the database's menu to the form of Copy Tables…, with two tables ticked, and on to the review.
-async function openCopyTablesForm(page) {
+// From the database's menu to the form of Copy Tables….
+async function openCopyTablesDialog(page) {
   await page.locator('[role=tree][aria-label="Connections"]').focus();
   await page.keyboard.press('Home');
   if (!(await walkTreeTo(page, DB.name, [CONNECTION_NAME, 'Databases']))) throw new Error(`Could not reach ${DB.name} by keyboard`);
@@ -264,11 +339,34 @@ async function openCopyTablesForm(page) {
   // The other server is picked by itself: it is the first one that isn't the tables' own.
   await dialog.getByLabel('Database', { exact: true }).and(dialog.locator('select:not([disabled])')).waitFor({ timeout: 10000 });
   await dialog.getByLabel('Tables of').selectOption('public');
+  return dialog;
+}
+
+async function tickTables(page, dialog) {
   for (const table of COPY_TABLES) {
     await dialog.getByRole('checkbox', { name: table, exact: true }).focus();
     await page.keyboard.press('Space');
   }
+}
+
+// The form with two tables ticked, which openCopyTablesReview takes on to the review.
+async function openCopyTablesForm(page) {
+  const dialog = await openCopyTablesDialog(page);
+  await tickTables(page, dialog);
   await dialog.locator('[data-actions] button[type=submit]:not([disabled])', { hasText: 'Review 2 tables' }).waitFor({ timeout: 10000 });
+  await sleep(500);       // the button fades to its enabled color
+  return dialog;
+}
+
+// The form for the server of the same type, into existing tables: the mode picked and two tables ticked, by keyboard.
+async function openCopyIntoExisting(page, mode, button) {
+  const dialog = await openCopyTablesDialog(page);
+  await dialog.getByLabel('To server').selectOption(SAME.id);
+  await dialog.getByLabel('Database', { exact: true }).and(dialog.locator('select:not([disabled])')).waitFor({ timeout: 10000 });
+  await dialog.getByRole('radio', { name: mode }).focus();
+  await page.keyboard.press('Space');
+  await tickTables(page, dialog);
+  await dialog.locator('[data-actions] button[type=submit]:not([disabled])', { hasText: button }).waitFor({ timeout: 10000 });
   await sleep(500);       // the button fades to its enabled color
   return dialog;
 }
@@ -311,6 +409,9 @@ const page = await context.newPage();
 let step = 'start';
 
 try {
+  await guardStarts(context);
+  await listenToHub(page);
+
   // SQLite is offered only by a server that has a folder for its files. The scanned one has none, so the answer says it has.
   // Convert to… and the plan's Ask AI are there only with an AI assistant, which the scanned server doesn't have either.
   await page.route('**/api/auth/settings', async route => {
@@ -523,6 +624,50 @@ try {
   await page.keyboard.press('Escape');
   record('K19 Escape closes Copy Tables and the focus is on the tree again',
     await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
+
+  // Into existing tables, replacing the rows: the form, a refusal of the foreign key check, and the question, which is never
+  // answered: the dialog is closed from it.
+  step = 'copy-tables-replace';
+  await connectSameServer(page);
+  let refusal = REFUSAL;
+  await page.route('**/api/tableCopy/batch/check', route => json({ refusal })(route));
+  dialog = await openCopyIntoExisting(page, 'Existing tables: replace the rows', 'Replace rows of 2 tables…');
+  await scan(page, 'copy-tables-replace');
+  step = 'copy-tables-refused';
+  await dialog.locator('[data-actions] button[type=submit]').focus();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('alert').filter({ hasText: REFUSAL }).waitFor({ timeout: 10000 });
+  await sleep(500);
+  await scan(page, 'copy-tables-refused');
+  step = 'copy-tables-confirm';
+  refusal = null;
+  await dialog.locator('[data-actions] button[type=submit]:not([disabled])').focus();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('heading', { name: 'Delete all rows of 2 tables?' }).waitFor({ timeout: 10000 });
+  record('K20 the focus is on the heading of the question before rows are deleted',
+    await eventually(page, () => document.activeElement?.tagName === 'H2'
+      && document.activeElement.textContent === 'Delete all rows of 2 tables?'), await describeFocus(page));
+  await sleep(500);
+  await scan(page, 'copy-tables-confirm');
+  await page.keyboard.press('Escape');
+  record('K21 Escape closes the question and the focus is on the tree again',
+    await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
+
+  // The report, with both of its parts. It is of a copy that adds rows: the answer to the start and the outcome are the scan's.
+  step = 'copy-tables-report';
+  dialog = await openCopyIntoExisting(page, 'Existing tables: add the rows', 'Copy 2 tables');
+  const started = new Promise(resolve => { answerStart = resolve; });
+  await dialog.locator('[data-actions] button[type=submit]').focus();
+  await page.keyboard.press('Enter');
+  const posted = await Promise.race([started, sleep(10000).then(() => null)]);
+  if (!posted) throw new Error('The copy was never posted');
+  sendHubMessage('TableCopyBatchFinished', { copyId: posted.copyId, ...BATCH_FINISHED });
+  await dialog.getByRole('region', { name: 'Report' }).waitFor({ timeout: 10000 });
+  await dialog.getByRole('heading', { name: 'Not done (1)', exact: true }).waitFor();
+  await dialog.getByRole('heading', { name: 'Done (1)', exact: true }).waitFor();
+  await sleep(500);
+  await scan(page, 'copy-tables-report');
+  await page.keyboard.press('Escape');
 
   // 11. Convert to…, of a view: the form, then the review.
   step = 'convert-form';

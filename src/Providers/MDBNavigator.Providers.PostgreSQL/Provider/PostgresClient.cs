@@ -28,6 +28,7 @@ namespace MDBNavigator.Providers.PostgreSQL
             TableImport = new PostgresTableImporter(connection);
             TransferReader = new PostgresTransferReader(connection);
             TransferWriter = new PostgresTransferWriter(this, connection);
+            TableSets = new PostgresTableSetWriter(connection);
             Conversion = new PostgresObjectConverter(connection);
         }
 
@@ -43,6 +44,7 @@ namespace MDBNavigator.Providers.PostgreSQL
         public ITableImporter TableImport { get; }
         public ITableTransferReader TransferReader { get; }
         public ITableTransferWriter TransferWriter { get; }
+        public ITableSetWriter TableSets { get; }
         public IObjectConverter Conversion { get; }
 
         // For the table copier of another client, which reads from this connection.

@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import {
-  batchRequest, cannotStartReason, clashingNames, effectiveSelection, filterTables, firstSourceSchema, offeredTables, sourceSchemas, tablesOf, takenNames,
-  type CopyTablesForm,
+  batchRequest, blockedNames, cannotStartReason, clashingNames, effectiveSelection, filterTables, firstSourceSchema, missingNames, offeredTables,
+  sourceSchemas, tablesOf, takenNames, type CopyTablesForm,
 } from './copyTablesForm';
 
 const table = (databaseSchema: string, name: string, isPartition = false) => ({ databaseSchema, name, isPartition });
 const relation = (schema: string, name: string, kind: CompletionRelation['kind'] = 'table'): CompletionRelation => ({ schema, name, kind, columns: [] });
 
 const source = { connectionId: 'c1', databaseName: 'shop' };
-const form: CopyTablesForm = { sourceSchema: 'public', connectionId: 'c2', databaseName: 'copy', schema: 'dbo', selected: new Set(['film']) };
+const form: CopyTablesForm = { sourceSchema: 'public', connectionId: 'c2', databaseName: 'copy', schema: 'dbo', selected: new Set(['film']), mode: 'Create' };
 
 describe('the source', () => {
   const tables = [table('sales', 'orders'), table('public', 'film'), table('public', 'Actor'), table('public', 'category')];
@@ -48,6 +48,25 @@ describe('takenNames', () => {
   it('goes by case only where the target does', () => {
     expect([...takenNames(['film'], relations, 'dbo', false)]).toEqual([]);
     expect([...takenNames(['film'], relations, 'dbo', true)]).toEqual(['film']);
+  });
+});
+
+describe('missingNames', () => {
+  const relations = [relation('dbo', 'Film'), relation('dbo', 'actor_info', 'view'), relation('old', 'actor')];
+
+  it('has the names that the target schema has no table of: a view is none', () => {
+    expect([...missingNames(['Film', 'actor', 'actor_info'], relations, 'dbo', false)]).toEqual(['actor', 'actor_info']);
+  });
+
+  it('goes by case only where the target does', () => {
+    expect([...missingNames(['film'], relations, 'dbo', false)]).toEqual(['film']);
+    expect([...missingNames(['film'], relations, 'dbo', true)]).toEqual([]);
+  });
+
+  it('is what blocks in the modes into existing tables, and the taken names for new ones', () => {
+    expect([...blockedNames('Create', ['Film', 'actor'], relations, 'dbo', false)]).toEqual(['Film']);
+    expect([...blockedNames('Append', ['Film', 'actor'], relations, 'dbo', false)]).toEqual(['actor']);
+    expect([...blockedNames('Replace', ['Film', 'actor'], relations, 'dbo', false)]).toEqual(['actor']);
   });
 });
 
@@ -92,6 +111,13 @@ describe('cannotStartReason', () => {
     expect(reason(same, [], false, false)).toBe('The tables keep their names, so they need another database.');
   });
 
+  it('refuses to copy tables into themselves', () => {
+    for (const mode of ['Append', 'Replace'] as const) {
+      expect(reason({ ...same, mode }, [])).toBe("The tables can't be copied into themselves. Pick another database or schema.");
+      expect(reason({ ...same, mode }, [], false, false)).toBe("The tables can't be copied into themselves. Pick another database.");
+    }
+  });
+
   it('asks for tables, and not for too many', () => {
     expect(reason({}, [])).toBe('Pick at least one table.');
     const many = Array.from({ length: 201 }, (_, i) => `t${i}`);
@@ -106,8 +132,8 @@ describe('cannotStartReason', () => {
 });
 
 it('batchRequest names both places and the tables', () => {
-  expect(batchRequest(source, form, ['film', 'actor'])).toEqual({
+  expect(batchRequest(source, { ...form, mode: 'Replace' }, ['film', 'actor'])).toEqual({
     sourceConnectionId: 'c1', sourceDatabase: 'shop', sourceSchema: 'public',
-    targetConnectionId: 'c2', targetDatabase: 'copy', targetSchema: 'dbo', tables: ['film', 'actor'],
+    targetConnectionId: 'c2', targetDatabase: 'copy', targetSchema: 'dbo', tables: ['film', 'actor'], mode: 'Replace',
   });
 });

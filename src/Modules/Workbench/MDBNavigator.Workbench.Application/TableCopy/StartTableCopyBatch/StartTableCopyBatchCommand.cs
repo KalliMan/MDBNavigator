@@ -5,12 +5,12 @@ using MDBNavigator.Workbench.Application.TableCopy.StartTableCopy;
 
 namespace MDBNavigator.Workbench.Application.TableCopy.StartTableCopyBatch
 {
-    // Tables of one schema into new tables of the same names. Both connections must be the session's own (the connector checks
+    // Tables of one schema into tables of the same names, new or existing ones (Mode). Both connections must be the session's own (the connector checks
     // that when the worker opens them).
     public record StartTableCopyBatchCommand(string SessionId, string CopyId,
         string SourceConnectionId, string SourceDatabase, string SourceSchema,
         string TargetConnectionId, string TargetDatabase, string TargetSchema,
-        IReadOnlyList<string> Tables) : ICommand<CommandAcknowledgedDto>;
+        IReadOnlyList<string> Tables, BatchCopyMode Mode = BatchCopyMode.Create) : ICommand<CommandAcknowledgedDto>;
 
     public class StartTableCopyBatchCommandHandler : ICommandHandler<StartTableCopyBatchCommand, CommandAcknowledgedDto>
     {

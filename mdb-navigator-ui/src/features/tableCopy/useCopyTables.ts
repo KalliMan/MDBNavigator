@@ -9,7 +9,7 @@ import type {
 } from '../../models/tableCopy/tableCopyBatch';
 import { batchRequest, type CopyTablesForm } from './copyTablesForm';
 import { copyTablesReducer } from './copyTablesState';
-import { reviewErrorText } from './tableCopyReview';
+import { reasonOf, reviewErrorText } from './tableCopyReview';
 
 // One copy of several tables, as useTableCopy for one: reviews it (to another database type), starts it, follows its hub
 // messages, stops it. The copy runs on the server whatever this tab does, so the hook only mirrors what the hub says.
@@ -20,6 +20,10 @@ export default function useCopyTables(source: CopyTablesSource) {
   const postedRef = useRef(false);
   // The review on its way.
   const reviewRef = useRef<AbortController | null>(null);
+  // The check on its way, and whether a start request is: the refs know before the next render does, so a second click
+  // sends nothing.
+  const checkRef = useRef<AbortController | null>(null);
+  const startingRef = useRef(false);
 
   // Registered before a copy is posted, so no message of it can arrive unheard.
   useEffect(() => {
@@ -44,7 +48,15 @@ export default function useCopyTables(source: CopyTablesSource) {
   }, []);
 
   // A closed dialog has no use for the answer; the server stops reading the catalogs.
-  useEffect(() => () => reviewRef.current?.abort(), []);
+  useEffect(() => () => {
+    reviewRef.current?.abort();
+    checkRef.current?.abort();
+  }, []);
+
+  const endCheck = useCallback(() => {
+    checkRef.current?.abort();
+    checkRef.current = null;
+  }, []);
 
   const review = useCallback(async (form: CopyTablesForm, tables: string[]) => {
     const reviewId = uuidv4();
@@ -70,33 +82,70 @@ export default function useCopyTables(source: CopyTablesSource) {
     }
   }, [source]);
 
+  // Replace only: asks whether the foreign keys allow it, before the user is asked.
+  const check = useCallback(async (form: CopyTablesForm, tables: string[]) => {
+    if (checkRef.current) {
+      return;
+    }
+    const checkId = uuidv4();
+    const controller = new AbortController();
+    checkRef.current = controller;
+    dispatch({ type: 'check', checkId, form, tables });
+    try {
+      const { refusal } = await agent.tableCopyApi.checkBatch(batchRequest(source, form, tables), controller.signal);
+      // Only a clear "nothing against it" leads to the question.
+      dispatch(refusal === null
+        ? { type: 'checked', checkId }
+        : { type: 'checkFailed', checkId, message: refusal });
+    } catch (error) {
+      // The reducer ignores it when the check was cancelled.
+      dispatch({ type: 'checkFailed', checkId, message: `Couldn't check the foreign keys. ${reasonOf(error)}` });
+    } finally {
+      if (checkRef.current === controller) {
+        checkRef.current = null;
+      }
+    }
+  }, [source]);
+
   const edited = useCallback(() => {
     reviewRef.current?.abort();
+    endCheck();
     dispatch({ type: 'edited' });
-  }, []);
+  }, [endCheck]);
 
   const start = useCallback(async (form: CopyTablesForm, tables: string[]) => {
     const copyId = uuidv4();
+    const event = { type: 'start' as const, copyId, mode: form.mode, tables };
+    // Nothing is sent that the rules refuse: a Replace only from its question.
+    if (startingRef.current || copyTablesReducer(phase, event).kind !== 'starting') {
+      return;
+    }
+    // What was checked is what is sent.
+    const sent = phase.kind === 'confirm' ? phase : { form, tables };
+    startingRef.current = true;
     postedRef.current = false;
-    dispatch({ type: 'start', copyId, tables });
+    dispatch(event);
     try {
       // The outcome arrives only over the hub, so it must be connected before the server starts.
       await waitUntilConnected();
     } catch (error) {
       toast.error(getErrorMessage(error));
+      startingRef.current = false;
       dispatch({ type: 'startFailed' });
       return;
     }
     try {
       postedRef.current = true;
-      await agent.tableCopyApi.startBatch({ copyId, ...batchRequest(source, form, tables) });
+      await agent.tableCopyApi.startBatch({ copyId, ...batchRequest(source, sent.form, sent.tables) });
       // Progress and the outcomes follow as hub messages.
     } catch {
       // The API layer already toasted why (limit reached, validation...).
       postedRef.current = false;
       dispatch({ type: 'startFailed' });
+    } finally {
+      startingRef.current = false;
     }
-  }, [source]);
+  }, [source, phase]);
 
   const stop = useCallback(() => {
     if (phase.kind !== 'running') {
@@ -107,7 +156,10 @@ export default function useCopyTables(source: CopyTablesSource) {
     void agent.tableCopyApi.cancel(phase.copyId).catch(() => undefined);
   }, [phase]);
 
-  const back = useCallback(() => dispatch({ type: 'back' }), []);
+  const back = useCallback(() => {
+    endCheck();
+    dispatch({ type: 'back' });
+  }, [endCheck]);
 
-  return { phase, review, edited, start, stop, back };
+  return { phase, review, check, edited, start, stop, back };
 }

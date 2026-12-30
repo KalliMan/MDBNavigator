@@ -9,9 +9,10 @@ interface Props {
   // Of the source schema, in the order they are copied.
   tables: string[];
   selected: ReadonlySet<string>;
-  // Those whose name the target already has: they can't be ticked.
-  taken: ReadonlySet<string>;
-  // The target's list of names was cut, so `taken` may lack some.
+  // Those that can't be ticked, and why: the target has the name already, or has no table of it.
+  blocked: ReadonlySet<string>;
+  blockedText: 'already there' | 'not there';
+  // The target's list of names was cut, so `blocked` may be wrong.
   truncated: boolean;
   // What a source without tables is called: its schema, or its database where that has no schemas.
   emptyText: string;
@@ -20,10 +21,10 @@ interface Props {
 }
 
 // The tables to copy, to tick.
-export default function TablePicker({ tables, selected, taken, truncated, emptyText, disabled, onChange }: Props) {
+export default function TablePicker({ tables, selected, blocked, blockedText, truncated, emptyText, disabled, onChange }: Props) {
   const [filter, setFilter] = useState('');
   const shown = filterTables(tables, filter);
-  const free = shown.filter(table => !taken.has(table));
+  const free = shown.filter(table => !blocked.has(table));
 
   function change(names: string[], isTicked: boolean) {
     const next = new Set(selected);
@@ -55,7 +56,7 @@ export default function TablePicker({ tables, selected, taken, truncated, emptyT
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-fg-muted" aria-live="polite">
-          {effectiveSelection(tables, selected, taken).length} of {tables.length} picked
+          {effectiveSelection(tables, selected, blocked).length} of {tables.length} picked
         </p>
         {/* Both act on what the filter shows. */}
         <div className="flex gap-2">
@@ -76,12 +77,12 @@ export default function TablePicker({ tables, selected, taken, truncated, emptyT
             className="flex max-h-[40vh] flex-col gap-1.5 overflow-y-auto rounded-[3px] border border-line px-3 py-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
           >
             {shown.map(table => {
-              const isTaken = taken.has(table);
+              const isBlocked = blocked.has(table);
               return (
-                <Checkbox key={table} checked={!isTaken && selected.has(table)} disabled={disabled || isTaken} onChange={isTicked => change([table], isTicked)}>
+                <Checkbox key={table} checked={!isBlocked && selected.has(table)} disabled={disabled || isBlocked} onChange={isTicked => change([table], isTicked)}>
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {table}
-                    {isTaken && <span className="text-fg-muted"> already there</span>}
+                    {isBlocked && <span className="text-fg-muted"> {blockedText}</span>}
                   </span>
                 </Checkbox>
               );
@@ -90,7 +91,11 @@ export default function TablePicker({ tables, selected, taken, truncated, emptyT
         )}
       </fieldset>
       {truncated && (
-        <p className="text-xs text-fg-muted">The target has more names than are read here, so a table that is already there may not be marked. It would fail, and the others are copied.</p>
+        <p className="text-xs text-fg-muted">
+          {blockedText === 'already there'
+            ? 'The target has more names than are read here, so a table that is already there may not be marked. It would fail, and the others are copied.'
+            : 'The target has more names than are read here, so a table that is there may be marked as missing.'}
+        </p>
       )}
     </div>
   );

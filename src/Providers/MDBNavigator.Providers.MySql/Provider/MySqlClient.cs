@@ -45,6 +45,7 @@ namespace MDBNavigator.Providers.MySql
             TableImport = new MySqlTableImporter(this);
             TransferReader = new MySqlTransferReader(this);
             TransferWriter = new MySqlTransferWriter(this);
+            TableSets = new MySqlTableSetWriter(this);
             Conversion = new MySqlObjectConverter(connection, _server);
         }
 
@@ -75,6 +76,7 @@ namespace MDBNavigator.Providers.MySql
         public ITableImporter TableImport { get; }
         public ITableTransferReader TransferReader { get; }
         public ITableTransferWriter TransferWriter { get; }
+        public ITableSetWriter TableSets { get; }
         public IObjectConverter Conversion { get; }
 
         // The addresses come from IConnectionGuard; settings.ServerName is never handed to the driver (see IDatabaseProvider).

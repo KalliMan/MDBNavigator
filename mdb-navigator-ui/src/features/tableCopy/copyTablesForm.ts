@@ -1,6 +1,6 @@
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import type { Table } from '../../models/schema/table/table';
-import type { CopyTablesSource, TableCopyBatchRequest } from '../../models/tableCopy/tableCopyBatch';
+import type { BatchCopyMode, CopyTablesSource, TableCopyBatchRequest } from '../../models/tableCopy/tableCopyBatch';
 import { MAX_TABLES_PER_BATCH } from '../../models/tableCopy/tableCopyLimits';
 
 // What the Copy Tables dialog's form holds. Pure helpers, so the rules have unit tests.
@@ -9,8 +9,10 @@ export interface CopyTablesForm {
   connectionId: string;
   databaseName: string;
   schema: string;
-  // Names of the source schema's tables. May hold some that can't be copied now; use effectiveSelection.
+  // Names of the source schema's tables. May hold some that can't be copied now; use effectiveSelection. They stay when
+  // the mode changes.
   selected: ReadonlySet<string>;
+  mode: BatchCopyMode;
 }
 
 // The tables to offer. Without partitions: their partitioned table brings their rows, so Select all would copy them twice.
@@ -42,9 +44,22 @@ export function takenNames(tables: string[], relations: CompletionRelation[], sc
   return new Set(tables.filter(t => there.has(keyOf(t, ignoreCase))));
 }
 
-// What will be copied, in the list's order: ticked, still there, and not taken.
-export function effectiveSelection(tables: string[], selected: ReadonlySet<string>, taken: ReadonlySet<string>): string[] {
-  return tables.filter(t => selected.has(t) && !taken.has(t));
+// The names among `tables` that the target schema has no table of: what can't be copied into. A view doesn't count.
+export function missingNames(tables: string[], relations: CompletionRelation[], schema: string, ignoreCase: boolean): ReadonlySet<string> {
+  const there = new Set(relations.filter(r => r.schema === schema && r.kind === 'table').map(r => keyOf(r.name, ignoreCase)));
+  return new Set(tables.filter(t => !there.has(keyOf(t, ignoreCase))));
+}
+
+// The names that can't be ticked: taken ones for new tables, missing ones for tables that are there.
+export function blockedNames(
+  mode: BatchCopyMode, tables: string[], relations: CompletionRelation[], schema: string, ignoreCase: boolean,
+): ReadonlySet<string> {
+  return mode === 'Create' ? takenNames(tables, relations, schema, ignoreCase) : missingNames(tables, relations, schema, ignoreCase);
+}
+
+// What will be copied, in the list's order: ticked, still there, and not blocked.
+export function effectiveSelection(tables: string[], selected: ReadonlySet<string>, blocked: ReadonlySet<string>): string[] {
+  return tables.filter(t => selected.has(t) && !blocked.has(t));
 }
 
 // Two ticked tables that would be one name on the target, or null.
@@ -79,7 +94,9 @@ export function cannotStartReason(
     return 'Pick a schema.';
   }
   if (form.connectionId === source.connectionId && form.databaseName === source.databaseName && form.schema === form.sourceSchema) {
-    return `The tables keep their names, so they need another database${showSchema ? ' or schema' : ''}.`;
+    return form.mode === 'Create'
+      ? `The tables keep their names, so they need another database${showSchema ? ' or schema' : ''}.`
+      : `The tables can't be copied into themselves. Pick another database${showSchema ? ' or schema' : ''}.`;
   }
   if (tables.length === 0) {
     return 'Pick at least one table.';
@@ -104,5 +121,6 @@ export function batchRequest(source: CopyTablesSource, form: CopyTablesForm, tab
     targetDatabase: form.databaseName,
     targetSchema: form.schema,
     tables,
+    mode: form.mode,
   };
 }

@@ -134,6 +134,12 @@ where m.maxval is not null and ps.seqincrement > 0;";
             }
             else
             {
+                if (string.Equals(spec.SourceSchema, spec.TargetSchema, StringComparison.Ordinal) && string.Equals(spec.SourceTable, spec.TargetTable, StringComparison.Ordinal)
+                    && await IsSameDatabaseAsync(src, sourceTx, targetTx, ct))
+                {
+                    throw new InvalidScriptException("A table can't be copied into itself.");
+                }
+
                 var target = await ReadColumnsAsync(_connection, spec.TargetSchema, spec.TargetTable, targetTx, ct);
                 if (target.Count == 0)
                 {
@@ -180,6 +186,19 @@ where m.maxval is not null and ps.seqincrement > 0;";
             await sourceTx.CommitAsync(CancellationToken.None);
 
             return new TableCopyResult { RowsCopied = rows, SkippedColumns = skipped };
+        }
+
+        // Whether both connections lead to one database, which their settings can't tell: two hosts or names can be one server. The target
+        // takes a lock with two numbers that nobody else uses, and the source looks for it.
+        private async Task<bool> IsSameDatabaseAsync(NpgsqlConnection source, NpgsqlTransaction sourceTx, NpgsqlTransaction targetTx, CancellationToken ct)
+        {
+            var numbers = new { a = Random.Shared.Next(1, int.MaxValue), b = Random.Shared.Next(1, int.MaxValue) };
+            // Released with the transaction.
+            await _connection.ExecuteScalarAsync<bool>(Command("select pg_catalog.pg_try_advisory_xact_lock(@a, @b);", numbers, targetTx, ct));
+            return await source.ExecuteScalarAsync<bool>(Command(@"
+select exists (select 1 from pg_catalog.pg_locks
+               where locktype = 'advisory' and classid = @a and objid = @b and objsubid = 2
+                 and database = (select oid from pg_catalog.pg_database where datname = current_database()));", numbers, sourceTx, ct));
         }
 
         // Saves the copy; also that from another database type (PostgresTransferWriter). A commit that was sent can't be taken back,

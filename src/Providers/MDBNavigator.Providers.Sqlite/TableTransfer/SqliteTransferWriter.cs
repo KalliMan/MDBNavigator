@@ -61,7 +61,7 @@ namespace MDBNavigator.Providers.Sqlite
             return await SqliteFillingRun.RunAsync(_places, _folder, database, (SqliteWork work, Action<TableCopyResult> answer) => Copy(work, source, spec, pipe, plan =>
             {
                 wanted = plan.Columns.Select(column => column.Source).ToList();
-                progress.Start(new TableCopyStarted { EstimatedRows = source.Table.EstimatedRows, SkippedColumns = plan.Review.SkippedColumns });
+                progress.Start(work, new TableCopyStarted { EstimatedRows = source.Table.EstimatedRows, SkippedColumns = plan.Review.SkippedColumns });
             }, progress, answer), async over =>
             {
                 if (!await progress.StartedAsync(over))

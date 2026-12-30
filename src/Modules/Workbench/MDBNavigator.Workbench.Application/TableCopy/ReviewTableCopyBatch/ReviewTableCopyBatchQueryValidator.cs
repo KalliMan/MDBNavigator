@@ -16,6 +16,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopyBatch
             RuleFor(x => x.TargetDatabase).NotEmpty().WithMessage("TargetDatabase is required.");
             RuleFor(x => x.TargetSchema).NotEmpty().WithMessage("TargetSchema is required.");
             RuleFor(x => x.Tables).MustBeABatch();
+            RuleFor(x => x.Mode).IsInEnum().WithMessage("Mode isn't one of Create, Append and Replace.");
 
             // As for one table: a connection that is gone is no bad request here, opening it says so (NotConnected).
             RuleFor(x => x).Must(x => connector.ServerTypeOf(x.SessionId, x.SourceConnectionId) is not { } source

@@ -192,6 +192,7 @@ namespace MDBNavigator.API.Tests
             public ITableImporter TableImport => throw new NotSupportedException();
             public ITableTransferReader TransferReader => throw new NotSupportedException();
             public ITableTransferWriter TransferWriter => throw new NotSupportedException();
+            public ITableSetWriter TableSets => throw new NotSupportedException();
             public Task<ObjectSource> ReadSource(ObjectKind kind, string schema, string name, CancellationToken ct = default) => throw new NotSupportedException();
             public string ForEditor(NewObject created, bool replace, IReadOnlyList<string> comments) => throw new NotSupportedException();
             public IAsyncEnumerable<QueryStreamItem> StreamPlan(string script, bool analyze, int? commandTimeoutSeconds = null, int? maxRowBytes = null, CancellationToken ct = default)

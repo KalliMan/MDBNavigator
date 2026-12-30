@@ -28,6 +28,7 @@ namespace MDBNavigator.Providers.Sqlite
             TableImport = new SqliteTableImporter(folder, places, databaseName);
             TransferReader = new SqliteTransferReader(folder, places, databaseName);
             TransferWriter = new SqliteTransferWriter(folder, places, databaseName);
+            TableSets = new SqliteTableSetWriter(folder, places, databaseName, connection);
         }
 
         // The file's name, for a copy from it. Null without a file.
@@ -48,6 +49,7 @@ namespace MDBNavigator.Providers.Sqlite
         public ITableImporter TableImport { get; }
         public ITableTransferReader TransferReader { get; }
         public ITableTransferWriter TransferWriter { get; }
+        public ITableSetWriter TableSets { get; }
         public IObjectConverter Conversion { get; }
 
         internal static SqliteClient Open(SqliteFolder folder, SqliteWorkPlaces places, string? databaseName)

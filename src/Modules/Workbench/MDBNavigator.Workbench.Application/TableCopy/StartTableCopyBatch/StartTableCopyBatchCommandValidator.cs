@@ -16,6 +16,8 @@ namespace MDBNavigator.Workbench.Application.TableCopy.StartTableCopyBatch
             RuleFor(x => x.TargetDatabase).NotEmpty().WithMessage("TargetDatabase is required.");
             RuleFor(x => x.TargetSchema).NotEmpty().WithMessage("TargetSchema is required.");
             RuleFor(x => x.Tables).MustBeABatch();
+            // The body's converter also reads numbers.
+            RuleFor(x => x.Mode).IsInEnum().WithMessage("Mode isn't one of Create, Append and Replace.");
 
             // Only within one connection, as for one table. Through two connections to the same place each table fails: its name is taken.
             RuleFor(x => x).Must(x => !(string.Equals(x.SourceConnectionId, x.TargetConnectionId, StringComparison.Ordinal)

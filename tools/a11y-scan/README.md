@@ -23,6 +23,8 @@ The walk, in order (A = axe scan, K = keyboard check):
 | The tabs' menu, pin, unpin, move (by keyboard) | K11 Shift+F10 opens the menu on Pin; K12 the pinned tab is first and has the focus; A `tabs-pinned`; K13 Ctrl+Shift+Right moves the tab and keeps the focus |
 | Copy Table to Another Server…, one of another type, up to its review | K8 the focus is on the review's heading; K10 Tab from the heading goes to the table of columns; A `copy-review`; K9 Escape closes it and the focus is on the tree again |
 | Copy Tables… (from the database's menu), two tables ticked, up to the review | A `copy-tables`; K18 the focus is on the review's heading; A `copy-tables-review` (the details of the first table open); K19 Escape closes it and the focus is on the tree again |
+| Copy Tables… into existing tables of a server of the same type, two tables ticked, Replace the rows | A `copy-tables-replace`; the foreign key check refuses it, A `copy-tables-refused`; it allows it, K20 the focus is on the question's heading; A `copy-tables-confirm`; K21 Escape closes it, without confirming, and the focus is on the tree again |
+| Copy Tables… again, Add the rows, up to the report | A `copy-tables-report` (both parts, Not done and Done) |
 | Convert to… (from a view's menu), up to its review | A `convert-form` (a taken name, the warning of a long definition); K14 the focus is on the review's heading; A `convert-review`; K15 Escape closes it and the focus is on the tree again |
 | Dark theme | A `diagram-dark`, A `workspace-dark`, A `plan-assistant-dark`, A `copy-review-dark`, A `copy-tables-dark`, A `copy-tables-review-dark`, A `convert-form-dark`, A `convert-review-dark` |
 
@@ -73,6 +75,8 @@ axe-core is MPL-2.0. It is allowed here as a development tool only, never as a d
 
 - **Don't silence axe.** No disabled rules, and no excluded parts beyond the Monaco editor. A violation is fixed in the app.
 - **The server of another type isn't real.** The reviews of a copy between two database types and of Convert to… need one, and a SQL Server only for these screens would cost CI minutes and 2 GB. The script answers its requests itself (`connectOtherServer`: connect, the databases, their names, the copy's review, that of several tables, and Convert to…'s `check` and `convert`), with every kind of remark and check in the reviews. When one of those answers changes in the API, change it there too.
+- **A second made-up server, of the sample database's own type** (`connectSameServer`), is the target of Copy Tables… into existing tables: its schema has tables of the names that the walk ticks. The scan answers its names and the foreign key check (`POST tableCopy/batch/check`), and, for the report, the start of a copy that adds rows. The outcome is a `TableCopyBatchFinished` that the scan puts into the hub's socket, which otherwise passes through (`listenToHub`).
+- **No copy of several tables is ever started.** A Replace deletes rows, so the script never passes `POST tableCopy/batch` on to a server: it answers the one it expects, which adds rows, and aborts and fails the run for any other. Keep it that way when the walk changes.
 - **No AI service is asked.** The script adds `assistant` to the app's settings answer, so the menus have Convert to… and the plan has Ask AI, and answers `convert` and `POST assistant` itself.
 - **What the script relies on:** if a step fails after a UI change, it is usually one of these:
   - a new query tab starts with template text (Ctrl+A, Delete first)

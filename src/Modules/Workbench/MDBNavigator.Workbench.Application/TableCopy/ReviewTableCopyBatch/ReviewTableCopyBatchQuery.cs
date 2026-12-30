@@ -9,7 +9,8 @@ namespace MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopyBatch
     // What a copy of several tables to another database type would do. Reads both catalogs, no rows, and writes nothing.
     // Answers with the first tables only when the time is over; the caller asks again for the rest.
     public record ReviewTableCopyBatchQuery(string SessionId, string SourceConnectionId, string SourceDatabase, string SourceSchema,
-        string TargetConnectionId, string TargetDatabase, string TargetSchema, IReadOnlyList<string> Tables) : IQuery<TableCopyBatchReviewDto>;
+        string TargetConnectionId, string TargetDatabase, string TargetSchema, IReadOnlyList<string> Tables, BatchCopyMode Mode = BatchCopyMode.Create)
+        : IQuery<TableCopyBatchReviewDto>;
 
     public class ReviewTableCopyBatchHandler : IQueryHandler<ReviewTableCopyBatchQuery, TableCopyBatchReviewDto>
     {
@@ -46,6 +47,8 @@ namespace MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopyBatch
             await using var target = await _connector.OpenAsync(request.SessionId, request.TargetConnectionId, request.TargetDatabase, cancellationToken);
             await using var source = await _connector.OpenAsync(request.SessionId, request.SourceConnectionId, request.SourceDatabase, cancellationToken);
 
+            // Replacing the rows is, for each table's copy, adding them to the emptied table.
+            var mode = request.Mode == BatchCopyMode.Create ? TableCopyMode.Create : TableCopyMode.Append;
             try
             {
                 var review = await TableCopyAcrossTypes.ReviewAsync(source, target, new TableCopySpec
@@ -54,13 +57,13 @@ namespace MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopyBatch
                     SourceTable = table,
                     TargetSchema = request.TargetSchema,
                     TargetTable = table,
-                    Mode = TableCopyMode.Create
+                    Mode = mode
                 }, cancellationToken);
 
                 return new TableCopyBatchTableReviewDto
                 {
                     Table = table,
-                    Review = TableCopyReviewDto.Of(review, TableCopyMode.Create, $"{request.SourceSchema}.{table}", source.ProductName, target.ProductName)
+                    Review = TableCopyReviewDto.Of(review, mode, $"{request.SourceSchema}.{table}", source.ProductName, target.ProductName)
                 };
             }
             catch (Exception ex) when (TableCopyRunner.IsExpected(ex) && !cancellationToken.IsCancellationRequested)

@@ -14,6 +14,7 @@ namespace MDBNavigator.Workbench.Application
             services.AddScoped<QueryExecution>();
             services.AddScoped<TableCopyRunner>();
             services.AddScoped<TableCopyExecution>();
+            services.AddScoped<TableCopyBatchPreparation>();
             services.AddScoped<TableCopyBatchExecution>();
             return services;
         }

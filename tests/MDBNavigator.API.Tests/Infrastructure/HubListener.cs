@@ -135,6 +135,8 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
         public IReadOnlyList<JsonElement> CopyBatchTables(string copyId) => CopyMessagesOf(copyId).BatchTables.ToArray();
 
+        public IReadOnlyList<JsonElement> CopyBatchProgress(string copyId) => CopyMessagesOf(copyId).BatchProgress.ToArray();
+
         // The first TableCopyProgress that matches, or null when none arrives within the timeout.
         public Task<JsonElement?> WaitForCopyProgressAsync(string copyId, Func<JsonElement, bool> match, TimeSpan timeout)
             => WaitForAsync(CopyMessagesOf(copyId).Progress, match, timeout);

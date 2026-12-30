@@ -127,6 +127,43 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public async Task A_review_for_adding_the_rows_lists_what_the_target_lacks_as_skipped()
+        {
+            await _server.ExecAsync("", $"CREATE TABLE {_name}.good (id int PRIMARY KEY)");
+            var body = Body("good");
+            body["mode"] = "Append";
+
+            var answer = await (await _session.Client.PostAsJsonAsync("/api/tableCopy/batch/review", body).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            var review = answer.GetProperty("tables")[0].GetProperty("review");
+            Assert.Null(Text(review, "blocker"));
+            Assert.Null(Text(review, "notInNewTable"));
+            Assert.Null(Text(review, "script"));
+            var skipped = review.GetProperty("columns").EnumerateArray().Single(column => Text(column, "name") == "v");
+            Assert.Null(Text(skipped, "targetName"));
+            Assert.NotEmpty(skipped.GetProperty("remarks").EnumerateArray());
+        }
+
+        [Fact]
+        public async Task The_rows_of_two_tables_are_replaced_with_their_notes()
+        {
+            await _server.ExecAsync("", $"CREATE TABLE {_name}.good (id int PRIMARY KEY, v text); INSERT INTO {_name}.good VALUES (9, 'old')");
+            await _server.ExecAsync("", $"CREATE TABLE {_name}.lossy (id int PRIMARY KEY, i text); INSERT INTO {_name}.lossy VALUES (9, 'old')");
+            var body = Body("good", "lossy");
+            body["mode"] = "Replace";
+            body["copyId"] = Guid.NewGuid().ToString();
+
+            await _session.Client.PostAsJsonAsync("/api/tableCopy/batch", body).ShouldBeAsync(HttpStatusCode.Accepted);
+
+            var finished = await _hub.WaitForCopyBatchFinishedAsync((string)body["copyId"]!, CopyTimeout);
+            Assert.Equal(("Completed", "Deleted"), (Text(finished, "status"), Text(finished, "oldRows")));
+            Assert.Equal([2L, 1L], finished.GetProperty("tables").EnumerateArray().Select(table => table.GetProperty("rowsCopied").GetInt64()));
+            Assert.NotEmpty(finished.GetProperty("tables")[1].GetProperty("notes").EnumerateArray());
+            Assert.Equal("2", await _server.TextAsync("", $"SELECT COUNT(*) FROM {_name}.good"));
+            Assert.Equal("1", await _server.TextAsync("", $"SELECT COUNT(*) FROM {_name}.lossy"));
+        }
+
+        [Fact]
         public async Task The_tables_are_copied_and_their_notes_are_in_the_result()
         {
             var review = (await ReviewAsync("lossy"))[0].GetProperty("review");

@@ -8,7 +8,16 @@ export interface CopyTablesSource {
   databaseName: string;
 }
 
-// Tables of one schema into new tables of the same names: the body of POST /api/tableCopy/batch/review, and without the id
+// Into new tables, or into tables of the same names that are there: adding the rows, or deleting theirs first.
+export type BatchCopyMode = 'Create' | 'Append' | 'Replace';
+
+// What the server is busy with. Only Replace has the steps before the copying.
+export type BatchStep = 'Copying' | 'Checking' | 'Emptying';
+
+// What became of the rows that a Replace found in the tables.
+export type BatchOldRows = 'Kept' | 'Deleted' | 'Unknown';
+
+// Tables of one schema into tables of the same names: the body of POST /api/tableCopy/batch/review, and without the id
 // that of POST /api/tableCopy/batch.
 export interface TableCopyBatchRequest {
   sourceConnectionId: string;
@@ -18,6 +27,7 @@ export interface TableCopyBatchRequest {
   targetDatabase: string;
   targetSchema: string;
   tables: string[];
+  mode: BatchCopyMode;
 }
 
 export interface StartTableCopyBatchRequest extends TableCopyBatchRequest {
@@ -42,7 +52,8 @@ export interface BatchTableResult {
 // Once when a table's rows start (rowsCopied 0), then at most every 500 ms.
 export interface TableCopyBatchProgress {
   copyId: string;
-  // The table being copied: its place in the request's list.
+  step: BatchStep;
+  // The table being copied or checked: its place in the request's list. 0 while the old rows are deleted.
   index: number;
   rowsCopied: number;
   estimatedRows: number | null;
@@ -64,6 +75,12 @@ export interface TableCopyBatchFinished {
   status: TableCopyFinished['status'];
   elapsedMs: number;
   tables: BatchTableResult[];
+  // Why nothing was copied, when that is no single table's fault.
+  error: string | null;
+  // 'NotConnected', 'OutcomeUnknown' or null.
+  errorCode: string | null;
+  // null unless the mode is Replace.
+  oldRows: BatchOldRows | null;
 }
 
 export interface BatchTableReview {
@@ -71,6 +88,11 @@ export interface BatchTableReview {
   // null when this table could not be reviewed; error says why.
   review: TableCopyReview | null;
   error: string | null;
+}
+
+// What POST /api/tableCopy/batch/check answers: why the rows of these tables can't be replaced, or null.
+export interface TableReplaceCheck {
+  refusal: string | null;
 }
 
 export interface TableCopyBatchReview {

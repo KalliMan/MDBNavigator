@@ -130,9 +130,10 @@ namespace MDBNavigator.Providers.Sqlite
 
         // The end. Until SQLite has saved everything, nothing is. In a file that isn't in WAL mode it needs the file for itself: it lets nobody begin to
         // read and waits 5 seconds for those who do. A COMMIT that waited in vain can be repeated. Stop ends the wait.
+        // Also without OpenRows: a deletion (SqliteTableSetWriter) has no rows to write.
         internal void Save()
         {
-            _insert!.Dispose();
+            _insert?.Dispose();
             var clock = Stopwatch.StartNew();
             while (true)
             {

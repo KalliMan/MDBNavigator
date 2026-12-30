@@ -6,6 +6,7 @@ using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.Queries;
 using MDBNavigator.Workbench.Application.Queries.CancelQuery;
 using MDBNavigator.Workbench.Application.TableCopy;
+using MDBNavigator.Workbench.Application.TableCopy.CheckTableReplace;
 using MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopy;
 using MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopyBatch;
 using MDBNavigator.Workbench.Application.TableCopy.StartTableCopy;
@@ -54,6 +55,18 @@ namespace MDBNavigator.API.Controllers
             [FromServices] ICommandHandler<StartTableCopyBatchCommand, CommandAcknowledgedDto> handler, CancellationToken cancellationToken)
             => Accepted(await handler.Handle(new StartTableCopyBatchCommand(SessionId, value.CopyId,
                 value.SourceConnectionId, value.SourceDatabase, value.SourceSchema,
+                value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.Tables, value.Mode), cancellationToken));
+
+        // Whether the target's foreign keys allow the rows of these tables to be replaced; asked before the user is asked to confirm.
+        // 200 also when they don't, which is the answer. It writes nothing, and the copy doesn't take it back: it checks again.
+        // Always answers for a replace, whatever the body's mode says.
+        [HttpPost("batch/check")]
+        [RefuseGuests]
+        [EnableRateLimiting(RateLimitPolicies.Query)]
+        public async Task<IActionResult> CheckReplace([FromBody] TableCopyBatchReviewRequest value,
+            [FromServices] IQueryHandler<CheckTableReplaceQuery, TableReplaceCheckDto> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new CheckTableReplaceQuery(SessionId,
+                value.SourceConnectionId, value.SourceDatabase, value.SourceSchema,
                 value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.Tables), cancellationToken));
 
         // The review of several tables. It can answer with the first ones only, so that it ends before a browser gives up: the
@@ -65,7 +78,7 @@ namespace MDBNavigator.API.Controllers
             [FromServices] IQueryHandler<ReviewTableCopyBatchQuery, TableCopyBatchReviewDto> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new ReviewTableCopyBatchQuery(SessionId,
                 value.SourceConnectionId, value.SourceDatabase, value.SourceSchema,
-                value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.Tables), cancellationToken));
+                value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.Tables, value.Mode), cancellationToken));
 
         // A copy, of one table or several, is registered like a query run, so the same command stops it. The outcome is reported
         // by the TableCopyFinished or TableCopyBatchFinished hub message (status Cancelled).

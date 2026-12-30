@@ -1,5 +1,7 @@
 using MDBNavigator.API.Tests.Infrastructure;
 using MDBNavigator.Providers.Abstractions;
+using System.Net;
+using System.Net.Http.Json;
 using static MDBNavigator.API.Tests.Infrastructure.SqliteCopyApp;
 
 namespace MDBNavigator.API.Tests
@@ -103,6 +105,39 @@ namespace MDBNavigator.API.Tests
 
         // MySQL's type for true and false is a number in the shared types.
         private static string? Known(string? text) => text switch { "true" => "1", "false" => "0", _ => text };
+
+        // ---- Replacing the rows ----
+
+        // Between two types the rehearsal goes through the other writer: each way round it has to end, and leave nothing behind.
+        [Fact]
+        public async Task The_rows_of_a_table_are_replaced_each_way()
+        {
+            await ExecAsync($"create table r (id {Names.Whole} primary key)");
+            await ExecAsync("insert into r values (1)");
+            _app.Exec("create table r(id integer primary key); insert into r values (9);");
+
+            await ReplaceAsync(_server, Sqlite);
+
+            Assert.Equal("1", _app.Ask("select group_concat(id) from r"));
+
+            _app.Exec("update r set id = 2");
+            await ReplaceAsync(Sqlite, _server);
+
+            Assert.Equal("2", Assert.Single(await RowsAsync("r"))[0]);
+
+            async Task ReplaceAsync(CopyEnd from, CopyEnd to)
+            {
+                var copyId = Guid.NewGuid().ToString();
+                await _app.Client.PostAsJsonAsync("/api/tableCopy/batch", new
+                {
+                    copyId, sourceConnectionId = from.ConnectionId, sourceDatabase = from.Database, sourceSchema = from.Schema,
+                    targetConnectionId = to.ConnectionId, targetDatabase = to.Database, targetSchema = to.Schema, tables = new[] { "r" }, mode = "Replace"
+                }).ShouldBeAsync(HttpStatusCode.Accepted);
+
+                var finished = await _app.Hub.WaitForCopyBatchFinishedAsync(copyId, TimeSpan.FromSeconds(60));
+                Assert.True(Text(finished, "status") == "Completed", finished.ToString());
+            }
+        }
 
         // ---- A file's own table ----
 

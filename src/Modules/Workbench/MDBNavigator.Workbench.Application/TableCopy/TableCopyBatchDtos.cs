@@ -4,6 +4,15 @@ namespace MDBNavigator.Workbench.Application.TableCopy
 {
     public enum BatchTableStatus { Completed, Failed, Cancelled, NotStarted }
 
+    // What a batch does with the tables of the target: makes new ones, adds the rows to them, or deletes their rows first.
+    public enum BatchCopyMode { Create, Append, Replace }
+
+    // What a batch is at. Before the copying, a Replace checks every table and deletes the old rows.
+    public enum BatchStep { Copying, Checking, Emptying }
+
+    // What became of the rows that a Replace was to delete.
+    public enum BatchOldRows { Kept, Deleted, Unknown }
+
     // One table of a batch, when it is over or was never begun.
     public class TableCopyBatchTableDto
     {
@@ -20,8 +29,9 @@ namespace MDBNavigator.Workbench.Application.TableCopy
     public class TableCopyBatchProgressDto
     {
         public required string CopyId { get; init; }
-        // The table being copied: its place in the request's list.
+        // The table being copied, or checked: its place in the request's list. 0 while the old rows are deleted.
         public required int Index { get; init; }
+        public BatchStep Step { get; init; }
         public required long RowsCopied { get; init; }
         public long? EstimatedRows { get; init; }
         // Of the whole batch.
@@ -43,6 +53,12 @@ namespace MDBNavigator.Workbench.Application.TableCopy
         public required long ElapsedMs { get; init; }
         // All tables in the request's order, so that a browser that missed messages still gets the whole result.
         public required IReadOnlyList<TableCopyBatchTableDto> Tables { get; init; }
+        // Why the batch as a whole did not run as asked: a refusal, or a deletion that failed.
+        public string? Error { get; init; }
+        // NotConnected or OutcomeUnknown.
+        public string? ErrorCode { get; init; }
+        // Null when the mode isn't Replace.
+        public BatchOldRows? OldRows { get; init; }
     }
 
     public class TableCopyBatchReviewDto
