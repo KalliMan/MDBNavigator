@@ -10,7 +10,7 @@ export const REPO = path.resolve(HERE, '..', '..');
 export const WORK = path.join(HERE, 'work');
 export const BUILD = path.join(WORK, 'build');           // the API with the UI in wwwroot (Visual Studio locks bin/)
 export const UI = path.join(REPO, 'mdb-navigator-ui');
-export const START_MEDIA = path.join(UI, 'public', 'start');
+export const START_MEDIA = path.join(REPO, 'website', 'public', 'start');   // the website's pictures and videos
 
 // The recording API runs on 5199, the demo-mode check on 5198: never 3000-3002, which the owner's VS and Vite use.
 export const RECORD_PORT = 5199;
@@ -36,7 +36,7 @@ export const DB = {
 export const MSSQL = {
   image: 'mdbnav-video-sample-db-mssql:local',
   container: 'mdbnav-video-mssql',
-  port: 51433,
+  port: 41433,                    // below 49152: Windows reserves changing blocks of the ports above it
   database: 'sakila',
   user: 'sample',
   password: 'sample',
@@ -62,6 +62,16 @@ export const CONNECTIONS = {
   mssql: { name: 'SQL Server (Sakila)', serverType: 'MS SQL Server', color: '#0284c7', db: MSSQL },
   mariadb: { name: 'MariaDB (Sakila)', serverType: 'MySQL / MariaDB', color: '#ea580c', db: MARIADB },
 };
+
+// The three short movies (movies.mjs). An account of their own, because the connect dialog lists all saved
+// connections, and the tour shows that list.
+export const MOVIE_ACCOUNT = { email: 'alex@example.org', password: 'video-password-123' };
+export const MOVIE_DATABASE = 'pagila_copy';              // the copy movie's empty target on SQL Server
+export const MOVIE_CONNECTIONS = {
+  postgres: { name: 'PostgreSQL', serverType: 'PostgreSQL', color: '#7c3aed', db: { ...DB, user: 'sample', password: 'sample' } },
+  mssql: { name: 'SQL Server', serverType: 'MS SQL Server', color: '#0284c7', db: MSSQL },
+};
+export const MOVIE_VIEW = { width: 1440, height: 810 };   // smaller than the tour: the text stays readable in a page's column
 
 // The browser: 1536×864 CSS pixels. The DevTools screencast delivers frames at this size whatever the device scale
 // (a larger scale doesn't give larger frames). 1.25 is what the first take used: keep it so a new take looks the same.

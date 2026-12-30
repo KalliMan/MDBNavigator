@@ -4,24 +4,31 @@
 //   node setup.mjs             all three connections
 //   node setup.mjs postgres    only the named ones (postgres, mssql, mariadb): the accessibility scan needs the account
 //                              and one database
+//   node setup.mjs movies     the short movies' own account and connections; leaves work/state-movies.json (movies.mjs)
 import { chromium } from 'playwright-core';
-import { ACCOUNT, BASE, BROWSER, CONNECTIONS, HOST, VIEW, workPath } from './common.mjs';
+import {
+  ACCOUNT, BASE, BROWSER, CONNECTIONS, HOST, MOVIE_ACCOUNT, MOVIE_CONNECTIONS, MOVIE_VIEW, VIEW, workPath,
+} from './common.mjs';
+
+const movies = process.argv[2] === 'movies';
+const account = movies ? MOVIE_ACCOUNT : ACCOUNT;
+const connections = movies ? MOVIE_CONNECTIONS : CONNECTIONS;
 
 const browser = await chromium.launch(BROWSER);
-const context = await browser.newContext({ viewport: VIEW });
+const context = await browser.newContext({ viewport: movies ? MOVIE_VIEW : VIEW });
 const page = await context.newPage();
 
 // Create the account; when it exists already, sign in instead.
 await page.goto(`${BASE}/register`);
-await page.getByLabel('Email').fill(ACCOUNT.email);
-await page.getByLabel('Password', { exact: true }).fill(ACCOUNT.password);
-await page.getByLabel('Repeat password').fill(ACCOUNT.password);
+await page.getByLabel('Email').fill(account.email);
+await page.getByLabel('Password', { exact: true }).fill(account.password);
+await page.getByLabel('Repeat password').fill(account.password);
 await page.getByRole('button', { name: 'Create account' }).click();
 await page.waitForTimeout(2500);
 if (page.url().includes('/register')) {
   await page.goto(`${BASE}/login`);
-  await page.getByLabel('Email').fill(ACCOUNT.email);
-  await page.getByLabel('Password', { exact: true }).fill(ACCOUNT.password);
+  await page.getByLabel('Email').fill(account.email);
+  await page.getByLabel('Password', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForTimeout(2500);
 }
@@ -57,10 +64,10 @@ async function saveConnection({ name, serverType, color, db }) {
 }
 
 // PostgreSQL last: the dialog opens on the connection used last, and the take starts with PostgreSQL.
-const names = process.argv.slice(2);
-if (names.some(n => !(n in CONNECTIONS))) throw new Error(`Unknown server: ${names.join(' ')}. Known: ${Object.keys(CONNECTIONS).join(', ')}.`);
-const saved = ['mssql', 'mariadb', 'postgres'].filter(n => names.length === 0 || names.includes(n));
-for (const name of saved) await saveConnection(CONNECTIONS[name]);
+const names = process.argv.slice(movies ? 3 : 2);
+if (names.some(n => !(n in connections))) throw new Error(`Unknown server: ${names.join(' ')}. Known: ${Object.keys(connections).join(', ')}.`);
+const saved = ['mssql', 'mariadb', 'postgres'].filter(n => n in connections && (names.length === 0 || names.includes(n)));
+for (const name of saved) await saveConnection(connections[name]);
 await page.waitForTimeout(500);
 
 // The app keeps the open workspace in localStorage (1.13), which the state file would carry to record.mjs: its page
@@ -68,6 +75,6 @@ await page.waitForTimeout(500);
 await page.evaluate(() => Object.keys(localStorage)
   .filter(k => k.startsWith('mdbnav.workspace.'))
   .forEach(k => localStorage.removeItem(k)));
-await context.storageState({ path: workPath('state.json') });
+await context.storageState({ path: workPath(movies ? 'state-movies.json' : 'state.json') });
 await browser.close();
-console.log(`Signed in as ${ACCOUNT.email} with ${saved.length === 1 ? 'the connection' : `the ${saved.length} connections`} saved.`);
+console.log(`Signed in as ${account.email} with ${saved.length === 1 ? 'the connection' : `the ${saved.length} connections`} saved.`);

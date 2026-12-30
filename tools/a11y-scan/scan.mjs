@@ -25,6 +25,8 @@ const CONNECTION_NAME = 'Accessibility scan';
 const COPY_TABLE = 'public.actor';
 const CONVERT_VIEW = 'public.actor_info';
 const BROWSER_CHANNEL = env('A11Y_BROWSER_CHANNEL', 'msedge');
+// The public start page, which only a server with the demo on shows: scanned when its address is given.
+const START_URL = env('A11Y_START_URL', '');
 const QUERY = 'select film_id, title, rating, length from film order by title limit 40';
 
 const axeSource = fs.readFileSync(path.join(HERE, 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
@@ -421,6 +423,19 @@ try {
       json: { ...await response.json(), sqliteEnabled: true, assistant: { providers: ['Cloudflare Workers AI'] } },
     });
   });
+
+  // The public start page, in both themes, each in a context of its own: a visitor, without the settings changed above.
+  if (START_URL) {
+    for (const [colorScheme, name] of [['light', 'start-page'], ['dark', 'start-page-dark']]) {
+      step = name;
+      const visitor = await browser.newContext({ viewport: { width: 1536, height: 864 }, colorScheme });
+      const start = await visitor.newPage();
+      await start.goto(START_URL);
+      await start.locator('h1').waitFor();
+      await scan(start, name);
+      await visitor.close();
+    }
+  }
 
   // 1. The sign-in pages, signed out.
   step = 'login';

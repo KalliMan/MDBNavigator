@@ -44,7 +44,7 @@ export default function Root() {
   if (status === 'unavailable') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-surface text-fg">
-        <p>Cannot reach the MDBNavigator server.</p>
+        <p>Cannot reach the MDB Navigator server.</p>
         <Button type={ButtonType.primary} size="lg" onClick={() => void reload()}>Try again</Button>
       </div>
     );

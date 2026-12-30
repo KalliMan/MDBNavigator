@@ -94,6 +94,9 @@ Rules: inside a module, Infrastructure → Application → Domain, and Applicati
 | **0.5d** Rebuild failure notice | When the server's weekly rebuild fails, the owner gets an email with the last lines of the run (`deploy/notify-failure.sh`, started by systemd's `OnFailure=`). Before, a failed rebuild went unnoticed: the old containers keep running and the uptime monitor stays green. Plan: [plans/0.5d-rebuild-failure-notice.md](plans/0.5d-rebuild-failure-notice.md). | S |
 | **0.5e** Visitor counter | The owner sees how many people open the demo's start page each day, how many ask for a link, and how many start the demo, on the account page. Only daily totals are stored: no cookies, no addresses. Plan: [plans/0.5e-visitor-counter.md](plans/0.5e-visitor-counter.md). | S |
 | **0.5f** Contact form | Visitors of the demo can write to its owner from the page (`/contact`, linked on the start page and in a guest's top bar), without an email program and without seeing the owner's address. The message is sent as an email to `Demo:OwnerEmail` with the visitor's address as `Reply-To`; nothing is stored. Limited by the CAPTCHA, 3 messages an hour per IP address and 30 a day in total (the sign-in links share the mail account's quota). Plan: [plans/0.5f-contact-form.md](plans/0.5f-contact-form.md). | S |
+| **0.5g** New start page | The public start page shows the app at work: the supported databases with their logos, three short movies (Ask AI, copying tables, converting a procedure), the two-minute tour, the main features with pictures, and how to run it yourself. Plan: [plans/0.5g-start-page.md](plans/0.5g-start-page.md). | M |
+| **0.5h** Website | `mdbnavigator.com` is a website of its own: static pages from `website/`, on GitHub Pages, with the content of 0.5g. The demo keeps its address and gets a small start page. Plan: [plans/0.5h-website.md](plans/0.5h-website.md). | M |
+| **0.5i** Topic pages | Four public pages for `mdbnavigator.com`, each about one thing people search for: copying tables from SQL Server to PostgreSQL, converting a T-SQL procedure, a SQL Server client in the browser for Mac and Linux, and a GUI for FerretDB. Plain HTML without scripts, in `website/public/`, not part of the app's image. The website of 0.5h publishes them. Plan: [plans/0.5i-topic-pages.md](plans/0.5i-topic-pages.md). | M |
 
 ### 0.6 Cleanups
 
@@ -158,7 +161,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 
 Next: nothing is chosen yet. Copying several tables (2.14), copying between SQL and MongoDB (2.16) and comparing the rows of two tables (2.18) wait in "Later ideas".
 
-The start page's video is not retaken for one feature: its next take waits until there are many new ones to show. It then demonstrates something with Excel, and shows SQLite and MySQL shortly (MariaDB is in it already).
+The website's video is not retaken for one feature: its next take waits until there are many new ones to show. It then demonstrates something with Excel, and shows SQLite and MySQL shortly (MariaDB is in it already).
 
 ## Phase 3: Team edition
 

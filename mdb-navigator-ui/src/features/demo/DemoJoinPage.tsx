@@ -1,7 +1,9 @@
+import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 import useAuth from "../../contexts/auth/useAuth";
 import authApi from "../../services/authApi";
 import AuthLayout from "../auth/AuthLayout";
+import { countVisit } from "../start/countVisit";
 import DemoLinkForm from "./DemoLinkForm";
 
 // /demo?code=...: the invite link. The code is checked when the form is sent (403 for a wrong one). Without one in the
@@ -12,6 +14,9 @@ export default function DemoJoinPage() {
   const linkCode = searchParams.get('code')?.trim() || null;
   const code = linkCode ?? settings?.demo?.publicInviteCode;
   const minutes = settings?.demo?.sessionMinutes ?? 10;
+
+  // A visit too: the website's "Try the demo" leads straight here.
+  useEffect(countVisit, []);
 
   return (
     <AuthLayout title="Try the demo">
@@ -29,12 +34,12 @@ export default function DemoJoinPage() {
         </>
       ) : (
         <p className="text-sm text-fg">
-          The MDBNavigator demo is by invitation. If someone sent you an invite link, please open that link.
+          The MDB Navigator demo is by invitation. If someone sent you an invite link, please open that link.
         </p>
       )}
       {code && (
         <p className="text-center text-sm text-fg-muted">
-          <Link to={linkCode ? `/?code=${encodeURIComponent(linkCode)}` : '/'} className="font-medium text-accent-strong hover:underline">What is MDBNavigator?</Link>
+          <Link to={linkCode ? `/?code=${encodeURIComponent(linkCode)}` : '/'} className="font-medium text-accent-strong hover:underline">What is MDB Navigator?</Link>
         </p>
       )}
       <p className="text-center text-sm text-fg-muted">

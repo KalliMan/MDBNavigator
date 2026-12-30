@@ -10,6 +10,7 @@ The walk, in order (A = axe scan, K = keyboard check):
 
 | Step | Checks |
 |---|---|
+| The demo's start page, only with `A11Y_START_URL` set, in the light and the dark theme | A `start-page`, A `start-page-dark` |
 | `/login`, `/register` | A |
 | Sign in; the connect dialog opens by itself | A `connect-dialog`; K1 the focus is inside the dialog; K2 30 Tabs never leave the dialog or the top bar; A `connect-dialog-sqlite` (SQLite chosen, no fields; the scan answers `auth/settings` so that SQLite is offered) |
 | Fill the dialog, Connect | none |
@@ -62,6 +63,47 @@ All settings come from environment variables:
 | `A11Y_DB_HOST`, `A11Y_DB_PORT` | `localhost`, `55432` |
 | `A11Y_DB_NAME`, `A11Y_DB_USER`, `A11Y_DB_PASSWORD` | `pagila`, `demo_reader`, `demo-reader` |
 | `A11Y_BROWSER_CHANNEL` | `msedge` |
+| `A11Y_START_URL` | none: the demo's start page isn't scanned. It needs a server with the demo on, e.g. `npm run api:demo` in `../start-video` and `http://localhost:5198/?code=video-check-code-123456` |
+
+## The website
+
+`check-website.mjs` checks the built website (`website/`) with the same axe rules, and what else its pages do: the movie
+and the tour play (the movie waits for those who asked for less motion), the "Try the demo" links, the copy button, the
+widths down to 360 px, the text without JavaScript, and no errors in the browser's console, where a violation of the
+pages' security policy shows. It never calls the demo's server.
+
+```sh
+cd ../../website
+npm ci && npm run build
+npm run preview     # leave running (port 4173); the rest in a second terminal
+cd ../tools/a11y-scan
+npm ci && npm run check:website
+```
+
+`WEBSITE_URL` is the address (default `http://localhost:4173/`), `A11Y_BROWSER_CHANNEL` the browser. The website's
+workflow (`.github/workflows/website.yml`) runs it before it publishes.
+
+## The topic pages
+
+`npm run check:topics` checks the public pages in `website/public/` (every folder there with an `index.html`). It needs only Node and the browser: no app, no database, no Docker.
+
+- **In the HTML:** title and description (length, each used by one page only), `canonical`, the `og:` and `twitter:card` tags, the size stated for the `og:image` picture, the pages' strict policy, one `h1`, no script and no inline style.
+- **Links:** to all the other pages, the start page, the live demo and GitHub; no `?code=`; every other link and image on the site itself answers 200, with the `#…` it names. Links to other sites are never requested.
+- **In the browser,** in light and dark, at 1280 and 360 pixels width: no console message or failed request, nothing wider than the window, every image loaded, and no axe violation (the same rules as the scan).
+
+It prints one line per failed check and exits with 1 when there is one. A screenshot of each page in each theme and width is in `out/topics/`.
+
+| Variable | Default |
+|---|---|
+| `A11Y_BROWSER_CHANNEL` | `msedge` |
+| `WEBSITE_URL` | none: the script serves `website/public` itself. With the address of a running website, e.g. `http://localhost:4173/`, it checks that one, and the link to `/` too |
+
+```sh
+npm install
+npm run check:topics
+```
+
+The website's workflow runs it on the built site, after `check:website`.
 
 ## In CI
 

@@ -1,6 +1,6 @@
 // Turns work/frames/ into the video and its poster.
 //   node encode.mjs             work/tour.mp4 and work/tour-poster.jpg
-//   node encode.mjs --install   the same, then copies both into mdb-navigator-ui/public/start/
+//   node encode.mjs --install   the same, then copies both into website/public/start/
 // POSTER_AT=seconds picks the poster frame (default: the ER diagram with film's relations lit and the three servers
 // in the tree, in the take of December 2026).
 // CRF=n sets the quality (lower is sharper and larger; 20 gave 4.6 MB for 119 s, the page allows about 10 MB).

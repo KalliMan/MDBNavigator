@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>SQL Server client in the browser, for Mac and Linux</title>
+    <meta name="description" content="A free, open-source SQL Server client that runs in the browser. Start it with Docker on a Mac or on Linux, connect, and run T-SQL. With steps and limits." />
+    <link rel="canonical" href="https://mdbnavigator.com/sql-server-client-browser-mac-linux/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="MDB Navigator" />
+    <meta property="og:title" content="SQL Server client in the browser, for Mac and Linux" />
+    <meta property="og:description" content="Free and open source: start it with Docker on a Mac or on Linux, connect to SQL Server and run T-SQL in the browser." />
+    <meta property="og:url" content="https://mdbnavigator.com/sql-server-client-browser-mac-linux/" />
+    <meta property="og:image" content="https://mdbnavigator.com/topics/sql-server-query.png" />
+    <meta property="og:image:width" content="2400" />
+    <meta property="og:image:height" content="1260" />
+    <meta property="og:image:alt" content="A T-SQL query and its result in MDB Navigator" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/topics/topics.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header class="bar">
+      <nav aria-label="MDB Navigator">
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />MDB Navigator</a>
+        <a href="https://demo.mdbnavigator.com/demo">Live demo</a>
+        <a href="https://github.com/KalliMan/MDBNavigator">GitHub</a>
+      </nav>
+    </header>
+    <main id="content">
+      <h1>SQL Server client in the browser, for Mac and Linux</h1>
+      <p class="lead">MDB Navigator is a SQL Server client that runs in the browser. You start it once with Docker, on a Mac, on Linux or on a server, and open it like any other page.</p>
+      <p>It is free and open source. It doesn't replace all of SQL Server Management Studio, which runs only on Windows. It covers the daily work: look around in a database, write and run T-SQL, read a plan, change some rows.</p>
+      <p class="actions">
+        <a class="button primary" href="https://demo.mdbnavigator.com/demo">Try the live demo</a>
+        <a class="button" href="https://github.com/KalliMan/MDBNavigator#run-it-with-docker">Run it with Docker</a>
+      </p>
+      <figure>
+        <a href="/topics/sql-server-query.png"><img src="/topics/sql-server-query.png" alt="MDB Navigator with the tables of a SQL Server database on the left, a T-SQL query and its ten result rows" width="2400" height="1260" /></a>
+        <figcaption>The Sakila sample database on SQL Server, with the query of the example below.</figcaption>
+      </figure>
+
+      <h2>Start it on a Mac or on Linux</h2>
+      <p>You need Docker and Git. The app is built on your computer, for Intel and AMD processors and for ARM, Macs with Apple chips included:</p>
+      <pre tabindex="0" role="region" aria-label="Commands to start MDB Navigator"><code>git clone https://github.com/KalliMan/MDBNavigator.git
+cd MDBNavigator
+docker compose up --build</code></pre>
+      <ol>
+        <li>Open <code>http://localhost:8080</code>. The first start takes a few minutes.</li>
+        <li>Sign in as <code>admin@example.com</code> with the password <code>change-this-password</code>. To use your own, set them in the file <code>.env</code> before the first start. Only your computer can reach the page.</li>
+        <li>Press <strong>+</strong> beside Connections and choose the server type <strong>MS SQL Server</strong>.</li>
+        <li>Fill in the host, the port (1433 as a rule), the user and the password, and press <strong>Connect</strong>.</li>
+      </ol>
+      <p>For a SQL Server on the same computer, the host is <code>host.docker.internal</code>, not <code>localhost</code>. On Linux that name needs <a href="https://github.com/KalliMan/MDBNavigator#with-compose">one more setting</a>.</p>
+
+      <h3>No SQL Server at hand?</h3>
+      <p>The project has a sample: SQL Server 2022 with the Sakila database. It needs about 2 GB more memory.</p>
+      <pre tabindex="0" role="region" aria-label="Command to start the SQL Server sample"><code>docker compose --profile mssql up --build</code></pre>
+      <p>Connect to the host <code>sample-db-mssql</code>, port 1433, as <code>sample</code> with the password <code>sample</code>. Microsoft makes this image only for x86-64 processors, and we haven't tested it on Apple chips. The app itself runs there.</p>
+
+      <h2>A worked example</h2>
+      <p>The ten customers who paid the most, in the sample database:</p>
+      <pre tabindex="0" role="region" aria-label="Example query in T-SQL"><code>SELECT TOP (10) c.first_name, c.last_name,
+       COUNT(*) AS payments, SUM(p.amount) AS total
+FROM dbo.customer AS c
+JOIN dbo.payment AS p ON p.customer_id = c.customer_id
+GROUP BY c.customer_id, c.first_name, c.last_name
+ORDER BY total DESC;</code></pre>
+      <ol>
+        <li>Open the menu of the database in the tree and choose <strong>New Query for this database</strong>.</li>
+        <li>Type the query. Autocomplete knows the tables and columns of the connected database.</li>
+        <li>Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. The first row is KARL SEAL with 45 payments and a total of 221.55.</li>
+        <li>Press <kbd>F7</kbd> to see the plan as a tree, with each step's share of the cost, the server's warnings and the indexes it misses.</li>
+      </ol>
+
+      <h2>What you can do with SQL Server</h2>
+      <ul>
+        <li><strong>Browse:</strong> databases, tables, views, procedures and functions, with columns, indexes and constraints. Scripts for them come from the tree.</li>
+        <li><strong>Run scripts with <code>GO</code>:</strong> each batch runs by itself, and what <code>PRINT</code> and <code>RAISERROR</code> say is in the Messages tab.</li>
+        <li><strong>Large results:</strong> the first rows show while the query still runs, and you can stop it. A result ends at 100,000 rows unless you change the limit.</li>
+        <li><strong>Plans:</strong> Explain, and Explain Analyze with the real times, which is rolled back afterwards.</li>
+        <li><strong>Edit rows</strong> of tables that have a primary key, up to 1,000 at a time. You see the statements before they run.</li>
+        <li><strong>ER diagram</strong> of a database with up to 200 tables, drawn from its foreign keys.</li>
+        <li><strong>Server activity:</strong> the sessions, who blocks whom, the locks and the largest tables.</li>
+        <li><strong>Import and export:</strong> CSV and Excel files into a table; results as CSV, JSON or Excel.</li>
+        <li><strong>Copy tables</strong> to other servers, <a href="/copy-tables-sql-server-to-postgresql/">PostgreSQL for example</a>.</li>
+      </ul>
+      <p>The same app also connects to PostgreSQL, MySQL, MariaDB, SQLite files, MongoDB and FerretDB.</p>
+
+      <h2>Limits</h2>
+      <ul>
+        <li><strong>SQL Server 2019 or later.</strong> The automated tests run on SQL Server 2022.</li>
+        <li><strong>User name and password only.</strong> Windows sign-in and Microsoft Entra ID don't work.</li>
+        <li><strong>Host and port only.</strong> A named instance needs its port number.</li>
+        <li><strong>Azure SQL Database</strong> should work, but we haven't tested it. Write the user as <code>user@servername</code>, or the login fails with error 40532.</li>
+        <li><strong>Scripts:</strong> no sqlcmd commands such as <code>:r</code> and <code>:setvar</code>, and no <code>GO</code> with a number. A run stops at the first batch that fails.</li>
+        <li><strong>Activity:</strong> you can end another session, but not cancel only its query.</li>
+        <li><strong>Encryption:</strong> connections are encrypted, but the server's certificate is checked only when you untick "Trust server certificate" or choose Strict.</li>
+        <li><strong>In the live demo</strong> the databases are read-only. There is no editing and no server activity, and an import shows only its preview and its script.</li>
+        <li><strong>On a server with open sign-up,</strong> SQL Server connections are refused until you list the servers you trust.</li>
+        <li><strong>Not there:</strong> SQL Server Agent jobs, Integration Services, replication and Always On.</li>
+      </ul>
+    </main>
+    <footer>
+      <div class="foot">
+        <h2>More guides</h2>
+        <ul>
+          <li><a href="/copy-tables-sql-server-to-postgresql/">Copy tables from SQL Server to PostgreSQL</a></li>
+          <li><a href="/convert-t-sql-procedure-to-postgresql/">Convert a T-SQL procedure to PostgreSQL</a></li>
+          <li><a href="/ferretdb-gui/">A GUI for FerretDB</a></li>
+        </ul>
+        <h2>MDB Navigator</h2>
+        <ul>
+          <li><a href="/">Start page</a></li>
+          <li><a href="https://demo.mdbnavigator.com/demo">Live demo</a></li>
+          <li><a href="https://github.com/KalliMan/MDBNavigator">Source code and documentation on GitHub</a> (Apache 2.0)</li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

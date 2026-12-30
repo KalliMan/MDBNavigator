@@ -1,0 +1,288 @@
+/* The topic pages (one folder each beside this one). No script, so the theme follows the system. The colours are the
+   app's own, by role (mdb-navigator-ui/src/index.css); keep them the same. */
+:root {
+  color-scheme: light dark;
+  --canvas: #ffffff;
+  --surface: #f4f5f7;
+  --chrome: #eaecf0;
+  --line: #d0d4db;
+  --fg: #1f2328;
+  --fg-muted: #5b6470;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-strong: #1d4ed8;
+  --on-accent: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #1e1f22;
+    --surface: #26282b;
+    --chrome: #2b2d30;
+    --line: #393b40;
+    --fg: #dfe1e5;
+    --fg-muted: #9ca0a8;
+    --accent: #2f6fde;
+    --accent-hover: #2563eb;
+    --accent-strong: #8ab4ff;
+    --on-accent: #ffffff;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--fg);
+  font: 1.0625rem/1.65 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  overflow-wrap: break-word;
+}
+
+a {
+  color: var(--accent-strong);
+  text-underline-offset: 0.15em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -100vw;
+}
+
+.skip:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--canvas);
+}
+
+.bar {
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+}
+
+.bar nav,
+main,
+.foot {
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+.bar nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  padding-block: 0.375rem;
+  font-size: 1rem;
+}
+
+.bar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+.brand {
+  margin-right: auto;
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 2.5rem 0 1rem;
+  font-size: clamp(1.75rem, 1.4rem + 1.8vw, 2.375rem);
+}
+
+h2 {
+  margin: 2.75rem 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+h3 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+p,
+ul,
+ol {
+  margin: 0 0 1rem;
+}
+
+ul,
+ol {
+  padding-left: 1.5rem;
+}
+
+li + li {
+  margin-top: 0.4rem;
+}
+
+.lead {
+  font-size: 1.1875rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1.125rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--canvas);
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button:hover {
+  background: var(--chrome);
+}
+
+.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.primary:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+code,
+kbd,
+pre {
+  font-family: Consolas, "Cascadia Mono", "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  font-size: 0.9375em;
+}
+
+:not(pre) > code {
+  padding: 0.1em 0.3em;
+  border-radius: 0.25rem;
+  background: var(--chrome);
+}
+
+/* Long code lines and wide tables scroll by themselves, so the page never scrolls sideways on a phone. */
+pre,
+.scroll {
+  margin: 0 0 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  overflow-x: auto;
+}
+
+pre {
+  padding: 0.875rem 1rem;
+  background: var(--surface);
+  line-height: 1.5;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+th,
+td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* Three columns with sentences: on a phone the table scrolls instead of squeezing the last one to a word per line. */
+.wide table {
+  min-width: 38rem;
+}
+
+tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+thead th {
+  background: var(--chrome);
+}
+
+tbody th {
+  font-weight: 400;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+figure {
+  margin: 1.5rem 0;
+}
+
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+}
+
+figcaption {
+  margin-top: 0.5rem;
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+}
+
+footer {
+  margin-top: 3.5rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.foot {
+  padding-block: 0.5rem 2rem;
+}
+
+.foot h2 {
+  margin-top: 1.5rem;
+  font-size: 1.125rem;
+}
+
+.foot li + li {
+  margin-top: 0.75rem;
+}
+
+/* Keeps T-SQL in one piece at the end of a line. */
+.together {
+  white-space: nowrap;
+}

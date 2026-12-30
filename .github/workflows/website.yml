@@ -1,0 +1,72 @@
+# Builds and checks the website (website/), and on master publishes it to GitHub Pages: https://mdbnavigator.com/.
+name: Website
+
+on:
+  push:
+    branches: [master]
+    paths: ['website/**', 'tools/a11y-scan/**', '.github/workflows/website.yml']
+  pull_request:
+    paths: ['website/**', 'tools/a11y-scan/**', '.github/workflows/website.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: false      # never stop a half-done deployment
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            website/package-lock.json
+            tools/a11y-scan/package-lock.json
+      - name: Build the website
+        working-directory: website
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+      - name: Install the checks
+        working-directory: tools/a11y-scan
+        run: npm ci
+      # The runner's Google Chrome; no browser is downloaded.
+      - name: Check the built website
+        env:
+          A11Y_BROWSER_CHANNEL: chrome
+          WEBSITE_URL: http://localhost:4173/
+        run: |
+          (cd website && npm run preview) &
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://localhost:4173/; then break; fi
+            sleep 1
+          done
+          cd tools/a11y-scan && npm run check:website && npm run check:topics
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist
+
+  deploy:
+    name: Publish
+    needs: build
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

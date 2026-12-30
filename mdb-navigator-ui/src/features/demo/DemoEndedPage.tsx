@@ -15,14 +15,14 @@ export default function DemoEndedPage() {
   return (
     <AuthLayout title="Your demo session has ended">
       <p className="text-sm text-fg">
-        Thank you for trying MDBNavigator. Everything from the session (queries, results, saved connections) has been
+        Thank you for trying MDB Navigator. Everything from the session (queries, results, saved connections) has been
         deleted.
       </p>
       <p className="text-sm text-fg-muted">
         A session also ends early after too many refused actions; demo access is then paused for a while.
       </p>
       <p className="text-sm text-fg">
-        MDBNavigator is open source:{' '}
+        MDB Navigator is open source:{' '}
         <a href="https://github.com/KalliMan/MDBNavigator" className="font-medium text-accent-strong hover:underline">see it on GitHub</a>.
       </p>
       <Link to="/demo/sign-in" className="text-center text-sm font-medium text-accent-strong hover:underline">Start another session</Link>

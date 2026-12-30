@@ -1,11 +1,14 @@
 # MDBNavigator
 
 [![CI](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml/badge.svg)](https://github.com/KalliMan/MDBNavigator/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/website-mdbnavigator.com-2563eb)](https://mdbnavigator.com/)
 [![Live demo](https://img.shields.io/badge/live%20demo-try%20it-2ea44f)](https://demo.mdbnavigator.com/?code=82411ca43b0571c0578431eed50a03b4)
 
 An open-source database navigator and SQL client that runs in the browser: connect to a PostgreSQL, MS SQL Server, MySQL, MariaDB or MongoDB (or FerretDB) database server, or open SQLite files from a folder on the app's server, browse the databases, tables, views, functions and procedures, generate scripts, and run SQL, or mongosh's commands on MongoDB. A built-in AI assistant, off until you give it an AI service, writes, explains and fixes queries. Nothing to install on your machine.
 
 **Query results stream into the grid while the query is still running**: the first rows show at once, even for a million-row result, and the run can be cancelled at any time.
+
+**Website: [mdbnavigator.com](https://mdbnavigator.com/)**, with a video and pictures of what it does.
 
 ## Try the live demo
 
@@ -30,40 +33,40 @@ The first start takes a few minutes. Then open http://localhost:8080 and sign in
 
 ## A short tour
 
-Two minutes, no sound, on three servers. PostgreSQL: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway. MS SQL Server: a query written by the AI assistant, and a CSV file imported into a new table. MariaDB: the ER diagram, a row edited, a table copied to another database. The same video is on the demo's start page.
+Two minutes, no sound, on three servers. PostgreSQL: a query typed with autocomplete, its plan, a million rows streaming in and stopped partway. MS SQL Server: a query written by the AI assistant, and a CSV file imported into a new table. MariaDB: the ER diagram, a row edited, a table copied to another database. The same video is on the website.
 
 <!-- GitHub plays a video in a README only from a file uploaded on github.com, not from a path in the repository.
-     This is mdb-navigator-ui/public/start/tour.mp4; after a new take, upload it again and replace the address
+     This is website/public/start/tour.mp4; after a new take, upload it again and replace the address
      (tools/start-video/README.md, "Putting it on GitHub"). -->
 
 https://github.com/user-attachments/assets/586f03bc-3d06-41ce-883f-fa7eb1e5f97f
 
 ## Screenshots
 
-Taken in the live demo, on the sample database. The same images are on the demo's start page (`mdb-navigator-ui/public/start`).
+Taken in the live demo, on the sample database. The ER diagram, the query plan and the autocomplete are also on the website (`website/public/start`).
 
 ### A query and its result
 
 <p align="center">
-  <img width="1280" alt="The sample database's tables, a query and its result" src="mdb-navigator-ui/public/start/app.png" />
+  <img width="1280" alt="The sample database's tables, a query and its result" src="website/public/start/app.png" />
 </p>
 
 ### ER diagram
 
 <p align="center">
-  <img width="926" alt="The ER diagram of the sample database" src="mdb-navigator-ui/public/start/diagram.png" />
+  <img width="926" alt="The ER diagram of the sample database" src="website/public/start/diagram.png" />
 </p>
 
 ### Query plan
 
 <p align="center">
-  <img width="1246" alt="An Explain Analyze plan as a tree" src="mdb-navigator-ui/public/start/plan.png" />
+  <img width="1246" alt="An Explain Analyze plan as a tree" src="website/public/start/plan.png" />
 </p>
 
 ### Autocomplete
 
 <p align="center">
-  <img width="735" alt="Autocomplete listing a table's columns" src="mdb-navigator-ui/public/start/autocomplete.png" />
+  <img width="735" alt="Autocomplete listing a table's columns" src="website/public/start/autocomplete.png" />
 </p>
 
 ## Features
@@ -426,7 +429,7 @@ Three more samples are optional, each with a read-only user too, and `COMPOSE_PR
 - `mariadb`: Sakila on MariaDB, with at most 512 MB of memory. See [docs/hosting.md](docs/hosting.md#14-mariadb).
 - `ferretdb`: Sakila as MongoDB documents on FerretDB, with at most 768 MB of memory. See [docs/hosting.md](docs/hosting.md#15-ferretdb).
 
-Guests get in by invitation: send someone `https://<your address>/?code=<invite code>`. To let in everyone who finds the page, set `MDBNAV_DEMO_CODE_WEBSITE` as well: the address then works without a code. It opens a start page (what MDBNavigator is, with screenshots) whose "Try the demo" button leads on. Visitors give their name and email and agree to the demo terms, get a sign-in link by email, and press Start for a 10-minute session that is already connected to the sample databases. When the time is up they are signed out and the session's account is deleted. Returning visitors ask for a new link at `/demo/sign-in`. You get an email for every new visitor, naming the link they came by.
+Guests get in by invitation: send someone `https://<your address>/?code=<invite code>`. To let in everyone who finds the page, set `MDBNAV_DEMO_CODE_WEBSITE` as well: the address then works without a code. It opens a small start page (a picture of the app and a link to the project's website) whose "Try the demo" button leads on. Visitors give their name and email and agree to the demo terms, get a sign-in link by email, and press Start for a 10-minute session that is already connected to the sample databases. When the time is up they are signed out and the session's account is deleted. Returning visitors ask for a new link at `/demo/sign-in`. You get an email for every new visitor, naming the link they came by.
 
 Visitors who want to write to you use the contact form at `/contact` (linked on the start page and in a guest's top bar): it sends the message to `Demo:OwnerEmail` as an email, with the visitor's address as its `Reply-To`, so your address stays hidden and "Reply" answers them. Nothing is stored. It is limited by the CAPTCHA, `Demo:ContactMessagesPerIpPerHour` and `Demo:ContactMessagesPerDay`.
 
@@ -539,9 +542,10 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `src/MDBNavigator.API` | ASP.NET Core host: controllers, middleware, rate limits, CAPTCHA, security headers. Wires the modules together and serves the built UI in production. |
 | `tests/` | Provider and domain unit tests, API smoke tests, architecture tests (xUnit). |
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
+| `website` | The static pages of [mdbnavigator.com](https://mdbnavigator.com/), on GitHub Pages. See [its README](website/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
 | `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-ferretdb`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL, MariaDB and FerretDB). |
-| `tools/start-video` | Scripts that record the start page's video. See [its README](tools/start-video/README.md). |
+| `tools/start-video` | Scripts that record the website's video and its three short movies. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |
 | `tools/image-check` | Starts an app image as people do, and signs in. See [its README](tools/image-check/README.md). |

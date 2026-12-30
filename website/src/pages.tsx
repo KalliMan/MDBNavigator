@@ -1,0 +1,68 @@
+import type { ReactElement } from 'react';
+import PageFrame from './components/PageFrame';
+import HomePage from './pages/HomePage';
+import NotFoundPage from './pages/NotFoundPage';
+
+export interface SitePage {
+  path: string;              // '/' or '/copy-tables/' (GitHub Pages serves /name/ from name/index.html), or '/404.html'
+  title: string;
+  description: string;
+  listed: boolean;           // in the sitemap
+  structuredData?: object;   // schema.org, for search engines
+  element: ReactElement;
+}
+
+const HOME_DESCRIPTION = 'Open-source database navigator in your browser for PostgreSQL, MS SQL Server, MySQL, MariaDB, SQLite and MongoDB: run queries, copy tables, AI assistant.';
+
+// Tells search engines plainly what MDB Navigator is, so its name isn't taken for a typo of a similar one.
+// featureList names each feature by itself: search engines' AI answers said the app had no MongoDB support and no AI
+// assistant, when those were only in the README. Add a feature here when the README gets one.
+const APPLICATION = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'MDB Navigator',
+  alternateName: 'MDBNavigator',
+  description: 'Open-source database navigator and SQL client that runs in the web browser: connect to PostgreSQL, MS SQL Server, MySQL, MariaDB, SQLite or MongoDB, browse databases, run queries with results that stream in while the query runs, let the AI assistant write, explain and fix queries, and copy tables from one SQL database type to another. Nothing to install.',
+  featureList: [
+    'Query results that stream in while the query runs, with cancel',
+    'AI assistant that writes, explains and fixes SQL queries and MongoDB commands',
+    "Autocomplete with the connected database's own tables and columns",
+    'ER diagram built from the foreign keys',
+    'Query plan viewer for Explain and Explain Analyze',
+    'Copy tables between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite, with a review first',
+    'Convert procedures, functions and views to another database type with AI, with a review first',
+    'Edit table data, with a review of the changes',
+    'Import CSV and Excel files',
+    'Export results as CSV, JSON or Excel',
+    'MongoDB and FerretDB: mongosh commands, with the documents in a grid',
+    'Server activity: sessions, locks and table sizes',
+    'Saved connections, saved queries and query history',
+  ],
+  url: 'https://mdbnavigator.com/',
+  image: 'https://mdbnavigator.com/start/app.png',
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'Any (web browser)',
+  browserRequirements: 'Requires JavaScript',
+  isAccessibleForFree: true,
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  sameAs: ['https://github.com/KalliMan/MDBNavigator'],
+};
+
+const HOME: SitePage = {
+  path: '/',
+  title: 'MDB Navigator: open-source SQL client in your browser',
+  description: HOME_DESCRIPTION,
+  listed: true,
+  structuredData: APPLICATION,
+  element: <PageFrame><HomePage /></PageFrame>,
+};
+
+export const NOT_FOUND: SitePage = {
+  path: '/404.html',
+  title: 'Page not found: MDB Navigator',
+  description: HOME_DESCRIPTION,
+  listed: false,
+  element: <PageFrame><NotFoundPage /></PageFrame>,
+};
+
+export const PAGES: readonly SitePage[] = [HOME, NOT_FOUND];

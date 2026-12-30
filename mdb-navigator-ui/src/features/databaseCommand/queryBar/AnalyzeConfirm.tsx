@@ -21,14 +21,14 @@ function AnalyzeConfirmBody({ tsql, onConfirm, onClose }: BodyProps) {
       <p className="px-4 py-3 leading-5">
         {tsql ? (
           <>
-            Explain Analyze really runs the batch to measure it. MDBNavigator runs it inside a transaction and rolls it
+            Explain Analyze really runs the batch to measure it. MDB Navigator runs it inside a transaction and rolls it
             back, so its changes to the data are undone. Some things can&apos;t be undone: identity and sequence values
             stay used, and changes can stay when a trigger ends the transaction itself or changes another server. If a
             trigger ended the transaction, the Error tab says so afterwards.
           </>
         ) : (
           <>
-            EXPLAIN ANALYZE really runs the statement to measure it. MDBNavigator runs it inside a transaction and rolls it
+            EXPLAIN ANALYZE really runs the statement to measure it. MDB Navigator runs it inside a transaction and rolls it
             back, so its changes to the data are undone. A rollback can&apos;t undo everything: sequence values stay used,
             and anything the statement does outside this database (for example through dblink) stays done.
           </>

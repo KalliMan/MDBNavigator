@@ -4,7 +4,9 @@
   "description": "Accessibility scan of the main screens (axe-core) and keyboard checks: see README.md.",
   "type": "module",
   "scripts": {
-    "scan": "node scan.mjs"
+    "scan": "node scan.mjs",
+    "check:website": "node check-website.mjs",
+    "check:topics": "node check-topics.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

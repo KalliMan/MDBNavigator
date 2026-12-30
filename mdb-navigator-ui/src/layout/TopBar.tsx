@@ -25,7 +25,7 @@ export default function TopBar({ tools }: Props) {
       {/* Back to the workspace from the account page; in the workspace it leads where you already are. */}
       <Link to="/" className="flex items-center gap-2 pl-1 pr-2">
         <img src="/icon.svg" alt="" className="h-5 w-5" />
-        <span className="font-semibold">MDBNavigator</span>
+        <span className="font-semibold">MDB Navigator</span>
       </Link>
       <div className="flex-1" />
       {tools}

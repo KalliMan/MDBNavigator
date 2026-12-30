@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>A GUI for FerretDB, open source | MDB Navigator</title>
+    <meta name="description" content="A free, open-source GUI for FerretDB in the browser: browse collections, run mongosh commands and read documents in a grid. With steps, an example and limits." />
+    <link rel="canonical" href="https://mdbnavigator.com/ferretdb-gui/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="MDB Navigator" />
+    <meta property="og:title" content="A GUI for FerretDB" />
+    <meta property="og:description" content="Browse collections, run mongosh commands and read the documents in a grid. Free, open source and in the browser." />
+    <meta property="og:url" content="https://mdbnavigator.com/ferretdb-gui/" />
+    <meta property="og:image" content="https://mdbnavigator.com/topics/ferretdb-aggregate.png" />
+    <meta property="og:image:width" content="2400" />
+    <meta property="og:image:height" content="1260" />
+    <meta property="og:image:alt" content="An aggregate command and its result on FerretDB in MDB Navigator" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/topics/topics.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header class="bar">
+      <nav aria-label="MDB Navigator">
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />MDB Navigator</a>
+        <a href="https://demo.mdbnavigator.com/demo">Live demo</a>
+        <a href="https://github.com/KalliMan/MDBNavigator">GitHub</a>
+      </nav>
+    </header>
+    <main id="content">
+      <h1>A GUI for FerretDB</h1>
+      <p class="lead">MDB Navigator connects to FerretDB from the browser: look through collections, run the commands you know from mongosh, and read the documents in a grid.</p>
+      <p>FerretDB is an open-source server that understands MongoDB's commands and keeps its data in PostgreSQL. MDB Navigator is open source too, and you run it with Docker. It is tested with FerretDB 2.7.</p>
+      <p class="actions">
+        <a class="button primary" href="https://demo.mdbnavigator.com/demo">Try the live demo</a>
+        <a class="button" href="https://github.com/KalliMan/MDBNavigator#run-it-with-docker">Run it with Docker</a>
+      </p>
+      <p>The live demo has a FerretDB server with sample data, for reading only.</p>
+      <figure>
+        <a href="/topics/ferretdb-aggregate.png"><img src="/topics/ferretdb-aggregate.png" alt="MDB Navigator with the collections of a FerretDB database on the left, an aggregate command and its result as a table" width="2400" height="1260" /></a>
+        <figcaption>An <code>aggregate</code> on FerretDB, with a column for each field of the result.</figcaption>
+      </figure>
+
+      <h2>Connect to your FerretDB</h2>
+      <ol>
+        <li>Start MDB Navigator with Docker:
+          <pre tabindex="0" role="region" aria-label="Commands to start MDB Navigator"><code>git clone https://github.com/KalliMan/MDBNavigator.git
+cd MDBNavigator
+docker compose up --build</code></pre>
+        </li>
+        <li>Open <code>http://localhost:8080</code> and sign in as <code>admin@example.com</code> with the password <code>change-this-password</code>.</li>
+        <li>Press <strong>+</strong> beside Connections and choose the server type <strong>MongoDB</strong>. FerretDB speaks the same protocol, so it has no type of its own.</li>
+        <li>Fill in the host, the port (27017 as a rule), the user and the password, and press <strong>Connect</strong>. For a FerretDB on the same computer, the host is <code>host.docker.internal</code>; on Linux that name needs <a href="https://github.com/KalliMan/MDBNavigator#with-compose">one more setting</a>.</li>
+      </ol>
+
+      <h3>Or start one with sample data</h3>
+      <pre tabindex="0" role="region" aria-label="Command to start the FerretDB sample"><code>docker compose --profile ferretdb up --build</code></pre>
+      <p>This adds FerretDB 2.7 and its PostgreSQL. Connect to the host <code>sample-db-ferretdb</code>, port 27017, as <code>sample</code> with the password <code>sample</code>. The database <code>sakila</code> has films, customers, rentals and stores, and <code>demo</code> has a collection of a million documents.</p>
+
+      <h2>A worked example</h2>
+      <p>Each film in the sample is one document, with its categories in a list. How many films rated PG does each category have, and how long is the longest?</p>
+      <pre tabindex="0" role="region" aria-label="Example aggregate command"><code>db.films.aggregate([
+  { $match: { rating: "PG" } },
+  { $unwind: "$categories" },
+  { $group: { _id: "$categories", films: { $sum: 1 }, longest: { $max: "$length" } } },
+  { $sort: { films: -1, _id: 1 } }
+])</code></pre>
+      <p>The answer has 16 rows. These are the first five:</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="The first rows of the answer">
+        <table>
+          <thead>
+            <tr><th scope="col">_id</th><th scope="col" class="number">films</th><th scope="col" class="number">longest</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Family</td><td class="number">18</td><td class="number">177</td></tr>
+            <tr><td>Comedy</td><td class="number">16</td><td class="number">176</td></tr>
+            <tr><td>Documentary</td><td class="number">16</td><td class="number">152</td></tr>
+            <tr><td>Sports</td><td class="number">16</td><td class="number">182</td></tr>
+            <tr><td>Children</td><td class="number">15</td><td class="number">166</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="commands">Commands you can run</h2>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="commands">
+        <table>
+          <thead>
+            <tr><th scope="col">To</th><th scope="col">Commands</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Read</th><td><code>find</code>, <code>findOne</code>, <code>aggregate</code>, <code>countDocuments</code>, <code>estimatedDocumentCount</code>, <code>distinct</code></td></tr>
+            <tr><th scope="row">Refine a <code>find</code></th><td><code>sort</code>, <code>limit</code>, <code>skip</code>, <code>projection</code>, <code>hint</code>, <code>maxTimeMS</code></td></tr>
+            <tr><th scope="row">Write</th><td><code>insertOne</code>, <code>insertMany</code>, <code>updateOne</code>, <code>updateMany</code>, <code>replaceOne</code>, <code>deleteOne</code>, <code>deleteMany</code>, <code>findOneAndUpdate</code>, <code>findOneAndReplace</code>, <code>findOneAndDelete</code></td></tr>
+            <tr><th scope="row">Indexes and collections</th><td><code>getIndexes</code>, <code>createIndex</code>, <code>dropIndex</code>, <code>createCollection</code>, <code>renameCollection</code>, <code>drop</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The commands are read as text, not run as JavaScript. Variables, loops and functions of your own don't work.</p>
+
+      <h2>What the app shows</h2>
+      <ul>
+        <li><strong>The tree:</strong> databases and collections, with the indexes and the fields found in the first 100 documents, each with its type.</li>
+        <li><strong>The grid:</strong> a column for each field. Lists and nested documents are JSON in their cell. The rows come in while the command still runs.</li>
+        <li><strong>Autocomplete:</strong> collections, fields, stages and operators, each where it fits.</li>
+        <li><strong>Export:</strong> the result as CSV, JSON or Excel.</li>
+        <li><strong>AI assistant,</strong> if you set up an AI service: it writes commands from a description.</li>
+      </ul>
+
+      <h2>Limits</h2>
+      <h3>What is different on FerretDB</h3>
+      <ul>
+        <li>There are no views, so that folder stays empty.</li>
+        <li>A <code>collation</code> has no effect on commands that read, and the app tells you so. Commands that write refuse it.</li>
+        <li>After you press Stop, your command has ended for you, but it goes on in the server until its time limit.</li>
+      </ul>
+      <h3>What MDB Navigator doesn't do with documents</h3>
+      <ul>
+        <li>Change documents in the grid, or import a file into a collection. You write with commands.</li>
+        <li>Show a plan as a tree, a diagram or the server's activity.</li>
+        <li>Copy collections to another server.</li>
+        <li>Undo a script: there is no transaction around it. What a command has done stays done, also when a later one fails.</li>
+        <li>Connect with a <code>mongodb+srv</code> address or to a replica set by its name. A connection goes to one host and one port.</li>
+      </ul>
+    </main>
+    <footer>
+      <div class="foot">
+        <h2>More guides</h2>
+        <ul>
+          <li><a href="/copy-tables-sql-server-to-postgresql/">Copy tables from SQL Server to PostgreSQL</a></li>
+          <li><a href="/convert-t-sql-procedure-to-postgresql/">Convert a T-SQL procedure to PostgreSQL</a></li>
+          <li><a href="/sql-server-client-browser-mac-linux/">SQL Server client in the browser, for Mac and Linux</a></li>
+        </ul>
+        <h2>MDB Navigator</h2>
+        <ul>
+          <li><a href="/">Start page</a></li>
+          <li><a href="https://demo.mdbnavigator.com/demo">Live demo</a></li>
+          <li><a href="https://github.com/KalliMan/MDBNavigator">Source code and documentation on GitHub</a> (Apache 2.0)</li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

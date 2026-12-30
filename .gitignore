@@ -369,3 +369,6 @@ FodyWeavers.xsd
 # Local overrides for docker-compose.yml.
 /.env
 /docker-compose.override.yml
+# The website (website/): what its build writes
+/website/dist/
+/website/dist-server/
