@@ -6,3 +6,4 @@ UI work started with mock-ups on a design canvas, agreed before any code was wri
 - [Query bar switching (1.2d)](1.2d-query-bar-switching/): changing a query tab's server or database.
 - [Result grid (1.3)](1.3-result-grid/): selecting and copying, resizing, the cell viewer, sorting and filtering, result tabs and export.
 - [Surfaces and empty states (1.4c)](1.4c-surfaces-empty-states/): light theme tones, the server's color in the status bar, empty and error states.
+- [Copy into existing tables (2.14b)](2.14b-copy-into-existing-tables/): the three ways to copy, the foreign key check, the question before a deletion, and the report.
