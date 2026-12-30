@@ -24,6 +24,16 @@ namespace MDBNavigator.Workbench.Application.ObjectConversion
         public bool SchemaTruncated { get; init; }
     }
 
+    public class ObjectCreatedDto
+    {
+        // "Created", "Failed", or "Unknown": the server didn't answer in time or the connection broke.
+        public required string Status { get; init; }
+        public string? Error { get; init; }
+        public string? Note { get; init; }
+        // The old object is gone and couldn't be made again: its definition, for the editor.
+        public string? OldDefinition { get; init; }
+    }
+
     // Kind: "Missing" (the app: not in the target), "Changed" (the app: another kind of object), "Check" (the AI service).
     public sealed record ConversionCheck(string Kind, string Text);
 }

@@ -52,5 +52,8 @@ namespace MDBNavigator.Providers.Sqlite
                 ? script.Append("BEGIN;\nDROP VIEW ").Append(QualifiedName).Append(";\n").Append(statement).Append("\nCOMMIT;").ToString()
                 : script.Append(statement).ToString();
         }
+
+        // SQLite has no permissions that could be lost.
+        public CreateSteps ForCreate(NewObject created, bool replace) => new([ForEditor(created, replace, [])]);
     }
 }

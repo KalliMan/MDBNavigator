@@ -48,6 +48,9 @@ namespace MDBNavigator.Providers.PostgreSQL
                 : script.Append(statement).ToString();
         }
 
+        public CreateSteps ForCreate(NewObject created, bool replace)
+            => new([ForEditor(created, replace, [])], Note: replace && _drop is not null ? CreateSteps.PermissionsGone : null);
+
         // The semicolon on a line of its own when the statement ends with a -- comment.
         private static string Terminated(string statement)
             => PostgresScriptSplitter.Split(statement + ";\nx") is [var first, _] && first.Text == statement ? statement + ";" : statement + "\n;";

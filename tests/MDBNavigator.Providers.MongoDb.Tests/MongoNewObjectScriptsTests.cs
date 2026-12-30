@@ -40,5 +40,17 @@ namespace MDBNavigator.Providers.MongoDb.Tests
             Assert.Equal("// one\n// two\n" + created.Statement, scripts.ForEditor(created, false, ["one", "two"]));
             Assert.Equal(created.Statement, scripts.ForEditor(created, true, []));
         }
+
+        [Fact]
+        public void Creating_runs_the_one_command()
+        {
+            var scripts = Scripts();
+            var created = scripts.Read("db.createView(\"v\", \"films\", [])");
+
+            var steps = scripts.ForCreate(created, false);
+
+            Assert.Equal([created.Statement], steps.Scripts);
+            Assert.Null(steps.OldGoneAfter);
+        }
     }
 }

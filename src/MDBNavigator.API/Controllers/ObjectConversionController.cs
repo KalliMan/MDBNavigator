@@ -7,6 +7,7 @@ using MDBNavigator.SharedKernel.Messaging;
 using MDBNavigator.Workbench.Application.ObjectConversion;
 using MDBNavigator.Workbench.Application.ObjectConversion.CheckConversion;
 using MDBNavigator.Workbench.Application.ObjectConversion.ConvertObject;
+using MDBNavigator.Workbench.Application.ObjectConversion.CreateObject;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -36,5 +37,16 @@ namespace MDBNavigator.API.Controllers
             => Ok(await handler.Handle(new ConvertObjectCommand(SessionId, GuestSessions.IsGuest(User),
                 value.SourceConnectionId, value.SourceDatabase, value.SourceSchema, value.SourceName, value.Kind,
                 value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.TargetName, value.Replace), cancellationToken));
+
+        // Runs the reviewed statement on the target, as the connection's own database user. 200 also when the database refuses it, which
+        // is part of the answer.
+        [HttpPost("create")]
+        [RefuseGuests]
+        [RunOnce]
+        [EnableRateLimiting(RateLimitPolicies.Query)]
+        public async Task<IActionResult> Create([FromBody] CreateObjectRequest value,
+            [FromServices] ICommandHandler<CreateObjectCommand, ObjectCreatedDto> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new CreateObjectCommand(SessionId, value.Kind,
+                value.TargetConnectionId, value.TargetDatabase, value.TargetSchema, value.TargetName, value.Replace, value.Statement), cancellationToken));
     }
 }

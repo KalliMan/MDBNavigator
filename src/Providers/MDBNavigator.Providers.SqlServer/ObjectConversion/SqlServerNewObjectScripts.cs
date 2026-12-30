@@ -67,8 +67,7 @@ namespace MDBNavigator.Providers.SqlServer
             {
                 return script.Append(statement).Append("\nGO\n").ToString();
             }
-            // CREATE OR ALTER keeps the exact type: an inline table function can't become a multi-statement one, or back (Msg 2010).
-            if (_existingType == TypeOf(created))
+            if (CanAlter(created))
             {
                 var verbEnd = SqlServerModuleHeader.Read(statement)!.VerbEnd;
                 return script.Append(statement.Insert(verbEnd, " OR ALTER")).Append("\nGO\n").ToString();
@@ -76,6 +75,14 @@ namespace MDBNavigator.Providers.SqlServer
             return script.Append("BEGIN TRANSACTION;\nGO\nDROP ").Append(DropWord(_existingType)).Append(' ').Append(QualifiedName).Append(";\nGO\n")
                 .Append(statement).Append("\nGO\nCOMMIT;\nGO\n").ToString();
         }
+
+        // In the transaction of ForEditor's script: a CREATE that fails leaves the old object, because the runner rolls back what a script
+        // leaves open.
+        public CreateSteps ForCreate(NewObject created, bool replace)
+            => new([ForEditor(created, replace, [])], Note: replace && _existingType is not null && !CanAlter(created) ? CreateSteps.PermissionsGone : null);
+
+        // CREATE OR ALTER keeps the exact type: an inline table function can't become a multi-statement one, or back (Msg 2010).
+        private bool CanAlter(NewObject created) => _existingType is not null && _existingType == TypeOf(created);
 
         private static string DropWord(string type) => type switch
         {

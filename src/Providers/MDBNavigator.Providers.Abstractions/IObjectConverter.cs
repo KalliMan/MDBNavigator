@@ -9,6 +9,10 @@ namespace MDBNavigator.Providers.Abstractions
         Task<ObjectSource> ReadSource(ObjectKind kind, string schema, string name, CancellationToken ct = default);
 
         Task<ObjectTarget> ReadTarget(ObjectKind kind, string schema, string name, CancellationToken ct = default);
+
+        // Runs nothing. Throws the server's own error when the text isn't one statement. Only MySQL and MariaDB need it: elsewhere
+        // INewObjectScripts.Read is enough.
+        Task CheckStatement(NewObject created, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     // Statement: one CREATE with the target's name written into it, without an ending semicolon.
@@ -33,5 +37,8 @@ namespace MDBNavigator.Providers.Abstractions
 
         // For the editor: the comments, then the statement so that it runs in a tab (GO, DELIMITER, a semicolon).
         string ForEditor(NewObject created, bool replace, IReadOnlyList<string> comments);
+
+        // For the app to run. replace: only when ReadTarget found something that can be replaced.
+        CreateSteps ForCreate(NewObject created, bool replace);
     }
 }

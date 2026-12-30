@@ -98,5 +98,77 @@ namespace MDBNavigator.Providers.MySql.Tests
 
             Assert.StartsWith("DROP PROCEDURE `new`;\nDELIMITER $$\nCREATE PROCEDURE `new`", scripts.ForEditor(scripts.Read("CREATE PROCEDURE p() SELECT 1"), true, []));
         }
+
+        [Fact]
+        public void Creating_a_new_object_runs_its_statement()
+        {
+            var view = For(ObjectKind.View);
+            var routine = For(ObjectKind.Procedure);
+
+            Assert.Equal(["CREATE VIEW `new` AS SELECT 1;"], view.ForCreate(view.Read("CREATE VIEW v AS SELECT 1"), false).Scripts);
+            Assert.Equal(["DELIMITER $$\nCREATE PROCEDURE `new`() SELECT 1\n$$\nDELIMITER ;\n"], routine.ForCreate(routine.Read("CREATE PROCEDURE p() SELECT 1"), false).Scripts);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Replacing_a_view_takes_one_statement_and_loses_nothing(bool isMariaDb)
+        {
+            var scripts = For(ObjectKind.View, MySqlObjectKind.View, isMariaDb);
+
+            var steps = scripts.ForCreate(scripts.Read("CREATE VIEW v AS SELECT 1"), true);
+
+            Assert.Contains("CREATE OR REPLACE ", Assert.Single(steps.Scripts));
+            Assert.Null(steps.Note);
+            Assert.Null(steps.OldGoneAfter);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_routine_of_the_other_kind_is_dropped_behind_the_new_one(bool isMariaDb)
+        {
+            var scripts = For(ObjectKind.Procedure, MySqlObjectKind.Procedure, isMariaDb);
+
+            var steps = scripts.ForCreate(scripts.Read("CREATE FUNCTION f() RETURNS int RETURN 1"), true);
+
+            Assert.Equal(["DELIMITER $$\nCREATE FUNCTION `new`() RETURNS int RETURN 1\n$$\nDELIMITER ;\n", "DROP PROCEDURE `new`;"], steps.Scripts);
+            Assert.Null(steps.OldGoneAfter);
+            Assert.Equal(CreateSteps.PermissionsGone, steps.Note);
+        }
+
+        // CREATE OR REPLACE keeps the permissions, but drops the old routine even when it then fails.
+        [Fact]
+        public void MariaDb_tries_a_routine_under_another_name_before_it_replaces_the_old_one()
+        {
+            var scripts = new MySqlNewObjectScripts(ObjectKind.Procedure, "`new`", MySqlScriptRules.From("", true), MySqlObjectKind.Procedure, "the old one");
+
+            var steps = scripts.ForCreate(scripts.Read("CREATE PROCEDURE p() SELECT 1"), true);
+
+            Assert.Equal(3, steps.Scripts.Count);
+            Assert.StartsWith("DELIMITER $$\nCREATE PROCEDURE `mdbnav_check_", steps.Scripts[0]);
+            var checkName = steps.Scripts[0].Split('`')[1];
+            Assert.Equal([$"DROP PROCEDURE `{checkName}`;", "DELIMITER $$\nCREATE OR REPLACE PROCEDURE `new`() SELECT 1\n$$\nDELIMITER ;\n"], steps.Scripts.Skip(1));
+            Assert.Equal(2, steps.OldGoneAfter);
+            Assert.Equal("the old one", steps.OldDefinition);
+            Assert.Null(steps.Note);
+        }
+
+        [Fact]
+        public void MySql_tries_a_routine_under_another_name_before_it_drops_the_old_one()
+        {
+            var scripts = new MySqlNewObjectScripts(ObjectKind.Function, "`new`", MySqlScriptRules.From("", false), MySqlObjectKind.Function, "the old one");
+
+            var steps = scripts.ForCreate(scripts.Read("CREATE FUNCTION f() RETURNS int RETURN 1"), true);
+
+            Assert.Equal(4, steps.Scripts.Count);
+            Assert.Matches(@"^DELIMITER \$\$\nCREATE FUNCTION `mdbnav_check_[0-9a-f]{8}`\(\) RETURNS int RETURN 1\n\$\$\nDELIMITER ;\n$", steps.Scripts[0]);
+            var checkName = steps.Scripts[0].Split('`')[1];
+            Assert.Equal([$"DROP FUNCTION `{checkName}`;", "DROP FUNCTION `new`;", "DELIMITER $$\nCREATE FUNCTION `new`() RETURNS int RETURN 1\n$$\nDELIMITER ;\n"],
+                steps.Scripts.Skip(1));
+            Assert.Equal(2, steps.OldGoneAfter);
+            Assert.Equal("the old one", steps.OldDefinition);
+            Assert.Equal(CreateSteps.PermissionsGone, steps.Note);
+        }
     }
 }

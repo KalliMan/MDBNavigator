@@ -1,5 +1,6 @@
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.ObjectConversion;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using static MDBNavigator.Providers.MySql.MySqlIdentifier;
@@ -7,6 +8,7 @@ using static MDBNavigator.Providers.MySql.MySqlIdentifier;
 namespace MDBNavigator.Providers.MySql
 {
     // rules: the target session's. existingKind: what has the name now (null: nothing, or a procedure and a function).
+    // oldDefinition: the script that makes an existing routine again; null when there is none.
     internal sealed partial class MySqlNewObjectScripts : INewObjectScripts
     {
         private static readonly CreateHeaderSyntax Syntax = new("`\"", HashComments: true, NestedComments: false, ConditionalComments: true);
@@ -18,13 +20,15 @@ namespace MDBNavigator.Providers.MySql
         private readonly ObjectKind _kind;
         private readonly MySqlScriptRules _rules;
         private readonly MySqlObjectKind? _existingKind;
+        private readonly string? _oldDefinition;
 
-        public MySqlNewObjectScripts(ObjectKind kind, string qualifiedName, MySqlScriptRules rules, MySqlObjectKind? existingKind)
+        public MySqlNewObjectScripts(ObjectKind kind, string qualifiedName, MySqlScriptRules rules, MySqlObjectKind? existingKind, string? oldDefinition = null)
         {
             _kind = kind;
             QualifiedName = qualifiedName;
             _rules = rules;
             _existingKind = existingKind;
+            _oldDefinition = oldDefinition;
         }
 
         // Without a database in front, as in the app's other scripts.
@@ -89,16 +93,13 @@ namespace MDBNavigator.Providers.MySql
             var isRoutine = created.Kind != ObjectKind.View;
             if (replace && _existingKind is { } existing)
             {
-                var canReplace = created.Kind == ObjectKind.View
-                    ? existing == MySqlObjectKind.View
-                    : _rules.IsMariaDb && existing == (created.Kind == ObjectKind.Procedure ? MySqlObjectKind.Procedure : MySqlObjectKind.Function);
-                if (canReplace)
+                if (CanReplace(created, existing))
                 {
                     statement = "CREATE OR REPLACE" + statement[(CreateHeader.Read(statement, Syntax)!.VerbStart + "CREATE".Length)..];
                 }
                 else
                 {
-                    script.Append("DROP ").Append(existing.ToString().ToUpperInvariant()).Append(' ').Append(QualifiedName).Append(";\n");
+                    script.Append(Drop(existing, QualifiedName)).Append('\n');
                 }
             }
 
@@ -110,6 +111,45 @@ namespace MDBNavigator.Providers.MySql
             return script.Append("DELIMITER ").Append(delimiter).Append('\n').Append(statement).Append('\n').Append(delimiter)
                 .Append("\nDELIMITER ;\n").ToString();
         }
+
+        // Every CREATE and DROP commits by itself here, so no transaction can bring the old object back.
+        public CreateSteps ForCreate(NewObject created, bool replace)
+        {
+            if (!replace || _existingKind is not { } existing || created.Kind == ObjectKind.View)
+            {
+                return new CreateSteps([ForEditor(created, replace, [])]);
+            }
+
+            var create = ForEditor(created, false, []);
+            var drop = Drop(existing, QualifiedName);
+            // A procedure and a function can have the same name, so the new one comes first.
+            if (existing != KindOf(created))
+            {
+                return new CreateSteps([create, drop], Note: CreateSteps.PermissionsGone);
+            }
+
+            // Made under another name first: that finds a mistake while the old routine is still there. On MariaDB too: its CREATE OR
+            // REPLACE drops the old routine before it makes the new one, so a failure would leave neither (seen on 11.8).
+            var checkName = Quote($"mdbnav_check_{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}");
+            var check = created with { Statement = CreateHeader.Read(created.Statement, Syntax)!.Named(created.Statement, checkName) };
+            IReadOnlyList<string> trial = [ForEditor(check, false, []), Drop(existing, checkName)];
+            return CanReplace(created, existing)
+                ? new CreateSteps([.. trial, ForEditor(created, true, [])], OldGoneAfter: 2, OldDefinition: _oldDefinition)
+                : new CreateSteps([.. trial, drop, create], OldGoneAfter: 2, OldDefinition: _oldDefinition, Note: CreateSteps.PermissionsGone);
+        }
+
+        // With CREATE OR REPLACE, which keeps the permissions. MySQL has it for views only.
+        private bool CanReplace(NewObject created, MySqlObjectKind existing)
+            => existing == KindOf(created) && (created.Kind == ObjectKind.View || _rules.IsMariaDb);
+
+        private static MySqlObjectKind KindOf(NewObject created) => created.Kind switch
+        {
+            ObjectKind.Procedure => MySqlObjectKind.Procedure,
+            ObjectKind.Function => MySqlObjectKind.Function,
+            _ => MySqlObjectKind.View
+        };
+
+        private static string Drop(MySqlObjectKind kind, string name) => $"DROP {kind.ToString().ToUpperInvariant()} {name};";
 
         // The semicolon on a line of its own when the statement ends with a comment.
         private string Terminated(string statement)

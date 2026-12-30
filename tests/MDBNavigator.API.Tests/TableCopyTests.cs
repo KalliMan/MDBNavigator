@@ -514,9 +514,9 @@ namespace MDBNavigator.API.Tests
             var id = Guid.NewGuid().ToString();
             var place = new ConversionCalls.Place(id, "postgres", "public", "v");
 
-            foreach (var route in new[] { "check", "convert" })
+            foreach (var route in new[] { "check", "convert", "create" })
             {
-                var response = await guest.Client.PostAsJsonAsync($"/api/objectConversion/{route}", ConversionCalls.Body(place, place, "View"))
+                var response = await guest.Client.PostAsJsonAsync($"/api/objectConversion/{route}", ConversionCalls.CreateBody(place, "View", "CREATE VIEW v AS SELECT 1"))
                     .ShouldBeAsync(HttpStatusCode.Forbidden);
                 Assert.Equal("Not available in the demo.", await response.ErrorMessageAsync());
             }

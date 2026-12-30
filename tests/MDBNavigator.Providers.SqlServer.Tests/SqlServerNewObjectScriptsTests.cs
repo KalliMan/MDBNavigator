@@ -89,5 +89,21 @@ namespace MDBNavigator.Providers.SqlServer.Tests
         [InlineData(ObjectKind.Procedure, "V", false, "It is a view, which is not replaced with a procedure or function.")]
         public void What_can_be_replaced(ObjectKind kind, string type, bool hasIndexes, string? why)
             => Assert.Equal(why, SqlServerObjectConverter.Existing(kind, type, hasIndexes).WhyNotReplace);
+
+        [Theory]
+        [InlineData(null, false, "CREATE FUNCTION [dbo].[new]", false)]
+        [InlineData("FN", true, "CREATE OR ALTER FUNCTION [dbo].[new]", false)]
+        [InlineData("IF", true, "BEGIN TRANSACTION;\nGO\nDROP FUNCTION [dbo].[new];\nGO\nCREATE FUNCTION [dbo].[new]", true)]
+        [InlineData("P", true, "BEGIN TRANSACTION;\nGO\nDROP PROCEDURE [dbo].[new];\nGO\nCREATE FUNCTION [dbo].[new]", true)]
+        public void Creating_runs_one_script_and_says_what_a_drop_loses(string? existing, bool replace, string start, bool losesPermissions)
+        {
+            var scripts = For(ObjectKind.Function, existing);
+
+            var steps = scripts.ForCreate(scripts.Read("CREATE FUNCTION f() RETURNS int AS BEGIN RETURN 1 END"), replace);
+
+            Assert.StartsWith(start, Assert.Single(steps.Scripts));
+            Assert.Equal(losesPermissions ? CreateSteps.PermissionsGone : null, steps.Note);
+            Assert.Null(steps.OldGoneAfter);
+        }
     }
 }

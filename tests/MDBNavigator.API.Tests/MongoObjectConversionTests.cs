@@ -1,4 +1,6 @@
 using MDBNavigator.API.Tests.Infrastructure;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using System.Net;
 using System.Net.Http.Json;
 using static MDBNavigator.API.Tests.Infrastructure.ConversionCalls;
@@ -47,6 +49,35 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("view", taken.Text("existingKind"));
             Assert.Equal("MongoDB can't replace a view. Drop it first, or use another name.", taken.Text("whyNotReplace"));
         }
+
+        [Fact]
+        public async Task Create_makes_a_view_and_never_replaces_one()
+        {
+            var (session, _, _) = await _app.NewUserAsync();
+            using var signedIn = session;
+            var name = $"conv_{Guid.NewGuid():N}";
+            using var client = _fixture.Client();
+            var database = client.GetDatabase(name);
+            try
+            {
+                await database.GetCollection<BsonDocument>("films").InsertOneAsync(BsonDocument.Parse("{ title: 'Alien', year: 1979 }"));
+                var view = new Place(await _fixture.ConnectAsync(session), name, name, "made");
+
+                (await CreateAsync(session.Client, view, "View", "db.createView(\"x\", \"films\", [{ $project: { _id: 0, title: 1 } }])")).ShouldBeCreated();
+                Assert.Equal("{ \"title\" : \"Alien\" }", (await database.GetCollection<BsonDocument>("made").Find("{}").SingleAsync()).ToString());
+
+                const string Other = "db.createView(\"x\", \"films\", [])";
+                (await CreateAsync(session.Client, view, "View", Other)).ShouldHaveFailed("already exists");
+                (await CreateAsync(session.Client, view, "View", Other, replace: true)).ShouldHaveFailed("MongoDB can't replace a view.");
+                await session.Client.PostAsJsonAsync("/api/objectConversion/create", CreateBody(view with { Name = "two" }, "View", Other + "; db.films.drop()"))
+                    .ShouldBeAsync(HttpStatusCode.BadRequest);
+                Assert.Equal(1, await database.GetCollection<BsonDocument>("films").CountDocumentsAsync("{}"));
+            }
+            finally
+            {
+                await client.DropDatabaseAsync(name);
+            }
+        }
     }
 
     // FerretDB has no views, so nothing goes there and nothing is sent.
@@ -76,6 +107,7 @@ namespace MDBNavigator.API.Tests
             var dto = await PostAsync(session.Client, "convert", Body(source, target, "View"));
 
             Assert.Equal("FerretDB has no views.", dto.Text("notConverted"));
+            (await CreateAsync(session.Client, target, "View", "db.createView(\"x\", \"films\", [])")).ShouldHaveFailed("FerretDB has no views.");
             Assert.Empty(_app.Handler.Requests);
         }
     }

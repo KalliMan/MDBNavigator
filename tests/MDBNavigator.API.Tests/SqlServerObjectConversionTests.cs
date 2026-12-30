@@ -60,6 +60,28 @@ namespace MDBNavigator.API.Tests
             }
         }
 
+        private static async Task<string> TextAsync(System.Data.Common.DbConnection connection, string sql)
+        {
+            await using (connection)
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                return Convert.ToString(await command.ExecuteScalarAsync()) ?? "";
+            }
+        }
+
+        private Task<string> PgTextAsync(string database, string sql) => TextAsync(new NpgsqlConnection(new NpgsqlConnectionStringBuilder
+        {
+            Host = _app.PgHost, Port = _app.PgPort, Username = AppFixture.PgUser, Password = AppFixture.PgPassword, Database = database, Pooling = false
+        }.ConnectionString), sql);
+
+        private Task<string> SqlTextAsync(string database, string sql) => TextAsync(new SqlConnection(new SqlConnectionStringBuilder
+        {
+            DataSource = $"{_fixture.Host},{_fixture.Port}", UserID = SqlServerAppFixture.SaUser, Password = SqlServerAppFixture.SaPassword,
+            InitialCatalog = database, TrustServerCertificate = true, Pooling = false
+        }.ConnectionString), sql);
+
         private async Task<string> SqlDatabaseAsync(params string[] batches)
         {
             var name = $"conv_{Guid.NewGuid():N}";
@@ -287,6 +309,15 @@ namespace MDBNavigator.API.Tests
             using var otherSignedIn = other;
             var body = Body(PgPlace(pg, "smoke_items_view"), SqlPlace(sql, "v"), "View");
 
+            await session.Client.PostAsJsonAsync("/api/objectConversion/create", body).ShouldBeAsync(HttpStatusCode.BadRequest);
+            await session.Client.PostAsJsonAsync("/api/objectConversion/create", CreateBody(PgPlace(pg, "v"), "View", " ")).ShouldBeAsync(HttpStatusCode.BadRequest);
+            await session.Client.PostAsJsonAsync("/api/objectConversion/create", CreateBody(PgPlace(pg, " "), "View", "CREATE VIEW v AS SELECT 1")).ShouldBeAsync(HttpStatusCode.BadRequest);
+            await session.Client.PostAsJsonAsync("/api/objectConversion/create", CreateBody(PgPlace(pg, "v"), "View", $"CREATE VIEW v AS SELECT '{new string('x', 100_000)}'"))
+                .ShouldBeAsync(HttpStatusCode.BadRequest);
+            var notTheirs = await other.Client.PostAsJsonAsync("/api/objectConversion/create", CreateBody(PgPlace(pg, "v"), "View", "CREATE VIEW v AS SELECT 1"))
+                .ShouldBeAsync(HttpStatusCode.BadRequest);
+            Assert.Equal("NotConnected", (await notTheirs.JsonAsync()).GetProperty("code").GetString());
+
             foreach (var route in new[] { "check", "convert" })
             {
                 await session.Client.PostAsJsonAsync($"/api/objectConversion/{route}", new { kind = "View" }).ShouldBeAsync(HttpStatusCode.BadRequest);
@@ -298,6 +329,96 @@ namespace MDBNavigator.API.Tests
                 Assert.Equal("NotConnected", (await refused.JsonAsync()).GetProperty("code").GetString());
             }
             Assert.Empty(_app.Handler.Requests);
+        }
+
+        private const string PermissionsGone = "Permissions given on the old object are gone.";
+
+        [Fact]
+        public async Task PostgreSQL_creates_and_replaces()
+        {
+            var (session, _, pg) = await UserAsync();
+            using var signedIn = session;
+            var database = await PgDatabaseAsync("create table t (id int); insert into t values (7)");
+            var view = PgPlace(pg, "Made View", database);
+            var routine = PgPlace(pg, "made", database);
+
+            (await CreateAsync(session.Client, view, "View", "CREATE VIEW v AS SELECT id FROM t")).ShouldBeCreated();
+            Assert.Equal("7", await PgTextAsync(database, "select id from \"Made View\""));
+            (await CreateAsync(session.Client, view, "View", "CREATE VIEW v AS SELECT id + 1 AS other FROM t", replace: true)).ShouldBeCreated(PermissionsGone);
+            Assert.Equal("8", await PgTextAsync(database, "select other from \"Made View\""));
+
+            // A procedure's conversion may give a function, and replaces what has the name, whatever its parameters are.
+            (await CreateAsync(session.Client, routine, "Procedure", "CREATE PROCEDURE p(a int) LANGUAGE sql AS $$ INSERT INTO t VALUES (a); $$")).ShouldBeCreated();
+            (await CreateAsync(session.Client, routine, "Procedure", "CREATE FUNCTION f(a int, b int) RETURNS int LANGUAGE sql AS $$ SELECT a + b $$", replace: true))
+                .ShouldBeCreated(PermissionsGone);
+            Assert.Equal("5", await PgTextAsync(database, "select made(2, 3)"));
+
+            // The old function is still there when the new one fails.
+            (await CreateAsync(session.Client, routine, "Function", "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT x FROM not_there $$", replace: true))
+                .ShouldHaveFailed("not_there");
+            Assert.Equal("5", await PgTextAsync(database, "select made(2, 3)"));
+        }
+
+        [Fact]
+        public async Task SQL_Server_creates_and_replaces()
+        {
+            var (session, sql, _) = await UserAsync();
+            using var signedIn = session;
+            var database = await SqlDatabaseAsync("CREATE TABLE dbo.t (id int); INSERT INTO dbo.t VALUES (7); CREATE USER somebody WITHOUT LOGIN");
+            var view = SqlPlace(sql, "made_view", database);
+            var routine = SqlPlace(sql, "made", database);
+            const string Grants = "SELECT COUNT(*) FROM sys.database_permissions WHERE major_id = OBJECT_ID('dbo.made')";
+
+            (await CreateAsync(session.Client, view, "View", "CREATE VIEW v AS SELECT id FROM dbo.t")).ShouldBeCreated();
+            (await CreateAsync(session.Client, view, "View", "CREATE VIEW v AS SELECT id + 1 AS other FROM dbo.t", replace: true)).ShouldBeCreated();
+            Assert.Equal("8", await SqlTextAsync(database, "SELECT other FROM dbo.made_view"));
+
+            (await CreateAsync(session.Client, routine, "Function", "CREATE FUNCTION f() RETURNS int AS BEGIN RETURN 1 END")).ShouldBeCreated();
+            await SqlTextAsync(database, "GRANT EXECUTE ON dbo.made TO somebody");
+            // Altered, so the permission stays.
+            (await CreateAsync(session.Client, routine, "Function", "CREATE FUNCTION f() RETURNS int AS BEGIN RETURN 2 END", replace: true)).ShouldBeCreated();
+            Assert.Equal("2", await SqlTextAsync(database, "SELECT dbo.made()"));
+            Assert.Equal("1", await SqlTextAsync(database, Grants));
+
+            // One of another type needs a DROP, which the failing CREATE behind it undoes.
+            (await CreateAsync(session.Client, routine, "Function", "CREATE FUNCTION f() RETURNS TABLE AS RETURN (SELECT x FROM dbo.not_there)", replace: true))
+                .ShouldHaveFailed("not_there");
+            Assert.Equal("2", await SqlTextAsync(database, "SELECT dbo.made()"));
+            Assert.Equal("1", await SqlTextAsync(database, Grants));
+            (await CreateAsync(session.Client, routine, "Function", "CREATE FUNCTION f() RETURNS TABLE AS RETURN (SELECT id FROM dbo.t)", replace: true)).ShouldBeCreated(PermissionsGone);
+            Assert.Equal("7", await SqlTextAsync(database, "SELECT id FROM dbo.made()"));
+            Assert.Equal("0", await SqlTextAsync(database, Grants));
+        }
+
+        [Fact]
+        public async Task A_second_statement_a_taken_name_and_a_table_run_nothing()
+        {
+            var (session, sql, pg) = await UserAsync();
+            using var signedIn = session;
+            var pgDatabase = await PgDatabaseAsync("create table t (id int); create view old_view as select 1 as x");
+            var sqlDatabase = await SqlDatabaseAsync("CREATE TABLE dbo.t (id int)");
+
+            foreach (var (place, statement) in new[]
+            {
+                (PgPlace(pg, "v", pgDatabase), "CREATE VIEW v AS SELECT 1; DROP TABLE t"),
+                (SqlPlace(sql, "v", sqlDatabase), "CREATE VIEW v AS SELECT 1 AS x\nGO\nDROP TABLE dbo.t"),
+                (PgPlace(pg, "v", pgDatabase), "DROP TABLE t")
+            })
+            {
+                await session.Client.PostAsJsonAsync("/api/objectConversion/create", CreateBody(place, "View", statement)).ShouldBeAsync(HttpStatusCode.BadRequest);
+            }
+
+            const string View = "CREATE VIEW very_secret_view AS SELECT 2 AS x";
+            (await CreateAsync(session.Client, PgPlace(pg, "old_view", pgDatabase), "View", View)).ShouldHaveFailed("public.old_view already exists. It was made after the check.");
+            (await CreateAsync(session.Client, PgPlace(pg, "t", pgDatabase), "View", View, replace: true)).ShouldHaveFailed("It is a table");
+            (await CreateAsync(session.Client, PgPlace(pg, "broken", pgDatabase), "View", "CREATE VIEW v AS SELECT 'very_secret_value'::int AS x")).ShouldHaveFailed("very_secret_value");
+            Assert.Equal("1", await PgTextAsync(pgDatabase, "select x from old_view"));
+            Assert.Equal("0", await PgTextAsync(pgDatabase, "select count(*) from t"));
+            Assert.Equal("0", await SqlTextAsync(sqlDatabase, "SELECT COUNT(*) FROM dbo.t"));
+
+            // Neither the statement nor the server's words about it are in the log.
+            Assert.NotEmpty(_app.Factory.Log.With("Creating a converted object failed"));
+            Assert.Empty(_app.Factory.Log.With("very_secret"));
         }
     }
 }

@@ -36,5 +36,18 @@ namespace MDBNavigator.Providers.Sqlite.Tests
             Assert.Equal("-- one\nCREATE VIEW \"new\" AS SELECT 1;", scripts.ForEditor(created, false, ["one"]));
             Assert.Equal("BEGIN;\nDROP VIEW \"new\";\nCREATE VIEW \"new\" AS SELECT 1;\nCOMMIT;", scripts.ForEditor(created, true, []));
         }
+
+        [Fact]
+        public void Creating_runs_one_script()
+        {
+            var scripts = Scripts(hasOldView: true);
+            var created = scripts.Read("CREATE VIEW v AS SELECT 1");
+
+            Assert.Equal(["CREATE VIEW \"new\" AS SELECT 1;"], scripts.ForCreate(created, false).Scripts);
+            var replacing = scripts.ForCreate(created, true);
+            Assert.Equal(["BEGIN;\nDROP VIEW \"new\";\nCREATE VIEW \"new\" AS SELECT 1;\nCOMMIT;"], replacing.Scripts);
+            Assert.Null(replacing.OldGoneAfter);
+            Assert.Null(replacing.Note);
+        }
     }
 }

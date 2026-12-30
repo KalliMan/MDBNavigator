@@ -54,5 +54,22 @@ namespace MDBNavigator.Providers.PostgreSQL.Tests
             Assert.Equal("BEGIN;\nDROP VIEW \"public\".\"new\";\nCREATE VIEW \"public\".\"new\" AS SELECT 1 -- last\n;\nCOMMIT;",
                 scripts.ForEditor(created, true, []));
         }
+
+        [Fact]
+        public void Creating_runs_one_script_and_says_what_a_drop_loses()
+        {
+            var scripts = For(ObjectKind.View, "DROP VIEW \"public\".\"new\"");
+            var created = scripts.Read("CREATE VIEW v AS SELECT 1");
+
+            var plain = scripts.ForCreate(created, false);
+            var replacing = scripts.ForCreate(created, true);
+
+            Assert.Equal(["CREATE VIEW \"public\".\"new\" AS SELECT 1;"], plain.Scripts);
+            Assert.Null(plain.Note);
+            Assert.Equal([scripts.ForEditor(created, true, [])], replacing.Scripts);
+            Assert.StartsWith("BEGIN;\nDROP VIEW", replacing.Scripts[0]);
+            Assert.Equal(CreateSteps.PermissionsGone, replacing.Note);
+            Assert.Null(replacing.OldGoneAfter);
+        }
     }
 }

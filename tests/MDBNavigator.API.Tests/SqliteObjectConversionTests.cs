@@ -66,5 +66,32 @@ namespace MDBNavigator.API.Tests
             var routine = await PostAsync(client, "check", Body(postgres with { Name = "smoke_noop" }, sqlite with { Name = "p" }, "Procedure"));
             Assert.Equal("SQLite has no procedures or functions.", routine.Text("problem"));
         }
+
+        [Fact]
+        public async Task Create_makes_and_replaces_a_view_where_files_may_be_changed()
+        {
+            await using var app = await SqliteCopyApp.StartAsync(setup: "create table t (id int); insert into t values (7)");
+            var view = new Place(app.Sqlite.ConnectionId, app.Sqlite.Database, app.Sqlite.Schema, "made");
+
+            (await CreateAsync(app.Client, view, "View", "CREATE VIEW v AS SELECT id FROM t")).ShouldBeCreated();
+            (await CreateAsync(app.Client, view, "View", "CREATE VIEW v AS SELECT id + 1 AS other FROM t", replace: true)).ShouldBeCreated();
+            Assert.Equal("8", app.Ask("select other from made"));
+
+            (await CreateAsync(app.Client, view, "View", "CREATE VIEW v AS SELECT FROM WHERE", replace: true)).ShouldHaveFailed("syntax error");
+            (await CreateAsync(app.Client, view, "View", "CREATE VIEW v AS SELECT 1")).ShouldHaveFailed("already exists");
+            Assert.Equal("8", app.Ask("select other from made"));
+            await app.Client.PostAsJsonAsync("/api/objectConversion/create", CreateBody(view with { Name = "two" }, "View", "CREATE VIEW v AS SELECT 1; DROP TABLE t"))
+                .ShouldBeAsync(HttpStatusCode.BadRequest);
+            Assert.Equal("t", app.Tables());
+        }
+
+        [Fact]
+        public async Task Create_says_that_a_file_is_read_only()
+        {
+            using var client = await SqliteAppFixture.NewUserAsync(_factory);
+            var file = new Place(await SqliteAppFixture.ConnectAsync(client), SqliteAppFixture.Database, "main", "made");
+
+            (await CreateAsync(client, file, "View", "CREATE VIEW v AS SELECT 1")).ShouldHaveFailed("The SQLite files can only be read on this server.");
+        }
     }
 }

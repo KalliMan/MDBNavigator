@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace MDBNavigator.API.Tests.Infrastructure
 {
-    // Convert to…'s two requests, and the fake AI answer that they need.
+    // Convert to…'s requests, and the fake AI answer that they need.
     internal static class ConversionCalls
     {
         public sealed record Place(string ConnectionId, string Database, string Schema, string Name);
@@ -23,6 +23,40 @@ namespace MDBNavigator.API.Tests.Infrastructure
             targetName = target.Name,
             replace
         };
+
+        // Create never reads the source, so any place will do for it.
+        public static object CreateBody(Place target, string kind, string statement, bool replace = false) => new
+        {
+            sourceConnectionId = target.ConnectionId,
+            sourceDatabase = target.Database,
+            sourceSchema = target.Schema,
+            sourceName = target.Name,
+            kind,
+            targetConnectionId = target.ConnectionId,
+            targetDatabase = target.Database,
+            targetSchema = target.Schema,
+            targetName = target.Name,
+            replace,
+            statement
+        };
+
+        public static Task<JsonElement> CreateAsync(HttpClient client, Place target, string kind, string statement, bool replace = false)
+            => PostAsync(client, "create", CreateBody(target, kind, statement, replace));
+
+        public static void ShouldBeCreated(this JsonElement dto, string note = "")
+        {
+            Assert.True(dto.Text("status") == "Created", dto.Text("error"));
+            Assert.Equal(note, dto.Text("note"));
+        }
+
+        // Nothing changed: no word about an old object that is gone.
+        public static void ShouldHaveFailed(this JsonElement dto, string error)
+        {
+            Assert.Equal("Failed", dto.Text("status"));
+            Assert.Contains(error, dto.Text("error"));
+            Assert.Equal("", dto.Text("note"));
+            Assert.Equal("", dto.Text("oldDefinition"));
+        }
 
         public static async Task<JsonElement> PostAsync(HttpClient client, string route, object body)
             => await (await client.PostAsJsonAsync($"/api/objectConversion/{route}", body).ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();

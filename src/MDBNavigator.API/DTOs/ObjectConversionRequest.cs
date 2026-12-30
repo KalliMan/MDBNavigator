@@ -26,4 +26,10 @@ namespace MDBNavigator.API.DTOs
         // The user chose to replace what has the name.
         public bool Replace { get; init; }
     }
+
+    public record CreateObjectRequest : ConvertObjectRequest
+    {
+        // The statement that convert gave, after the user's review. The server checks it again.
+        public required string Statement { get; init; }
+    }
 }

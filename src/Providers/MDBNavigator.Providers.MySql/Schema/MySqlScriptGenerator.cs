@@ -170,7 +170,7 @@ namespace MDBNavigator.Providers.MySql
         private async Task<string> DefinitionScript(MySqlDefinition definition, CancellationToken ct)
             => MySqlDefinitionScript.Build([definition], await ReadSession(ct));
 
-        private async Task<MySqlSession> ReadSession(CancellationToken ct)
+        internal async Task<MySqlSession> ReadSession(CancellationToken ct)
         {
             var (user, mode) = await _connection.QuerySingleAsync<(string, string)>(MySqlCommands.Command("SELECT CURRENT_USER(), @@sql_mode", ct: ct));
             return new MySqlSession(user, mode, _server.IsMariaDb);

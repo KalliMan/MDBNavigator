@@ -44,5 +44,7 @@ namespace MDBNavigator.Providers.MongoDb
             var head = script.ToString();
             return head.Length == 0 ? created.Statement : head + "\n" + created.Statement;
         }
+
+        public CreateSteps ForCreate(NewObject created, bool replace) => new([created.Statement]);
     }
 }
