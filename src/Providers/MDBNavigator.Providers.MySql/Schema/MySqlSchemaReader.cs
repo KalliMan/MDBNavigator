@@ -264,8 +264,8 @@ LIMIT @Functions;";
 
         // One query for both servers, but for the column that says that an index isn't used by any query: MySQL calls such an index
         // invisible, MariaDB ignored. MySQL's column EXPRESSION doesn't exist on MariaDB, so an index on an expression gives a Key of null
-        // (CONCAT with COLUMN_NAME, which is null then). MariaDB compares the names without case and accents and can also give Film's
-        // indexes for film: AssistantIndexText looks at the names again.
+        // (CONCAT with COLUMN_NAME, which is null then). The names are compared as bytes: MariaDB compares them without case and accents
+        // and makes of IN ('Film', 'film') only 'Film', so film would have no indexes.
         public async Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default)
             => tables.Count == 0 ? [] : (await _connection.QueryAsync<IndexKey>(MySqlCommands.Command($@"
 SELECT TABLE_SCHEMA AS `Schema`, TABLE_NAME AS `Table`, INDEX_NAME AS Name,
@@ -273,8 +273,8 @@ SELECT TABLE_SCHEMA AS `Schema`, TABLE_NAME AS `Table`, INDEX_NAME AS Name,
        CASE WHEN INDEX_TYPE = 'BTREE' THEN NULL ELSE LOWER(INDEX_TYPE) END AS Method,
        CONCAT(COLUMN_NAME, CASE WHEN SUB_PART IS NULL THEN '' ELSE CONCAT('(', SUB_PART, ')') END, CASE WHEN COLLATION = 'D' THEN ' DESC' ELSE '' END) AS `Key`
 FROM information_schema.STATISTICS
-WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN @Tables AND {(_server.IsMariaDb ? "IGNORED = 'NO'" : "IS_VISIBLE = 'YES'")}
-ORDER BY TABLE_NAME, INDEX_NAME <> 'PRIMARY', INDEX_NAME, SEQ_IN_INDEX;", new { Tables = tables }, ct))).ToList();
+WHERE TABLE_SCHEMA = DATABASE() AND CAST(TABLE_NAME AS BINARY) IN @Tables AND {(_server.IsMariaDb ? "IGNORED = 'NO'" : "IS_VISIBLE = 'YES'")}
+ORDER BY TABLE_NAME, CAST(TABLE_NAME AS BINARY), INDEX_NAME <> 'PRIMARY', INDEX_NAME, SEQ_IN_INDEX;", new { Tables = tables }, ct))).ToList();
 
         private sealed class CompletionDatabase
         {

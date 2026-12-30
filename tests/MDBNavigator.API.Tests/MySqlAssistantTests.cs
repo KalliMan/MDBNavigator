@@ -1,4 +1,6 @@
 using MDBNavigator.API.Tests.Infrastructure;
+using MDBNavigator.Providers.MySql;
+using MySqlConnector;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -91,6 +93,35 @@ namespace MDBNavigator.API.Tests
             finally
             {
                 await _fixture.RunScriptAsync("DROP TABLE IF EXISTS plan_film; DROP TABLE IF EXISTS Plan_Film;");
+            }
+        }
+
+        // MariaDB compares the names in information_schema without case, and makes of two such names in a list only the first one.
+        [Theory]
+        [InlineData("case_film", "Case_Film")]
+        [InlineData("Case_Film", "case_film")]
+        public async Task Tables_whose_names_differ_only_in_case_each_keep_their_indexes(string first, string second)
+        {
+            try
+            {
+                await _fixture.RunScriptAsync("CREATE TABLE case_film (a int, KEY IX_small (a)); CREATE TABLE Case_Film (a int, KEY IX_capital (a));");
+                await using var connection = new MySqlConnection(new MySqlConnectionStringBuilder
+                {
+                    Server = _fixture.Host, Port = (uint)_fixture.Port, Database = MySqlServerFixture.Database,
+                    UserID = MySqlServerFixture.RootUser, Password = MySqlServerFixture.RootPassword, Pooling = false
+                }.ConnectionString);
+                await connection.OpenAsync();
+                var reader = new MySqlSchemaReader(connection, MySqlServerInfo.Parse(connection.ServerVersion));
+
+                var both = await reader.GetIndexKeys([first, second]);
+                var one = await reader.GetIndexKeys([first]);
+
+                Assert.Equal(["Case_Film.IX_capital", "case_film.IX_small"], both.Select(key => $"{key.Table}.{key.Name}").Order(StringComparer.Ordinal));
+                Assert.Equal(first, Assert.Single(one).Table);
+            }
+            finally
+            {
+                await _fixture.RunScriptAsync("DROP TABLE IF EXISTS case_film; DROP TABLE IF EXISTS Case_Film;");
             }
         }
 

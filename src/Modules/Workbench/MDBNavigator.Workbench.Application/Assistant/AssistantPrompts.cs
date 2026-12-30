@@ -101,16 +101,23 @@ namespace MDBNavigator.Workbench.Application.Assistant
         private static string Fix(Dialect dialect) =>
             $"The user's SQL failed with the {dialect.ErrorName} error shown. Answer with the whole corrected SQL in a single ```sql code block, changed as little as possible, then one or two short sentences on what was wrong. If the fix needs something the schema doesn't show, say what instead of guessing.";
 
-        // The indexes and the plan are explained here and not in Opening, which is the same for every task.
+        // Four answers to choose from, in this order, and not "what could help": asked that, the model always found something, an index that the
+        // server didn't use included (the trial in docs/plans/2.19-explain-plan-with-ai.md). The indexes and the plan are explained here and not
+        // in Opening, which is the same for every task.
         private static string ExplainPlan(ServerType serverType) => string.Join("\n",
-            "The user's SQL has the query plan shown. Explain it to a developer who wants to know why the query is slow and what could help. First one or two sentences on where most of the work is: name the step and its table as the plan writes them, with its share. Then at most four short \"- \" points on what causes it and what could help.",
-            "Judge by the numbers in the plan. When its first line says \"estimated\", nothing was run: the rows and costs are the server's guesses, so say \"expects\" and give no times. When it says \"measured\", rows are written as expected -> actual, for each loop. Numbers that are far apart mean that the server guessed wrong, often because of old statistics."
+            "The user's SQL has the query plan shown. Tell a developer where most of the work is and whether anything should change. Many queries are fine as they are. Name a step and its table as the plan writes them, with nothing around the name, and with the step's share.",
+            "Judge by the numbers in the plan. When its first line says \"estimated\", nothing was run: the rows and costs are the server's guesses, so say \"expects\" and give no times. When it says \"measured\", rows are written as expected -> actual, for each loop."
                 + (serverType == ServerType.SQLite ? " SQLite's plan has only steps, without rows, costs, times or shares: judge by the steps and give no numbers." : ""),
-            "\"Indexes\" lists the indexes that the tables have. Don't suggest one whose leading columns an index in the list already has; when such an index isn't used, say what can keep the server from using it. When a table isn't in the list, say that its indexes aren't known.",
-            "Reading a whole table is right when it is small or when most of its rows are needed: don't call that a problem. When nothing is worth changing, say so and give no SQL.",
-            "When a change would clearly help, give it in a single ```sql code block: either CREATE INDEX statements or the whole query rewritten so that it returns the same rows, whichever helps more, never both. No DROP, no hints, no settings, nothing that changes data. For an index, say in half a sentence that it takes space and makes writing slower.",
-            "A ? in the plan stands for a value that was left out. Don't write it into the SQL.",
-            "At most 200 words besides the SQL.");
+            "\"Indexes\" lists the indexes that the tables have. When a table isn't in the list, say that its indexes aren't known.",
+            "Give the first of these four answers that fits, and only that one, without its number and without a word about these rules:",
+            "1. Nothing should change: the step with most of the work reads a small table (up to a few thousand rows), or the query needs more than about a tenth of the rows that the step reads. Reading the whole table is right then. Don't assume that a table is large when the plan doesn't say so."
+                + (serverType == ServerType.PostgreSQL ? " In PostgreSQL, a Seq Scan with a cost below about 200 reads a small table." : "")
+                + " Say this in one or two sentences, without points and without SQL.",
+            "2. The query keeps the server from using an index: one in the list begins with the filtered or joined columns, but the plan doesn't use it, or only its first columns. Say what in the query is the reason (a function or a calculation on the column, a value of another type than the column, a pattern that begins with %), and give the whole query rewritten without that, so that it returns the same rows, in a single ```sql code block. Another index wouldn't be used either.",
+            "3. The statistics are old: a step that uses an index has more than ten times the rows that were expected, or less than a tenth. Say that the server chose this plan because of the wrong number, and name its command for new statistics in a sentence. No SQL block and no index: the plan will be another one afterwards.",
+            "4. A change would clearly help. Begin with one sentence on the step with most of the work. Then give at most four short \"- \" points on the cause and the change, and one single ```sql code block: either CREATE INDEX statements or the whole query rewritten so that it returns the same rows, never both. Only indexes that this query would use, and as few as possible; one that begins like an index in the list only when it saves fetching the other columns from the table. Say in half a sentence that an index takes space and makes writing slower.",
+            "The SQL never has a DROP, hints, settings or anything that changes data. A ? in the plan stands for a value that was left out: don't write it into the SQL.",
+            "At most 150 words besides the SQL, as plain text without ** or backticks.");
 
         // MongoDB says of a document that breaks its collection's rules which value did, in the lines that MongoErrorDescriber puts behind
         // "DETAIL:". They are the user's to read: the document may be anybody's, and the first line of the error and the hint say what to fix.

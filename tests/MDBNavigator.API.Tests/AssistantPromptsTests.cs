@@ -62,15 +62,16 @@ namespace MDBNavigator.API.Tests
             var prompt = ExplainPlan(serverType);
 
             Assert.Equal("Schema:\nS\n\nIndexes:\nI\n\nSQL:\nSQL\n\nPlan:\nP", prompt.User);
-            // The opening, a blank line, and the task's seven paragraphs.
+            // The opening, a blank line, and the task: ten paragraphs, of which four are the answers to choose from.
             var task = prompt.System.Split("\n\n")[1].Split('\n');
-            Assert.Equal(7, task.Length);
+            Assert.Equal(10, task.Length);
             Assert.StartsWith("The user's SQL has the query plan shown.", task[0]);
-            Assert.EndsWith("often because of old statistics." + (serverType == ServerType.SQLite
-                ? " SQLite's plan has only steps, without rows, costs, times or shares: judge by the steps and give no numbers." : ""), task[1]);
+            Assert.Equal(serverType == ServerType.SQLite, task[1].EndsWith(" SQLite's plan has only steps, without rows, costs, times or shares: judge by the steps and give no numbers."));
             Assert.StartsWith("\"Indexes\" lists the indexes that the tables have.", task[2]);
-            Assert.Contains("in a single ```sql code block: either CREATE INDEX statements or the whole query rewritten", task[4]);
-            Assert.Equal("At most 200 words besides the SQL.", task[6]);
+            Assert.Equal(["1. ", "2. ", "3. ", "4. "], task[4..8].Select(answer => answer[..3]));
+            Assert.Equal(serverType == ServerType.PostgreSQL, task[4].Contains("In PostgreSQL, a Seq Scan with a cost below about 200 reads a small table."));
+            Assert.Contains("in a single ```sql code block", task[5]);
+            Assert.Contains("one single ```sql code block: either CREATE INDEX statements or the whole query rewritten", task[7]);
             Assert.DoesNotContain("\r", prompt.System);
         }
 
