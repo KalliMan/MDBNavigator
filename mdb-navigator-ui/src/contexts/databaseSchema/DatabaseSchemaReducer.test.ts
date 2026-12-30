@@ -41,7 +41,7 @@ function stateOf(...schemas: DatabaseSchema[]): DatabaseSchemaState {
 }
 
 function tables(connectionId: string, databaseName: string): TablesDetails {
-  return { connectionId, databaseName, tables: [{ databaseSchema: 'public', name: 't' }] }
+  return { connectionId, databaseName, tables: [{ databaseSchema: 'public', name: 't', isPartition: false }] }
 }
 
 function routines(connectionId: string, databaseName: string): ProceduresDetails {

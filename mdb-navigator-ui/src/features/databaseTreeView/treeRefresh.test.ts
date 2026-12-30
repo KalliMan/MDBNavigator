@@ -7,7 +7,7 @@ type Loaded = Parameters<typeof treeRefreshAfterRun>[1]
 function database(tables: string[] | null, views: string[] | null, definitions: string[] = []): Loaded {
   const place = { connectionId: 'c', databaseName: 'shop' }
   return {
-    tablesDetails: tables && { ...place, tables: tables.map(name => ({ databaseSchema: 'shop', name })) },
+    tablesDetails: tables && { ...place, tables: tables.map(name => ({ databaseSchema: 'shop', name, isPartition: false })) },
     viewsDetails: views && { ...place, dataSource: '', views: views.map(name => ({ databaseSchema: 'shop', name })) },
     tableDefinitionDetails: definitions.map(name => ({ ...place, databaseSchema: 'shop', name, columns: [], indexes: [], constraints: null })),
   }

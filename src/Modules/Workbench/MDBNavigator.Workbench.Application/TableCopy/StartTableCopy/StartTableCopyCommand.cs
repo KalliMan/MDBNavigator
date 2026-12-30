@@ -38,14 +38,17 @@ namespace MDBNavigator.Workbench.Application.TableCopy.StartTableCopy
                 {
                     throw new TooManyRequestsException(StoppedRuns.StillEnding);
                 }
-                throw new TooManyRequestsException(maxRunning == 1
-                    ? "You already have a query or copy running. Wait for it to finish, or cancel it, then try again."
-                    : $"You already have {maxRunning} queries or copies running. Wait for one to finish, or cancel one, then try again.");
+                throw new TooManyRequestsException(TooMany(maxRunning));
             }
 
             _queue.Enqueue(new QueuedTableCopy(request, cancellation));
 
             return Task.FromResult(new CommandAcknowledgedDto { Id = request.CopyId });
         }
+
+        // A batch says the same.
+        internal static string TooMany(int maxRunning) => maxRunning == 1
+            ? "You already have a query or copy running. Wait for it to finish, or cancel it, then try again."
+            : $"You already have {maxRunning} queries or copies running. Wait for one to finish, or cancel one, then try again.";
     }
 }

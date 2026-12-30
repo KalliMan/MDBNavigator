@@ -7,7 +7,7 @@ const tables: LoadTarget = { connectionId: 'c', databaseName: 'shop', scope: Dat
 function tableList(name: string): Extract<DatabaseSchemaActions, { type: DatabaseSchemaActionTypes.FetchedTables }> {
   return {
     type: DatabaseSchemaActionTypes.FetchedTables,
-    payload: { connectionId: 'c', databaseName: 'shop', tables: [{ databaseSchema: 'shop', name }] },
+    payload: { connectionId: 'c', databaseName: 'shop', tables: [{ databaseSchema: 'shop', name, isPartition: false }] },
   }
 }
 

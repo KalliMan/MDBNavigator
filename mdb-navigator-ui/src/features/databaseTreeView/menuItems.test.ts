@@ -14,8 +14,8 @@ describe('treeMenuItems', () => {
   it('offers PostgreSQL everything, as before', () => {
     expect(treeMenuItems(NodeType.Servers, ALL, false)).toEqual(['NewConnection'])
     expect(treeMenuItems(NodeType.Server, ALL, false)).toEqual(['Disconnect', 'Reconnect', 'ServerActivity'])
-    expect(treeMenuItems(NodeType.Database, ALL, false)).toEqual(['NewQuery', 'ShowDiagram'])
-    expect(treeMenuItems(NodeType.Tables, ALL, false)).toEqual(['CreateNewTable', 'ImportCsv', 'ImportExcel', 'NewQuery', 'Refresh'])
+    expect(treeMenuItems(NodeType.Database, ALL, false)).toEqual(['NewQuery', 'ShowDiagram', 'CopyTables'])
+    expect(treeMenuItems(NodeType.Tables, ALL, false)).toEqual(['CreateNewTable', 'ImportCsv', 'ImportExcel', 'CopyTables', 'NewQuery', 'Refresh'])
     expect(treeMenuItems(NodeType.Table, ALL, false)).toEqual([
       'SelectTop100', 'SelectAll', 'EditData', 'CopyTable', 'CopyTableToServer', 'ImportCsv', 'ImportExcel',
       'Separator', 'CreateTableScript', 'DropTableScript',
@@ -62,6 +62,17 @@ describe('treeMenuItems', () => {
     const items = treeMenuItems(NodeType.Table, NO_COPY_AT_ALL, false, true)
     expect(items).not.toContain('CopyTable')
     expect(items).not.toContain('CopyTableToServer')
+  })
+
+  it('offers Copy Tables where tables can be copied, on this server or to another one', () => {
+    for (const type of [NodeType.Database, NodeType.Tables]) {
+      expect(treeMenuItems(type, ALL, false)).toContain('CopyTables')
+      expect(treeMenuItems(type, NO_COPY, false, true)).toContain('CopyTables')
+      expect(treeMenuItems(type, NO_COPY, false, false)).not.toContain('CopyTables')
+      expect(treeMenuItems(type, NO_COPY_AT_ALL, false, false)).not.toContain('CopyTables')
+      // A guest can't use it, whatever there is to review.
+      expect(treeMenuItems(type, ALL, true, true)).not.toContain('CopyTables')
+    }
   })
 
   it('offers a server type without features only browsing', () => {

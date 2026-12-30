@@ -148,6 +148,30 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(20, Column(columns, "name").GetProperty("maxLength").GetInt32());
         }
 
+        // Partitions stay in the list, marked, also one that is itself partitioned. A table that only inherits is none.
+        [Fact]
+        public async Task Tables_says_which_ones_are_partitions()
+        {
+            var answer = await WithObjectsAsync(
+                """
+                create table schema_part (id int, made date) partition by range (made);
+                create table schema_part_a partition of schema_part for values from ('2020-01-01') to ('2021-01-01');
+                create table schema_part_b partition of schema_part default partition by list (id);
+                create table schema_part_b_1 partition of schema_part_b default;
+                create table schema_plain (id int);
+                create table schema_plain_child () inherits (schema_plain);
+                """,
+                "drop table if exists schema_part, schema_plain cascade;",
+                id => $"/api/databaseSchema/tables/{id}?database=postgres");
+
+            Assert.Equal(
+                ["schema_part: False", "schema_part_a: True", "schema_part_b: True", "schema_part_b_1: True",
+                    "schema_plain: False", "schema_plain_child: False"],
+                answer.GetProperty("tables").EnumerateArray()
+                    .Select(table => $"{table.GetProperty("name").GetString()}: {table.GetProperty("isPartition").GetBoolean()}")
+                    .Where(text => text.StartsWith("schema_p")));
+        }
+
         [Fact]
         public async Task Tables_and_views_come_sorted_by_name()
         {

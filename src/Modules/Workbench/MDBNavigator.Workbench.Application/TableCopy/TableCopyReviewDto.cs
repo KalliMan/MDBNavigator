@@ -1,3 +1,6 @@
+using MDBNavigator.Providers.Abstractions.TableCopy;
+using MDBNavigator.Providers.Abstractions.TableTransfer;
+
 namespace MDBNavigator.Workbench.Application.TableCopy
 {
     // What a copy to another database type would do. Nothing is written, and the copy doesn't take it back: it works everything out
@@ -15,6 +18,29 @@ namespace MDBNavigator.Workbench.Application.TableCopy
         // The CREATE TABLE statement, with the remarks as comments; also when something blocks the copy, so that the user can change
         // it and run it by hand. Null for an existing table, and when no column can be copied.
         public string? Script { get; init; }
+
+        // sourceName: "schema.table", for the script's comment.
+        public static TableCopyReviewDto Of(TransferReview review, TableCopyMode mode, string sourceName, string sourceProduct, string targetProduct) => new()
+        {
+            Columns = review.Columns.Select(ToDto).ToList(),
+            Remarks = ToDtos(review.Remarks),
+            NotInNewTable = mode == TableCopyMode.Create ? TableCopyReviewText.NotInNewTable : null,
+            Blocker = review.Blocker,
+            Script = TableCopyReviewText.Script(review, sourceName, sourceProduct, targetProduct)
+        };
+
+        private static TableCopyReviewColumnDto ToDto(TransferColumnReview column) => new()
+        {
+            Name = column.Name,
+            SourceType = column.SourceType,
+            TargetName = column.TargetName,
+            TargetType = column.TargetType,
+            Remarks = ToDtos(column.Remarks),
+            CanStop = column.StopsIf is { } clause ? $"The copy stops if {clause}." : null
+        };
+
+        private static List<TableCopyRemarkDto> ToDtos(IEnumerable<TransferRemark> remarks)
+            => remarks.Select(remark => new TableCopyRemarkDto { Weight = remark.Weight.ToString(), Text = remark.Text }).ToList();
     }
 
     public class TableCopyReviewColumnDto

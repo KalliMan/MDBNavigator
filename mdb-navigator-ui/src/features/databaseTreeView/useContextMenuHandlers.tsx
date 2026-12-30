@@ -16,6 +16,7 @@ import useWorkspaceViews from "../../contexts/workspaceViews/useWorkspaceViews";
 import { viewInputFor } from "../workspace/viewSources";
 import type { CopyDestination } from "../tableCopy/tableCopyForm";
 import type { TableRef } from "../../models/tableCopy/tableCopy";
+import type { CopyTablesSource } from "../../models/tableCopy/tableCopyBatch";
 import type { ConvertSource } from "../../models/objectConversion/objectConversion";
 import type { ImportCsvTarget, ImportFileKind } from "../../models/csvImport/csvImport";
 
@@ -25,6 +26,8 @@ interface UseContextMenuHandlersProps {
   setCurrentNode: (node: TreeViewNodeData | undefined) => void;
   // Opens the Copy Table dialog for this table, on its own server or to another one (the tree view renders it).
   openCopyTable: (copy: { source: TableRef; destination: CopyDestination }) => void;
+  // Opens the Copy Tables dialog for the tables of this database (the tree view renders it).
+  openCopyTables: (source: CopyTablesSource) => void;
   // Opens the Import CSV dialog (the tree view renders it).
   openImportCsv: (target: ImportCsvTarget) => void;
   // Opens the Convert to… dialog for this procedure, function or view (the tree view renders it).
@@ -36,6 +39,7 @@ export default function useContextMenuHandlers({
   setContextMenuTarget,
   setCurrentNode,
   openCopyTable,
+  openCopyTables,
   openImportCsv,
   openConvert,
 }: UseContextMenuHandlersProps) {
@@ -248,6 +252,28 @@ export default function useContextMenuHandlers({
         },
         destination,
       });
+    }
+  }
+
+  // From a database's menu, or its Tables node's.
+  function handleCopyTables(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+
+    if (!targetNode) {
+      return;
+    }
+
+    if ((targetNode.type as NodeType) === NodeType.Database) {
+      const serverNode = getServerNodeFromDatabaseNode(targetNode);
+      if (serverNode) {
+        openCopyTables({ connectionId: serverNode.id, databaseName: targetNode.nodeName });
+      }
+      return;
+    }
+
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      openCopyTables({ connectionId: nodes.serverNode.id, databaseName: nodes.databaseNode.nodeName });
     }
   }
 
@@ -573,6 +599,7 @@ export default function useContextMenuHandlers({
     handleSelectAllRecords,
     handleEditTableData,
     handleCopyTable,
+    handleCopyTables,
     handleConvert,
     handleImport,
     handleNewQueryForTables,

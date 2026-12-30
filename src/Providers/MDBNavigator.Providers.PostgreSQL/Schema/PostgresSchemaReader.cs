@@ -25,8 +25,15 @@ namespace MDBNavigator.Providers.PostgreSQL
 
         public async Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default)
             => await _connection.QueryAsync<DbTable>(PostgresCommands.Command(
-                @"SELECT TABLE_SCHEMA AS DATABASESCHEMA, TABLE_NAME AS NAME
-                  FROM INFORMATION_SCHEMA.TABLES
+                // A partition has a parent of the kind 'p'; a table that only inherits (INHERITS) has an ordinary one.
+                @"SELECT T.TABLE_SCHEMA AS DATABASESCHEMA, T.TABLE_NAME AS NAME,
+                         EXISTS (SELECT 1
+                                 FROM pg_catalog.pg_inherits I
+                                 JOIN pg_catalog.pg_class P ON P.oid = I.inhparent AND P.relkind = 'p'
+                                 JOIN pg_catalog.pg_class C ON C.oid = I.inhrelid
+                                 JOIN pg_catalog.pg_namespace N ON N.oid = C.relnamespace
+                                 WHERE N.nspname = T.TABLE_SCHEMA AND C.relname = T.TABLE_NAME) AS ISPARTITION
+                  FROM INFORMATION_SCHEMA.TABLES T
                   WHERE TABLE_SCHEMA NOT IN ('pg_catalog', 'information_schema')
                     AND TABLE_TYPE = 'BASE TABLE'
                   ORDER BY TABLE_SCHEMA, TABLE_NAME", ct: ct));

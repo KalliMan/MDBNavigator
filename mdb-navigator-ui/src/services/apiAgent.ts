@@ -21,6 +21,7 @@ import { CompletionSchema } from '../models/schema/completion/completionSchema';
 import { ActivityActionResult, LocksResult, SessionsResult, TableSizesResult } from '../models/activity/serverActivity';
 import type { ApplyResult, TableChange, TableData } from '../models/tableData/tableData';
 import type { StartTableCopyRequest, TableCopyRequest, TableCopyReview } from '../models/tableCopy/tableCopy';
+import type { StartTableCopyBatchRequest, TableCopyBatchRequest, TableCopyBatchReview } from '../models/tableCopy/tableCopyBatch';
 import type { AssistantAnswer, AssistantRequest } from '../models/assistant/assistant';
 import type {
   Conversion, ConversionCheckResult, ConversionRequest, ConvertRequest, CreateObjectRequest, ObjectCreated,
@@ -275,7 +276,12 @@ const tableCopyApi = {
     axios.post<TableCopyReview>('/tableCopy/review', request, { quiet: true, signal }).then(responseBody),
   start: (request: StartTableCopyRequest): Promise<{ id: string }> =>
     requests.post<{ id: string }>('/tableCopy', request),
-  // The outcome arrives as TableCopyFinished (Cancelled).
+  // The review of several tables (2.14a). It can answer with the first ones only: ask again for the rest. Quiet, as review.
+  reviewBatch: (request: TableCopyBatchRequest, signal: AbortSignal): Promise<TableCopyBatchReview> =>
+    axios.post<TableCopyBatchReview>('/tableCopy/batch/review', request, { quiet: true, signal }).then(responseBody),
+  startBatch: (request: StartTableCopyBatchRequest): Promise<{ id: string }> =>
+    requests.post<{ id: string }>('/tableCopy/batch', request),
+  // Of one table or several. The outcome arrives as TableCopyFinished or TableCopyBatchFinished (Cancelled).
   cancel: (copyId: string): Promise<void> =>
     requests.post<void>(`/tableCopy/cancel/${encodeURIComponent(copyId)}`, {}),
 };

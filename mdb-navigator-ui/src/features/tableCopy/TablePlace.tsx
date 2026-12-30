@@ -5,8 +5,8 @@ interface Props {
   label: string;
   // The server, its color and the database.
   place: QueryTarget;
-  // The table, with its schema where there is one (objectText).
-  table: string;
+  // The table, with its schema where there is one (objectText). A copy of several tables has their schema here, if any.
+  table?: string;
   // On a ground of its own color (the form's "To" line): the quieter texts take the line's color too.
   highlighted?: boolean;
 }
@@ -20,7 +20,7 @@ export default function TablePlace({ label, place, table, highlighted = false }:
       <span className={`min-w-8 ${highlighted ? 'font-semibold' : quiet}`}>{label}</span>
       <span className="size-2.5 flex-none rounded-[2px]" style={{ backgroundColor: place.color }} aria-hidden="true" />
       <span className="font-medium">{place.serverName}</span>
-      <span className={`min-w-0 break-all font-mono text-xs ${quiet}`}>{place.databaseName} · {table}</span>
+      <span className={`min-w-0 break-all font-mono text-xs ${quiet}`}>{table ? `${place.databaseName} · ${table}` : place.databaseName}</span>
     </p>
   );
 }

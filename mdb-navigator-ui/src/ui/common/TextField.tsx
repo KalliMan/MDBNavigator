@@ -18,11 +18,12 @@ interface Props {
   maxLength?: number;
   autoComplete?: string;
   autoFocus?: boolean;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
 
 // The usual case: a label, one text box and its message.
 export default function TextField({
-  label, type, value, onChange, layout, size, error, hint, labelAside, placeholder, maxLength, autoComplete, autoFocus
+  label, type, value, onChange, layout, size, error, hint, labelAside, placeholder, maxLength, autoComplete, autoFocus, onKeyDown
 }: Props) {
   const id = useId();
   const messageId = `${id}-message`;
@@ -40,6 +41,7 @@ export default function TextField({
         maxLength={maxLength}
         autoComplete={autoComplete}
         autoFocus={autoFocus}
+        onKeyDown={onKeyDown}
       />
     </FormField>
   );

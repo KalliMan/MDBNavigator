@@ -1,6 +1,5 @@
 using MDBNavigator.Connections.Contracts;
 using MDBNavigator.Providers.Abstractions.TableCopy;
-using MDBNavigator.Providers.Abstractions.TableTransfer;
 using MDBNavigator.SharedKernel.Messaging;
 
 namespace MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopy
@@ -23,7 +22,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopy
 
         public async Task<TableCopyReviewDto> Handle(ReviewTableCopyQuery request, CancellationToken cancellationToken)
         {
-            // In the copy's order (TableCopyExecution), so that a problem with both is the same one.
+            // In the copy's order (TableCopyRunner), so that a problem with both is the same one.
             await using var target = await _connector.OpenAsync(request.SessionId, request.TargetConnectionId, request.TargetDatabase, cancellationToken);
             await using var source = await _connector.OpenAsync(request.SessionId, request.SourceConnectionId, request.SourceDatabase, cancellationToken);
 
@@ -36,27 +35,7 @@ namespace MDBNavigator.Workbench.Application.TableCopy.ReviewTableCopy
                 Mode = request.Mode
             }, cancellationToken);
 
-            return new TableCopyReviewDto
-            {
-                Columns = review.Columns.Select(ToDto).ToList(),
-                Remarks = ToDtos(review.Remarks),
-                NotInNewTable = request.Mode == TableCopyMode.Create ? TableCopyReviewText.NotInNewTable : null,
-                Blocker = review.Blocker,
-                Script = TableCopyReviewText.Script(review, $"{request.SourceSchema}.{request.SourceTable}", source.ProductName, target.ProductName)
-            };
+            return TableCopyReviewDto.Of(review, request.Mode, $"{request.SourceSchema}.{request.SourceTable}", source.ProductName, target.ProductName);
         }
-
-        private static TableCopyReviewColumnDto ToDto(TransferColumnReview column) => new()
-        {
-            Name = column.Name,
-            SourceType = column.SourceType,
-            TargetName = column.TargetName,
-            TargetType = column.TargetType,
-            Remarks = ToDtos(column.Remarks),
-            CanStop = column.StopsIf is { } clause ? $"The copy stops if {clause}." : null
-        };
-
-        private static List<TableCopyRemarkDto> ToDtos(IEnumerable<TransferRemark> remarks)
-            => remarks.Select(remark => new TableCopyRemarkDto { Weight = remark.Weight.ToString(), Text = remark.Text }).ToList();
     }
 }

@@ -12,7 +12,9 @@ namespace MDBNavigator.Workbench.Application
         {
             services.AddHandlersFromAssembly(typeof(DependencyInjection).Assembly);
             services.AddScoped<QueryExecution>();
+            services.AddScoped<TableCopyRunner>();
             services.AddScoped<TableCopyExecution>();
+            services.AddScoped<TableCopyBatchExecution>();
             return services;
         }
     }

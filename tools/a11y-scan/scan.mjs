@@ -1,4 +1,4 @@
-// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K15). See README.md.
+// Accessibility scan of the main screens: axe-core on each one, plus keyboard-only checks (K1-K19). See README.md.
 // Exit code 1 when a scan has a violation or a check fails, 0 otherwise. Results and screenshots of failed steps go
 // into out/ (git-ignored).
 import fs from 'node:fs';
@@ -147,6 +147,16 @@ const REVIEW = {
   script: 'CREATE TABLE [dbo].[actor_copy] ([actor_id] int);',
 };
 
+// The review of several tables: one that can be copied, with every remark that doesn't stop it, and one that can't. The real
+// answer has the tables that were asked for, so the two names are the ones the walk ticks.
+const COPY_TABLES = ['actor', 'category'];
+const BATCH_REVIEW = {
+  tables: [
+    { table: COPY_TABLES[0], error: null, review: { ...REVIEW, blocker: null, columns: REVIEW.columns.filter(c => c.name !== 'last_name') } },
+    { table: COPY_TABLES[1], error: null, review: REVIEW },
+  ],
+};
+
 // The answers of api/objectConversion for that server: no AI service is asked. A taken name and a long definition, so the
 // form shows its choice and its warning, and every kind of check in the review.
 const CONVERSION_CHECK = { problem: null, existingKind: 'view', whyNotReplace: null, mayBeCutOff: true };
@@ -204,6 +214,7 @@ async function connectOtherServer(page) {
     functions: [], caseSensitive: false, truncated: false,
   }));
   await page.route('**/api/tableCopy/review', json(REVIEW));
+  await page.route('**/api/tableCopy/batch/review', json(BATCH_REVIEW));
   await page.route('**/api/objectConversion/check', json(CONVERSION_CHECK));
   await page.route('**/api/objectConversion/convert', json(CONVERSION));
 
@@ -240,6 +251,32 @@ async function openCopyReview(page) {
   await dialog.locator('[data-actions] button[type=submit]:not([disabled])', { hasText: 'Review' }).waitFor({ timeout: 10000 });
   await page.keyboard.press('Enter');
   await dialog.getByRole('heading', { name: 'Review the copy into a new table' }).waitFor({ timeout: 10000 });
+}
+
+// From the database's menu to the form of Copy Tables…, with two tables ticked, and on to the review.
+async function openCopyTablesForm(page) {
+  await page.locator('[role=tree][aria-label="Connections"]').focus();
+  await page.keyboard.press('Home');
+  if (!(await walkTreeTo(page, DB.name, [CONNECTION_NAME, 'Databases']))) throw new Error(`Could not reach ${DB.name} by keyboard`);
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Copy Tables…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Copy tables' });
+  // The other server is picked by itself: it is the first one that isn't the tables' own.
+  await dialog.getByLabel('Database', { exact: true }).and(dialog.locator('select:not([disabled])')).waitFor({ timeout: 10000 });
+  await dialog.getByLabel('Tables of').selectOption('public');
+  for (const table of COPY_TABLES) {
+    await dialog.getByRole('checkbox', { name: table, exact: true }).focus();
+    await page.keyboard.press('Space');
+  }
+  await dialog.locator('[data-actions] button[type=submit]:not([disabled])', { hasText: 'Review 2 tables' }).waitFor({ timeout: 10000 });
+  await sleep(500);       // the button fades to its enabled color
+  return dialog;
+}
+
+async function openCopyTablesReview(page, dialog) {
+  await dialog.locator('[data-actions] button[type=submit]').focus();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('heading', { name: 'Review the copy of 2 tables' }).waitFor({ timeout: 10000 });
 }
 
 // From the tree to the form of Convert to…, and on to the review.
@@ -471,9 +508,25 @@ try {
   record('K9 Escape closes the review and the focus is on the tree again',
     await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
 
-  // 10. Convert to…, of a view: the form, then the review.
+  // 10. Copy Tables…, of the database: the form, then the review of all tables.
+  step = 'copy-tables';
+  let dialog = await openCopyTablesForm(page);
+  await scan(page, 'copy-tables');
+  step = 'copy-tables-review';
+  await openCopyTablesReview(page, dialog);
+  record('K18 the focus is on the heading of the review of several tables',
+    await eventually(page, () => document.activeElement?.tagName === 'H2' && !!document.activeElement.closest('[role=dialog]')), await describeFocus(page));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');        // the first table's details, the one that can't be copied
+  await dialog.getByRole('region', { name: `Columns of ${COPY_TABLES[1]}` }).waitFor({ timeout: 10000 });
+  await scan(page, 'copy-tables-review');
+  await page.keyboard.press('Escape');
+  record('K19 Escape closes Copy Tables and the focus is on the tree again',
+    await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
+
+  // 11. Convert to…, of a view: the form, then the review.
   step = 'convert-form';
-  let dialog = await openConvertForm(page);
+  dialog = await openConvertForm(page);
   await scan(page, 'convert-form');
   step = 'convert-review';
   await openConvertReview(page, dialog);
@@ -484,7 +537,7 @@ try {
   record('K15 Escape closes the conversion and the focus is on the tree again',
     await eventually(page, () => !document.querySelector('[role=dialog]') && document.activeElement?.getAttribute('role') === 'tree'), await describeFocus(page));
 
-  // 11. The dark theme.
+  // 12. The dark theme.
   step = 'dark';
   await page.getByRole('button', { name: 'Switch to dark theme' }).click();
   await sleep(600);
@@ -500,6 +553,15 @@ try {
   step = 'copy-review-dark';
   await openCopyReview(page);
   await scan(page, 'copy-review-dark');
+  await page.keyboard.press('Escape');
+  step = 'copy-tables-dark';
+  dialog = await openCopyTablesForm(page);
+  await scan(page, 'copy-tables-dark');
+  await openCopyTablesReview(page, dialog);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('region', { name: `Columns of ${COPY_TABLES[1]}` }).waitFor({ timeout: 10000 });
+  await scan(page, 'copy-tables-review-dark');
   await page.keyboard.press('Escape');
   step = 'convert-review-dark';
   dialog = await openConvertForm(page);

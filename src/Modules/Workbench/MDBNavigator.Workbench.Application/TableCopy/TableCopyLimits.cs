@@ -23,5 +23,12 @@ namespace MDBNavigator.Workbench.Application.TableCopy
 
         // Shortest time between two TableCopyProgress messages of one copy.
         public const int ProgressIntervalMs = 500;
+
+        // Tables of one batch. Keep in sync with mdb-navigator-ui/src/models/tableCopy/tableCopyLimits.ts.
+        public const int MaxTablesPerBatch = 200;
+
+        // A batch's review starts no further table after this long and answers with what it has; the browser gives up after 60
+        // seconds and asks for the rest by itself.
+        public const int ReviewBatchMs = 15_000;
     }
 }

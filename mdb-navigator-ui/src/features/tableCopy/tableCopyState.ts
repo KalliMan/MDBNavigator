@@ -131,7 +131,7 @@ export function failureText(result: TableCopyFinished): string {
 }
 
 // A database's own text ends without a full stop at times.
-function sentence(text: string): string {
+export function sentence(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 

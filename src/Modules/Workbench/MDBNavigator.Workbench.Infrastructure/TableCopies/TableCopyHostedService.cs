@@ -27,7 +27,7 @@ namespace MDBNavigator.Workbench.Infrastructure.TableCopies
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                QueuedTableCopy copy;
+                QueuedCopy copy;
                 try
                 {
                     copy = await _queue.DequeueAsync(stoppingToken);
@@ -41,8 +41,19 @@ namespace MDBNavigator.Workbench.Infrastructure.TableCopies
                 {
                     // Each copy gets its own DI scope (scoped services such as the notifier), disposed afterwards.
                     await using var scope = _scopeFactory.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<TableCopyExecution>()
-                        .RunAsync(copy.Command, copy.Cancellation, stoppingToken);
+                    switch (copy)
+                    {
+                        case QueuedTableCopy one:
+                            await scope.ServiceProvider.GetRequiredService<TableCopyExecution>()
+                                .RunAsync(one.Command, one.Cancellation, stoppingToken);
+                            break;
+                        case QueuedTableCopyBatch batch:
+                            await scope.ServiceProvider.GetRequiredService<TableCopyBatchExecution>()
+                                .RunAsync(batch.Command, batch.Cancellation, stoppingToken);
+                            break;
+                        default:
+                            throw new InvalidOperationException($"No execution for {copy.GetType().Name}.");
+                    }
                 }
                 catch (Exception ex)
                 {

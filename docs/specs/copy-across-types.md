@@ -32,7 +32,7 @@ Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the pla
 
 - Defaults, computed and generated columns as such (their values are copied, as plain columns), indexes, unique constraints, foreign keys, checks, triggers, collations, comments, partitions. All but the last three are expressions in the source's own SQL dialect, or depend on other tables.
 - Views, procedures and functions: Convert to… (roadmap 2.12, with the AI assistant; [plan](../plans/2.12-convert-with-ai.md)).
-- Several tables at once: roadmap 2.14.
+- Several tables at once (built as 2.14a).
 - Choosing another target type for a column in the review. The script of the review can be changed and run by hand, and the rows then added to that table.
 - Keeping two tables in step (replication, change capture).
 - MySQL to MariaDB and back: they are one server type here, and their copy is 2.10k's.
@@ -436,5 +436,4 @@ Faults that the steps found in the copy within one type, in Import CSV and in Ed
 - Choosing a column's target type in the review.
 - Plain indexes, unique constraints and foreign keys to tables that are already on the target.
 - Defaults that are plain constants.
-- Several tables in one go: Copy Tables… (2.14).
 - MongoDB (2.16) as new halves. SQLite's came with 2.13k.

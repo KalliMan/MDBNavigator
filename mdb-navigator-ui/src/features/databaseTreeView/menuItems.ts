@@ -7,7 +7,7 @@ import { NodeType } from './NodeType';
 export type TreeMenuItem =
   | 'NewConnection'
   | 'Disconnect' | 'Reconnect' | 'ServerActivity'
-  | 'NewQuery' | 'ShowDiagram'
+  | 'NewQuery' | 'ShowDiagram' | 'CopyTables'
   | 'CreateNewTable' | 'ImportCsv' | 'ImportExcel' | 'Refresh'
   | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable' | 'CopyTableToServer'
   | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript'
@@ -32,6 +32,8 @@ export function treeMenuItems(
   canConvert = false
 ): TreeMenuEntry[] {
   const has = (feature: DatabaseFeature) => offersFeature(features, feature);
+  // Not for demo guests, who don't get the review of several tables either. hasOtherServer: the SQLite files that may only be read.
+  const copiesTables = !isGuest && (has('CopyTable') || hasOtherServer);
 
   // Each group is a list of items with whether each is shown.
   let groups: [TreeMenuItem, boolean][][];
@@ -48,7 +50,7 @@ export function treeMenuItems(
       ]];
       break;
     case NodeType.Database:
-      groups = [[['NewQuery', has('RunQueries')], ['ShowDiagram', has('Diagram')]]];
+      groups = [[['NewQuery', has('RunQueries')], ['ShowDiagram', has('Diagram')], ['CopyTables', copiesTables]]];
       break;
     case NodeType.Tables:
       groups = [[
@@ -57,6 +59,7 @@ export function treeMenuItems(
         ['ImportCsv', has('ImportCsv')],
         // The same import: the browser turns the sheet into CSV, so the server can't tell the two apart.
         ['ImportExcel', has('ImportCsv')],
+        ['CopyTables', copiesTables],
         ['NewQuery', has('RunQueries')],
         ['Refresh', true],
       ]];

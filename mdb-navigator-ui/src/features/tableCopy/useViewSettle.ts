@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 const VIEW_SETTLE_MS = 500;
 
 // view: what the dialog shows, as far as a click meant for one view could land on another; null for views it doesn't
-// guard. Used by the Copy Table and the Convert to… dialogs.
+// guard. Used by the Copy Table, the Copy Tables and the Convert to… dialogs.
 // A click meant for the view that was on screen must not act on the one that replaced it: the next view often arrives
 // between the two clicks of a double click (on Review, say), and the second would land on a button of it (Copy, Open as
 // script) or outside the dialog, before anything was read. So for a moment after the views change places, clicks do

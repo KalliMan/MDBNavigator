@@ -29,6 +29,9 @@ namespace MDBNavigator.API.Tests.Infrastructure
             _connection.On<JsonElement>("CommandFinished", message => Seen(message, "CommandFinished").Finished.TrySetResult(message));
             _connection.On<JsonElement>("TableCopyProgress", message => CopySeen(message, "TableCopyProgress").Progress.Enqueue(message));
             _connection.On<JsonElement>("TableCopyFinished", message => CopySeen(message, "TableCopyFinished").Finished.TrySetResult(message));
+            _connection.On<JsonElement>("TableCopyBatchProgress", message => CopySeen(message, "TableCopyBatchProgress").BatchProgress.Enqueue(message));
+            _connection.On<JsonElement>("TableCopyBatchTableFinished", message => CopySeen(message, "TableCopyBatchTableFinished").BatchTables.Enqueue(message));
+            _connection.On<JsonElement>("TableCopyBatchFinished", message => CopySeen(message, "TableCopyBatchFinished").BatchFinished.TrySetResult(message));
         }
 
         // Long polling through the test server's own handler, or with webSocket the one connection that a browser keeps open.
@@ -127,13 +130,25 @@ namespace MDBNavigator.API.Tests.Infrastructure
         // The hub's messages of one copy by name, in the order they arrived.
         public IReadOnlyList<string> CopyArrival(string copyId) => CopyMessagesOf(copyId).Arrival.ToArray();
 
+        public Task<JsonElement> WaitForCopyBatchFinishedAsync(string copyId, TimeSpan timeout)
+            => WaitAsync(CopyMessagesOf(copyId).BatchFinished, copyId, "TableCopyBatchFinished", timeout);
+
+        public IReadOnlyList<JsonElement> CopyBatchTables(string copyId) => CopyMessagesOf(copyId).BatchTables.ToArray();
+
         // The first TableCopyProgress that matches, or null when none arrives within the timeout.
-        public async Task<JsonElement?> WaitForCopyProgressAsync(string copyId, Func<JsonElement, bool> match, TimeSpan timeout)
+        public Task<JsonElement?> WaitForCopyProgressAsync(string copyId, Func<JsonElement, bool> match, TimeSpan timeout)
+            => WaitForAsync(CopyMessagesOf(copyId).Progress, match, timeout);
+
+        // The same for the TableCopyBatchProgress of a batch.
+        public Task<JsonElement?> WaitForCopyBatchProgressAsync(string copyId, Func<JsonElement, bool> match, TimeSpan timeout)
+            => WaitForAsync(CopyMessagesOf(copyId).BatchProgress, match, timeout);
+
+        private static async Task<JsonElement?> WaitForAsync(ConcurrentQueue<JsonElement> messages, Func<JsonElement, bool> match, TimeSpan timeout)
         {
             var deadline = DateTime.UtcNow + timeout;
             while (DateTime.UtcNow < deadline)
             {
-                foreach (var progress in CopyMessagesOf(copyId).Progress)
+                foreach (var progress in messages)
                 {
                     if (match(progress))
                     {
@@ -159,8 +174,11 @@ namespace MDBNavigator.API.Tests.Infrastructure
         private sealed class CopyMessages
         {
             public ConcurrentQueue<JsonElement> Progress { get; } = new();
+            public ConcurrentQueue<JsonElement> BatchProgress { get; } = new();
+            public ConcurrentQueue<JsonElement> BatchTables { get; } = new();
             public ConcurrentQueue<string> Arrival { get; } = new();
             public TaskCompletionSource<JsonElement> Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource<JsonElement> BatchFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         // Messages arrive on another thread, so everything here is thread-safe, and the completion sources run their

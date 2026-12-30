@@ -20,6 +20,7 @@ import { dialectOf, serverTypeOf } from '../connect/connectionFeatures';
 import { getCompletionSchema, invalidateCompletionSchema } from '../databaseCommand/completion/completionSchemaCache';
 import { databaseForServer, databaseList, queryTargetFor } from '../databaseCommand/queryBar/queryTargets';
 import { objectText } from '../databaseTreeView/objectText';
+import { CREATE_HINT, CREATE_HINT_ACROSS_TYPES, CREATE_HINT_WITH_CHECKS } from './copyHints';
 import CopyTableReview from './CopyTableReview';
 import TablePlace from './TablePlace';
 import {
@@ -54,11 +55,6 @@ type SchemaState =
   | { state: 'loaded'; schemas: string[]; searchPath: string[]; relations: CompletionRelation[] };
 
 const LOADING = [{ text: 'Loading…', value: '' }];
-
-// "A new table": what it gets, and what it doesn't.
-const CREATE_HINT = 'Columns, types, NOT NULL, defaults, identity and generated columns, and the primary key. Indexes, foreign keys, other constraints and triggers are not copied.';
-const CREATE_HINT_WITH_CHECKS = "The table's own definition: columns, types, NOT NULL, defaults, checks, UNIQUE, generated columns and the primary key. Foreign keys, other indexes and triggers are not copied.";
-const CREATE_HINT_ACROSS_TYPES = 'Columns with types of the other database, NOT NULL, the primary key and automatic numbering. The review shows them, and what is not copied, before anything is written.';
 
 // acrossTypes: a copy to another database type has a note for every remark of its review, so they go into one box.
 function finishedNotices(result: TableCopyFinished, acrossTypes: boolean) {

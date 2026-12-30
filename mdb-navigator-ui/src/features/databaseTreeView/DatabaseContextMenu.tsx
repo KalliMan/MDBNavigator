@@ -40,6 +40,7 @@ interface DatabaseContextMenuProps {
     handleSelectAllRecords: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleEditTableData: (node: TreeViewNodeData | undefined) => void;
     handleCopyTable: (node: TreeViewNodeData | undefined, destination: CopyDestination) => void;
+    handleCopyTables: (node: TreeViewNodeData | undefined) => void;
     handleConvert: (node: TreeViewNodeData | undefined) => void;
     handleImport: (node: TreeViewNodeData | undefined, fileKind: ImportFileKind) => void;
     handleDropTable: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -127,6 +128,12 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<LuNetwork />} onClick={() => handlers.handleShowDiagram(currentNode)}>
             Show diagram
+          </Menus.MenuItem>
+        );
+      case 'CopyTables':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuCopy />} onClick={() => handlers.handleCopyTables(currentNode)}>
+            Copy Tables…
           </Menus.MenuItem>
         );
       case 'CreateNewTable':

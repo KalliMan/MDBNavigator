@@ -18,5 +18,14 @@ namespace MDBNavigator.Workbench.Infrastructure.SignalR
 
         public async Task SendFinished(TableCopyFinishedDto finished, string sessionId)
             => await _hubContext.Clients.Group(sessionId).SendAsync("TableCopyFinished", finished);
+
+        public async Task SendBatchProgress(TableCopyBatchProgressDto progress, string sessionId)
+            => await _hubContext.Clients.Group(sessionId).SendAsync("TableCopyBatchProgress", progress);
+
+        public async Task SendBatchTableFinished(TableCopyBatchTableFinishedDto finished, string sessionId)
+            => await _hubContext.Clients.Group(sessionId).SendAsync("TableCopyBatchTableFinished", finished);
+
+        public async Task SendBatchFinished(TableCopyBatchFinishedDto finished, string sessionId)
+            => await _hubContext.Clients.Group(sessionId).SendAsync("TableCopyBatchFinished", finished);
     }
 }
