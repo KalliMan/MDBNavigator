@@ -74,6 +74,13 @@ namespace MDBNavigator.Providers.PostgreSQL
                 runningStatement = index;
                 yield return new StatementStarted { StatementIndex = index, StatementCount = statements.Count, Line = statement.Line, Offset = statement.Offset };
 
+                // The app's own idle connections to the database would make the server refuse (see NeedsEmptyPools). Running
+                // queries aren't touched: their connections are closed when they come back to the pool.
+                if (PostgresStatementRules.NeedsEmptyPools(statement))
+                {
+                    PostgresDataSources.ClearPools();
+                }
+
                 // A batch command's text goes to the server untouched. Npgsql searches an NpgsqlCommand's text for
                 // semicolons and splits it again, which breaks a function body written as BEGIN ATOMIC ... END.
                 await using var batch = new NpgsqlBatch(_connection) { BatchCommands = { new NpgsqlBatchCommand(statement.Text) } };

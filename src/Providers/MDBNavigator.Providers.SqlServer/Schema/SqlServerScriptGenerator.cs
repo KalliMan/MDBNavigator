@@ -7,7 +7,7 @@ namespace MDBNavigator.Providers.SqlServer
 {
     // Scripts for the tree's menu: the templates here, the catalog reads here, and the text built from the catalog's rows
     // in SqlServerTableScript and SqlServerModuleScript.
-    internal sealed class SqlServerScriptGenerator : IScriptGenerator
+    internal sealed class SqlServerScriptGenerator : IDatabaseScriptGenerator
     {
         private readonly SqlConnection _connection;
 
@@ -88,6 +88,33 @@ namespace MDBNavigator.Providers.SqlServer
                 GO
 
                 """.ReplaceLineEndings("\n");
+
+        // The database scripts, run from another database. Ending other people's sessions stands only in comments, which go through
+        // InComment: a name with a line break must not leave them.
+        public string GetCreateDatabaseScript() => "CREATE DATABASE [MyDatabase];";
+
+        public string GetDropDatabaseScript(string name)
+        {
+            var database = QuoteInput(name, nameof(name));
+            return string.Join('\n',
+                "-- This deletes the database with everything in it, and can't be undone.",
+                "-- SQL Server refuses while someone else is using it. To end their sessions first, take the dashes off the next line.",
+                $"-- ALTER DATABASE {InComment(database)} SET SINGLE_USER WITH ROLLBACK IMMEDIATE;",
+                $"DROP DATABASE {database};");
+        }
+
+        public Task<string> GetRenameDatabaseScript(string name, CancellationToken ct = default)
+        {
+            var database = QuoteInput(name, nameof(name));
+            var renamed = Quote(name + "_new");
+            // Joined, not a raw string: replacing line endings in it would also change a line break inside a name.
+            return Task.FromResult(string.Join('\n',
+                "-- SQL Server refuses while someone else is using the database. To end their sessions first, take the dashes off both lines that begin with ALTER.",
+                "-- The database's files keep their names on the disk.",
+                $"-- ALTER DATABASE {InComment(database)} SET SINGLE_USER WITH ROLLBACK IMMEDIATE;",
+                $"ALTER DATABASE {database} MODIFY NAME = {renamed};",
+                $"-- ALTER DATABASE {InComment(renamed)} SET MULTI_USER;"));
+        }
 
         public Task<string> GetProcedureDefinition(string schema, string name, CancellationToken ct = default)
             => GetDefinition("Routine", RoutineTypes, schema, name, ct);

@@ -21,6 +21,20 @@ namespace MDBNavigator.Providers.SqlServer.Tests
         }
 
         [Theory]
+        [InlineData("DROP DATABASE shop", true)]
+        [InlineData("drop database if exists shop", true)]
+        [InlineData("-- rename it\nAlter  Database shop MODIFY NAME = shop_new", true)]
+        [InlineData("IF 1 = 1\n    DROP\n    DATABASE shop", true)]
+        [InlineData("DROP TABLE t", false)]
+        [InlineData("ALTER TABLE t ADD c int", false)]
+        [InlineData("CREATE DATABASE shop", false)]
+        [InlineData("SELECT 'drop database shop'", false)]
+        public void The_pools_are_emptied_before_a_database_is_dropped_or_altered(string sql, bool expected)
+        {
+            Assert.Equal(expected, SqlServerStatementRules.NeedsEmptyPools(Parse(sql)));
+        }
+
+        [Theory]
         [InlineData("SELECT * FROM t")]
         [InlineData("WITH c AS (SELECT 1 v) SELECT v FROM c")]
         public void Nothing_is_cancelled_inside_a_transaction(string sql)

@@ -7,7 +7,7 @@ import { newQueryText } from "./newQueryText";
 import useDatabaseServerConnectContext from "../databaseServerConnect/useDatabaseServerConnect";
 import { scriptTitle } from "./scriptTitle";
 import { dialectOf } from "../../features/connect/connectionFeatures";
-import { changesDocuments } from "../../models/connect/sqlDialect";
+import { changesDocuments, lineComment } from "../../models/connect/sqlDialect";
 
 export const CommandQueryContext = createContext<CommandQueryContextType | null>(null);
 
@@ -28,6 +28,27 @@ export default function useCommandQueryContext(){
       type: CommandQueryActionTypes.Queried,
       payload: { connectionId, id: uuidv4(), databaseName, name, cmdQuery, executeImmediately }
     });
+  }
+
+  // Databases. The tab opens on `database`; `name` is the one the script is about, and the tab's own name.
+  async function queryCommandCreateDatabaseScript(connectionId: string, database: string) {
+    openQueryTab(connectionId, database, 'DatabaseName', await api.getCreateDatabaseScript(connectionId, database));
+  }
+
+  async function queryCommandRenameDatabaseScript(connectionId: string, database: string, name: string) {
+    openQueryTab(connectionId, database, name, withReconnectHint(connectionId, name, await api.getRenameDatabaseScript(connectionId, database, name)));
+  }
+
+  async function queryCommandDropDatabaseScript(connectionId: string, database: string, name: string) {
+    openQueryTab(connectionId, database, name, withReconnectHint(connectionId, name, await api.getDropDatabaseScript(connectionId, database, name)));
+  }
+
+  // The connection opens its own database first, which won't be there after the script.
+  function withReconnectHint(connectionId: string, name: string, script: string): string {
+    const own = databaseServerConnections.find(c => c.connectedResult?.connectionId === connectionId)?.connectedResult?.databaseName;
+    return name === own
+      ? `${lineComment(dialectOf(databaseServerConnections, connectionId))} This connection opens this database first. After running this, use Reconnect with another database.\n${script}`
+      : script;
   }
 
   // Tables
@@ -139,6 +160,9 @@ export default function useCommandQueryContext(){
     queryCommandDropIndexScript: catchErrors(queryCommandDropIndexScript),
     queryCommandDropProcedureScript: catchErrors(queryCommandDropProcedureScript),
     queryCommandDropViewScript: catchErrors(queryCommandDropViewScript),
+    queryCommandCreateDatabaseScript: catchErrors(queryCommandCreateDatabaseScript),
+    queryCommandRenameDatabaseScript: catchErrors(queryCommandRenameDatabaseScript),
+    queryCommandDropDatabaseScript: catchErrors(queryCommandDropDatabaseScript),
   };
 }
 

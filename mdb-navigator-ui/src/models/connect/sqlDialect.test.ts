@@ -5,13 +5,13 @@ import { sqlDialect } from './sqlDialect'
 describe('sqlDialect', () => {
   it("has PostgreSQL's values", () => {
     expect(sqlDialect(ServerType.PostgreSQL)).toEqual({
-      defaultPort: 5432, defaultSchema: 'public', editorLanguage: 'pgsql', encryption: expect.any(Object) as unknown,
+      defaultPort: 5432, defaultSchema: 'public', editorLanguage: 'pgsql', serverDatabase: 'postgres', encryption: expect.any(Object) as unknown,
     })
   })
 
   it("has SQL Server's values", () => {
     expect(sqlDialect(ServerType.MSSQLServer)).toEqual({
-      defaultPort: 1433, defaultSchema: 'dbo', editorLanguage: 'sql', slowRollback: true, tableNameMaxLength: 128, importColumnTypes: expect.any(Array) as unknown,
+      defaultPort: 1433, defaultSchema: 'dbo', editorLanguage: 'sql', serverDatabase: 'master', slowRollback: true, tableNameMaxLength: 128, importColumnTypes: expect.any(Array) as unknown,
       encryption: expect.any(Object) as unknown,
     })
   })

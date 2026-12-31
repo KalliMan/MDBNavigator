@@ -14,6 +14,11 @@ namespace MDBNavigator.Providers.PostgreSQL
             return statement.LeadingWords[0] is "SELECT" or "TABLE" or "VALUES" or "WITH" or "SHOW";
         }
 
+        // PostgreSQL refuses to drop or rename a database that anyone is connected to, and browsing it in the tree leaves the
+        // app's own idle connections in the pools. So the pools are emptied before such a statement.
+        public static bool NeedsEmptyPools(ScriptStatement statement)
+            => statement.LeadingWords is ["DROP" or "ALTER", "DATABASE", ..];
+
         // Whether a transaction block is open after the statement ran without error.
         // A wrong guess must land on "open": then a result is skipped where it could have been cancelled,
         // which is only slower. The opposite guess would cancel inside a transaction and abort it.

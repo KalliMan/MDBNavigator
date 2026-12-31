@@ -50,6 +50,16 @@ namespace MDBNavigator.API.Tests
             return await response.Content.ReadAsStringAsync();
         }
 
+        // A database here begins with its first document: none of the scripts about databases.
+        [Theory]
+        [InlineData("createDatabaseScript", "")]
+        [InlineData("dropDatabaseScript", "&name=shop")]
+        [InlineData("renameDatabaseScript", "&name=shop")]
+        public async Task There_are_no_database_scripts(string route, string query)
+        {
+            await ScriptAsync(route, query, HttpStatusCode.BadRequest);
+        }
+
         private protected static string About(string collection, string? index = null) => $"&table={Uri.EscapeDataString(collection)}{(index is null ? "" : $"&name={Uri.EscapeDataString(index)}")}";
 
         private protected async Task<QueryRun> CompletedAsync(string text, string? database = null)

@@ -19,6 +19,22 @@ namespace MDBNavigator.Providers.MySql.Tests
             Assert.Equal(expected, Generator().GetTopNTableRecordsScript("shop", "or`der", count));
         }
 
+        // A name can't leave its backticks. The rename script reads the server: MySqlDatabaseScriptTests (API tests).
+        [Theory]
+        [InlineData("a`b", "`a``b`")]
+        [InlineData("a\"b]c", "`a\"b]c`")]
+        [InlineData("a\nDROP TABLE t", "`a\nDROP TABLE t`")]
+        public void The_drop_database_script_keeps_a_name_in_its_backticks(string name, string quoted)
+        {
+            Assert.EndsWith($"\nDROP DATABASE {quoted};", Generator().GetDropDatabaseScript(name));
+        }
+
+        [Fact]
+        public void An_empty_database_name_is_refused()
+        {
+            Assert.Throws<ArgumentException>(() => Generator().GetDropDatabaseScript(""));
+        }
+
         [Fact]
         public void Drops()
         {

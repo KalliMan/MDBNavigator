@@ -20,6 +20,10 @@ namespace MDBNavigator.Workbench.Application.Scripts
         RenameTable,
         CreateNewIndex,
         IndexDefinition,
-        DropIndex
+        DropIndex,
+        // Only where a database is made with a statement (IDatabaseScriptGenerator).
+        CreateDatabase,
+        DropDatabase,
+        RenameDatabase
     }
 }

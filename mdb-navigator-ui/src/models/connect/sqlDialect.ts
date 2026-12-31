@@ -23,6 +23,8 @@ export interface SqlDialect {
   defaultSchema: string;
   // The query editor's Monaco language.
   editorLanguage: string;
+  // A database that every server has, for a script about another one. Missing: any other one of the list.
+  serverDatabase?: string;
   // The longest table or column name, where it isn't PostgreSQL's 63 (models/tableCopy/tableCopyLimits.ts and
   // models/csvImport/csvImportLimits.ts).
   tableNameMaxLength?: number;
@@ -85,6 +87,7 @@ const TABLE_NAMES: ObjectNames = { table: 'table', tables: 'Tables', columns: 'C
 const POSTGRESQL: SqlDialect = {
   defaultPort: 5432,
   defaultSchema: 'public',
+  serverDatabase: 'postgres',
   // LanguageIdEnum.PG of monaco-sql-languages. A literal, so this module (and its tests, which run without a DOM)
   // doesn't load the editor.
   editorLanguage: 'pgsql',
@@ -105,6 +108,7 @@ const POSTGRESQL: SqlDialect = {
 const MSSQLSERVER: SqlDialect = {
   defaultPort: 1433,
   defaultSchema: 'dbo',
+  serverDatabase: 'master',
   // Monaco's own basic SQL language, whose keywords are T-SQL's (GO, PRINT, RAISERROR, ...): monaco-sql-languages has no
   // T-SQL mode. monacoSetup.ts imports it and adds our completion (completion/tsql/tsqlCompletionProvider.ts).
   editorLanguage: 'sql',

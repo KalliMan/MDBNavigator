@@ -23,6 +23,18 @@ namespace MDBNavigator.Providers.PostgreSQL
             return Sources.GetOrAdd(key, _ => new Lazy<NpgsqlDataSource>(() => Build(connectionString, name, checkCertificate))).Value;
         }
 
+        // Closes the idle connections of every pool, and marks those in use to be closed when they come back.
+        internal static void ClearPools()
+        {
+            foreach (var source in Sources.Values)
+            {
+                if (source.IsValueCreated)
+                {
+                    source.Value.Clear();
+                }
+            }
+        }
+
         private static NpgsqlDataSource Build(string connectionString, string name, bool checkCertificate)
         {
             var builder = new NpgsqlDataSourceBuilder(connectionString);

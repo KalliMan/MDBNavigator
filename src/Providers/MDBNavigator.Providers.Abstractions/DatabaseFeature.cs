@@ -35,6 +35,9 @@ namespace MDBNavigator.Providers.Abstractions
         CopyToOtherTypes,
         // It can make and fill tables from shared types, so it can be the target of such a copy. Apart from the one above, because a
         // provider can have one half without the other: SQLite files that may only be read (docs/specs/copy-across-types.md, decision 15).
-        CopyFromOtherTypes
+        CopyFromOtherTypes,
+        // Scripts that create, rename and drop whole databases (GET databaseCommand/{create,rename,drop}DatabaseScript). The generator
+        // then has IDatabaseScriptGenerator.
+        DatabaseScripts
     }
 }

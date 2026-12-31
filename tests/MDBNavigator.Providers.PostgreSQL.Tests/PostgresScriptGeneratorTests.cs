@@ -8,6 +8,25 @@ namespace MDBNavigator.Providers.PostgreSQL.Tests
     {
         private static PostgresScriptGenerator Generator() => new(new NpgsqlConnection());
 
+        // A name can't leave its quotes. PostgreSQL's database scripts have no name in a comment.
+        [Theory]
+        [InlineData("a\"b", "\"a\"\"b\"", "\"a\"\"b_new\"")]
+        [InlineData("a]b", "\"a]b\"", "\"a]b_new\"")]
+        [InlineData("a`b", "\"a`b\"", "\"a`b_new\"")]
+        [InlineData("a\nDROP TABLE t", "\"a\nDROP TABLE t\"", "\"a\nDROP TABLE t_new\"")]
+        public async Task The_database_scripts_keep_a_name_in_its_quotes(string name, string quoted, string renamed)
+        {
+            Assert.EndsWith($"\nDROP DATABASE {quoted};", Generator().GetDropDatabaseScript(name));
+            Assert.EndsWith($"\nALTER DATABASE {quoted} RENAME TO {renamed};", await Generator().GetRenameDatabaseScript(name));
+        }
+
+        [Fact]
+        public async Task An_empty_database_name_is_refused()
+        {
+            Assert.Throws<ArgumentException>(() => Generator().GetDropDatabaseScript(""));
+            await Assert.ThrowsAsync<ArgumentException>(() => Generator().GetRenameDatabaseScript(""));
+        }
+
         [Fact]
         public void A_plain_name_is_quoted()
         {

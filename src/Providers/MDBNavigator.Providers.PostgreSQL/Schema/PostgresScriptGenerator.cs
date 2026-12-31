@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace MDBNavigator.Providers.PostgreSQL
 {
-    internal sealed class PostgresScriptGenerator : IScriptGenerator
+    internal sealed class PostgresScriptGenerator : IDatabaseScriptGenerator
     {
         private readonly NpgsqlConnection _connection;
 
@@ -154,6 +154,20 @@ WHERE c.relname = @Table AND n.nspname = @Schema;";
             var script = await _connection.ExecuteScalarAsync<string?>(PostgresCommands.Command(sql, new { Schema = schema, Table = table }, ct));
             return script ?? throw new DatabaseObjectNotFoundException($"Table {schema}.{table} was not found.");
         }
+
+        // The database scripts. Each is run from another database (the server refuses the one the session is in), so only the name
+        // is needed. A new database gets the old name with _new, to be changed by the user.
+        public string GetCreateDatabaseScript() => "CREATE DATABASE \"MyDatabase\";";
+
+        // WITH (FORCE) is only named: ending other people's sessions is never the default.
+        public string GetDropDatabaseScript(string name)
+            => "-- This deletes the database with everything in it, and can't be undone.\n"
+                + "-- PostgreSQL refuses while someone else is connected to it. From version 13 on, WITH (FORCE) before the semicolon ends their sessions.\n"
+                + $"DROP DATABASE {QuoteIdentifier(name, nameof(name))};";
+
+        public Task<string> GetRenameDatabaseScript(string name, CancellationToken ct = default)
+            => Task.FromResult("-- PostgreSQL refuses while someone else is connected to the database.\n"
+                + $"ALTER DATABASE {QuoteIdentifier(name, nameof(name))} RENAME TO {QuoteIdentifier(name + "_new", nameof(name))};");
 
         // PostgreSQL identifier quoting: wrap in double quotes and double any embedded quote.
         // Accepts every valid name (mixed case, spaces, non-ASCII...), keeps its exact case and

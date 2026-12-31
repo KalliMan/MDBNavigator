@@ -113,6 +113,13 @@ namespace MDBNavigator.Providers.SqlServer
 
                     yield return new StatementStarted { StatementIndex = index, StatementCount = batches.Count, Line = batch.Line, Offset = batch.Offset };
 
+                    // The app's own idle connections to the database would make the server refuse (see NeedsEmptyPools). Running
+                    // queries aren't touched: their connections are closed when they come back to the pool.
+                    if (SqlServerStatementRules.NeedsEmptyPools(batch))
+                    {
+                        SqlConnection.ClearAllPools();
+                    }
+
                     await using var command = new SqlCommand(batch.Text, _connection);
                     if (commandTimeoutSeconds.HasValue)
                     {

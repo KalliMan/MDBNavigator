@@ -7,6 +7,30 @@ namespace MDBNavigator.Providers.SqlServer.Tests
     {
         private static SqlServerScriptGenerator Generator() => new(new SqlConnection());
 
+        // A name can't leave its brackets, nor, with a line break, the comment it stands in.
+        [Theory]
+        [InlineData("a\"b", "[a\"b]", "[a\"b]", "[a\"b_new]", "[a\"b_new]")]
+        [InlineData("a]b", "[a]]b]", "[a]]b]", "[a]]b_new]", "[a]]b_new]")]
+        [InlineData("a`b", "[a`b]", "[a`b]", "[a`b_new]", "[a`b_new]")]
+        [InlineData("a\nDROP TABLE t", "[a\nDROP TABLE t]", "[a DROP TABLE t]", "[a\nDROP TABLE t_new]", "[a DROP TABLE t_new]")]
+        public async Task The_database_scripts_keep_a_name_in_its_brackets_and_comments(string name, string quoted, string inComment, string renamed, string renamedInComment)
+        {
+            var drop = Generator().GetDropDatabaseScript(name);
+            Assert.Contains($"\n-- ALTER DATABASE {inComment} SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n", drop);
+            Assert.EndsWith($"\nDROP DATABASE {quoted};", drop);
+
+            var rename = await Generator().GetRenameDatabaseScript(name);
+            Assert.EndsWith($"\n-- ALTER DATABASE {inComment} SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\nALTER DATABASE {quoted} MODIFY NAME = {renamed};"
+                + $"\n-- ALTER DATABASE {renamedInComment} SET MULTI_USER;", rename);
+        }
+
+        [Fact]
+        public async Task An_empty_database_name_is_refused()
+        {
+            Assert.Throws<ArgumentException>(() => Generator().GetDropDatabaseScript(""));
+            await Assert.ThrowsAsync<ArgumentException>(() => Generator().GetRenameDatabaseScript(""));
+        }
+
         [Fact]
         public void A_drop_script_quotes_schema_and_name()
         {

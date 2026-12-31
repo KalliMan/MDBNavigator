@@ -5,6 +5,7 @@ import { findFirstParentOfType, findNode } from "../../ui/treeView/treeViewUtils
 import { getDatabaseParentNode, getNodeHierarchy, getServerNodeFromDatabaseNode, hasLoaderNode } from "./databaseTreeViewUtils";
 import { NodeType } from "./NodeType";
 import { treeMenuItems } from "./menuItems";
+import { databaseForScript } from "./databaseForScript";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
 import { changesDocuments, newObjectSchema } from "../../models/connect/sqlDialect";
 import { invalidateCompletionSchema } from "../databaseCommand/completion/completionSchemaCache";
@@ -52,6 +53,8 @@ export default function useContextMenuHandlers({
   } = useDatabaseConnectContext();
 
   const {
+    databaseSchemas,
+    fetchDatabases,
     fetchTables,
     fetchTableDefinition,
     fetchStoredProcedures,
@@ -82,7 +85,10 @@ export default function useContextMenuHandlers({
     queryCommandRenameTableScript,
     queryCommandCreateNewIndexScript,
     queryCommandIndexDefinition,
-    queryCommandDropIndexScript
+    queryCommandDropIndexScript,
+    queryCommandCreateDatabaseScript,
+    queryCommandRenameDatabaseScript,
+    queryCommandDropDatabaseScript
   } = useCommandQueryContext();
 
   const { openWorkspaceView } = useWorkspaceViews();
@@ -92,7 +98,7 @@ export default function useContextMenuHandlers({
 
   function handleOnNodeClick(node: TreeViewNodeData, e: CoordPosition) {
     setCurrentNode(node);
-    // The menu opens only when the node has an item. For a node without any (a folder such as Databases or Columns, a
+    // The menu opens only when the node has an item. For a node without any (a folder such as Columns, a
     // column, an index of a table, a constraint, a loading or error row, and for a server type without the Scripts feature also a
     // table, view, procedure or function) no position is kept: an empty menu would take the focus and offer nothing, and a
     // position kept with nothing shown would open a menu there later, when the connection's features change (a
@@ -582,6 +588,48 @@ export default function useContextMenuHandlers({
     }
   }
 
+  // Of the Databases folder.
+  async function handleCreateNewDatabase(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const connectionId = targetNode && findFirstParentOfType(targetNode, NodeType.Server)?.id;
+    if (connectionId) {
+      await queryCommandCreateDatabaseScript(connectionId, databaseToOpen(connectionId, null));
+    }
+  }
+
+  async function handleRenameDatabaseScript(targetNode: TreeViewNodeData | undefined) {
+    await withDatabase(targetNode, queryCommandRenameDatabaseScript);
+  }
+
+  async function handleDropDatabaseScript(targetNode: TreeViewNodeData | undefined) {
+    await withDatabase(targetNode, queryCommandDropDatabaseScript);
+  }
+
+  async function withDatabase(targetNode: TreeViewNodeData | undefined,
+    act: (connectionId: string, database: string, name: string) => Promise<void>) {
+    setContextMenuTarget(EmptyPosition);
+    const connectionId = targetNode && getServerNodeFromDatabaseNode(targetNode)?.id;
+    if (connectionId) {
+      await act(connectionId, databaseToOpen(connectionId, targetNode.nodeName), targetNode.nodeName);
+    }
+  }
+
+  // target: the database the script is about, which the script's tab must not be in.
+  function databaseToOpen(connectionId: string, target: string | null): string {
+    const databases = databaseSchemas?.find(s => s.connectionId === connectionId)?.databasesDetails?.databases.map(db => db.name) ?? [];
+    const connected = databaseServerConnections.find(c => c.connectedResult?.connectionId === connectionId)?.connectedResult;
+    return databaseForScript(target, databases, connected?.databaseName, dialectOf(databaseServerConnections, connectionId).serverDatabase);
+  }
+
+  // Reads the list again; what is loaded and open stays (the reducer).
+  async function handleRefreshDatabases(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const connectionId = targetNode && findFirstParentOfType(targetNode, NodeType.Server)?.id;
+    if (connectionId) {
+      await fetchDatabases(connectionId);
+    }
+  }
+
   const handleCloseContextMenu = useCallback(() => {
     setContextMenuTarget(EmptyPosition);
   }, [setContextMenuTarget]);
@@ -624,6 +672,10 @@ export default function useContextMenuHandlers({
     handleCreateNewIndex,
     handleIndexDefinition,
     handleDropIndexScript,
+    handleCreateNewDatabase,
+    handleRenameDatabaseScript,
+    handleDropDatabaseScript,
+    handleRefreshDatabases,
     handleCloseContextMenu
   };
 }

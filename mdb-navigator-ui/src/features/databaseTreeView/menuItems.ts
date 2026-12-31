@@ -8,6 +8,7 @@ export type TreeMenuItem =
   | 'NewConnection'
   | 'Disconnect' | 'Reconnect' | 'ServerActivity'
   | 'NewQuery' | 'ShowDiagram' | 'CopyTables'
+  | 'CreateNewDatabase' | 'RenameDatabaseScript' | 'DropDatabaseScript'
   | 'CreateNewTable' | 'ImportCsv' | 'ImportExcel' | 'Refresh'
   | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable' | 'CopyTableToServer'
   | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript'
@@ -35,6 +36,9 @@ export function treeMenuItems(
   // Not for demo guests, who don't get the review of several tables either. hasOtherServer: the SQLite files that may only be read.
   const copiesTables = !isGuest && (has('CopyTable') || hasOtherServer);
 
+  // Not for demo guests, whose database role could never run them.
+  const managesDatabases = !isGuest && has('DatabaseScripts');
+
   // Each group is a list of items with whether each is shown.
   let groups: [TreeMenuItem, boolean][][];
   switch (nodeType) {
@@ -49,8 +53,14 @@ export function treeMenuItems(
         ['ServerActivity', !isGuest && has('ServerActivity')],
       ]];
       break;
+    case NodeType.Databases:
+      groups = [[['CreateNewDatabase', managesDatabases], ['Refresh', true]]];
+      break;
     case NodeType.Database:
-      groups = [[['NewQuery', has('RunQueries')], ['ShowDiagram', has('Diagram')], ['CopyTables', copiesTables]]];
+      groups = [
+        [['NewQuery', has('RunQueries')], ['ShowDiagram', has('Diagram')], ['CopyTables', copiesTables]],
+        [['RenameDatabaseScript', managesDatabases], ['DropDatabaseScript', managesDatabases]],
+      ];
       break;
     case NodeType.Tables:
       groups = [[

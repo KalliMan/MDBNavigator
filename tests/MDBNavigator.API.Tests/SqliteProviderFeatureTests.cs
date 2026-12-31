@@ -35,6 +35,10 @@ namespace MDBNavigator.API.Tests
         [InlineData("databaseCommand/createNewIndexScript/{0}?database=shop.db&schema=main&table=customer")]
         [InlineData("databaseCommand/indexDefinition/{0}?database=shop.db&schema=main&table=customer&name=a")]
         [InlineData("databaseCommand/dropIndexScript/{0}?database=shop.db&schema=main&table=customer&name=a")]
+        // A database is a file here: no script can make or remove one.
+        [InlineData("databaseCommand/createDatabaseScript/{0}?database=shop.db")]
+        [InlineData("databaseCommand/dropDatabaseScript/{0}?database=shop.db&name=shop.db")]
+        [InlineData("databaseCommand/renameDatabaseScript/{0}?database=shop.db&name=shop.db")]
         public async Task What_is_not_built_is_refused(string route)
         {
             using var client = await _fixture.NewUserAsync();

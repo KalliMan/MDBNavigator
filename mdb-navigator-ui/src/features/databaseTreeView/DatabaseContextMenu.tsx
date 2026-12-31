@@ -7,7 +7,7 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTableExport, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuArrowRightLeft, LuCopy, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPencil, LuTableProperties } from "react-icons/lu";
+import { LuActivity, LuArrowRightLeft, LuCopy, LuDatabase, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPencil, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
@@ -60,6 +60,10 @@ interface DatabaseContextMenuProps {
     handleCreateNewIndex: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleIndexDefinition: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleDropIndexScript: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleCreateNewDatabase: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleRenameDatabaseScript: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleDropDatabaseScript: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleRefreshDatabases: (node: TreeViewNodeData | undefined) => Promise<void>;
   };
 }
 
@@ -136,6 +140,24 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
             Copy Tables…
           </Menus.MenuItem>
         );
+      case 'CreateNewDatabase':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuDatabase />} onClick={() => handlers.handleCreateNewDatabase(currentNode)}>
+            Create New Database
+          </Menus.MenuItem>
+        );
+      case 'RenameDatabaseScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuPencil />} onClick={() => handlers.handleRenameDatabaseScript(currentNode)}>
+            Rename Database Script
+          </Menus.MenuItem>
+        );
+      case 'DropDatabaseScript':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<TbTrash />} onClick={() => handlers.handleDropDatabaseScript(currentNode)}>
+            Drop Database Script
+          </Menus.MenuItem>
+        );
       case 'CreateNewTable':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<GrTableAdd />} onClick={() => handlers.handleCreateNewTable(currentNode)}>
@@ -162,6 +184,7 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
             icon={<GrRefresh />}
             onClick={() => {
               switch (currentNodeType) {
+                case NodeType.Databases: return handlers.handleRefreshDatabases(currentNode);
                 case NodeType.Tables: return handlers.handleRefreshTables(currentNode);
                 case NodeType.Table: return handlers.handleRefreshTable(currentNode);
                 case NodeType.StoredProcedures: return handlers.handleRefreshProcedures(currentNode);

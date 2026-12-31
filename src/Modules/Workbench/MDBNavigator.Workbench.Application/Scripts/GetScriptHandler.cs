@@ -32,6 +32,9 @@ namespace MDBNavigator.Workbench.Application.Scripts
                 ScriptKind.CreateNewIndex => Task.FromResult(CollectionScripts(database).GetCreateNewIndexScript(schema, NameOf(request))),
                 ScriptKind.IndexDefinition => CollectionScripts(database).GetIndexDefinition(schema, NameOf(request), IndexOf(request), cancellationToken),
                 ScriptKind.DropIndex => Task.FromResult(CollectionScripts(database).GetDropIndexScript(schema, NameOf(request), IndexOf(request))),
+                ScriptKind.CreateDatabase => Task.FromResult(DatabaseScripts(database).GetCreateDatabaseScript()),
+                ScriptKind.DropDatabase => Task.FromResult(DatabaseScripts(database).GetDropDatabaseScript(NameOf(request))),
+                ScriptKind.RenameDatabase => DatabaseScripts(database).GetRenameDatabaseScript(NameOf(request), cancellationToken),
                 _ => throw new ArgumentOutOfRangeException(nameof(request), request.Kind, "Unknown script kind.")
             };
         }
@@ -39,6 +42,10 @@ namespace MDBNavigator.Workbench.Application.Scripts
         // The SQL types have none of these scripts.
         private static ICollectionScriptGenerator CollectionScripts(IDatabaseClient database)
             => database.Scripts as ICollectionScriptGenerator ?? throw new FeatureNotAvailableException(database.ServerType, DatabaseFeature.Scripts);
+
+        // SQLite and MongoDB have none of these.
+        private static IDatabaseScriptGenerator DatabaseScripts(IDatabaseClient database)
+            => database.Scripts as IDatabaseScriptGenerator ?? throw new FeatureNotAvailableException(database.ServerType, DatabaseFeature.DatabaseScripts);
 
         // The controller always sends the name; a request without one is a caller's mistake (400 through the middleware).
         private static string NameOf(GetScriptQuery request)

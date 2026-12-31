@@ -117,5 +117,21 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> GetDropIndexScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table, [FromQuery] string name,
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropIndex, schema, table, Index: name), cancellationToken));
+
+        // The three scripts about whole databases. "database" is the one that is opened, another than the script is about.
+        [HttpGet("createDatabaseScript/{connectionId}")]
+        public async Task<IActionResult> GetCreateDatabaseScript(string connectionId, [FromQuery] string database,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.CreateDatabase, ""), cancellationToken));
+
+        [HttpGet("dropDatabaseScript/{connectionId}")]
+        public async Task<IActionResult> GetDropDatabaseScript(string connectionId, [FromQuery] string database, [FromQuery] string name,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropDatabase, "", name), cancellationToken));
+
+        [HttpGet("renameDatabaseScript/{connectionId}")]
+        public async Task<IActionResult> GetRenameDatabaseScript(string connectionId, [FromQuery] string database, [FromQuery] string name,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.RenameDatabase, "", name), cancellationToken));
     }
 }

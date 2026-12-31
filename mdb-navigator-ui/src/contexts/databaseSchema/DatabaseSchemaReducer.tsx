@@ -74,7 +74,16 @@ export function databaseSchemaReducer(state: DatabaseSchemaState, action: Databa
         if (schema) {
           schema.isLoading = false;
           schema.error = null;
-          schema.databasesDetails = action.payload;
+          // A database that was listed already keeps what is loaded of it, and its errors, so that reading the list again
+          // neither closes nor empties its part of the tree.
+          const listed = new Map(schema.databasesDetails?.databases.map(db => [db.name, db]));
+          schema.databasesDetails = {
+            ...action.payload,
+            databases: action.payload.databases.map(db => {
+              const known = listed.get(db.name);
+              return known ? { ...known, internalId: db.internalId } : db;
+            }),
+          };
         }
         break;
       }

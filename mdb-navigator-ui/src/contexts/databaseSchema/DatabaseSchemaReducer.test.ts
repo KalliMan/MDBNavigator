@@ -121,6 +121,18 @@ describe('FetchedDatabases', () => {
   })
 })
 
+describe('FetchedDatabases again (Refresh)', () => {
+  it('keeps what is loaded of a database, drops one that is gone, and adds a new one, in the new order', () => {
+    const loaded = database('db1', { tablesDetails: tables('c1', 'db1'), viewsError: 'no views' })
+    const state = stateOf(schema('c1', [loaded, database('dropped', { tablesDetails: tables('c1', 'dropped') })]))
+    const details = { connectionId: 'c1', dataSource: 'host', databases: [database('new'), database('db1')] }
+
+    const next = reduce(state, { type: DatabaseSchemaActionTypes.FetchedDatabases, payload: details })
+
+    expect(next.databaseSchemas![0].databasesDetails!.databases).toEqual([database('new'), loaded])
+  })
+})
+
 describe('Fetched tables, views, functions and stored procedures', () => {
   const cases: { name: string, action: (db: string) => DatabaseSchemaActions, field: keyof Database }[] = [
     {

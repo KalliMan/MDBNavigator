@@ -14,7 +14,11 @@ describe('treeMenuItems', () => {
   it('offers PostgreSQL everything, as before', () => {
     expect(treeMenuItems(NodeType.Servers, ALL, false)).toEqual(['NewConnection'])
     expect(treeMenuItems(NodeType.Server, ALL, false)).toEqual(['Disconnect', 'Reconnect', 'ServerActivity'])
-    expect(treeMenuItems(NodeType.Database, ALL, false)).toEqual(['NewQuery', 'ShowDiagram', 'CopyTables'])
+    expect(treeMenuItems(NodeType.Databases, ALL, false)).toEqual(['CreateNewDatabase', 'Refresh'])
+    expect(treeMenuItems(NodeType.Database, ALL, false)).toEqual([
+      'NewQuery', 'ShowDiagram', 'CopyTables',
+      'Separator', 'RenameDatabaseScript', 'DropDatabaseScript',
+    ])
     expect(treeMenuItems(NodeType.Tables, ALL, false)).toEqual(['CreateNewTable', 'ImportCsv', 'ImportExcel', 'CopyTables', 'NewQuery', 'Refresh'])
     expect(treeMenuItems(NodeType.Table, ALL, false)).toEqual([
       'SelectTop100', 'SelectAll', 'EditData', 'CopyTable', 'CopyTableToServer', 'ImportCsv', 'ImportExcel',
@@ -131,6 +135,17 @@ describe('treeMenuItems', () => {
     expect(treeMenuItems(NodeType.Views, ALL, false, false, false, true)).not.toContain('ConvertObject')
   })
 
+  it('offers the scripts about databases only where the server type has them, and never to a guest', () => {
+    const without = new Set<DatabaseFeature>(DATABASE_FEATURES.filter(f => f !== 'DatabaseScripts'))
+    for (const [features, isGuest] of [[ALL, true], [without, false]] as const) {
+      // The list can always be read again.
+      expect(treeMenuItems(NodeType.Databases, features, isGuest)).toEqual(['Refresh'])
+      expect(treeMenuItems(NodeType.Database, features, isGuest)).not.toContain('DropDatabaseScript')
+      expect(treeMenuItems(NodeType.Database, features, isGuest)).not.toContain('RenameDatabaseScript')
+      expect(treeMenuItems(NodeType.Database, features, isGuest)).not.toContain('Separator')
+    }
+  })
+
   it('has no menu for other nodes', () => {
     expect(treeMenuItems(NodeType.TableColumn, ALL, false)).toEqual([])
     expect(treeMenuItems(NodeType.Loader, ALL, false)).toEqual([])
@@ -147,6 +162,7 @@ describe('the menus of a server with collections', () => {
 
   it('have scripts for a collection, a view and an index, and nothing that MongoDB lacks', () => {
     expect(items(NodeType.Server)).toEqual(['Disconnect', 'Reconnect'])
+    expect(items(NodeType.Databases)).toEqual(['Refresh'])
     expect(items(NodeType.Database)).toEqual(['NewQuery'])
     expect(items(NodeType.Tables)).toEqual(['CreateNewTable', 'NewQuery', 'Refresh'])
     expect(items(NodeType.Table)).toEqual([

@@ -214,6 +214,14 @@ const databaseCommandApi = {
   getDropViewScript: (connectionId: string, database: string, schema: string, name: string): Promise<string> =>
     requests.get<string>(`/databaseCommand/dropViewScript/${id(connectionId)}`, { database, schema, name }),
 
+  // About a whole database. "database" is the one that is opened, another than "name", which the script is about.
+  getCreateDatabaseScript: (connectionId: string, database: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/createDatabaseScript/${id(connectionId)}`, { database }),
+  getRenameDatabaseScript: (connectionId: string, database: string, name: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/renameDatabaseScript/${id(connectionId)}`, { database, name }),
+  getDropDatabaseScript: (connectionId: string, database: string, name: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/dropDatabaseScript/${id(connectionId)}`, { database, name }),
+
   getTopNTableRecordsScript: (connectionId: string, database: string, schema: string, table: string, recordsNumber: number): Promise<string> =>
     requests.get<string>(`/databaseCommand/tableRecordsScript/${id(connectionId)}`, { database, schema, table, recordsNumber }),
 

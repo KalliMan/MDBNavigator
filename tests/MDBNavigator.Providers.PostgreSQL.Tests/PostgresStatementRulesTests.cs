@@ -84,5 +84,19 @@ namespace MDBNavigator.Providers.PostgreSQL.Tests
         {
             Assert.False(PostgresStatementRules.InTransactionAfter(Parse(sql), inTransaction: false));
         }
+
+        [Theory]
+        [InlineData("DROP DATABASE shop", true)]
+        [InlineData("drop database if exists shop with (force)", true)]
+        [InlineData("-- rename it\nAlter Database shop RENAME TO shop_new", true)]
+        [InlineData("/* drop */ DROP DATABASE \"shop\"", true)]
+        [InlineData("DROP TABLE t", false)]
+        [InlineData("ALTER TABLE t ADD c int", false)]
+        [InlineData("CREATE DATABASE shop", false)]
+        [InlineData("SELECT 'drop database shop'", false)]
+        public void The_pools_are_emptied_before_a_database_is_dropped_or_altered(string sql, bool expected)
+        {
+            Assert.Equal(expected, PostgresStatementRules.NeedsEmptyPools(Parse(sql)));
+        }
     }
 }

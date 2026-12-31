@@ -3,10 +3,11 @@
 export type DatabaseFeature =
   | 'RunQueries' | 'Scripts' | 'Autocomplete' | 'Assistant' | 'Diagram' | 'Plan'
   | 'ServerActivity' | 'CancelQuery' | 'EditData' | 'CopyTable' | 'ImportCsv'
-  | 'CopyToOtherTypes' | 'CopyFromOtherTypes';
+  | 'CopyToOtherTypes' | 'CopyFromOtherTypes' | 'DatabaseScripts';
 
 // All of them, in the server's order (tests and fixtures use it).
 export const DATABASE_FEATURES: readonly DatabaseFeature[] = [
   'RunQueries', 'Scripts', 'Autocomplete', 'Assistant', 'Diagram', 'Plan',
   'ServerActivity', 'CancelQuery', 'EditData', 'CopyTable', 'ImportCsv', 'CopyToOtherTypes', 'CopyFromOtherTypes',
+  'DatabaseScripts',
 ];
