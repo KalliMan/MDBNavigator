@@ -13,7 +13,7 @@ The basics are already in place: redirect, canonical address, sitemap, robots.tx
 
 - [ ] Update the server and look at the live page on a computer and a phone.
 - [ ] In Search Console, submit `https://mdbnavigator.com/sitemap.xml`, and request indexing of `https://mdbnavigator.com/`, `/features/`, `/copy-tables/` and the four topic pages.
-- [ ] Link the topic pages from the README.
+- [x] Link the topic pages from the README.
 - [ ] Release v1.0.0 with the public Docker image ([releasing.md](releasing.md)). This is likely to help most: directories and reviewers want something that runs with one command.
 - [ ] Get listed: AlternativeTo (as an [alternative to DBeaver](https://alternativeto.net/software/dbeaver/?license=opensource)), Unraid, FerretDB's list of tools if there is one, and awesome-selfhosted (check its rules: it may want a first release that is some months old).
 - [ ] Post once each on Show HN and r/selfhosted, after the release. Other places: r/PostgreSQL, r/SQLServer, awesome-postgres, articles.

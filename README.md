@@ -69,6 +69,15 @@ Taken in the live demo, on the sample database. The ER diagram, the query plan a
   <img width="735" alt="Autocomplete listing a table's columns" src="website/public/start/autocomplete.png" />
 </p>
 
+## Guides
+
+On the website, each with a worked example and the limits:
+
+- [Copy tables from SQL Server to PostgreSQL](https://mdbnavigator.com/copy-tables-sql-server-to-postgresql/)
+- [Convert a T-SQL procedure to PostgreSQL](https://mdbnavigator.com/convert-t-sql-procedure-to-postgresql/)
+- [SQL Server client in the browser, for Mac and Linux](https://mdbnavigator.com/sql-server-client-browser-mac-linux/)
+- [A GUI for FerretDB](https://mdbnavigator.com/ferretdb-gui/)
+
 ## Features
 
 - **Streamed results.** Rows arrive over SignalR in batches while the query runs, into a virtualized grid that stays fast with large and wide results. Cancel at any time; a row limit per result set (100,000 by default) protects the browser.
