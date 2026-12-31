@@ -202,6 +202,8 @@ Inside the Connections and Workbench modules:
 
 - Optionally, a MongoDB (8.0) or FerretDB (2.7) server. The one from [With Compose](#with-compose) is FerretDB, with sample data (Sakila as documents and a collection of a million): `docker compose --profile ferretdb up -d sample-db-ferretdb`, then connect to `127.0.0.1`, port 27017, server type MongoDB, as `sample` with the password `sample`. In development the connection guard refuses it until you switch the guard off, as for SQL Server above.
 
+- Optionally, an Oracle Database (19c or later). The one from [With Compose](#with-compose) is Oracle Database Free, with sample data (Sakila and a table of a million rows), and needs about 3 GB of memory: `docker compose --profile oracle up -d sample-db-oracle`, then connect to `127.0.0.1`, port 1521, service name `FREEPDB1`, as `sakila` with the password `sample`. Starting it accepts [Oracle's licence for the free edition](https://www.oracle.com/downloads/licenses/oracle-free-license.html). In development the connection guard refuses it until you switch the guard off, as for SQL Server above.
+
 - Optionally, SQLite files. Docker can make sample ones (Sakila and a table of a million rows) in a folder next to the checkout:
 
   ```sh
@@ -428,7 +430,39 @@ The first start loads the sample data, about half a minute; don't interrupt it. 
   ```
 - This server has no TLS, so the SSL modes `require` and `verify-full` don't work with it; `prefer`, the default, does.
 
-This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (`sample`'s password on SQL Server, MySQL, MariaDB and FerretDB is not set from `.env`: change it with `ALTER LOGIN` or `ALTER USER`, for MySQL and MariaDB also in the service's `healthcheck` in `docker-compose.yml`; for FerretDB change it in both of its services in that file before the first start) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
+**Oracle Database as well.** The profile `oracle` adds an Oracle Database Free with sample data. It needs about 3 GB more memory and 10 GB of disk: 6.5 GB for the image (1.3 GB to download) and 3.4 GB for the data. It is free to use but not open source; starting it accepts [Oracle's licence for the free edition](https://www.oracle.com/downloads/licenses/oracle-free-license.html). It is only the database server you connect to, never part of MDBNavigator. The image ([gvenzl/oracle-free](https://hub.docker.com/r/gvenzl/oracle-free)) is for x86-64 and ARM; here it was tried on x86-64.
+
+```sh
+docker compose --profile oracle up --build
+```
+
+The first start loads the sample data, about a minute and a half; don't interrupt it. `docker compose ps` shows `sample-db-oracle` as `healthy` once it is ready. Then connect:
+
+| Field | Value |
+|---|---|
+| Server type | `Oracle` |
+| Host | `sample-db-oracle` from the app in Compose; `127.0.0.1` from the app run outside Docker, or SQL Developer |
+| Port | `1521` (outside Docker: `MDBNAV_ORACLE_PORT`, default 1521) |
+| Service name | `FREEPDB1` |
+| User | `sakila` |
+| Password | `sample` |
+
+- **`SAKILA`** is the sample Pagila was made from, in its Oracle port ([jOOQ/sakila](https://github.com/jOOQ/sakila), BSD licence), downloaded when the image is built: 16 tables, 5 views and 2 packages. `select * from table(rentals.get_actors)` calls a function of one.
+- **`DEMO.MEASUREMENTS`** has the same million rows as on PostgreSQL. In Oracle a schema belongs to a user, so `DEMO` is one too, but nobody can sign in as it.
+- **`sakila`** owns its schema and may read and change the rows of `DEMO.MEASUREMENTS`, and nothing else on the server. `system` may do everything (for example see every session). Its password is `MDBNAV_ORACLE_SYSTEM_PASSWORD` in `.env` (default `Sample-system-password-1`; letters, digits, `-`, `_` and `.` only). The server takes it at the first start and keeps it, so set it before that.
+- **Only the database server,** for the app run from an IDE: `docker compose --profile oracle up -d sample-db-oracle`.
+- **Stopping:** commands without the profile leave Oracle alone, so use `docker compose --profile oracle down`. With `-v` it deletes the sample data, and everything else too: the app's accounts and saved connections, and the PostgreSQL sample.
+- **If it doesn't turn `healthy`,** look at `docker compose logs sample-db-oracle`. With `Loading Sakila...` or `Generating DEMO.MEASUREMENTS...` near the end it is still loading; a slow PC needs several minutes. Otherwise the first start was probably interrupted, or `MDBNAV_ORACLE_SYSTEM_PASSWORD` has a character it may not have (the log then has an `ORA-` error after `Resetting SYS and SYSTEM passwords`; correct it before starting over). The data is loaded only once, so the server then turns `unhealthy` after ten minutes.
+- **Starting over with this sample:** this deletes only its data and loads it again. It also helps after you dropped or renamed `DEMO.MEASUREMENTS`, which the health check looks for.
+
+  ```sh
+  docker compose rm -fs sample-db-oracle
+  docker volume rm mdbnavigator_sample-db-oracle-data
+  docker compose --profile oracle up -d sample-db-oracle
+  ```
+- The encryption choices "Preferred" and "Required" work. "TLS, certificate checked" doesn't: this server has no TLS port.
+
+This setup is for one machine: the ports are open to `localhost` only, there is no HTTPS, and the passwords have defaults. Before opening it to anyone else, set your own passwords in `.env` (`sample`'s password on SQL Server, MySQL, MariaDB and FerretDB is not set from `.env`: change it with `ALTER LOGIN` or `ALTER USER`, for MySQL and MariaDB also in the service's `healthcheck` in `docker-compose.yml`; for FerretDB change it in both of its services in that file before the first start; Oracle's `sakila` has its own in the service's `APP_USER_PASSWORD` and `healthcheck`, also to be changed before the first start: letters, digits, `-`, `_` and `.` only) and put a reverse proxy with TLS in front (see `ReverseProxy:TrustedNetworks`).
 
 ### Public demo setup
 
@@ -560,7 +594,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `mdb-navigator-ui` | React + TypeScript + Vite single-page app. See [its README](mdb-navigator-ui/README.md). |
 | `website` | The static pages of [mdbnavigator.com](https://mdbnavigator.com/), on GitHub Pages. See [its README](website/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
-| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-ferretdb`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL, MariaDB and FerretDB). |
+| `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-ferretdb`, `docker/sample-db-oracle`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL, MariaDB, FerretDB and Oracle). |
 | `tools/start-video` | Scripts that record the website's video and its four short movies. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |

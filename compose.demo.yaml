@@ -155,6 +155,9 @@ services:
 
   sample-db-sqlite: !reset null
 
+  # No Oracle either: oracle in COMPOSE_PROFILES starts no server.
+  sample-db-oracle: !reset null
+
   sample-db-mssql:
     # MS SQL Server, only with mssql in COMPOSE_PROFILES in .env. Express: free for production use.
     # always, not unless-stopped: deploy/update.sh stops it while it builds, and a reboot of the server in the middle of
@@ -339,5 +342,6 @@ networks:
 
 volumes:
   sample-db-sqlite-data: !reset null
+  sample-db-oracle-data: !reset null
   caddy-data:
   caddy-config:

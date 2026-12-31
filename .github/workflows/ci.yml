@@ -64,16 +64,47 @@ jobs:
           path: test-results
 
   # Oracle has a job of its own: two servers' images to pull (2.6 GB of them in memory, one server at a time) would not fit
-  # next to the other containers of backend, nor inside its time.
+  # next to the other containers of backend, nor inside its time. It also builds and starts the Oracle sample.
   oracle:
     name: Oracle (tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      # The sample (Compose profile oracle): it must build, load Sakila and the big table, and turn healthy. First, so that its
+      # volume (3.4 GB) is gone again before the second server's image comes. The numbers are films, payments, objects of SAKILA
+      # that don't compile and triggers that are on. The checksum is that of all rows of demo.measurements as text: the same as
+      # on the other sample databases.
+      - name: Start the Oracle sample and check its data
+        run: |
+          if ! docker compose --profile oracle up -d --build --wait --wait-timeout 600 sample-db-oracle; then
+            docker compose --profile oracle logs sample-db-oracle | tail -80
+            exit 1
+          fi
+          sql() { docker compose --profile oracle exec -T sample-db-oracle sqlplus -s -L sakila/sample@//127.0.0.1/FREEPDB1; }
+          loaded=$(sql <<'SQL'
+          set pagesize 0 feedback off
+          select (select count(*) from film) || ' ' || (select count(*) from payment) || ' ' ||
+                 (select count(*) from user_objects where status <> 'VALID') || ' ' ||
+                 (select count(*) from user_triggers where status = 'ENABLED') from dual;
+          SQL
+          ) || { echo "$loaded"; exit 1; }
+          rows=$(sql <<'SQL' | md5sum | cut -d ' ' -f 1
+          set pagesize 0 linesize 100 trimspool on feedback off arraysize 5000
+          select id || '|' || (cast(sys_extract_utc(taken_at) as date) - date '1970-01-01') * 86400 || '|' || sensor || '|' ||
+                 to_char(value, 'FM99990.000') || '|' || note
+          from demo.measurements order by id;
+          SQL
+          )
+          echo "$loaded, $rows"
+          if [ "$loaded, $rows" != "1000 16049 0 30, ff7f90123a1d271341947334b9e42b15" ]; then
+            echo "The sample data is incomplete, or not the same."
+            exit 1
+          fi
+          docker compose --profile oracle down -v
       # Before the tests, so that a slow pull does not count as a test that hangs.
       - name: Pull the Oracle images
         run: |

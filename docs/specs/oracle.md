@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a, 2.21b and 2.21c are built (2026-12-31).
+Status: written 2026-12-31. 2.21a to 2.21d are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -218,11 +218,11 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 
 ### Sample database (2.21d)
 
-- `sample-db-oracle`: Oracle Free with Sakila in the schema `SAKILA`, and a million rows in `DEMO.MEASUREMENTS`, the same as the others'. Built from `docker/sample-db-oracle` on [gvenzl/oracle-free](https://hub.docker.com/r/gvenzl/oracle-free) (x86-64 and ARM).
-- The user is `SAKILA`, because in Oracle the owner of a schema is its user, with full rights on the rows of `DEMO.MEASUREMENTS`.
-- Sakila is [jOOQ/sakila](https://github.com/jOOQ/sakila)'s Oracle port (BSD-2-Clause), at a fixed commit, checked by SHA-256.
-- A Compose profile, `oracle`, on port 1521 of `127.0.0.1` (`MDBNAV_ORACLE_PORT`). A plain `docker compose up` neither starts nor downloads it. The README says what it needs, about 3 GB of memory, and that starting it accepts [Oracle's licence for the free edition](https://www.oracle.com/downloads/licenses/oracle-free-license.html).
-- The big table gets its name last, and the health check looks for that name, as for MySQL.
+- `sample-db-oracle`: Oracle Free with Sakila in the schema `SAKILA`, and a million rows in `DEMO.MEASUREMENTS`, the same as the others'. Built from `docker/sample-db-oracle` on [gvenzl/oracle-free](https://hub.docker.com/r/gvenzl/oracle-free) (x86-64 and ARM), in the tag the tests use.
+- The user is `SAKILA`, because in Oracle the owner of a schema is its user, with full rights on the rows of `DEMO.MEASUREMENTS`. `DEMO` has no password, so nobody signs in as it. `SYSTEM` is there for what an ordinary user can't see.
+- Sakila is [jOOQ/sakila](https://github.com/jOOQ/sakila)'s Oracle port (BSD-2-Clause), commit `1ca8d3f`, checked by SHA-256: 16 tables, 5 views, 2 packages, 30 triggers, and no procedure or function outside a package. Its triggers are off during the load, so the rows keep their own dates; afterwards `film_text` is filled and the sequences go on after the highest number.
+- A Compose profile, `oracle`, on port 1521 of `127.0.0.1` (`MDBNAV_ORACLE_PORT`). A plain `docker compose up` neither starts nor downloads it. The README says what it needs, about 3 GB of memory and 10 GB of disk, and that starting it accepts [Oracle's licence for the free edition](https://www.oracle.com/downloads/licenses/oracle-free-license.html).
+- The big table gets its name last, and the health check looks for that name, as for MySQL. The image's own health check would be content with a half-loaded volume.
 - `compose.demo.yaml` takes it out (decision 2).
 
 ### Scripts from the tree, and packages (2.21e)
@@ -353,6 +353,7 @@ All are additive.
 - **The redirect has a test:** a false listener redirects, and in `Public` mode the app must not even have contacted it.
 - **The demo has a test:** a guest's connect and reconnect give `403`. CI checks that the demo's image has no Oracle driver and its Compose configuration no Oracle service.
 - **The build switch** has a CI build without the driver.
+- **The sample** is built and started in the Oracle job of CI, which compares the checksum of all rows of the big table with the one the other samples' rows have.
 - **TLS check** (`tools/tls-check`): a `TCPS` port with the right name, a wrong name and an untrusted certificate. TLS there is nginx's, in front of Oracle: a listener needs its certificate in an Oracle wallet, and the images can't make one, because they have no Java. The app's side is the same.
 - **Packages:** `Testcontainers.Oracle` (MIT), in the version of the others. **Docker images,** for tests, CI and the sample only, never in the app's image: Oracle Free and XE, both under Oracle's terms, not open source. That belongs to the exception of decision 3. The scripts that gvenzl's images add are Apache-2.0.
 

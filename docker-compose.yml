@@ -6,6 +6,8 @@
 #   docker compose --profile mysql up --build
 # With MongoDB documents, on FerretDB (an open-source server that speaks MongoDB's protocol):
 #   docker compose --profile ferretdb up --build
+# With Oracle Database Free with sample data (about 3 GB more memory):
+#   docker compose --profile oracle up --build
 # Then open http://localhost:8080 and sign in (see README, "With Compose").
 # Not a deployment: no HTTPS, a default password, and the port is open to this machine only.
 name: mdbnavigator
@@ -250,6 +252,44 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # Oracle Database Free with Sakila and demo.measurements, only with --profile oracle: it needs about 3 GB of memory.
+  # Not open source: starting it accepts Oracle's licence for the free edition
+  # (https://www.oracle.com/downloads/licenses/oracle-free-license.html). It is never part of the app's image, nor of the
+  # public demo (compose.demo.yaml). The app doesn't wait for it: nothing connects to it until you do.
+  sample-db-oracle:
+    profiles: [oracle]
+    build: docker/sample-db-oracle
+    image: mdbnavigator-sample-db-oracle:local
+    environment:
+      # For SYS and SYSTEM, the administrators.
+      ORACLE_PASSWORD: ${MDBNAV_ORACLE_SYSTEM_PASSWORD:-Sample-system-password-1}
+      # The owner of a schema is its user in Oracle, so this one is not called sample.
+      APP_USER: SAKILA
+      APP_USER_PASSWORD: sample
+    ports:
+      # This machine only, so the app run from an IDE (or SQL Developer) can reach it as 127.0.0.1; the app in Compose
+      # uses sample-db-oracle:1521. The service name is FREEPDB1.
+      - "127.0.0.1:${MDBNAV_ORACLE_PORT:-1521}:1521"
+    volumes:
+      - sample-db-oracle-data:/opt/oracle/oradata
+    healthcheck:
+      # Healthy only once the sample data is loaded: the table gets this name last. Reading never waits for a lock in Oracle.
+      test:
+        - CMD-SHELL
+        - |
+          sqlplus -s -L sakila/sample@//127.0.0.1/FREEPDB1 <<'SQL'
+          whenever sqlerror exit failure
+          select id from demo.measurements where 1 = 0;
+          SQL
+      interval: 10s
+      timeout: 10s
+      # Loading takes about a minute, on a slow PC several.
+      start_period: 10m
+      retries: 3
+    # Time to close the database. Docker's default is ten seconds, and then the server would be killed.
+    stop_grace_period: 1m
+    restart: unless-stopped
+
 volumes:
   app-data:
   sample-db-data:
@@ -258,3 +298,4 @@ volumes:
   sample-db-mysql-data:
   sample-db-mariadb-data:
   sample-db-ferretdb-data:
+  sample-db-oracle-data:
