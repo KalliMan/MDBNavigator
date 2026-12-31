@@ -67,10 +67,12 @@ All settings come from environment variables:
 
 ## The website
 
-`check-website.mjs` checks the built website (`website/`) with the same axe rules, and what else its pages do: the movie
-and the tour play (the movie waits for those who asked for less motion), the "Try the demo" links, the copy button, the
-widths down to 360 px, the text without JavaScript, and no errors in the browser's console, where a violation of the
-pages' security policy shows. It never calls the demo's server.
+`check-website.mjs` checks the built website (`website/`): the front page, `/features/` and `/copy-tables/` with the
+same axe rules, and what else they do: the movie and the tour play (the movie waits for those who asked for less motion),
+the "Try the demo" links (and none in the header), the copy button, the widths down to 360 px, the pictures of the two
+new pages, the links to a `#…` within the site, the text without JavaScript, and no errors in the browser's console,
+where a violation of the pages' security policy shows. It also checks the sitemap: the front page links to every address
+in it, and every guide of the footer is in it. It never calls the demo's server.
 
 ```sh
 cd ../../website

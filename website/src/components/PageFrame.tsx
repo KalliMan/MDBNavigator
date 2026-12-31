@@ -1,5 +1,5 @@
 import { SiGithub } from 'react-icons/si';
-import { CONTACT_URL, GITHUB_URL, GUIDES, NEW_LINK_URL, TRY_DEMO_URL } from '../site';
+import { CONTACT_URL, GITHUB_URL, GUIDES, NEW_LINK_URL } from '../site';
 import { container, focusOutline, textLink } from './startPageStyles';
 
 const headerLink = `${textLink} gap-2`;
@@ -16,7 +16,7 @@ export default function PageFrame({ children }: React.PropsWithChildren) {
           MDB Navigator
         </a>
         <nav aria-label="Page" className="flex grow flex-wrap gap-x-6 text-base max-[700px]:order-3 max-[700px]:basis-full max-[700px]:gap-x-4">
-          <a href="/#features" className={headerLink}>Features</a>
+          <a href="/features/" className={headerLink}>Features</a>
           <a href="/#tour" className={headerLink}>Video</a>
           <a href="/#run" className={headerLink}>Run it yourself</a>
           <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={headerLink}>
@@ -24,11 +24,6 @@ export default function PageFrame({ children }: React.PropsWithChildren) {
             GitHub
           </a>
         </nav>
-        <div className="ml-auto flex items-center gap-5 text-base">
-          <a href={TRY_DEMO_URL} className={`inline-flex min-h-11 items-center rounded bg-accent px-[18px] font-semibold text-on-accent hover:bg-accent-hover max-[700px]:hidden ${focusOutline}`}>
-            Try the demo
-          </a>
-        </div>
       </header>
 
       <main id="top">{children}</main>

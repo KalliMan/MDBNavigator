@@ -1,4 +1,4 @@
-import { container, sectionHeading } from './startPageStyles';
+import { container, focusOutline, sectionHeading } from './startPageStyles';
 
 // The pictures were taken as a demo guest on the sample database, so they show what a visitor gets (and no one's own
 // servers or email). width/height are the files' pixel sizes (2x screenshots); they reserve the space before the image
@@ -51,8 +51,8 @@ function Picture({ src, width, height, alt }: typeof PLAN) {
 export default function StartFeatures() {
   return (
     <>
-      <div id="features" className={`${container} scroll-mt-4`}>
-        <section className={`${sideBySide} flex-wrap`}>
+      <div className={container}>
+        <section id="copy-tables" className={`${sideBySide} scroll-mt-4 flex-wrap`}>
           <div className={textColumn}>
             <h2 className={`${sectionHeading} mb-3.5`}>Change database, keep your tables</h2>
             <p className="mb-3.5 text-fg-muted">
@@ -62,6 +62,9 @@ export default function StartFeatures() {
             <p className="mb-3.5 text-fg-muted">
               Procedures, functions and views can move too. The AI assistant rewrites them for the new database, and
               you check the result first.
+            </p>
+            <p className="mb-3.5">
+              <a href="/copy-tables/" className={`font-medium text-accent-strong underline ${focusOutline}`}>Learn how it works</a>
             </p>
             <p className="text-[15px] text-fg-muted">
               In the demo you can review a copy of one table. Copying runs in your own installation.
@@ -89,7 +92,7 @@ export default function StartFeatures() {
           </div>
         </section>
 
-        <section className={`border-t border-line ${sectionSpace}`}>
+        <section id="query-plan" className={`scroll-mt-4 border-t border-line ${sectionSpace}`}>
           <div className="mb-7 flex flex-wrap items-end gap-x-[72px] gap-y-3.5">
             <h2 className={`${sectionHeading} flex-[1_1_340px]`}>Find the step that makes a query slow</h2>
             <p className="flex-[1.35_1_420px] text-fg-muted">
@@ -103,7 +106,7 @@ export default function StartFeatures() {
         </section>
 
         {/* wrap-reverse: on a narrow screen the text stays above its picture. */}
-        <section className={`${sideBySide} flex-wrap-reverse border-t border-line`}>
+        <section id="diagram" className={`${sideBySide} scroll-mt-4 flex-wrap-reverse border-t border-line`}>
           <div className={`${pictureColumn} bg-panel-violet ${picturePadding}`}>
             <Picture {...DIAGRAM} />
           </div>
@@ -116,7 +119,7 @@ export default function StartFeatures() {
           </div>
         </section>
 
-        <section className={`${sideBySide} flex-wrap border-t border-line`}>
+        <section id="autocomplete" className={`${sideBySide} scroll-mt-4 flex-wrap border-t border-line`}>
           <div className={textColumn}>
             <h2 className={`${sectionHeading} mb-3.5`}>Write SQL without looking up names</h2>
             <p className="text-fg-muted">

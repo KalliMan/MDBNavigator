@@ -1,5 +1,7 @@
 import type { ReactElement } from 'react';
 import PageFrame from './components/PageFrame';
+import CopyTablesPage from './pages/CopyTablesPage';
+import FeaturesPage from './pages/FeaturesPage';
 import HomePage from './pages/HomePage';
 import NotFoundPage from './pages/NotFoundPage';
 
@@ -57,6 +59,22 @@ const HOME: SitePage = {
   element: <PageFrame><HomePage /></PageFrame>,
 };
 
+const FEATURES: SitePage = {
+  path: '/features/',
+  title: 'Features: MDB Navigator, SQL client in your browser',
+  description: 'What MDB Navigator does: table copies between databases, query plans, ER diagrams, autocomplete, data editing, CSV and Excel import, and an AI assistant.',
+  listed: true,
+  element: <PageFrame><FeaturesPage /></PageFrame>,
+};
+
+const COPY_TABLES: SitePage = {
+  path: '/copy-tables/',
+  title: 'Copy tables between databases: MDB Navigator',
+  description: 'How to copy tables between PostgreSQL, SQL Server, MySQL, MariaDB and SQLite in the browser: the steps, what a new table gets, and what doesn\'t come along.',
+  listed: true,
+  element: <PageFrame><CopyTablesPage /></PageFrame>,
+};
+
 export const NOT_FOUND: SitePage = {
   path: '/404.html',
   title: 'Page not found: MDB Navigator',
@@ -65,4 +83,4 @@ export const NOT_FOUND: SitePage = {
   element: <PageFrame><NotFoundPage /></PageFrame>,
 };
 
-export const PAGES: readonly SitePage[] = [HOME, NOT_FOUND];
+export const PAGES: readonly SitePage[] = [HOME, FEATURES, COPY_TABLES, NOT_FOUND];

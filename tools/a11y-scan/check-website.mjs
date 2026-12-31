@@ -1,7 +1,8 @@
-// Checks the built website (website/, "npm run preview" there, so the security policy of its pages applies): no
-// accessibility violations, the movie and the tour play, the demo links and the copy button work, nothing is wider than
-// the window, the text is there without JavaScript, and the browser reports no errors. One line per check; exit code 1
-// when one fails. It never calls the demo's server.
+// Checks the built website (website/, "npm run preview" there, so the security policy of its pages applies): on the front
+// page, /features/ and /copy-tables/ no accessibility violations, the movie and the tour play, the demo links (none in
+// the header) and the copy button work, nothing is wider than the window, the pictures load, the links to a part of a
+// page find it, the pages of the sitemap are linked and answer, the text is there without JavaScript, and the browser
+// reports no errors. One line per check; exit code 1 when one fails. It never calls the demo's server.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SITE = process.env.WEBSITE_URL || 'http://localhost:4173/';
 const BROWSER_CHANNEL = process.env.A11Y_BROWSER_CHANNEL || 'msedge';
 const DEMO_LINK = 'https://demo.mdbnavigator.com/demo';
+// The pages besides the front page, which has checks of its own.
+const SUBPAGES = ['features/', 'copy-tables/'];
 // The README's lines, which the "Copy the commands" button must give.
 const COMMANDS = 'git clone https://github.com/KalliMan/MDBNavigator.git\ncd MDBNavigator\ndocker compose up --build';
 
@@ -62,12 +65,48 @@ async function axe(page, name) {
   report(`no accessibility violations: ${name}`, violations.length === 0, violations.join('; '));
 }
 
+async function widths(page, name) {
+  for (const width of [1440, 768, 390, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(300);
+    const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
+    // The page's own clip hides what sticks out from scrollWidth, so each part is measured too.
+    const outside = await page.evaluate(limit => [...document.querySelectorAll('body *')]
+      .filter(e => e.getBoundingClientRect().right > limit + 0.5)
+      .map(e => `${e.tagName.toLowerCase()} "${(e.textContent ?? '').trim().slice(0, 30)}"`)
+      .slice(0, 5), width);
+    report(`nothing is wider than ${width} px: ${name}`, scroll <= width && outside.length === 0,
+      scroll <= width ? outside.join(', ') : `${scroll} px`);
+  }
+}
+
+// The links into the demo, which are not opened. The header has none: the first section and the end of each page do.
+async function demoLinks(page, name) {
+  const inHeader = await page.getByRole('banner').getByRole('link', { name: 'Try the demo' }).count();
+  report(`no "Try the demo" in the header: ${name}`, inHeader === 0);
+  const links = await page.locator('a', { hasText: 'Try the demo' }).evaluateAll(all => all.map(a => a.href));
+  report(`every "Try the demo" link is the invite form: ${name}`, links.length > 0 && links.every(l => l === DEMO_LINK), links.join(', '));
+}
+
+// The links within the site that name a part of a page: the page they lead to has it.
+const anchors = new Set();
+async function collectAnchors(page) {
+  const found = await page.locator('a[href*="#"]').evaluateAll(all => all
+    .filter(a => a.origin === location.origin).map(a => a.pathname + a.hash));
+  found.forEach(a => anchors.add(a));
+}
+
 // 1. axe. The movie is paused first: the screen then holds still.
 for (const colorScheme of ['light', 'dark']) {
   const page = await open('', { colorScheme });
   await page.getByRole('button', { name: 'Pause the movie' }).click();
   await axe(page, `front page, ${colorScheme}`);
   await page.context().close();
+  for (const address of SUBPAGES) {
+    const subpage = await open(address, { colorScheme });
+    await axe(subpage, `/${address}, ${colorScheme}`);
+    await subpage.context().close();
+  }
 }
 const notFound = await open('404.html');
 await axe(notFound, '404 page');
@@ -94,21 +133,26 @@ const played = await tour.evaluate(async v => {
 });
 report('the tour plays', played.error === null && played.time > 1, JSON.stringify(played));
 
-// 4. The links into the demo, which are not opened.
-const links = await page.locator('a', { hasText: 'Try the demo' }).evaluateAll(all => all.map(a => a.href));
-report('every "Try the demo" link is the invite form', links.length > 0 && links.every(l => l === DEMO_LINK), links.join(', '));
+// 4. The demo links, and the header.
+await demoLinks(page, 'front page');
+await collectAnchors(page);
 
-// The topic pages are found through the sitemap and the footer. Each address must be in both, and answer.
+// The pages are found through the sitemap: the front page links to each, and each answers. The topic pages are in the
+// footer's guides, and those must be in the sitemap.
 const listed = [...(await (await fetch(new URL('sitemap.xml', SITE))).text()).matchAll(/<loc>([^<]+)<\/loc>/g)]
-  .map(match => new URL(match[1]).pathname).filter(address => address !== '/');
-const guides = await page.getByRole('navigation', { name: 'Guides' }).locator('a').evaluateAll(all => all.map(a => a.getAttribute('href')));
-const wrong = [...listed.filter(a => !guides.includes(a)), ...guides.filter(a => !listed.includes(a))];
-for (const address of guides) {
+  .map(match => new URL(match[1]).pathname);
+const linked = await page.locator('a[href^="/"]').evaluateAll(all => all.map(a => a.getAttribute('href').split('#')[0]));
+const wrong = [];
+for (const address of listed.filter(a => a !== '/')) {
+  if (!linked.includes(address)) wrong.push(`${address} is not linked`);
   const answer = await fetch(new URL(address, SITE), { redirect: 'manual' });
   await answer.text();
   if (answer.status !== 200) wrong.push(`${address} answers ${answer.status}`);
 }
-report('the guides in the footer are the ones in the sitemap', guides.length > 0 && wrong.length === 0, wrong.join(', '));
+report('the front page links to every page of the sitemap', listed.length > 1 && wrong.length === 0, wrong.join(', '));
+const guides = await page.getByRole('navigation', { name: 'Guides' }).locator('a').evaluateAll(all => all.map(a => a.getAttribute('href')));
+const unlisted = guides.filter(a => !listed.includes(a));
+report('every guide in the footer is in the sitemap', guides.length > 0 && unlisted.length === 0, unlisted.join(', '));
 
 // 5. The copy button.
 await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(SITE).origin });
@@ -117,26 +161,50 @@ await page.getByRole('button', { name: 'Copied' }).waitFor({ timeout: 2000 }).ca
 const copied = (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n');
 report('"Copy the commands" copies the three lines', copied === COMMANDS, copied === COMMANDS ? '' : JSON.stringify(copied));
 
-// 6. The widths.
-for (const width of [1440, 768, 390, 360]) {
-  await page.setViewportSize({ width, height: 900 });
-  await page.waitForTimeout(300);
-  const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
-  // The page's own clip hides what sticks out from scrollWidth, so each part is measured too.
-  const outside = await page.evaluate(limit => [...document.querySelectorAll('body *')]
-    .filter(e => e.getBoundingClientRect().right > limit + 0.5)
-    .map(e => `${e.tagName.toLowerCase()} "${(e.textContent ?? '').trim().slice(0, 30)}"`)
-    .slice(0, 5), width);
-  report(`nothing is wider than ${width} px`, scroll <= width && outside.length === 0, scroll <= width ? outside.join(', ') : `${scroll} px`);
-}
+// 6. The widths, and on the other pages the demo links and the pictures too.
+await widths(page, 'front page');
 await page.context().close();
+for (const address of SUBPAGES) {
+  const subpage = await open(address);
+  await demoLinks(subpage, `/${address}`);
+  await collectAnchors(subpage);
+  // The pictures are lazy: each is scrolled into view first.
+  const pictures = await subpage.locator('main img').all();
+  const missing = [];
+  for (const picture of pictures) {
+    await picture.scrollIntoViewIfNeeded();
+    const loaded = await picture.evaluate(async i => {
+      await i.decode().catch(() => undefined);
+      return i.naturalWidth > 0;
+    });
+    if (!loaded) missing.push(await picture.getAttribute('src'));
+  }
+  report(`the pictures load: /${address}`, pictures.length > 0 && missing.length === 0, missing.join(', '));
+  await widths(subpage, `/${address}`);
+  await subpage.context().close();
+}
+
+const lost = [];
+for (const anchor of anchors) {
+  const [path_, id] = anchor.split('#');
+  const target = await open(path_);
+  if (await target.evaluate(name => document.getElementById(name) === null, id)) lost.push(anchor);
+  await target.context().close();
+}
+report('every "#…" link within the site has its target', anchors.size > 0 && lost.length === 0, lost.join(', '));
 
 // 7. Without JavaScript the text is still there.
 const plain = await open('', { javaScriptEnabled: false });
-const heading = await plain.locator('h1').isVisible();
-const section = await plain.getByRole('heading', { name: 'Change database, keep your tables' }).isVisible();
-report('without JavaScript the text is there', heading && section);
+report('without JavaScript the text is there: front page', await plain.locator('h1').isVisible());
 await plain.context().close();
+const plainFeatures = await open('features/', { javaScriptEnabled: false });
+report('without JavaScript the text is there: /features/',
+  await plainFeatures.getByRole('heading', { name: 'Change database, keep your tables' }).isVisible());
+await plainFeatures.context().close();
+const plainCopy = await open('copy-tables/', { javaScriptEnabled: false });
+report('without JavaScript the text is there: /copy-tables/',
+  await plainCopy.locator('h1').isVisible() && await plainCopy.locator('ol').isVisible());
+await plainCopy.context().close();
 
 // 8.
 await browser.close();

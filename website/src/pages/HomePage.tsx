@@ -1,11 +1,12 @@
 import { Fragment } from 'react';
+import FeatureOverview from '../components/FeatureOverview';
 import RunItYourself from '../components/RunItYourself';
-import StartFeatures from '../components/StartFeatures';
 import StartMovies from '../components/StartMovies';
 import SupportedDatabases from '../components/SupportedDatabases';
+import TryTheDemo from '../components/TryTheDemo';
 import { START_PAGE_VIDEO } from '../components/startPageMedia';
-import { container, focusOutlineOnPanel, largeLink, primaryLink, secondaryLink } from '../components/startPageStyles';
-import { DEMO_MINUTES, DEMO_SERVERS, GITHUB_URL, TRY_DEMO_URL } from '../site';
+import { container, primaryLink, secondaryLink } from '../components/startPageStyles';
+import { DEMO_MINUTES, DEMO_SERVERS, TRY_DEMO_URL } from '../site';
 
 // The same words as ferretDbNote in the app (mdb-navigator-ui/src/features/demo/demoSamples.ts). Many know MongoDB and
 // not FerretDB.
@@ -69,22 +70,9 @@ export default function HomePage() {
         </div>
       </section>
 
-      <StartFeatures />
+      <FeatureOverview />
       <RunItYourself />
-
-      <section className="bg-panel-blue text-white">
-        <div className={`${container} flex flex-wrap items-center justify-between gap-x-12 gap-y-6 py-[clamp(44px,5vw,76px)]`}>
-          <h2 className="min-w-0 flex-[1_1_420px] text-balance text-[clamp(32px,4vw,50px)] font-bold leading-[1.08] tracking-[-0.02em]">
-            Try it on a sample database now
-          </h2>
-          <div className="flex flex-wrap gap-3">
-            <a href={TRY_DEMO_URL} className={`${largeLink} bg-white text-[#1e3a8a] ${focusOutlineOnPanel}`}>Try the demo</a>
-            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={`${largeLink} border border-white ${focusOutlineOnPanel}`}>
-              View on GitHub
-            </a>
-          </div>
-        </div>
-      </section>
+      <TryTheDemo />
     </>
   );
 }

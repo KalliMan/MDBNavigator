@@ -97,6 +97,7 @@ Rules: inside a module, Infrastructure → Application → Domain, and Applicati
 | **0.5g** New start page | The public start page shows the app at work: the supported databases with their logos, three short movies (Ask AI, copying tables, converting a procedure), the two-minute tour, the main features with pictures, and how to run it yourself. Plan: [plans/0.5g-start-page.md](plans/0.5g-start-page.md). | M |
 | **0.5h** Website | `mdbnavigator.com` is a website of its own: static pages from `website/`, on GitHub Pages, with the content of 0.5g. The demo keeps its address and gets a small start page. Plan: [plans/0.5h-website.md](plans/0.5h-website.md). | M |
 | **0.5i** Topic pages | Four public pages for `mdbnavigator.com`, each about one thing people search for: copying tables from SQL Server to PostgreSQL, converting a T-SQL procedure, a SQL Server client in the browser for Mac and Linux, and a GUI for FerretDB. Plain HTML without scripts, in `website/public/`, not part of the app's image. The website of 0.5h publishes them. Plan: [plans/0.5i-topic-pages.md](plans/0.5i-topic-pages.md). | M |
+| **0.5j** Features page | The website's features get a page of their own, `/features/`, and copying tables between databases one that says how it works, `/copy-tables/`. The front page keeps a short overview, and its header loses the second "Try the demo". Plan: [plans/0.5j-features-and-copy-pages.md](plans/0.5j-features-and-copy-pages.md). | S |
 
 ### 0.6 Cleanups
 
