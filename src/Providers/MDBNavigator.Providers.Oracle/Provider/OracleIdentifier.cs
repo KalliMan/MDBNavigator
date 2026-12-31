@@ -10,17 +10,17 @@ namespace MDBNavigator.Providers.Oracle
                 : $"\"{name}\"";
 
         // As Oracle's users write it: FILM stays, "Film" and "ORDER" get quotes.
-        internal static string Write(string name) => IsPlain(name) ? name : Quote(name);
+        internal static string Write(string name) => NeedsQuotes(name) ? Quote(name) : name;
 
         // For a name that comes with a request: an empty one is the caller's mistake (400 through the middleware).
         internal static string WriteInput(string name, string paramName)
             => string.IsNullOrWhiteSpace(name) ? throw new ArgumentException($"Invalid identifier value for '{paramName}'.", paramName) : Write(name);
 
         // ASCII only: Oracle also takes other letters without quotes, but which ones depends on the server's character set.
-        private static bool IsPlain(string name)
-            => name.Length > 0 && char.IsAsciiLetterUpper(name[0])
-                && name.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c is '_' or '$' or '#')
-                && !OracleWords.NeedQuotes.Contains(name);
+        internal static bool NeedsQuotes(string name)
+            => name.Length == 0 || !char.IsAsciiLetterUpper(name[0])
+                || !name.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c is '_' or '$' or '#')
+                || OracleWords.NeedQuotes.Contains(name);
 
         // A name may hold a line break, which would end a -- comment and turn the rest of the name into SQL. Control characters and
         // Unicode's line separators become spaces.

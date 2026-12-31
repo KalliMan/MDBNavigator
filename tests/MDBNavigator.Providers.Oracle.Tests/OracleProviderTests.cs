@@ -7,12 +7,12 @@ namespace MDBNavigator.Providers.Oracle.Tests
     public class OracleProviderTests
     {
         [Fact]
-        public void Running_queries_and_scripts_are_offered_beyond_browsing()
+        public void What_is_built_is_offered_beyond_browsing()
         {
             var provider = new OracleProvider();
 
             Assert.Equal(ServerType.Oracle, provider.ServerType);
-            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts], provider.Features.Order());
+            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant], provider.Features.Order());
         }
 
         // A part that isn't built refuses; it never answers as if there were nothing.
@@ -26,8 +26,6 @@ namespace MDBNavigator.Providers.Oracle.Tests
             (Action Ask, DatabaseFeature Feature)[] parts =
             [
                 (() => schema.GetDiagram(), DatabaseFeature.Diagram),
-                (() => schema.GetCompletionSchema(), DatabaseFeature.Autocomplete),
-                (() => schema.GetIndexKeys(["T"]), DatabaseFeature.Assistant),
                 (() => runner.StreamPlan("select 1 from dual", analyze: false), DatabaseFeature.Plan),
                 (() => new OracleActivityReader().GetSessions(), DatabaseFeature.ServerActivity),
                 (() => new OracleActivityReader().CancelQuery(1, null), DatabaseFeature.CancelQuery),

@@ -509,8 +509,8 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
             automaticLayout: true,
             scrollBeyondLastLine: false,
             padding: { top: 6 },
-            // For T-SQL and SQLite, Enter after a word typed in full makes a line break: BEGIN and END stand alone on their lines.
-            acceptSuggestionOnEnter: tsql || dialect.editorLanguage === 'sqlite' ? 'smart' : 'on',
+            // For T-SQL, SQLite and Oracle, Enter after a word typed in full makes a line break: BEGIN and END stand alone on their lines.
+            acceptSuggestionOnEnter: tsql || ['sqlite', 'oracle'].includes(dialect.editorLanguage) ? 'smart' : 'on',
           }}
           onMount={handleEditorMount}
         />

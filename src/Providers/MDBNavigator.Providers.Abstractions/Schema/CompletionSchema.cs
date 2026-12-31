@@ -17,6 +17,9 @@ namespace MDBNavigator.Providers.Abstractions.Schema
         // Columns are missing for a reason that passes, so it is worth asking again soon. SQLite: those of views (the server was busy, or it
         // took too long). MongoDB: the fields of collections, while other users' lists were being read.
         public bool ColumnsMissingForNow { get; init; }
+        // Oracle only: the names of this answer that a statement must write in double quotes. The server knows the rule, so the editor has
+        // none of its own.
+        public IReadOnlyList<string>? NamesInQuotes { get; init; }
     }
 
     public class CompletionRelation
@@ -53,7 +56,17 @@ namespace MDBNavigator.Providers.Abstractions.Schema
     {
         public required string Schema { get; init; }
         public required string Name { get; init; }
-        // "function" or "procedure"; from SQL Server also "synonym", which a plain name can mean instead of a table.
+        // "function" or "procedure"; from SQL Server also "synonym", which a plain name can mean instead of a table; from Oracle also "package".
+        public required string Kind { get; init; }
+        // Of a package only: what can be called in it from outside.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<CompletionMember>? Members { get; init; }
+    }
+
+    public class CompletionMember
+    {
+        public required string Name { get; init; }
+        // "function" or "procedure". Several with one name count once, as a function when one of them is.
         public required string Kind { get; init; }
     }
 }

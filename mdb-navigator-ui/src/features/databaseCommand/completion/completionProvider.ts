@@ -1,5 +1,5 @@
 // Completion for the editor languages whose text the app reads itself, without a parser: SQL Server's (tsql/tsqlCompletionProvider.ts),
-// SQLite's (sqlite/sqliteCompletionProvider.ts) and MongoDB's (mongodb/mongoCompletionProvider.ts). Like completionService.ts for PostgreSQL, it knows Monaco, and nothing else of theirs does:
+// SQLite's (sqlite/sqliteCompletionProvider.ts), Oracle's (oracle/oracleCompletionProvider.ts) and MongoDB's (mongodb/mongoCompletionProvider.ts). Like completionService.ts for PostgreSQL, it knows Monaco, and nothing else of theirs does:
 // a reader says what fits at the cursor, a builder makes the list.
 import { languages, type editor, type Position } from 'monaco-editor/esm/vs/editor/edcore.main';
 import type { CompletionSchema } from '../../../models/schema/completion/completionSchema';

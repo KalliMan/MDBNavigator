@@ -599,12 +599,12 @@ export default function useContextMenuHandlers({
     }
   }
 
-  // Autocomplete doesn't know packages, so its names stay.
   async function handleRefreshPackages(targetNode: TreeViewNodeData | undefined) {
     setContextMenuTarget(EmptyPosition);
     const nodes = getNodeHierarchy(targetNode);
     if (nodes) {
       resetPackages(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      invalidateCompletionSchema(nodes.serverNode.id, nodes.databaseNode.nodeName);
       await fetchPackages(nodes.serverNode.id, nodes.databaseNode.nodeName);
     }
   }

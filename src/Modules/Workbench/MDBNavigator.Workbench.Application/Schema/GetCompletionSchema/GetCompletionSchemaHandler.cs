@@ -21,7 +21,8 @@ namespace MDBNavigator.Workbench.Application.Schema.GetCompletionSchema
                 Functions = schema.Functions,
                 CaseSensitive = schema.CaseSensitive,
                 Truncated = schema.Truncated,
-                ColumnsMissingForNow = schema.ColumnsMissingForNow
+                ColumnsMissingForNow = schema.ColumnsMissingForNow,
+                NamesInQuotes = schema.NamesInQuotes
             };
         }
     }

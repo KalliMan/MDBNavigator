@@ -45,3 +45,24 @@ STANDARD_HASH STDDEV STDDEV_POP STDDEV_SAMP SUBSTR SUBSTRB SUM SYS_CONNECT_BY_PA
 TO_BINARY_FLOAT TO_BLOB TO_CHAR TO_CLOB TO_DATE TO_DSINTERVAL TO_LOB TO_NCHAR TO_NCLOB TO_NUMBER TO_TIMESTAMP TO_TIMESTAMP_TZ TO_VECTOR
 TO_YMINTERVAL TRANSLATE TREAT TRIM TRUNC TZ_OFFSET UNISTR UPPER USERENV VALIDATE_CONVERSION VARIANCE VAR_POP VAR_SAMP VECTOR_DISTANCE VSIZE
 WIDTH_BUCKET XMLAGG XMLCAST XMLELEMENT XMLEXISTS XMLFOREST XMLPARSE XMLQUERY XMLSERIALIZE XMLTABLE`);
+
+// Where any word fits: at the start of a statement, after CREATE, and beside the names in an expression.
+export const ORACLE_WORDS: readonly string[] = [...ORACLE_KEYWORDS, ...ORACLE_TYPES];
+
+// What can follow a table or its alias. Short on purpose, as SQLite's: an alias is typed here too, and Enter after it should make a line break,
+// not insert a word it happens to begin (from film fi).
+export const ORACLE_WORDS_AFTER_TABLE = words(`
+CONNECT CROSS EXCEPT FETCH FOR FULL GROUP HAVING INNER INTERSECT JOIN LEFT MINUS NATURAL OFFSET ON ORDER OUTER PIVOT RETURNING RIGHT SELECT SET
+START UNION UNPIVOT USING VALUES WHERE`);
+// Of these, those that begin like an alias of two letters (store st, country co, offers fo): offered from the third letter on.
+export const ORACLE_WORDS_LIKE_ALIASES: ReadonlySet<string> = new Set(['CONNECT', 'FOR', 'START']);
+// What can follow a finished name or value, an alias in front of it included.
+export const ORACLE_WORDS_AFTER_VALUE: readonly string[] = [...ORACLE_WORDS_AFTER_TABLE, ...words(`
+AND AS ASC AUTHID BETWEEN BULK COLLECT DEFAULT DESC DETERMINISTIC ELSE END ESCAPE FOLLOWING FROM IN INTO IS LIKE LOOP NOT NULLS ONLY OR OUT OVER
+PARTITION PERCENT PIPELINED PRECEDING RANGE RETURN ROW ROWS THEN WHEN WITH WITHIN`)];
+// What can also follow a name in the header of a trigger.
+export const ORACLE_WORDS_IN_HEADER = words('AFTER BEFORE BEGIN COMPOUND DECLARE INSTEAD');
+// Where a declaration begins: anything else there is a new name.
+export const ORACLE_WORDS_IN_DECLARATION = words('BEGIN CURSOR END FUNCTION PRAGMA PROCEDURE SUBTYPE TYPE');
+// After a %: film.title%TYPE, c%NOTFOUND.
+export const ORACLE_ATTRIBUTES = words('FOUND ISOPEN NOTFOUND ROWCOUNT ROWTYPE TYPE');

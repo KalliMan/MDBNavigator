@@ -5,7 +5,8 @@ import type { EncryptionMode } from './encryption';
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
 // How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
-// for pgsql, completion/tsql/tsqlWords.ts for sql, completion/mysql/mysqlWords.ts for mysql, completion/sqlite/sqliteWords.ts for sqlite).
+// for pgsql, completion/tsql/tsqlWords.ts for sql, completion/mysql/mysqlWords.ts for mysql, completion/sqlite/sqliteWords.ts for sqlite; for oracle the server
+// says which names need quotes).
 export interface SqlDialect {
   // SQLite: its databases are files on the app's own server, so there is no host, port, user, password or encryption: the
   // connect dialog asks for nothing and the connection can't be saved. defaultPort and encryption then mean nothing. Missing:

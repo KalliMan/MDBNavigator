@@ -18,5 +18,19 @@ namespace MDBNavigator.Providers.Oracle.Tests
             Assert.Equal(major, server.Major);
             Assert.Equal(productName, server.ProductName);
         }
+
+        // For the assistant. A version that can't be read counts as an old one.
+        [Theory]
+        [InlineData(23, false, false)]
+        [InlineData(21, true, false)]
+        [InlineData(19, true, true)]
+        [InlineData(0, true, true)]
+        public void What_a_version_does_not_have_is_said(int major, bool hasNotes, bool lacksJson)
+        {
+            var notes = new OracleServerInfo(major).VersionNotes;
+
+            Assert.Equal(hasNotes, notes?.Contains("no BOOLEAN columns", StringComparison.Ordinal) ?? false);
+            Assert.Equal(lacksJson, notes?.Contains("no JSON type", StringComparison.Ordinal) ?? false);
+        }
     }
 }

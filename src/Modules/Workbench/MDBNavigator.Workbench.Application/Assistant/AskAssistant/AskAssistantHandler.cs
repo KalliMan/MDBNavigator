@@ -46,9 +46,11 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             CompletionSchema schema;
             // The prompt names the database type, so the model writes its dialect.
             ServerType serverType;
-            // The prompts of MySQL, SQLite and MongoDB also name the product and its version, and SQLite's says when nothing can be changed.
+            // The prompts of MySQL, SQLite, MongoDB and Oracle also name the product and its version, SQLite's says when nothing can be changed, and
+            // Oracle's what the version doesn't have.
             string productName;
             bool isReadOnly;
+            string? versionNotes;
             // MongoDB's: what the app takes of its shell's language.
             ICommandLanguage? language;
             IReadOnlyList<IndexKey> indexKeys = [];
@@ -58,6 +60,7 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
                 serverType = database.ServerType;
                 productName = database.ProductName;
                 isReadOnly = database.IsReadOnly;
+                versionNotes = database.VersionNotes;
                 language = database.Language;
                 if (request.Task == AssistantTask.ExplainPlan)
                 {
@@ -84,7 +87,7 @@ namespace MDBNavigator.Workbench.Application.Assistant.AskAssistant
             {
                 completion = await _client.Complete(
                     AssistantPrompts.For(serverType, request.Task, schemaText.Text, request.Question, request.Sql, request.Error, productName, isReadOnly, language?.Rules,
-                        request.Plan, indexText),
+                        request.Plan, indexText, versionNotes),
                     cancellationToken);
             }
             catch (Exception ex) when (ex is AssistantUnavailableException or OperationCanceledException)

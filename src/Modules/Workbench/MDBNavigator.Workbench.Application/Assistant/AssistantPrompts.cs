@@ -59,6 +59,21 @@ namespace MDBNavigator.Workbench.Application.Assistant
             "schema",
             PlainText);
 
+        // Oracle: what a model that knows other databases better gets wrong, and what needs a licence the user may not have: reading those views
+        // counts as using a paid pack (docs/specs/oracle.md, decisions 13 and 15). versionNotes: IDatabaseClient.VersionNotes.
+        private static Dialect Oracle(string productName, string? versionNotes) => new(
+            $"You are the SQL assistant inside MDBNavigator, a database client. The database is {productName}; write SQL or PL/SQL for {productName}. "
+                + (versionNotes is null ? "" : versionNotes + " ")
+                + "An empty text is NULL in Oracle, so test for it with IS NULL and never with = ''. It has no LIMIT and no TOP: use FETCH FIRST n ROWS ONLY. "
+                + "Put a line with only a slash (/) after every PL/SQL block and every CREATE of a procedure, function, package, trigger or type. "
+                + "Write values into the SQL: bind variables (:id) and substitution variables (&id) don't work here. "
+                + "Never suggest what needs a paid pack of Oracle: Active Session History, the workload repository (AWR, DBA_HIST views), SQL Monitor, DBMS_SQLTUNE and DBMS_ADDM. "
+                + "Suggest partitions or compressed tables only when the user asks for them: they can need a paid option.",
+            "write names that are all capitals without quotes, put every other name and every reserved word in double quotes, in exactly its case, and leave the schema's name out",
+            productName,
+            "schema",
+            PlainText);
+
         // rules: ICommandLanguage.Rules. They come in front of the schema and the task, which are the shorter part.
         private static Dialect Mongo(string productName, string? rules) => new(
             $"You are the assistant inside MDBNavigator, a database client. The database is {productName}; write commands as for mongosh, its shell.\n{rules}\n",
@@ -75,14 +90,16 @@ namespace MDBNavigator.Workbench.Application.Assistant
                 "Commands")
         };
 
-        // productName, isReadOnly and commandRules: see For. Without a product name, "MySQL" or "SQLite".
-        private static Dialect DialectOf(ServerType serverType, string? productName, bool isReadOnly = false, string? commandRules = null) => serverType switch
+        // productName, isReadOnly, commandRules and versionNotes: see For. Without a product name, "MySQL" or "SQLite".
+        private static Dialect DialectOf(ServerType serverType, string? productName, bool isReadOnly = false, string? commandRules = null,
+            string? versionNotes = null) => serverType switch
         {
             ServerType.PostgreSQL => PostgreSql,
             ServerType.MSSQLServer => SqlServer,
             ServerType.MySQL => MySql(productName ?? "MySQL"),
             ServerType.SQLite => Sqlite(productName ?? "SQLite", isReadOnly),
             ServerType.MongoDB => Mongo(productName ?? "MongoDB", commandRules),
+            ServerType.Oracle => Oracle(productName ?? "Oracle Database", versionNotes),
             _ => throw new ArgumentOutOfRangeException(nameof(serverType), serverType, "No assistant prompt for this server type.")
         };
 
@@ -135,12 +152,13 @@ namespace MDBNavigator.Workbench.Application.Assistant
 
         // question: Write. sql: Explain, Fix and ExplainPlan. error: Fix. plan and indexText (AssistantIndexText): ExplainPlan, which MongoDB
         // doesn't have. Fields the task doesn't use are ignored. productName: the client's
-        // ProductName, which only the prompts of MySQL, SQLite and MongoDB use. isReadOnly: the client's IsReadOnly, which only SQLite's uses.
+        // ProductName, which only the prompts of MySQL, SQLite, MongoDB and Oracle use. isReadOnly: the client's IsReadOnly, which only SQLite's uses.
         // commandRules: those of the client's Language, which only MongoDB has; they say what isReadOnly does.
+        // versionNotes: the client's VersionNotes, which only Oracle's has.
         public static AssistantPrompt For(ServerType serverType, AssistantTask task, string schemaText, string? question, string? sql, string? error,
-            string? productName = null, bool isReadOnly = false, string? commandRules = null, string? plan = null, string? indexText = null)
+            string? productName = null, bool isReadOnly = false, string? commandRules = null, string? plan = null, string? indexText = null, string? versionNotes = null)
         {
-            var dialect = DialectOf(serverType, productName, isReadOnly, commandRules);
+            var dialect = DialectOf(serverType, productName, isReadOnly, commandRules, versionNotes);
 
             var system = Opening(dialect) + "\n\n" + task switch
             {

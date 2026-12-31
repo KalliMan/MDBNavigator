@@ -18,7 +18,9 @@ namespace MDBNavigator.Providers.Oracle
             _schema = opened.Schema;
             // The host the user typed and never the descriptor, which names addresses.
             DataSource = $"{settings.ServerName}:{(settings.Port > 0 ? settings.Port : OracleConnectDescriptor.DefaultPort)}";
-            ProductName = OracleServerInfo.Parse(_connection.ServerVersion).ProductName;
+            var server = OracleServerInfo.Parse(_connection.ServerVersion);
+            ProductName = server.ProductName;
+            VersionNotes = server.VersionNotes;
             Schema = new OracleSchemaReader(_connection, _schema);
             Scripts = new OracleScriptGenerator(_connection, _schema);
             Queries = _runner = new OracleQueryRunner(_connection, connections, opened.Session);
@@ -51,6 +53,7 @@ namespace MDBNavigator.Providers.Oracle
         public string DataSource { get; }
         public ServerType ServerType => ServerType.Oracle;
         public string ProductName { get; }
+        public string? VersionNotes { get; }
         public string? OpenDatabaseName => _schema;
         public ISchemaReader Schema { get; }
         public IScriptGenerator Scripts { get; }

@@ -2,6 +2,7 @@ using Dapper;
 using MDBNavigator.Providers.Abstractions;
 using MDBNavigator.Providers.Abstractions.Schema;
 using Oracle.ManagedDataAccess.Client;
+using System.Data;
 
 namespace MDBNavigator.Providers.Oracle
 {
@@ -123,9 +124,204 @@ WHERE owner = :owner_name AND table_name = :object_name AND constraint_type IN (
   AND NOT (constraint_type = 'C' AND search_condition_vc IS NOT NULL AND REGEXP_LIKE(search_condition_vc, '^""[^""]+"" IS NOT NULL$'))
 ORDER BY CASE constraint_type WHEN 'P' THEN 0 WHEN 'U' THEN 1 WHEN 'R' THEN 2 ELSE 3 END, constraint_name";
 
-        // Until 2.21g and 2.21f.
+        // Until 2.21g.
         public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default) => throw new FeatureNotAvailableException(ServerType.Oracle, DatabaseFeature.Diagram);
-        public Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default) => throw new FeatureNotAvailableException(ServerType.Oracle, DatabaseFeature.Autocomplete);
-        public Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default) => throw new FeatureNotAvailableException(ServerType.Oracle, DatabaseFeature.Assistant);
+
+        private const int MaxCompletionColumns = 50_000;
+        private const int MaxCompletionFunctions = 5_000;
+        // Of all packages together: big applications have packages with hundreds of them.
+        private const int MaxCompletionMembers = 20_000;
+
+        // The open schema's names, as the tree lists them; the schema is the only one, as for MySQL. The columns are read apart and joined here.
+        // On a schema with 1,100 tables of 51 columns and 200 packages of 30 procedures each query took between 0.1 and 1.1 s.
+        public async Task<CompletionSchema> GetCompletionSchema(CancellationToken ct = default)
+        {
+            var tables = (await GetTables(ct)).Select(table => (table.Name, Kind: "table"));
+            var views = (await GetViews(ct)).Select(view => (view.Name, Kind: "view"));
+            var relations = tables.Concat(views).ToList();
+            var columns = (await _connection.QueryAsync<OracleColumnRow>(OracleCommands.Command(CompletionColumnsQuery,
+                new { owner_name = _schema, max_rows = MaxCompletionColumns + 1 }, ct))).ToList();
+            var routines = (await _connection.QueryAsync<RoutineRow>(OracleCommands.Command(CompletionRoutinesQuery,
+                new { owner_name = _schema, max_rows = MaxCompletionFunctions + 1 }, ct))).ToList();
+            var members = (await _connection.QueryAsync<MemberRow>(OracleCommands.Command(CompletionMembersQuery,
+                new { owner_name = _schema, max_rows = MaxCompletionMembers + 1 }, ct))).ToList();
+
+            var columnsOf = columns.Take(MaxCompletionColumns)
+                .GroupBy(column => column.TableName, StringComparer.Ordinal)
+                .ToDictionary(table => table.Key, table => table.Select(column => new CompletionColumn { Name = column.ColumnName, DataType = OracleTypeText.Of(column) }).ToList(), StringComparer.Ordinal);
+            var membersOf = members.Take(MaxCompletionMembers)
+                .GroupBy(member => member.PackageName, StringComparer.Ordinal)
+                .ToDictionary(package => package.Key, package => package.Select(member => new CompletionMember { Name = member.Name, Kind = member.Kind }).ToList(), StringComparer.Ordinal);
+            // The relations' cap is the columns', as for MySQL.
+            var listed = relations.Take(MaxCompletionColumns)
+                .Select(relation => new CompletionRelation { Schema = _schema, Name = relation.Name, Kind = relation.Kind, Columns = columnsOf.GetValueOrDefault(relation.Name) ?? [] })
+                .ToList();
+            var functions = routines.Take(MaxCompletionFunctions)
+                .Select(routine => new CompletionFunction
+                {
+                    Schema = _schema,
+                    Name = routine.Name,
+                    Kind = routine.Kind,
+                    Members = routine.Kind == "package" ? membersOf.GetValueOrDefault(routine.Name) ?? [] : null
+                })
+                .ToList();
+            return new CompletionSchema
+            {
+                SearchPath = [_schema],
+                Schemas = [_schema],
+                Relations = listed,
+                Functions = functions,
+                // FILM and "Film" are two names; the editor knows that one without quotes is in capitals.
+                CaseSensitive = true,
+                Truncated = relations.Count > MaxCompletionColumns || columns.Count > MaxCompletionColumns || routines.Count > MaxCompletionFunctions
+                    || members.Count > MaxCompletionMembers,
+                NamesInQuotes = listed.SelectMany(relation => relation.Columns.Select(column => column.Name).Prepend(relation.Name))
+                    .Concat(functions.SelectMany(routine => (routine.Members ?? []).Select(member => member.Name).Prepend(routine.Name)))
+                    .Append(_schema)
+                    .Where(OracleIdentifier.NeedsQuotes)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList()
+            };
+        }
+
+        // As ColumnsQuery, of every table and view of the schema.
+        private const string CompletionColumnsQuery = @"
+SELECT table_name AS ""TableName"", column_name AS ""ColumnName"", data_type AS ""DataType"", data_type_owner AS ""TypeOwner"", data_precision AS ""Precision"",
+       data_scale AS ""Scale"", data_length AS ""DataLength"", char_length AS ""CharLength"", char_used AS ""CharUsed"", nullable AS ""Nullable""
+FROM sys.all_tab_cols
+WHERE owner = :owner_name AND user_generated = 'YES'
+ORDER BY table_name, column_id NULLS LAST, internal_column_id
+FETCH FIRST :max_rows ROWS ONLY";
+
+        private const string CompletionRoutinesQuery = @"
+SELECT object_name AS ""Name"", LOWER(object_type) AS ""Kind""
+FROM sys.all_objects
+WHERE owner = :owner_name AND object_type IN ('PROCEDURE', 'FUNCTION', 'PACKAGE')
+ORDER BY object_name
+FETCH FIRST :max_rows ROWS ONLY";
+
+        // What a package's specification declares. A package with mistakes in its specification has none here, only itself (a row without a
+        // PROCEDURE_NAME). A function has an argument at place 0, what it returns.
+        private const string CompletionMembersQuery = @"
+SELECT p.object_name AS ""PackageName"", p.procedure_name AS ""Name"",
+       CASE WHEN COUNT(a.position) > 0 THEN 'function' ELSE 'procedure' END AS ""Kind""
+FROM sys.all_procedures p
+LEFT JOIN sys.all_arguments a ON a.owner = p.owner AND a.object_id = p.object_id AND a.subprogram_id = p.subprogram_id AND a.position = 0 AND a.data_level = 0
+WHERE p.owner = :owner_name AND p.object_type = 'PACKAGE' AND p.procedure_name IS NOT NULL
+GROUP BY p.object_name, p.procedure_name
+ORDER BY p.object_name, p.procedure_name
+FETCH FIRST :max_rows ROWS ONLY";
+
+        // Only of the open schema's tables, but also indexes that somebody else owns. Without those that no query uses: invisible, unusable, or on
+        // a function that is disabled. A materialized view's are here too, under its name.
+        public async Task<IReadOnlyList<IndexKey>> GetIndexKeys(IReadOnlyList<string> tables, CancellationToken ct = default)
+        {
+            if (tables.Count == 0)
+            {
+                return [];
+            }
+            var names = new { owner_name = _schema, tables };
+            var keys = (await _connection.QueryAsync<IndexKeyRow>(OracleCommands.Command(IndexKeysQuery, names, ct))).ToList();
+            var expressions = keys.Any(key => key.IsExpression == 1) ? await ReadExpressionsAsync(tables, ct) : [];
+            return keys.Select(key => new IndexKey
+            {
+                Schema = _schema,
+                Table = key.TableName,
+                // Another owner can have an index of the same name on the same table, and the two mustn't count as one.
+                Name = key.IndexOwner == _schema ? key.IndexName : $"{key.IndexOwner}.{key.IndexName}",
+                Kind = key.IsPrimary == 1 ? "primary key" : key.IsUnique == 1 ? "unique index" : "index",
+                Method = key.Method,
+                Key = KeyText(key.IsExpression == 1 ? expressions.GetValueOrDefault((key.IndexOwner, key.IndexName, key.Position)) : key.ColumnName, key)
+            }).ToList();
+        }
+
+        // A descending key is an expression to Oracle, of only the column's name: "LEN".
+        private static string? KeyText(string? text, IndexKeyRow key)
+        {
+            if (text is null)
+            {
+                return null;
+            }
+            var isName = key.IsExpression == 1 && text.Length > 2 && text[0] == '"' && text.IndexOf('"', 1) == text.Length - 1;
+            return (isName ? text[1..^1] : text) + (key.IsDescending == 1 ? " DESC" : "");
+        }
+
+        // COLUMN_EXPRESSION is a LONG, which must be asked for with its limit before the query, and can't be joined or compared in SQL.
+        private async Task<Dictionary<(string Owner, string Index, int Position), string>> ReadExpressionsAsync(IReadOnlyList<string> tables, CancellationToken ct)
+        {
+            var found = new Dictionary<(string, string, int), string>();
+            await using var command = _connection.CreateCommand();
+            command.CommandText = $@"
+SELECT index_owner, index_name, column_position, column_expression
+FROM sys.all_ind_expressions
+WHERE table_owner = :owner_name AND table_name IN ({string.Join(", ", tables.Select((_, index) => $":table_{index}"))})";
+            command.BindByName = true;
+            command.CommandTimeout = OracleCommands.TimeoutSeconds;
+            command.InitialLONGFetchSize = MaxExpressionChars;
+            command.Parameters.Add("owner_name", OracleDbType.Varchar2, _schema, ParameterDirection.Input);
+            for (var index = 0; index < tables.Count; index++)
+            {
+                command.Parameters.Add($"table_{index}", OracleDbType.Varchar2, tables[index], ParameterDirection.Input);
+            }
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                if (!reader.IsDBNull(3))
+                {
+                    found[(reader.GetString(0), reader.GetString(1), Convert.ToInt32(reader.GetValue(2)))] = reader.GetString(3);
+                }
+            }
+            return found;
+        }
+
+        // The assistant's text keeps 200 of them (AssistantIndexText).
+        private const int MaxExpressionChars = 1_000;
+
+        // A constraint names its index, which can have another name and needn't be unique.
+        private const string IndexKeysQuery = @"
+SELECT i.table_name AS ""TableName"", i.owner AS ""IndexOwner"", i.index_name AS ""IndexName"", c.column_position AS ""Position"", c.column_name AS ""ColumnName"",
+       CASE WHEN p.index_name IS NULL THEN 0 ELSE 1 END AS ""IsPrimary"", CASE i.uniqueness WHEN 'UNIQUE' THEN 1 ELSE 0 END AS ""IsUnique"",
+       CASE WHEN i.index_type LIKE '%BITMAP' THEN 'bitmap' WHEN i.index_type LIKE '%DOMAIN' THEN LOWER(i.ityp_name)
+            WHEN i.index_type LIKE '%/REV' THEN 'reverse key' WHEN i.index_type LIKE 'IOT%' THEN 'index-organized table' END AS ""Method"",
+       CASE c.descend WHEN 'DESC' THEN 1 ELSE 0 END AS ""IsDescending"",
+       CASE WHEN e.column_name IS NULL THEN 0 ELSE 1 END AS ""IsExpression""
+FROM sys.all_indexes i
+JOIN sys.all_ind_columns c ON c.index_owner = i.owner AND c.index_name = i.index_name
+LEFT JOIN (
+    SELECT DISTINCT NVL(index_owner, owner) AS index_owner, index_name
+    FROM sys.all_constraints
+    WHERE owner = :owner_name AND constraint_type = 'P' AND table_name IN :tables
+) p ON p.index_owner = i.owner AND p.index_name = i.index_name
+LEFT JOIN sys.all_tab_cols e ON e.owner = i.table_owner AND e.table_name = i.table_name AND e.column_name = c.column_name AND e.user_generated = 'NO' AND e.virtual_column = 'YES'
+WHERE i.table_owner = :owner_name AND i.table_name IN :tables AND i.index_type <> 'LOB'
+  AND i.visibility = 'VISIBLE' AND i.status <> 'UNUSABLE' AND (i.funcidx_status IS NULL OR i.funcidx_status = 'ENABLED')
+ORDER BY i.table_name, CASE WHEN p.index_name IS NULL THEN 1 ELSE 0 END, i.index_name, i.owner, c.column_position";
+
+        private sealed class RoutineRow
+        {
+            public string Name { get; init; } = "";
+            public string Kind { get; init; } = "";
+        }
+
+        private sealed class MemberRow
+        {
+            public string PackageName { get; init; } = "";
+            public string Name { get; init; } = "";
+            public string Kind { get; init; } = "";
+        }
+
+        private sealed class IndexKeyRow
+        {
+            public string TableName { get; init; } = "";
+            public string IndexOwner { get; init; } = "";
+            public string IndexName { get; init; } = "";
+            public int Position { get; init; }
+            public string ColumnName { get; init; } = "";
+            public int IsPrimary { get; init; }
+            public int IsUnique { get; init; }
+            public string? Method { get; init; }
+            public int IsDescending { get; init; }
+            public int IsExpression { get; init; }
+        }
     }
 }

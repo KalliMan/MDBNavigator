@@ -26,6 +26,8 @@ namespace MDBNavigator.Providers.Oracle
 
     internal sealed class OracleColumnRow
     {
+        // Only for autocomplete, which reads the columns of all tables.
+        public string TableName { get; init; } = "";
         public string ColumnName { get; init; } = "";
         public string DataType { get; init; } = "";
         public string? TypeOwner { get; init; }

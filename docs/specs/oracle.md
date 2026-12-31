@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21e are built.
+Status: written 2026-12-31. 2.21a to 2.21f are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -247,8 +247,8 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 ### Autocomplete and the assistant (2.21f)
 
 - The names of the open schema: tables, views, their columns, procedures, functions and packages. The text around the cursor is read by a small reader of our own, as for SQL Server and SQLite.
-- Names are offered in the form of decision 16. Unquoted names don't differ by case; quoted ones do.
-- After a package's name and a dot come its public procedures and functions.
+- Names are offered in the form of decision 16; the server says which ones need quotes (`namesInQuotes`), so the rule stays in one place. Unquoted names don't differ by case; quoted ones do.
+- After a package's name and a dot come its public procedures and functions, in a query only the functions.
 - The assistant's prompt names the server ("Oracle Database 19"), what that version doesn't have, that an empty text is NULL, and what it mustn't suggest (decision 13).
 
 **Here the work stops for the owner's review** (decision 1).
@@ -341,7 +341,9 @@ All are additive.
 | `IQueryRunner.ServerWork` | Used by Oracle too; its comment changes | 2.21b |
 | `QueryNotice.IsOutcome` | New: what became of a script's changes. Sent also after a run limit and beyond 1,000 notices | 2.21b |
 | `ISchemaReader.GetPackages`, `IPackageScriptGenerator`, `IScriptGenerator.GetDropViewScript` with a token, `GET databaseSchema/packages` and the package scripts' routes | New. For the other servers the list is empty and a package script is refused with `400`, `Not available for ….`; `hasPackages`, `convertsObjects` and `slowDefinitions` in `sqlDialect.ts` | 2.21e |
-| `CompletionFunction.Kind` | New `package` | 2.21f |
+| `CompletionFunction.Kind`, `CompletionFunction.Members` | New kind `package`, with what can be called in it. `members` isn't in the answer for anything else | 2.21f |
+| `CompletionSchema.NamesInQuotes`, `namesInQuotes` in the answer | New: the names that need quotes. Only Oracle sends it | 2.21f |
+| `IDatabaseClient.VersionNotes` | New, with a default of null: what the server's version doesn't have, for the assistant's prompt | 2.21f |
 | Plan column's `dataTypeName` | New `oracle-json` | 2.21h |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for Oracle, counted in bytes by the provider | 2.21k |
 
