@@ -132,7 +132,7 @@ namespace MDBNavigator.API.Tests
             => Assert.Equal(240, new AssistantOptions().ConvertTimeoutSeconds);
 
         private const string PgWith = "A WITH belongs to one statement only: the next statement can't use it. In a function that RETURNS TABLE, the result's column names are variables, so a bare column name is an error: write every column in every query as alias.column (i.inventory_id, never inventory_id), also in WHERE, in ORDER BY, as an argument and from temporary tables.";
-        private const string PgCast = "Cast each value that it returns to the declared type: COUNT(*)::integer, because COUNT and SUM give wider types.";
+        private const string PgCast = "Cast each value that it returns to the declared type: COUNT(*)::integer, because COUNT and SUM give wider types. Declare and cast a SUM of a decimal column as numeric without a precision, never with the precision of the column, because the sum can be larger. Comparing texts, also with LIKE, is case-sensitive here, but usually not in SQL Server and MySQL: when a parameter from there is compared with a text column, ignore the case here too (ILIKE, or lower() on both sides) and say so in a line.";
         private const string PgColumns = "A list of columns behind the name of a view has names only, never types.";
         private const string SqlServerAgg = "STRING_AGG(DISTINCT x, ',') is a syntax error here: use STRING_AGG(d.x, ',') over a subquery d with SELECT DISTINCT.";
         private const string MySqlDeclare = "In every BEGIN block all DECLARE lines come first, before any other statement.";
@@ -157,7 +157,7 @@ namespace MDBNavigator.API.Tests
             {
                 Assert.Equal(expected.Contains(sentence), system.Contains(sentence));
             }
-            Assert.Contains("Leave out what stays the same, what needs no action, and that the name is another one, which the user chose. At most 12 lines", system);
+            Assert.Contains("delete every line that gives the user nothing to do: how something was translated or renamed, how to call the object, and what is not used, not needed, the same or without effect. Most definitions need none to three lines, and never more than 12", system);
         }
 
         [Fact]
