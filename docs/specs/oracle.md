@@ -396,7 +396,7 @@ As in 2.8 ([how](sql-server.md#how-the-steps-are-built)): an Opus agent writes t
 2. "Start a new session now", with the model to choose.
 3. The prompt for it, in a code block, ready to paste. It names the part and the step, the files to read first (`CLAUDE.md`, this spec, the plan), and whatever the next session must know that isn't in a file. After 2.21f and 2.21m there is no such prompt but what the owner should review.
 
-A session never goes on to the next part by itself.
+A session never goes on to the next part by itself. The owner's script may start the next session with that prompt (the owner, 2026-12-31). It gives the closing comment a fixed form, and stops where a session has to wait for the owner.
 
 **Keeping up with `master`:** a plan session begins with `git fetch` and a look at what `master` has that the branch hasn't. If there is something, and nothing uncommitted is in the way, it merges `master` into `2.21-oracle` (a merge, never a rebase), builds, and runs the tests of what both sides touched, before it plans. A conflict that needs a decision is the owner's: the merge is aborted, and the session asks. The other way, into `master`, only the owner merges, at the end.
 
