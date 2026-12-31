@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a and 2.21b are built (2026-12-31).
+Status: written 2026-12-31. 2.21a, 2.21b and 2.21c are built (2026-12-31).
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -51,7 +51,7 @@ On 2026-12-31, with `Oracle.ManagedDataAccess.Core` 23.26.401 on .NET 10, agains
 | Native encryption | Off by default. With the client's setting `requested` or `required` it was on, without any change on the server. |
 | Values | `GetValue` fails for `NUMBER` with many digits, for dates before year 1 and for intervals with nine decimals, and cuts a timestamp to seven. The driver's own types (`GetOracleValue`) hold all of them exactly. |
 | Large results | 200,000 rows of 200 characters in 0.5 s, with 19 MB of managed memory. Of a 9.6 MB CLOB and BLOB the first 1,000 can be read alone, with about 20 KB allocated. |
-| Errors | `ParseErrorOffset` gives the place, from 0, **counted in bytes of UTF-8**. A block's errors name line and column. `CREATE PROCEDURE` with a mistake succeeds and gives the notice `ORA-24344`; the mistakes are in the catalog. |
+| Errors | `ParseErrorOffset` gives the place, from 0, **counted in bytes of the server's character set** (settled in 2.21c). A block's errors name line and column. `CREATE PROCEDURE` with a mistake succeeds and gives the notice `ORA-24344`; the mistakes are in the catalog. |
 | A `;` after a query | Refused by XE 21 (`ORA-00933`), accepted by Oracle Free 23. |
 | A typed `ROLLBACK` | Without a transaction of the driver it undoes nothing, because everything was saved already. Inside one, typed `SAVEPOINT`, `ROLLBACK TO` and `COMMIT` work as written. |
 | Memory | Each server used about 2.6 GB after its start, on a PC with 16 GB for Docker. |
@@ -209,12 +209,12 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 ### Errors, messages, editor (2.21c)
 
 - **The message** is Oracle's own, `ORA-00942: …`, without the web address the driver adds.
-- **The place** of a SQL error is `ParseErrorOffset`, turned from bytes into characters. Servers with another character set than UTF-8: **(check)**. In a block it is the line and column that the message names.
-- **A procedure, function, package, trigger, type or view with mistakes is still created,** and Oracle reports success. The app then reads `ALL_ERRORS` and shows each mistake as an error in the messages, with its place in the script, and says that the object was created with errors. The run goes on.
-- **`DBMS_OUTPUT`** is switched on for every run and read after each statement, so a long block's lines come at its end. How many lines and characters are read has a limit, and a message says when it was reached.
+- **The place** of an error is `ParseErrorOffset`, turned from bytes of the server's character set into characters (*tried* with `AL32UTF8`, `UTF8`, `WE8MSWIN1252` and `JA16SJIS`; for East Asian sets only when nothing but ASCII comes before it). An error while a block runs has the line of the last `ORA-06512`, when that one has no name and the stack isn't cut (31 frames, *tried*). What isn't certain has no place.
+- **A procedure, function, package, trigger, type or view with mistakes is still created,** and Oracle reports success. The app then reads `ALL_ERRORS` and shows each mistake as an error in the messages (at most 100 for one object), with its place in the script, and says that the object was created with errors. The run goes on. The same after `ALTER … COMPILE`.
+- **`DBMS_OUTPUT`** is switched on for every run and read after each statement, so a long block's lines come at its end. At most 10,000 lines and 500,000 characters of a run are shown, and a message says when that was reached. Before a statement that asks for the session's last one (`DBMS_XPLAN.DISPLAY_CURSOR`) the app reads nothing; the lines come after it.
 - **Stopped** is `ORA-01013`, also inside `ORA-00604`.
-- **Lost connections** are recognised by their numbers (`ORA-03113`, `ORA-03114`, `ORA-03135`, `ORA-00028`, `ORA-02396`, and the driver's own), for the automatic reconnect.
-- **The editor** gets a language of its own, `oracle`, written for Monaco as SQLite's is: Oracle's keywords, `q'[…]'`, hints and PL/SQL. Whether a package the UI already has brings one is a **(check)**; no new package.
+- **Lost connections** are recognised by their numbers (`ORA-03113`, `ORA-03114`, `ORA-03135`, `ORA-00028`, `ORA-01092`, `ORA-02396`, `ORA-02399`, and the driver's own), for the automatic reconnect.
+- **The editor** gets a language of its own, `oracle`, written for Monaco as SQLite's is: Oracle's keywords, `q'[…]'`, hints and PL/SQL. No package the UI has brings one.
 
 ### Sample database (2.21d)
 

@@ -11,7 +11,7 @@ namespace MDBNavigator.Providers.Oracle
         internal const string Note = "NOTE";
         private const string ExecPrefix = "BEGIN ";
         // On a line of its own, so that a comment at the end of the EXEC line can't swallow it.
-        private const string ExecSuffix = "\nEND;";
+        internal const string ExecSuffix = "\nEND;";
 
         // SQL*Plus' commands that the app doesn't have, with the shortest form SQL*Plus takes. No SQL statement begins with one of them.
         private static readonly (string Word, int Shortest)[] Refused =

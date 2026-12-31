@@ -22,7 +22,7 @@ namespace MDBNavigator.Providers.Oracle
         private const string GaveUp = "The server didn't stop the statement within 10 seconds, so its connection was given up. ";
 
         private readonly OracleCommand _command;
-        private readonly OracleStatementKind _kind;
+        private readonly OracleStatement _statement;
         private readonly Func<CancellationToken, Task> _cancelSql;
         private readonly CancellationToken _ct;
         private readonly int _limitSeconds;
@@ -37,10 +37,10 @@ namespace MDBNavigator.Providers.Oracle
         private bool _disposed;
 
         // cancelSql: OracleSessionCancel's. limitSeconds: for the whole statement with its rows; 0: none.
-        internal OracleRunningStatement(OracleCommand command, OracleStatementKind kind, Func<CancellationToken, Task> cancelSql, int limitSeconds, CancellationToken ct)
+        internal OracleRunningStatement(OracleCommand command, OracleStatement statement, Func<CancellationToken, Task> cancelSql, int limitSeconds, CancellationToken ct)
         {
             _command = command;
-            _kind = kind;
+            _statement = statement;
             _cancelSql = cancelSql;
             _limitSeconds = limitSeconds;
             _ct = ct;
@@ -51,7 +51,9 @@ namespace MDBNavigator.Providers.Oracle
             _registration = ct.Register(Stop);
         }
 
-        internal OracleStatementKind Kind => _kind;
+        internal OracleStatement Statement => _statement;
+
+        internal OracleStatementKind Kind => _statement.Kind;
 
         internal bool IsStopping { get { lock (_lock) { return _stopping is not null; } } }
 
@@ -60,7 +62,7 @@ namespace MDBNavigator.Providers.Oracle
 
         internal async Task<OracleDataReader> ExecuteAsync()
         {
-            _reader = await RunAsync(() => _command.ExecuteReaderAsync(CancellationToken.None), isSaved: _kind == OracleStatementKind.Other);
+            _reader = await RunAsync(() => _command.ExecuteReaderAsync(CancellationToken.None), isSaved: Kind == OracleStatementKind.Other);
             return _reader;
         }
 
@@ -75,7 +77,7 @@ namespace MDBNavigator.Providers.Oracle
             if (!running.IsCompleted && await Task.WhenAny(running, _giveUp.Task) != running)
             {
                 _leftBehind = FinishLaterAsync(running);
-                throw new ChangesKeptException(GaveUp + _kind switch
+                throw new ChangesKeptException(GaveUp + Kind switch
                 {
                     OracleStatementKind.Block => "The block may still be running in the server. Its changes won't be saved, except those that it commits itself.",
                     OracleStatementKind.Other => "The statement may still be waiting or running in the server, and if it ends there, what it changes stays.",

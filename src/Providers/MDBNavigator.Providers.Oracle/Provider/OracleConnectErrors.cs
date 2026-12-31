@@ -51,7 +51,7 @@ namespace MDBNavigator.Providers.Oracle
 
         // Of the session itself, or of the network under it: a pooled connection whose server went away or whose session was ended.
         internal static bool IsLostConnection(int number)
-            => number is 28 or 1012 or 1033 or 1089 or 2396 or 3113 or 3114 or 3135 or 12537 or 12547 or 12570 or 12571;
+            => number is 28 or 1012 or 1033 or 1089 or 1092 or 2396 or 2399 or 3113 or 3114 or 3135 or 12537 or 12547 or 12570 or 12571;
 
         private static int Port(ConnectionSettings settings) => settings.Port > 0 ? settings.Port : OracleConnectDescriptor.DefaultPort;
     }

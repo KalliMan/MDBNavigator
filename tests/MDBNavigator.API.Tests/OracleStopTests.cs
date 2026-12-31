@@ -242,6 +242,28 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(0, await SavedAsync(id));
         }
 
+        // Read before the rollback, so the lines come before the word about it.
+        [Fact]
+        public async Task What_a_block_printed_before_it_was_stopped_is_shown_and_nothing_is_saved()
+        {
+            var id = _fixture.NextId();
+            await using var client = await _fixture.OpenAsync();
+            var notices = new List<QueryNotice>();
+            using var stop = new CancellationTokenSource();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(client,
+                $"savepoint a;\n{Insert(id)};\nbegin dbms_output.put_line('before'); loop null; end loop; end;", notices, stop.Token, item =>
+                {
+                    if (item is StatementStarted { StatementIndex: 2 })
+                    {
+                        stop.CancelAfter(500);
+                    }
+                }));
+
+            Assert.Equal(["before", OracleQueryRunner.RolledBack], notices.Select(notice => notice.Message));
+            Assert.Equal(0, await SavedAsync(id));
+        }
+
         // CANCEL SQL goes over a second connection, which can hang like the first one. The run doesn't wait for it.
         [Fact]
         public async Task A_second_connection_that_hangs_does_not_hold_a_stopped_run()

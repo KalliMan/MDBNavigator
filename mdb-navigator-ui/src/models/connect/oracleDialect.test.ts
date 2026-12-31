@@ -28,7 +28,7 @@ describe('the Oracle dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.Oracle)).toEqual({
       defaultPort: 1521, databaseIsService: true, databaseHint: 'For example FREEPDB1', hasSchemas: false, defaultSchema: '',
-      tableNameMaxLength: 128, editorLanguage: 'sql', encryption: expect.any(Object) as unknown,
+      tableNameMaxLength: 128, editorLanguage: 'oracle', encryption: expect.any(Object) as unknown,
     })
     const dialect = sqlDialect(ServerType.Oracle)
     expect([usesNetwork(dialect), hasSchemas(dialect), hasRoutines(dialect), hasAnalyze(dialect), isSignInOptional(dialect)])

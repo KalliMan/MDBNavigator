@@ -143,6 +143,17 @@ monaco.languages.onLanguage('sqlite', () => {
   void import('./sqliteLanguage').then(({ sqliteConfiguration }) => monaco.languages.setLanguageConfiguration('sqlite', sqliteConfiguration));
 });
 
+// Oracle: a language of our own too (oracleLanguage.ts), for the same things.
+monaco.languages.register({ id: 'oracle', aliases: ['Oracle'] });
+monaco.languages.registerTokensProviderFactory('oracle', {
+  create: async () => (await import('./oracleLanguage')).oracleLanguage,
+});
+monaco.languages.onLanguage('oracle', () => {
+  void import('./oracleLanguage').then(({ oracleConfiguration }) => monaco.languages.setLanguageConfiguration('oracle', oracleConfiguration));
+});
+// Offers nothing until 2.21f brings the completion. exclusive: without it Monaco lists every word of the open tabs, and Enter inserts one.
+monaco.languages.registerCompletionItemProvider({ language: 'oracle', exclusive: true }, { provideCompletionItems: () => ({ suggestions: [] }) });
+
 // MongoDB: a language of our own too (mongoLanguage.ts), for the same things. Its completion is ours as
 // well (mongoCompletionProvider.ts).
 monaco.languages.register({ id: 'mongodb', aliases: ['MongoDB'] });

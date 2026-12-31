@@ -229,8 +229,8 @@ const ORACLE: SqlDialect = {
   defaultSchema: '',
   // Oracle counts bytes; the provider does too when a table is made.
   tableNameMaxLength: 128,
-  // Monaco's basic SQL language, until 2.21c brings our own.
-  editorLanguage: 'sql',
+  // Ours: neither Monaco nor monaco-sql-languages has one (editor/oracleLanguage.ts).
+  editorLanguage: 'oracle',
   // Oracle has two kinds of encryption: its own on the normal port, and TLS on another. Named by what they do.
   encryption: {
     label: 'Encryption',

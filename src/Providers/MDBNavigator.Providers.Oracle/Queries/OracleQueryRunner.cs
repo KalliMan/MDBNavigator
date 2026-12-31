@@ -12,6 +12,7 @@ namespace MDBNavigator.Providers.Oracle
     // - The driver never commits by itself (AutoCommit is off): with its own autocommit an update that was stopped while it waited for a
     //   locked row was saved later. The app commits each statement after the server has said that it succeeded, unless the script has a
     //   COMMIT or the like of its own; then nothing is committed but by the script (spec, decision 4).
+    // - After a statement the app asks for what it printed (OracleOutput), and for the mistakes of what it created (OracleCompileErrors).
     // - Stop and the time limits: OracleRunningStatement.
     // - Every run ends with a rollback, and its connection never goes back to the pool, because a script can change its session.
     // Plans come with 2.21h.
@@ -23,7 +24,7 @@ namespace MDBNavigator.Providers.Oracle
         // Rows per round trip for a result with cursors in its rows: the server opens all of a round trip's at once.
         private const int RowsWithCursors = 50;
 
-        // The rollback at the end of a run is left to the background after this long.
+        // What the app asks by itself is left to the background so long after a Stop, and the rollback at the end of a run after this long.
         private static readonly TimeSpan ShortWait = TimeSpan.FromSeconds(5);
 
         internal const string RolledBack = "What the script had not committed was rolled back.";
@@ -46,6 +47,11 @@ namespace MDBNavigator.Providers.Oracle
 
         private OracleStatementKind? _givenUp;
 
+        private OracleOutput _output = new();
+
+        // The server's words when what the statement created has mistakes in it; null when it hasn't.
+        private string? _compiledWithErrors;
+
         // The connection was lost, or given up, while something was on its way that can save: nobody knows what became of the changes.
         private bool _outcomeUnknown;
 
@@ -62,10 +68,26 @@ namespace MDBNavigator.Providers.Oracle
             var parts = OracleScriptSplitter.Split(script);
             var statements = parts.Statements;
             var index = 0;
-            void Notify(string severity, string message, bool isOutcome = false)
-                => onNotice?.Invoke(new QueryNotice(Math.Clamp(index, 0, Math.Max(statements.Count - 1, 0)), severity, message, null, null) { IsOutcome = isOutcome });
-            // "Created with compilation errors" (ORA-24344) is all that the server says by itself.
-            void OnInfo(object sender, OracleInfoMessageEventArgs e) => Notify("WARNING", e.Message);
+            void Notify(string severity, string message, bool isOutcome = false, string? hint = null)
+                => onNotice?.Invoke(new QueryNotice(Math.Clamp(index, 0, Math.Max(statements.Count - 1, 0)), severity, message, null, hint) { IsOutcome = isOutcome });
+            void NotifyAll(IEnumerable<OracleMessage> messages)
+            {
+                foreach (var message in messages)
+                {
+                    Notify(message.Severity, message.Text, hint: message.Hint);
+                }
+            }
+            void OnInfo(object sender, OracleInfoMessageEventArgs e)
+            {
+                if (e.Errors.Cast<OracleError>().Any(error => OracleCompileErrors.IsNotice(error.Number)))
+                {
+                    _compiledWithErrors = e.Message;
+                }
+                else
+                {
+                    Notify(OracleCompileErrors.Warning, e.Message);
+                }
+            }
 
             _connection.AutoCommit = false;
             _connection.InfoMessage += OnInfo;
@@ -73,6 +95,7 @@ namespace MDBNavigator.Providers.Oracle
             {
                 _uncommitted = false;
                 _outcomeUnknown = false;
+                _output = new OracleOutput();
                 // Result sets are numbered per run, from 0 and without gaps.
                 var nextResultSetIndex = 0;
                 for (; index < statements.Count; index++)
@@ -98,6 +121,8 @@ namespace MDBNavigator.Providers.Oracle
                     long statementRows = 0;
                     var resultSetCount = 0;
                     var recordsAffected = -1;
+                    _compiledWithErrors = null;
+                    _output.Expect(statement.Kind);
                     // Not kept for a second run: the connection is closed after this one.
                     var command = new OracleCommand(statement.Text, _connection)
                     {
@@ -109,14 +134,14 @@ namespace MDBNavigator.Providers.Oracle
                     {
                         // Stop came while the browser was told: never committed.
                         ct.ThrowIfCancellationRequested();
-                        await SaveAsync(() => command.ExecuteNonQuery(), ct);
+                        await SaveAsync(() => command.ExecuteNonQuery(), statement, ct);
                         command.Dispose();
                     }
                     else
                     {
-                        await using var running = new OracleRunningStatement(command, statement.Kind, over => OracleSessionCancel.RunAsync(_connections, _session, over),
+                        await using var running = new OracleRunningStatement(command, statement, over => OracleSessionCancel.RunAsync(_connections, _session, over),
                             commandTimeoutSeconds ?? 0, ct);
-                        var reader = await OrFailedAsync(running, running.ExecuteAsync());
+                        var reader = await OrFailedAsync(running, running.ExecuteAsync(), isReading: false);
                         recordsAffected = reader.RecordsAffected;
                         do
                         {
@@ -175,7 +200,7 @@ namespace MDBNavigator.Providers.Oracle
                         {
                             ct.ThrowIfCancellationRequested();
                         }
-                        await SaveAsync(_connection.Commit, ct);
+                        await SaveAsync(_connection.Commit, null, ct);
                     }
                     // After the commit: one that failed has undone them.
                     if (stats != null && recordsAffected >= 0)
@@ -188,6 +213,16 @@ namespace MDBNavigator.Providers.Oracle
                     _uncommitted = _connection.IsInTransaction
                         && (_uncommitted || statement.Kind == OracleStatementKind.Block || statement.Kind == OracleStatementKind.Change && recordsAffected != 0);
                     clock.Stop();
+                    // Only now, when the statement is saved: nothing that goes wrong here may undo it. After a Stop the end of the run reads the lines.
+                    if (_compiledWithErrors is { } warning)
+                    {
+                        var mistakes = await AskAsync(() => OracleCompileErrors.Read(_connection, statement, script, _session.Charset), ct);
+                        NotifyAll(mistakes.Count > 0 ? mistakes : [new OracleMessage(OracleCompileErrors.Warning, warning)]);
+                    }
+                    if (_output.IsPending && OracleOutput.MayRead(index + 1 < statements.Count ? statements[index + 1] : null))
+                    {
+                        NotifyAll(await AskAsync(() => _output.Read(_connection), ct));
+                    }
                     yield return new StatementFinished
                     {
                         StatementIndex = index,
@@ -207,9 +242,11 @@ namespace MDBNavigator.Providers.Oracle
             }
             finally
             {
-                if (await EndRunAsync())
+                var (isUndone, printed) = await EndRunAsync();
+                NotifyAll(printed);
+                if (isUndone)
                 {
-                    Notify("WARNING", RolledBack, isOutcome: true);
+                    Notify(OracleCompileErrors.Warning, RolledBack, isOutcome: true);
                 }
                 _connection.InfoMessage -= OnInfo;
             }
@@ -244,7 +281,8 @@ namespace MDBNavigator.Providers.Oracle
             return (rows, false, false);
         }
 
-        private async Task<T> OrFailedAsync<T>(OracleRunningStatement running, Task<T> call)
+        // isReading: the statement has run, and this reads what it returned.
+        private async Task<T> OrFailedAsync<T>(OracleRunningStatement running, Task<T> call, bool isReading = true)
         {
             try
             {
@@ -265,29 +303,61 @@ namespace MDBNavigator.Providers.Oracle
             {
                 // A block can commit, and a CREATE commits what was before it.
                 _outcomeUnknown = true;
-                throw new ChangesKeptException(SavingUnknown, OracleErrors.Of(ex, _connection));
+                throw new ChangesKeptException(SavingUnknown, OracleErrors.Of(ex, _connection, running.Statement, _session.Charset));
             }
             catch (Exception ex) when (!running.IsStopping)
             {
-                throw OracleErrors.Of(ex, _connection);
+                throw OracleErrors.Of(ex, _connection, running.Statement, _session.Charset, isReading);
+            }
+        }
+
+        // What the app asks by itself after a statement. Never fails the run, and not at all after a Stop.
+        private async Task<IReadOnlyList<OracleMessage>> AskAsync(Func<IReadOnlyList<OracleMessage>> ask, CancellationToken ct)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                return [];
+            }
+            var asking = Task.Run(ask, CancellationToken.None);
+            if (!await EndsAsync(asking, ShortWait, ct))
+            {
+                // Given up as a query is: nothing in it could be saved.
+                StillBusy = FinishAsync(asking);
+                _givenUp = OracleStatementKind.Query;
+                return [];
+            }
+            try
+            {
+                return await asking;
+            }
+            catch (Exception)
+            {
+                // No right to ask, or the connection is lost, which the next statement says.
+                return [];
+            }
+        }
+
+        // Waits for a call that is never cancelled. False: Stop came, and it wasn't over so long after that.
+        private static async Task<bool> EndsAsync(Task call, TimeSpan afterStop, CancellationToken ct)
+        {
+            var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using (ct.Register(() => stopped.TrySetResult()))
+            {
+                return await Task.WhenAny(call, stopped.Task) == call
+                    || await Task.WhenAny(call, Task.Delay(afterStop, CancellationToken.None)) == call;
             }
         }
 
         // The app's commit, or the script's own. It is never cancelled: nobody would know then whether it happened. After a Stop it still
-        // has 10 seconds.
-        private async Task SaveAsync(Action save, CancellationToken ct)
+        // has 10 seconds. typed: the script's own.
+        private async Task SaveAsync(Action save, OracleStatement? typed, CancellationToken ct)
         {
             var saving = Task.Run(save, CancellationToken.None);
-            var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using (ct.Register(() => stopped.TrySetResult()))
+            if (!await EndsAsync(saving, OracleRunningStatement.GiveUpAfter, ct))
             {
-                if (await Task.WhenAny(saving, stopped.Task) != saving
-                    && await Task.WhenAny(saving, Task.Delay(OracleRunningStatement.GiveUpAfter, CancellationToken.None)) != saving)
-                {
-                    StillBusy = FinishAsync(saving);
-                    _outcomeUnknown = true;
-                    throw new ChangesKeptException(SavingUnknown, null);
-                }
+                StillBusy = FinishAsync(saving);
+                _outcomeUnknown = true;
+                throw new ChangesKeptException(SavingUnknown, null);
             }
             try
             {
@@ -296,32 +366,56 @@ namespace MDBNavigator.Providers.Oracle
             catch (Exception ex) when (OracleErrors.IsLost(ex, _connection))
             {
                 _outcomeUnknown = true;
-                throw new ChangesKeptException(SavingUnknown, OracleErrors.Of(ex, _connection));
+                throw new ChangesKeptException(SavingUnknown, OracleErrors.Of(ex, _connection, typed, _session.Charset));
             }
             catch (Exception ex)
             {
                 // A constraint that is checked only now (DEFERRABLE): Oracle has rolled the changes back.
-                throw OracleErrors.Of(ex, _connection);
+                throw OracleErrors.Of(ex, _connection, typed, _session.Charset);
             }
         }
 
         // Rolls back what is open, and makes the pool close the connection instead of keeping it: a script can change its session (the
-        // language, the schema, a role, package variables). True: something of a script with its own transaction was undone.
-        private async Task<bool> EndRunAsync()
+        // language, the schema, a role, package variables). IsUndone: something of a script with its own transaction was undone. Printed: the lines that
+        // nobody has read yet, of a statement that failed or was stopped.
+        private async Task<(bool IsUndone, IReadOnlyList<OracleMessage> Printed)> EndRunAsync()
         {
             if (StillBusy is not null)
             {
                 // The statement that was given up says what becomes of it, and of the others when it can commit them.
-                return _uncommitted && _givenUp is (OracleStatementKind.Query or OracleStatementKind.Change or OracleStatementKind.Transaction);
+                return (_uncommitted && _givenUp is (OracleStatementKind.Query or OracleStatementKind.Change or OracleStatementKind.Transaction), []);
             }
             // A CREATE that failed may have committed what was before it, and a COMMIT that failed has rolled it back.
             var undone = _uncommitted && !_outcomeUnknown && (_connection.State != ConnectionState.Open || _connection.IsInTransaction);
-            var end = Task.Run(RollBack);
+            var end = Task.Run(() =>
+            {
+                var printed = ReadRest();
+                RollBack();
+                return printed;
+            });
             if (await Task.WhenAny(end, Task.Delay(ShortWait)) != end)
             {
                 StillBusy = end;
+                return (undone, []);
             }
-            return undone;
+            return (undone, await end);
+        }
+
+        // Never throws. Twice, for the reason that RollBack has.
+        private IReadOnlyList<OracleMessage> ReadRest()
+        {
+            for (var attempt = 0; attempt < 2 && _output.IsPending && _connection.State == ConnectionState.Open; attempt++)
+            {
+                try
+                {
+                    return _output.Read(_connection);
+                }
+                catch (Exception)
+                {
+                    // No right to ask, or the connection is lost.
+                }
+            }
+            return [];
         }
 
         // Never throws. Twice, because a Cancel that came too late for its statement can hit the first one.

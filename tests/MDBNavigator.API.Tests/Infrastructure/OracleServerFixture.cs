@@ -55,7 +55,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             create user schema_quoted identified by "Se'cr;et=1 x";
             grant create session to schema_quoted;
             create user schema_runner identified by "Schema-user-1" quota unlimited on users;
-            grant create session, create table, create procedure, create trigger to schema_runner;
+            grant create session, create table, create procedure, create trigger, create view to schema_runner;
             create table schema_runner.run_rows (id number primary key, v varchar2(100));
             create table schema_runner.run_late (id number constraint ck_late check (id > 0) deferrable initially deferred);
             create table schema_runner.run_big as select level id, rpad('x', 200, 'x') s from dual connect by level <= 100000;

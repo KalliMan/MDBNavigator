@@ -190,25 +190,6 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
-        public async Task A_procedure_with_mistakes_is_made_with_a_warning()
-        {
-            await using var tab = await Tab.OpenAsync(_fixture);
-            try
-            {
-                var run = await tab.RunAsync("create or replace procedure run_bad is begin nosuch(); end;\n/\nselect 1 from dual");
-
-                Assert.Equal("Completed", Status(run));
-                var notice = Assert.Single(Notices(run));
-                Assert.Equal("WARNING", notice.Severity);
-                Assert.Contains("ORA-24344", notice.Message);
-            }
-            finally
-            {
-                await tab.RunAsync("drop procedure run_bad");
-            }
-        }
-
-        [Fact]
         public async Task The_cursors_that_a_block_returns_are_result_sets()
         {
             await using var tab = await Tab.OpenAsync(_fixture);
@@ -256,7 +237,8 @@ namespace MDBNavigator.API.Tests
             [
                 ("NOTE", "Skipped lines 1 and 6: SET and SHOW ERRORS are commands of SQL*Plus and mean nothing here."),
                 ("NOTE", "The / in line 4 did nothing: the statement before it had already ended at its semicolon. SQL*Plus would run that statement a second time."),
-                ("PROMPT", "Hello")
+                ("PROMPT", "Hello"),
+                ("DBMS_OUTPUT", "x")
             ], Notices(run));
         }
 

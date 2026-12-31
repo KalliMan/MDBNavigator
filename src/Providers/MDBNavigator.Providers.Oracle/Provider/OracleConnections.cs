@@ -19,7 +19,11 @@ namespace MDBNavigator.Providers.Oracle
             + ":opened := sys_context('USERENV', 'CURRENT_SCHEMA'); "
             + ":session_number := sys_context('USERENV', 'SID'); :audit_number := sys_context('USERENV', 'SESSIONID'); "
             + ":server := sys_context('USERENV', 'DB_UNIQUE_NAME') || ' ' || sys_context('USERENV', 'SERVER_HOST') || ' ' "
-            + "|| sys_context('USERENV', 'INSTANCE') || ' ' || sys_context('USERENV', 'CON_ID'); end;";
+            + "|| sys_context('USERENV', 'INSTANCE') || ' ' || sys_context('USERENV', 'CON_ID'); "
+            + ":language := sys_context('USERENV', 'LANGUAGE'); "
+            // For a script's DBMS_OUTPUT (OracleOutput). Here, because it costs no round trip; without a limit, or a script that prints much would
+            // fail. As a text and with a handler: a server can have taken the package away from its users.
+            + "begin execute immediate 'begin sys.dbms_output.enable(null); end;'; exception when others then null; end; end;";
 
         private const string QuoteRefused = "Oracle allows no double quote (\") inside a user name or a password. "
             + "Around the whole user name, quotes keep its capital and small letters.";
@@ -203,8 +207,11 @@ namespace MDBNavigator.Providers.Oracle
             var sid = command.Parameters.Add("session_number", OracleDbType.Int64, System.Data.ParameterDirection.Output);
             var auditId = command.Parameters.Add("audit_number", OracleDbType.Int64, System.Data.ParameterDirection.Output);
             var server = command.Parameters.Add("server", OracleDbType.Varchar2, 512, null, System.Data.ParameterDirection.Output);
+            // AMERICAN_AMERICA.AL32UTF8: the character set is the server's, also for a client with another one.
+            var language = command.Parameters.Add("language", OracleDbType.Varchar2, 512, null, System.Data.ParameterDirection.Output);
             await command.ExecuteNonQueryAsync(ct);
-            return (opened.Value.ToString()!, new OracleSession(((OracleDecimal)sid.Value).ToInt64(), ((OracleDecimal)auditId.Value).ToInt64(), server.Value.ToString()!));
+            return (opened.Value.ToString()!, new OracleSession(((OracleDecimal)sid.Value).ToInt64(), ((OracleDecimal)auditId.Value).ToInt64(), server.Value.ToString()!,
+                language.Value.ToString()!.Split('.')[^1]));
         }
     }
 }

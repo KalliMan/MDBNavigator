@@ -52,6 +52,7 @@ namespace MDBNavigator.Providers.Oracle.Tests
         [Theory]
         [InlineData(28, true)]
         [InlineData(3113, true)]
+        [InlineData(2399, true)]
         [InlineData(3135, true)]
         [InlineData(12537, true)]
         [InlineData(1017, false)]
