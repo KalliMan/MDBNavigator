@@ -22,6 +22,7 @@ import { mysqlCompletionService } from '../completion/mysql/mysqlCompletionServi
 import { parserText } from '../completion/mysql/mysqlText';
 import { registerSqliteCompletion } from '../completion/sqlite/sqliteCompletionProvider';
 import { registerTsqlCompletion } from '../completion/tsql/tsqlCompletionProvider';
+import { textToColour, type ColouredPart } from './highlightedLines';
 // Monaco's own adapter for the old worker options (moduleId, label, createData); its JSON language uses it.
 import { createWebWorker as createLegacyWebWorker } from 'monaco-editor/esm/vs/common/workers.js';
 
@@ -53,6 +54,9 @@ monaco.editor.defineTheme(MONACO_THEMES.light, {
   // The default number colour is 4.33:1 on the current-line colour below; this one is 5.05:1. Light theme only.
   rules: [
     { token: 'number', foreground: '0a7a4f' },
+    // T-SQL's texts and operators are 4.00:1 and 3.64:1 on white.
+    { token: 'string.sql', foreground: 'c00000' },
+    { token: 'operator.sql', foreground: '5b6b7c' },
     // MongoDB's commands: the methods, operators and types in the colours that VS Code gives JavaScript. Monaco's themes have none for them.
     { token: 'predefined.mongodb', foreground: '795e26' },
     { token: 'operator.mongodb', foreground: 'af00db' },
@@ -72,6 +76,9 @@ monaco.editor.defineTheme(MONACO_THEMES.dark, {
   base: 'vs-dark',
   inherit: true,
   rules: [
+    // Monaco's own are 4.16:1 and 4.12:1 on the background.
+    { token: 'comment', foreground: '6a9955' },
+    { token: 'string.sql', foreground: 'ff6b6b' },
     { token: 'predefined.mongodb', foreground: 'dcdcaa' },
     { token: 'operator.mongodb', foreground: 'c586c0' },
     { token: 'type.mongodb', foreground: '4ec9b0' },
@@ -151,3 +158,17 @@ registerSqliteCompletion();
 registerMongoCompletion();
 
 loader.config({ monaco });
+
+// The colours of a text as the editor would show it, line by line (HighlightedCode.tsx). Monaco answers with HTML; only its classes and
+// lengths are read, so no text of a database or an AI service gets into the page as HTML.
+export async function colourParts(text: string, language: string, theme: 'light' | 'dark'): Promise<ColouredPart[][]> {
+  // The library loads a language when a tab first uses it, and Monaco would wait for that here, for ever without such a tab.
+  if (([LanguageIdEnum.PG, LanguageIdEnum.MYSQL] as string[]).includes(language)) {
+    await loadLanguage(language);
+  }
+  // Without an open editor Monaco still has its own theme.
+  monaco.editor.setTheme(MONACO_THEMES[theme]);
+  const html = await monaco.editor.colorize(textToColour(text), language, {});
+  const lines = new DOMParser().parseFromString(html, 'text/html').body.querySelectorAll(':scope > span');
+  return Array.from(lines, line => Array.from(line.children, part => ({ className: part.className, length: part.textContent?.length ?? 0 })));
+}

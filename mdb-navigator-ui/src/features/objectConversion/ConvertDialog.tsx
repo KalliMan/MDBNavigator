@@ -231,6 +231,7 @@ function ConvertBody({ source, onClose, conversion }: BodyProps) {
           sourceName={sourceText}
           target={queryTargetFor(targetConnectionId, targetDatabase, databaseServerConnections)}
           targetName={nameText(targetConnectionId, targetSchema, targetName)}
+          language={dialectOf(databaseServerConnections, targetConnectionId).editorLanguage}
           creating={phase.kind === 'creating'}
           onOpenAsScript={() => openScript(reviewed.conversion.script, targetName, targetConnectionId, targetDatabase)}
           onBack={back}

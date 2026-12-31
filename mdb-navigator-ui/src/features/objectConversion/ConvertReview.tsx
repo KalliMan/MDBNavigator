@@ -5,6 +5,7 @@ import type { ConversionCheck, ConversionCheckKind } from '../../models/objectCo
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
 import Notice from '../../ui/common/Notice';
+import HighlightedCode from '../databaseCommand/editor/HighlightedCode';
 import TablePlace from '../tableCopy/TablePlace';
 import { KIND_WORDS } from './convertForm';
 import { newKind, type ReviewedConversion } from './convertState';
@@ -42,6 +43,8 @@ interface Props {
   sourceName: string;
   target: QueryTarget;
   targetName: string;
+  // The target's Monaco language: the script has the editor's colours.
+  language: string;
   // Create was clicked: nothing can be clicked.
   creating: boolean;
   onOpenAsScript: () => void;
@@ -51,7 +54,7 @@ interface Props {
 
 // The step between the form and the target database: what to check, and the new statement. Nothing has run yet.
 export default function ConvertReview({
-  reviewed, source, sourceName, target, targetName, creating, onOpenAsScript, onBack, onCreate,
+  reviewed, source, sourceName, target, targetName, language, creating, onOpenAsScript, onBack, onCreate,
 }: Props) {
   const { request, conversion } = reviewed;
   const { checks, script, statement, whyNotCreate, provider, schemaTruncated } = conversion;
@@ -75,9 +78,9 @@ export default function ConvertReview({
           tabIndex={0}
           role="region"
           aria-label="New script"
-          className="max-h-[45vh] min-h-24 flex-none select-text overflow-auto whitespace-pre rounded-[3px] border border-line bg-surface px-3 py-2 font-mono text-[13px] leading-5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          className="max-h-[45vh] min-h-24 flex-none select-text overflow-auto whitespace-pre rounded-[3px] border border-line bg-canvas px-3 py-2 font-mono text-[13px] leading-5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         >
-          {script}
+          {script !== null && <HighlightedCode text={script} language={language} />}
         </pre>
         <p className="text-xs text-fg-muted">
           Written by {provider}. It was not run or tested.
