@@ -1,3 +1,6 @@
+using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.Oracle;
+using Oracle.ManagedDataAccess.Client;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -26,6 +29,12 @@ namespace MDBNavigator.API.Tests.Infrastructure
         // Its password has characters that mean something in a connection string.
         public const string QuotedPasswordUser = "schema_quoted";
         public const string QuotedPassword = "Se'cr;et=1 x";
+        // The run tests' own user, so that they change nothing that the tree's tests compare.
+        public const string RunnerUser = "schema_runner";
+        public const string RunnerSchema = "SCHEMA_RUNNER";
+        public const string SystemUser = "system";
+        private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(60);
+        private int _lastId = 1000;
 
         private static readonly SemaphoreSlim OneServer = new(1, 1);
 
@@ -45,6 +54,17 @@ namespace MDBNavigator.API.Tests.Infrastructure
             create table "Mixed Case".t (x number primary key);
             create user schema_quoted identified by "Se'cr;et=1 x";
             grant create session to schema_quoted;
+            create user schema_runner identified by "Schema-user-1" quota unlimited on users;
+            grant create session, create table, create procedure, create trigger to schema_runner;
+            create table schema_runner.run_rows (id number primary key, v varchar2(100));
+            create table schema_runner.run_late (id number constraint ck_late check (id > 0) deferrable initially deferred);
+            create table schema_runner.run_big as select level id, rpad('x', 200, 'x') s from dual connect by level <= 100000;
+            create table schema_runner.run_values (id number, c clob, b blob, l long);
+            create type schema_runner.run_point as object (x number);
+            /
+            create table schema_runner.run_points (p schema_runner.run_point);
+            insert into schema_runner.run_points values (schema_runner.run_point(1));
+            commit;
             """;
 
         // Run as smoke.
@@ -97,15 +117,18 @@ namespace MDBNavigator.API.Tests.Infrastructure
         }
 
         public AppFixture App { get; } = new();
+        public LimitsAppFixture Limits { get; } = new();
         public string Service { get; }
         public string Host { get; private set; } = "";
         public int Port { get; private set; }
 
         public async Task InitializeAsync()
         {
+            // It sets a property of the driver, which works only before the first connection of the process, and tests open some of their own.
+            System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(OracleConnections).TypeHandle);
             await OneServer.WaitAsync();
             _holdsServer = true;
-            await Task.WhenAll(_container.StartAsync(), App.InitializeAsync());
+            await Task.WhenAll(_container.StartAsync(), App.InitializeAsync(), Limits.InitializeAsync());
             Host = _container.Hostname;
             Port = _container.GetMappedPublicPort(OracleBuilder.OraclePort);
 
@@ -119,6 +142,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             try
             {
                 await App.DisposeAsync();
+                await Limits.DisposeAsync();
                 await _container.DisposeAsync();
             }
             finally
@@ -171,5 +195,74 @@ namespace MDBNavigator.API.Tests.Infrastructure
             Assert.False(string.IsNullOrEmpty(connectionId));
             return connectionId;
         }
+
+        // ApiSession.PostExecuteAsync and RunAsync run in PostgreSQL's database; these are their Oracle twins, in the run user's own schema.
+        // plan: "Estimate" or "Analyze", left out of the body when null.
+        public static Task<HttpResponseMessage> PostExecuteAsync(ApiSession session, string connectionId, string sql, string executionId, string? plan = null)
+            => plan is null
+                ? session.Client.PostAsJsonAsync("/api/databaseCommand", new { connectionId, databaseName = RunnerSchema, cmdQuery = sql, executionId })
+                : session.Client.PostAsJsonAsync("/api/databaseCommand", new { connectionId, databaseName = RunnerSchema, cmdQuery = sql, executionId, plan });
+
+        public static async Task<QueryRun> RunAsync(ApiSession session, string connectionId, string sql, HubListener hub, string? plan = null)
+        {
+            var executionId = Guid.NewGuid().ToString();
+            var response = await PostExecuteAsync(session, connectionId, sql, executionId, plan);
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+
+            var finished = await hub.WaitForFinishedAsync(executionId, RunTimeout);
+            return new QueryRun(executionId, hub.Statements(executionId), hub.Batches(executionId), finished,
+                hub.StatementResults(executionId), hub.Notices(executionId), hub.Arrival(executionId));
+        }
+
+        // One number as SYSTEM, over a connection of its own: for what a test must check outside the app.
+        public async Task<long> ScalarAsync(string sql)
+        {
+            await using var connection = new OracleConnection(new OracleConnectionStringBuilder
+            {
+                DataSource = $"{Host}:{Port}/{Service}",
+                UserID = SystemUser,
+                Password = Password,
+                Pooling = false
+            }.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return Convert.ToInt64(await command.ExecuteScalarAsync());
+        }
+
+        // The provider's client without the app. port: a proxy's on this machine.
+        internal async Task<OracleClient> OpenAsync(string user = RunnerUser, string password = UserPassword, int? port = null)
+        {
+            var settings = new ConnectionSettings
+            {
+                ServerType = ServerType.Oracle,
+                ServerName = port is null ? Host : "127.0.0.1",
+                Port = port ?? Port,
+                UserName = user,
+                Password = password,
+                DatabaseName = Service
+            };
+            var addresses = port is null ? await Dns.GetHostAddressesAsync(Host) : [IPAddress.Loopback];
+            return await OracleClient.OpenAsync(settings, addresses, null, CancellationToken.None);
+        }
+
+        // Whether nothing of the user is running in the server any more, asked every 200 ms. An idle connection of the pool may still be
+        // there. Not for SystemUser: the session that asks is active itself.
+        public async Task<bool> NothingRunsAsync(string user, TimeSpan timeout)
+        {
+            var deadline = DateTime.UtcNow + timeout;
+            while (await ScalarAsync($"select count(*) from v$session where username = upper('{user}') and status = 'ACTIVE'") != 0)
+            {
+                if (DateTime.UtcNow >= deadline)
+                {
+                    return false;
+                }
+                await Task.Delay(200);
+            }
+            return true;
+        }
+
+        // A number that no other test of this server has used for a row.
+        public int NextId() => Interlocked.Increment(ref _lastId);
     }
 }

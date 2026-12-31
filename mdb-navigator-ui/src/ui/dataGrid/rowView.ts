@@ -96,7 +96,7 @@ export function compareValues(a: CellValue, b: CellValue, category: DbTypeCatego
 }
 
 // Dates and times are written year-first in fixed-width fields (JsonCellValue.cs, SqlServerCellValue.cs,
-// MySqlCellValue.cs, MongoCellValue.cs), so they sort correctly by their text code units.
+// MySqlCellValue.cs, MongoCellValue.cs, OracleCellValue.cs), so they sort correctly by their text code units.
 function compareText(x: string, y: string): number {
   return x < y ? -1 : x > y ? 1 : 0;
 }

@@ -9,7 +9,7 @@ namespace MDBNavigator.Providers.Oracle
         public ServerType ServerType => ServerType.Oracle;
 
         // Each feature is added by the step that builds it (spec, "Steps").
-        public IReadOnlySet<DatabaseFeature> Features => FrozenSet<DatabaseFeature>.Empty;
+        public IReadOnlySet<DatabaseFeature> Features => new[] { DatabaseFeature.RunQueries }.ToFrozenSet();
 
         public async Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)
             => await OracleClient.OpenAsync(settings, addresses, databaseName, ct);

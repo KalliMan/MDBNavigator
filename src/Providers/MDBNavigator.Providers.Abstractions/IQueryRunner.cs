@@ -10,8 +10,9 @@ namespace MDBNavigator.Providers.Abstractions
         void LimitRun(TimeSpan timeLeft) { }
 
         // Ends when the server has ended everything of this runner's that nobody waits for any more. Read after the stream is over. Completed
-        // already wherever a Stop reaches the server, which is everywhere but FerretDB: it finishes a command whatever its client does, so
-        // the provider lets a stopped read end in the background, and this says when it is over. Never fails.
+        // already wherever a Stop reaches the server. It doesn't on FerretDB, which finishes a command whatever its client does, nor on Oracle
+        // for a statement that waits for a locked row or sleeps. There the provider lets the stopped statement end in the background, and
+        // this says when it is over. Never fails.
         Task ServerWork => Task.CompletedTask;
 
         // Runs the script statement by statement on this provider's connection. Each statement commits on its own
@@ -25,8 +26,8 @@ namespace MDBNavigator.Providers.Abstractions
         // The columns come with a result set's first batch. MongoDB's may come again, longer or changed (QueryBatch.Columns).
         // onNotice: called for what the server says while a statement runs, on the thread that reads the connection, so it
         // must not block, await or throw. Not called after the enumeration has ended.
-        // Throws ChangesKeptException when a stopped statement may still be running in the server (MySQL): the caller must show its
-        // message whatever else ended the run.
+        // Throws ChangesKeptException when a stopped statement may still be running in the server (MySQL, Oracle) or when the server didn't
+        // confirm a commit (Oracle): the caller must show its message whatever else ended the run.
         IAsyncEnumerable<QueryStreamItem> StreamQuery(
             string script,
             int batchSize,

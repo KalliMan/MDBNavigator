@@ -111,8 +111,8 @@ namespace MDBNavigator.Workbench.Application.Queries
                         {
                             // Counts and queues, nothing else: no await, no throw (it runs inside the read loop).
                             // Once a limit has stopped the run nothing more goes to the browser, as in the loop below;
-                            // nor is it counted as "not shown".
-                            if (!runLimit.IsCancellationRequested && Interlocked.Increment(ref noticeCount) <= MaxNotices)
+                            // nor is it counted as "not shown". What became of the changes (IsOutcome) is always told.
+                            if (notice.IsOutcome || (!runLimit.IsCancellationRequested && Interlocked.Increment(ref noticeCount) <= MaxNotices))
                             {
                                 notices!.Writer.TryWrite(notice);
                             }
@@ -177,8 +177,9 @@ namespace MDBNavigator.Workbench.Application.Queries
             catch (ChangesKeptException ex)
             {
                 // Explain Analyze may have left changes behind. Before the next catch, which would only say "Cancelled": the
-                // user must learn it also after Stop or the time limit. Two cases: Explain Analyze, and a statement of MySQL, MariaDB or
-                // SQLite that didn't stop (the run was given up). The second also ends at the run's row limit, so the reason names the limit that did it.
+                // user must learn it also after Stop or the time limit. Two cases: Explain Analyze, and a statement of MySQL, MariaDB,
+                // SQLite or Oracle that didn't stop (the run was given up), or a commit that Oracle didn't confirm. The second also ends
+                // at the run's row limit, so the reason names the limit that did it.
                 _logger.LogWarning("Query execution {ExecutionId} may have kept changes: {Error}", command.ExecutionId, LoggedError.Summary(ex));
                 status = CommandExecutionStatus.Failed;
                 string? reason;

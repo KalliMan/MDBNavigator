@@ -1,17 +1,18 @@
 using MDBNavigator.Providers.Abstractions;
 using Oracle.ManagedDataAccess.Client;
+using System.Net;
 
 namespace MDBNavigator.Providers.Oracle.Tests
 {
     public class OracleProviderTests
     {
         [Fact]
-        public void Nothing_beyond_connecting_and_browsing_is_offered_yet()
+        public void Only_running_queries_is_offered_beyond_browsing()
         {
             var provider = new OracleProvider();
 
             Assert.Equal(ServerType.Oracle, provider.ServerType);
-            Assert.Empty(provider.Features);
+            Assert.Equal([DatabaseFeature.RunQueries], provider.Features);
         }
 
         // A part that isn't built refuses; it never answers as if there were nothing.
@@ -20,13 +21,14 @@ namespace MDBNavigator.Providers.Oracle.Tests
         {
             await using var connection = new OracleConnection();
             var schema = new OracleSchemaReader(connection, "SCOTT");
+            var settings = new ConnectionSettings { ServerType = ServerType.Oracle, ServerName = "127.0.0.1", DatabaseName = "FREEPDB1", UserName = "scott", Password = "tiger" };
+            var runner = new OracleQueryRunner(connection, new OracleConnections(settings, [IPAddress.Loopback]), new OracleSession(1, 1, ""));
             (Action Ask, DatabaseFeature Feature)[] parts =
             [
                 (() => schema.GetDiagram(), DatabaseFeature.Diagram),
                 (() => schema.GetCompletionSchema(), DatabaseFeature.Autocomplete),
                 (() => schema.GetIndexKeys(["T"]), DatabaseFeature.Assistant),
-                (() => new OracleQueryRunner().StreamQuery("select 1 from dual", 100), DatabaseFeature.RunQueries),
-                (() => new OracleQueryRunner().StreamPlan("select 1 from dual", analyze: false), DatabaseFeature.Plan),
+                (() => runner.StreamPlan("select 1 from dual", analyze: false), DatabaseFeature.Plan),
                 (() => new OracleScriptGenerator().GetDropTableScript("SCOTT", "T"), DatabaseFeature.Scripts),
                 (() => new OracleActivityReader().GetSessions(), DatabaseFeature.ServerActivity),
                 (() => new OracleActivityReader().CancelQuery(1, null), DatabaseFeature.CancelQuery),

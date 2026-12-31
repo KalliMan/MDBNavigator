@@ -1,5 +1,6 @@
 using MDBNavigator.Providers.Abstractions;
 using Oracle.ManagedDataAccess.Client;
+using Oracle.ManagedDataAccess.Types;
 using System.Net;
 
 namespace MDBNavigator.Providers.Oracle
@@ -15,7 +16,10 @@ namespace MDBNavigator.Providers.Oracle
             + "time_zone='+00:00'";
         private const string StartSession = "begin execute immediate :settings; "
             + "execute immediate 'alter session set current_schema=' || nvl(:schema_name, '\"' || user || '\"'); "
-            + ":opened := sys_context('USERENV', 'CURRENT_SCHEMA'); end;";
+            + ":opened := sys_context('USERENV', 'CURRENT_SCHEMA'); "
+            + ":session_number := sys_context('USERENV', 'SID'); :audit_number := sys_context('USERENV', 'SESSIONID'); "
+            + ":server := sys_context('USERENV', 'DB_UNIQUE_NAME') || ' ' || sys_context('USERENV', 'SERVER_HOST') || ' ' "
+            + "|| sys_context('USERENV', 'INSTANCE') || ' ' || sys_context('USERENV', 'CON_ID'); end;";
 
         private const string QuoteRefused = "Oracle allows no double quote (\") inside a user name or a password. "
             + "Around the whole user name, quotes keep its capital and small letters.";
@@ -35,7 +39,7 @@ namespace MDBNavigator.Providers.Oracle
             _addresses = addresses;
         }
 
-        internal sealed record Opened(OracleConnection Connection, string Schema);
+        internal sealed record Opened(OracleConnection Connection, string Schema, OracleSession Session);
 
         // schema: null for the user's own.
         internal async Task<Opened> OpenAsync(string? schema, bool pooled, CancellationToken ct)
@@ -54,7 +58,8 @@ namespace MDBNavigator.Providers.Oracle
                     }
                     try
                     {
-                        return new(connection, await StartSessionAsync(connection, quoted, ct));
+                        var (schemaOpened, session) = await StartSessionAsync(connection, quoted, ct);
+                        return new(connection, schemaOpened, session);
                     }
                     catch (OperationCanceledException)
                     {
@@ -127,6 +132,11 @@ namespace MDBNavigator.Providers.Oracle
                 SqlNetCryptoChecksumClient = native,
                 // Never Windows' or Kerberos' sign-in, which a false server could ask for.
                 SqlNetAuthenticationServices = "(NONE)",
+                // A statement that was given up is waited for in the background until the server answers (OracleQueryRunner). With this the wait
+                // also ends when the server is gone without a word.
+                KeepAlive = true,
+                KeepAliveTime = 60,
+                KeepAliveInterval = 10,
             };
             if (certificate is not null)
             {
@@ -179,7 +189,7 @@ namespace MDBNavigator.Providers.Oracle
             }
         }
 
-        private static async Task<string> StartSessionAsync(OracleConnection connection, string? quotedSchema, CancellationToken ct)
+        private static async Task<(string Schema, OracleSession Session)> StartSessionAsync(OracleConnection connection, string? quotedSchema, CancellationToken ct)
         {
             // What a DBA sees in V$SESSION; it goes with the next statement.
             connection.ModuleName = "MDBNavigator";
@@ -190,8 +200,11 @@ namespace MDBNavigator.Providers.Oracle
             command.Parameters.Add("settings", OracleDbType.Varchar2, SessionSettings, System.Data.ParameterDirection.Input);
             command.Parameters.Add("schema_name", OracleDbType.Varchar2, (object?)quotedSchema ?? DBNull.Value, System.Data.ParameterDirection.Input);
             var opened = command.Parameters.Add("opened", OracleDbType.Varchar2, 512, null, System.Data.ParameterDirection.Output);
+            var sid = command.Parameters.Add("session_number", OracleDbType.Int64, System.Data.ParameterDirection.Output);
+            var auditId = command.Parameters.Add("audit_number", OracleDbType.Int64, System.Data.ParameterDirection.Output);
+            var server = command.Parameters.Add("server", OracleDbType.Varchar2, 512, null, System.Data.ParameterDirection.Output);
             await command.ExecuteNonQueryAsync(ct);
-            return opened.Value.ToString()!;
+            return (opened.Value.ToString()!, new OracleSession(((OracleDecimal)sid.Value).ToInt64(), ((OracleDecimal)auditId.Value).ToInt64(), server.Value.ToString()!));
         }
     }
 }

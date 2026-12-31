@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a is built (2026-12-31).
+Status: written 2026-12-31. 2.21a and 2.21b are built (2026-12-31).
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -83,10 +83,10 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
    - The notices tool gets an exception for this one package by its name, not for a licence, so no other package slips through.
 
 4. **Each statement that succeeds is saved, but never by the driver.** Users of the app expect a statement to be saved when it has run, as with the other servers. Oracle's users expect `COMMIT` and `ROLLBACK` to mean something. Both hold:
-   - **Normally** the app runs each statement in a transaction of its own and commits it after the server has said that it succeeded. If the statement fails or is stopped, it is never committed.
+   - **Normally** the app runs each statement in a transaction of its own and commits it after the server has said that it succeeded. If the statement fails or is stopped, it is never committed. The driver's autocommit is off, and the app commits when the driver says that a transaction is open (*tried*).
    - **A script with a `COMMIT`, `ROLLBACK`, `SAVEPOINT` or `SET TRANSACTION` of its own** (as a statement, not inside a PL/SQL block) runs as one transaction from its first statement. What isn't committed when the script ends, fails or is stopped is rolled back, and a message says so.
    - The driver's autocommit is never used, also not for the app's own statements: with it, a stopped update was saved after all (*tried*).
-   - What the app can't change: a statement such as `CREATE TABLE` commits everything before it, and a PL/SQL block can commit by itself. The docs say so.
+   - What the app can't change: a statement such as `CREATE TABLE` commits everything before it, and a PL/SQL block can commit by itself; also a `CREATE TABLE` that then fails. The docs say so.
 
 5. **Built by agents, committed on a branch.** Each finished step is committed on `2.21-oracle`, one commit per step, never on `master` and never pushed. From time to time `master` is merged into it. The owner reviews, and merges the branch into `master` at the end, after 2.21m.
 
@@ -137,7 +137,7 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
 
 13. **The app never reads what needs a paid Oracle option or pack.** Reading such a view counts as using the pack, and the customer may have to pay for it. Forbidden are Active Session History (`V$ACTIVE_SESSION_HISTORY`), the workload repository (`DBA_HIST_…`, `DBMS_WORKLOAD_REPOSITORY`), SQL Monitor (`V$SQL_MONITOR`, `V$SQL_PLAN_MONITOR`, `DBMS_SQL_MONITOR`), `DBMS_SQLTUNE` and `DBMS_ADDM`. Tables the app makes have no partitions and no compression. The 2.21i plan checks the list against Oracle's licensing guide, and a unit test looks for these names in the provider's source. The assistant is told not to suggest them. What a user types is their own affair.
 
-14. **Values are read only through the driver's own types** (`GetOracleValue` and its relatives), never as .NET's `decimal`, `DateTime` or `TimeSpan` (*tried*, [above](#what-was-tried)). Text, CLOB and BLOB are read in pieces up to the limits, never whole.
+14. **Values are read only through the driver's own types** (`GetOracleValue` and its relatives), never as .NET's `decimal`, `DateTime` or `TimeSpan` (*tried*, [above](#what-was-tried)). Of a CLOB or BLOB longer than the limit only the beginning or the size is read. A `LONG` must be asked for with its limit before the query (*tried*).
 
 15. **An empty text is NULL.** Oracle makes no difference, so the app shows NULL, and says so where a user could lose something: Edit Data, import, and a copy from another database type.
 
@@ -169,18 +169,19 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
   | Text | Rule |
   |---|---|
   | SQL | Ends at `;`, which isn't sent: XE 21 refuses it (*tried*). |
-  | PL/SQL: `DECLARE`, `BEGIN`, a label, `CREATE … PROCEDURE`, `FUNCTION`, `PACKAGE`, `TRIGGER`, `TYPE`, and a `WITH` that defines a function | Ends at a line with only `/`, or at the end of the text. Its `;` are part of it and are sent. |
+  | PL/SQL: `DECLARE`, `BEGIN`, a label, `CREATE … PROCEDURE`, `FUNCTION`, `PACKAGE`, `TRIGGER`, `TYPE`, and a `WITH` that defines a function, also inside a `CREATE VIEW` or `INSERT` | Ends at a line with only `/`, or at the end of the text. Its `;` are part of it and are sent. In `CREATE … JAVA` and `CREATE MLE MODULE` the other language's quotes and comments aren't read. |
   | A line with only `/` | Ends the statement before it. After one that has already ended at its `;`, it does nothing. SQL\*Plus would run that statement a second time; a message says that the app didn't. |
   | `'…'`, `q'[…]'` with every kind of bracket, `N'…'`, `"…"`, `--`, `/* … */` | Never split inside. Hints (`/*+ … */`) are sent. |
 
-- **Lines of SQL\*Plus** are common in scripts, so a few are understood: `EXEC` runs as a block, `PROMPT` writes a message, and `SET` options (not `SET TRANSACTION`, `ROLE` or `CONSTRAINTS`) and `SHOW ERRORS` are skipped with a message, as the app does what they are for. Any other (`@file`, `SPOOL`, `DEFINE`, `WHENEVER`) is refused before anything runs, with its line.
+- **Lines of SQL\*Plus** are common in scripts, so a few are understood: `EXEC` runs as a block, `PROMPT` writes a message, and `SET` options (not `SET TRANSACTION`, `ROLE` or `CONSTRAINTS`) and `SHOW ERRORS` are skipped with a message, as the app does what they are for, and `REM` without one. Any other (`@file`, `SPOOL`, `DEFINE`, `WHENEVER`), in its short forms too, and `@` and `!`, is refused before anything runs, with its line.
 - **Saving:** decision 4. Whether a script has a transaction of its own is decided once, from its statements, before the first one runs.
-- **A `:name`** in a statement is a placeholder for a value the app doesn't have; the message says to write the value itself. `:NEW` and `:OLD` in a trigger must work **(check)**.
-- **Result sets:** one per query, and one for each cursor that a block returns with `DBMS_SQL.RETURN_RESULT` **(check)**.
+- **A `:name`** in a statement is a placeholder for a value the app doesn't have; the message says to write the value itself. `:NEW` and `:OLD` in a trigger work (*tried*).
+- **Result sets:** one per query, and one for each cursor that a block returns with `DBMS_SQL.RETURN_RESULT` (*tried*).
 - **Stop** cancels the statement through the driver. That isn't always enough (*tried*), so:
-  1. After 1.5 seconds without an end, the app tries `ALTER SYSTEM CANCEL SQL` over a second connection. Only users with that right have it; for the others this step is skipped without a word. It is sent only when that connection sees the run's own session: same server, instance, number and serial number. How an ordinary connection learns its serial number is a **(check)**.
-  2. After 10 seconds the app gives the connection up. The run ends, and its message says that the statement may still be waiting in the server, and that its changes won't be saved; for a PL/SQL block, that the block may save its own (`ChangesKeptException`).
-  3. The connection given up is never committed. Closing it waits until the server is done (*tried*), so that happens in the background. Until then the run keeps its user's place (`IQueryRunner.ServerWork`, as for FerretDB), so nobody can pile up waiting statements.
+  1. After 1.5 seconds without an end, the app tries `ALTER SYSTEM CANCEL SQL` over a second connection. Only users with that right have it; for the others this step is skipped without a word. It is sent only when that connection is on the same server, instance and container, and finds the run's session by its number and its `AUDSID`, which is different for each sign-in and which a session can ask without any right (*tried*). The serial number, which it can't ask, comes from there.
+  2. After 10 seconds the app gives the connection up. The run ends, and its message says that the statement may still be waiting in the server, and that its changes won't be saved; for a PL/SQL block, that the block may save its own (`ChangesKeptException`); for a `CREATE` or `ALTER`, that its change stays if it still ends. For a block or a `CREATE` after uncommitted changes of the script's own transaction, the message adds that those are saved only if it commits. When the time limit for one statement ended it, the message begins with that.
+  3. The connection given up is never committed. Closing it waits until the server is done (*tried*), so that happens in the background. Until then the run keeps its user's place (`IQueryRunner.ServerWork`, as for FerretDB), so nobody can pile up waiting statements. TCP keep-alive ends that wait when the server is gone without a word.
+  4. A commit is never cancelled. If the server doesn't confirm it, the message says that it isn't known whether the changes were saved. The same when the connection is lost during a block or a `CREATE` of a script with its own transaction.
 - **Stop or time limit** is decided by the app's own token, because the driver reports both alike.
 - **At a result set's row limit** the reader is closed and the script goes on.
 
@@ -197,13 +198,13 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 | `TIMESTAMP WITH TIME ZONE` | the same with the offset, or with the region's name when it was stored with one | DateTime |
 | `TIMESTAMP WITH LOCAL TIME ZONE` | the same in the session's zone, UTC | DateTime |
 | `INTERVAL` types | as Oracle writes them: `+005 04:03:02.123456789` | Other |
-| `CHAR`, `VARCHAR2`, `NCHAR`, `NVARCHAR2`, `CLOB`, `NCLOB`, `LONG`, `ROWID` | string | Text |
+| `CHAR`, `VARCHAR2`, `NCHAR`, `NVARCHAR2`, `CLOB`, `NCLOB`, `LONG`, `ROWID` | string; a `LONG` beyond the limit is its beginning and `… [cut]`, without a size | Text |
 | `XMLTYPE` | string | Text |
 | `JSON` (21) | string | Json |
-| `RAW`, `LONG RAW`, `BLOB` | hexadecimal digits, as Oracle writes them | Binary |
+| `RAW`, `LONG RAW`, `BLOB` | hexadecimal digits, as Oracle writes them; a `LONG RAW` beyond the limit is `[too large to show]` | Binary |
 | `VECTOR` (23) | its numbers as a JSON array | Other |
-| `BFILE` | the directory's and the file's name; the file is never read | Other |
-| object types, nested tables, cursors as a column | the type's name in brackets; whether the driver can read past them is a **(check)** | Other |
+| `BFILE` | the directory's and the file's name, `[BFILE]` when the server doesn't tell the directory; the file is never read | Other |
+| object types, nested tables, cursors as a column | the type's name in brackets, a cursor `[cursor]`; the driver can read past them (*tried*) | Other |
 
 ### Errors, messages, editor (2.21c)
 
@@ -336,6 +337,7 @@ All are additive.
 | Connect and reconnect as a demo guest | `403` for Oracle | 2.21a |
 | `ConnectionGuard` | `Public` refuses Oracle | 2.21a |
 | `IQueryRunner.ServerWork` | Used by Oracle too; its comment changes | 2.21b |
+| `QueryNotice.IsOutcome` | New: what became of a script's changes. Sent also after a run limit and beyond 1,000 notices | 2.21b |
 | `ISchemaReader`, `IScriptGenerator`, `GET databaseSchema/packages` and the package scripts' routes | New, empty for the other servers; `hasPackages` in `sqlDialect.ts` | 2.21e |
 | `CompletionFunction.Kind` | New `package` | 2.21f |
 | Plan column's `dataTypeName` | New `oracle-json` | 2.21h |

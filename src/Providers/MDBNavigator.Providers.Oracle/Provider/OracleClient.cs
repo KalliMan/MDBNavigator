@@ -10,8 +10,9 @@ namespace MDBNavigator.Providers.Oracle
         private readonly OracleConnection _connection;
         // The schema that is open: what the app calls the database (spec, decision 7).
         private readonly string _schema;
+        private readonly OracleQueryRunner _runner;
 
-        private OracleClient(ConnectionSettings settings, OracleConnections.Opened opened)
+        private OracleClient(ConnectionSettings settings, OracleConnections connections, OracleConnections.Opened opened)
         {
             _connection = opened.Connection;
             _schema = opened.Schema;
@@ -20,7 +21,7 @@ namespace MDBNavigator.Providers.Oracle
             ProductName = OracleServerInfo.Parse(_connection.ServerVersion).ProductName;
             Schema = new OracleSchemaReader(_connection, _schema);
             Scripts = new OracleScriptGenerator();
-            Queries = new OracleQueryRunner();
+            Queries = _runner = new OracleQueryRunner(_connection, connections, opened.Session);
             Activity = new OracleActivityReader();
             TableData = new OracleTableEditor();
             TableCopy = new OracleTableCopier();
@@ -34,10 +35,11 @@ namespace MDBNavigator.Providers.Oracle
         // schema: null for the user's own. The addresses come from IConnectionGuard (see IDatabaseProvider).
         internal static async Task<OracleClient> OpenAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? schema, CancellationToken ct)
         {
-            var opened = await new OracleConnections(settings, addresses).OpenAsync(schema, pooled: true, ct);
+            var connections = new OracleConnections(settings, addresses);
+            var opened = await connections.OpenAsync(schema, pooled: true, ct);
             try
             {
-                return new(settings, opened);
+                return new(settings, connections, opened);
             }
             catch
             {
@@ -62,6 +64,29 @@ namespace MDBNavigator.Providers.Oracle
         public ITableSetWriter TableSets { get; }
         public IObjectConverter Conversion { get; }
 
-        public ValueTask DisposeAsync() => _connection.DisposeAsync();
+        // A statement that the server didn't stop still runs on the connection, and closing it would wait for the server (tried). So it is
+        // closed in the background, when the server is done.
+        public ValueTask DisposeAsync()
+        {
+            if (_runner.StillBusy is not { } busy)
+            {
+                return _connection.DisposeAsync();
+            }
+            _ = CloseLaterAsync(busy);
+            return ValueTask.CompletedTask;
+        }
+
+        private async Task CloseLaterAsync(Task busy)
+        {
+            try
+            {
+                await busy;
+                await _connection.DisposeAsync();
+            }
+            catch (Exception)
+            {
+                // Nobody waits for it, and it may be lost already.
+            }
+        }
     }
 }

@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // Oracle declares only what its steps have built so far: in 2.21a nothing beyond connecting and browsing.
+    // Oracle declares only what its steps have built so far: connecting and browsing, and since 2.21b running queries.
     public abstract class OracleProviderFeatureTests
     {
         private const string NotAvailable = "Not available for Oracle.";
@@ -48,19 +48,15 @@ namespace MDBNavigator.API.Tests
             Assert.Equal(NotAvailable, await cancel.ErrorMessageAsync());
         }
 
-        [Theory]
-        [InlineData(null)]
-        [InlineData("Estimate")]
-        public async Task A_run_fails_with_the_same_words(string? plan)
+        [Fact]
+        public async Task A_plan_fails_with_the_same_words()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
             var connectionId = await _fixture.ConnectAsync(session);
             await using var hub = await session.ListenAsync();
             var executionId = Guid.NewGuid().ToString();
-            object body = plan is null
-                ? new { connectionId, databaseName = "SMOKE", cmdQuery = "select * from smoke_items", executionId }
-                : new { connectionId, databaseName = "SMOKE", cmdQuery = "select * from smoke_items", executionId, plan };
+            var body = new { connectionId, databaseName = "SMOKE", cmdQuery = "select * from smoke_items", executionId, plan = "Estimate" };
 
             await session.Client.PostAsJsonAsync("/api/databaseCommand", body).ShouldBeAsync(HttpStatusCode.Accepted);
 
@@ -115,7 +111,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Empty(oracle.GetProperty("features").EnumerateArray());
+            Assert.Equal(["RunQueries"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")
