@@ -114,7 +114,7 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
     serverType, isServerConnected, isHubBusy, isExecuting, assistantOn: assistant !== null, disconnectedMessage,
   });
   const showAnalyze = offersAnalyze(features, serverType);
-  // The editor's Ctrl+Enter command is bound once on mount, so it reads the current values through a ref
+  // The editor's Ctrl+Enter action is bound once on mount, so it reads the current values through a ref
   // (otherwise it would keep calling the execute function and state of the first render).
   const latest = useRef({ canExecute, showPlan, showAnalyze, tsql, analyzeReadOnly, query: databaseCommandQuery, target, execute: executeDatabaseSQLCommand, suggestFix, explainPlan });
   useEffect(() => {
@@ -377,12 +377,23 @@ export default function DatabaseCommand({ databaseCommandQuery, target, onTarget
     suggestFixRef.current = () => latest.current.suggestFix();
     explainPlanRef.current = plan => latest.current.explainPlan(plan);
     setEditorMounted(true);
-    mounted.addCommand(KeyMod.CtrlCmd | KeyCode.Enter, () => {
-      if (!latest.current.canExecute) return;
-      run(mounted.getValue());
-    });
-    mounted.addCommand(KeyCode.F7, () => explain('Estimate'));
-    mounted.addCommand(KeyMod.Shift | KeyCode.F7, () => explain('Analyze'));
+    // addAction, not addCommand: addCommand's keys apply to every editor on the page, so the tab opened last would
+    // answer Ctrl+Enter pressed in any other tab (and, once closed, send an empty query).
+    const actions = [
+      mounted.addAction({
+        id: 'run-query',
+        label: 'Run',
+        keybindings: [KeyMod.CtrlCmd | KeyCode.Enter],
+        run: () => {
+          if (!latest.current.canExecute) return;
+          run(mounted.getValue());
+        },
+      }),
+      mounted.addAction({ id: 'explain-query', label: 'Explain', keybindings: [KeyCode.F7], run: () => explain('Estimate') }),
+      mounted.addAction({ id: 'analyze-query', label: 'Explain Analyze', keybindings: [KeyMod.Shift | KeyCode.F7], run: () => explain('Analyze') }),
+    ];
+    // The keys are kept in a list shared by all editors, which a closed editor doesn't leave by itself.
+    mounted.onDidDispose(() => actions.forEach(action => action.dispose()));
   };
 
   return (
