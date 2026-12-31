@@ -109,7 +109,7 @@ npm run movie -- ai && npm run cut -- ai        # then copy and convert
 
 `cut` makes `work/movie-<name>.mp4`, its poster and `work/sheet-<name>.jpg`. Look at the sheet and watch the movie,
 then `npm run cut -- <name> --install` copies both files into `website/public/start/`. The website shows a movie only
-when `filmed` is true for it in `website/src/components/startPageMovies.ts`: `ai` and `convert` aren't yet. A scene names moments
+when `filmed` is true for it in `website/src/components/startPageMovies.ts`, as it is for all three. A scene names moments
 (cues), which `cut` reads from `work/frames-<name>/cues.json`:
 
 - `start`: the movie begins here

@@ -26,7 +26,7 @@ export const START_PAGE_MOVIES: readonly StartPageMovie[] = [
     poster: '/start/movie-ai-poster.jpg',
     panel: 'bg-panel-blue',
     ink: 'text-[#1e3a8a]',
-    filmed: false,
+    filmed: true,
   },
   {
     key: 'copy',
@@ -50,7 +50,7 @@ export const START_PAGE_MOVIES: readonly StartPageMovie[] = [
     poster: '/start/movie-convert-poster.jpg',
     panel: 'bg-panel-violet',
     ink: 'text-[#5b21b6]',
-    filmed: false,
+    filmed: true,
   },
 ];
 

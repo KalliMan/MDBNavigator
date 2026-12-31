@@ -1,7 +1,7 @@
 // Films the three short movies at the top of the start page, each about the length of a breath:
 //   node movies.mjs ai        a question to the AI assistant, its query, the result
 //   node movies.mjs copy      four tables from PostgreSQL to SQL Server, from the database's menu
-//   node movies.mjs convert   a stored procedure from SQL Server to PostgreSQL
+//   node movies.mjs convert   a stored procedure from SQL Server to PostgreSQL: the old code, the review, the new code
 // Frames and cues go into work/frames-<name>/; cut.mjs makes the MP4 and says what the cues do. SEED and --dry as for
 // record.mjs.
 import {
@@ -132,11 +132,21 @@ async function convert() {
   await expand(...path.slice(0, 3));
   await expand(...path.slice(0, 4));
   await expand(...path);
+  await expand(PG, 'Databases', 'pagila');
+  await expand(PG, 'Databases', 'pagila', 'Programmability');
+  const functions = await treeNode(PG, 'Databases', 'pagila', 'Programmability', 'Functions');
   const procedure = await treeNode(...path, 'dbo.top_customers');
-  await glide(560, 420, 3);
-  await sleep(900);
+  // The movie opens on the procedure as it is, in the editor.
+  await treeMenu(procedure, 'Query Definition');
+  await page.locator('.monaco-editor .view-line', { hasText: 'nocount' }).first().waitFor();
+  await tallEditor();
+  await glide(860, 480, 3);
+  await sleep(1200);
   await startRecording();
   await sleep(350);
+  await wiggle();
+  await sleep(1500);                                 // time to read it
+  await mark('source');
   await treeMenu(procedure, 'Convert to…');
   const start = visibleButton('Convert');
   await start.waitFor();
@@ -148,17 +158,56 @@ async function convert() {
   const create = visibleButton('Create');
   await create.waitFor({ timeout: 240000 });
   cue('waited');
-  await sleep(300);
-  await moveTo(page.getByRole('region', { name: 'New script' }), { fx: 0.35, fy: 0.4, spread: 0.1, speed: 0.8 });
-  await sleep(800);
+  await sleep(700);                                  // what to check
+  // The script begins with the same remarks as comments: down to the code, which is what the visitor came for.
+  const script = page.getByRole('region', { name: 'New script' });
+  await script.locator('span[class^="mtk"]').first().waitFor();   // in the editor's colours
+  await moveTo(script, { fx: 0.6, fy: 0.5, spread: 0.1, speed: 0.8 });
+  for (let i = 0; i < 12 && !(await showsCode(script)); i++) {
+    await page.mouse.wheel(0, 60);
+    await sleep(between(90, 150));
+  }
+  await sleep(700);
   cue('poster');
-  await sleep(800);                                  // time to read it
+  await sleep(1500);                                 // time to read it
   await mark('review');
   await click(create);
   await dialogButton('Close').waitFor({ timeout: 12000 });
-  await glide(pos.x - between(260, 320), pos.y - between(180, 220), 0.8);
-  await sleep(1700);
+  await sleep(700);
   await mark('created');
+  await click(dialogButton('Close'));
+  await sleep(between(250, 400));
+  // Then what came out of it, in the editor too: the new function, opened from the tree of the other server.
+  await click(functions.locator('button[aria-label="Expand"]'), { spread: 0.1 });
+  const created = page.getByRole('treeitem', { name: /^public\.top_customers/ }).first();
+  await created.waitFor({ timeout: 12000 });
+  await sleep(between(300, 450));
+  await treeMenu(created, 'Query Definition');
+  await page.locator('.monaco-editor .view-line', { hasText: 'top_customers' }).filter({ visible: true }).first().waitFor();
+  await sleep(between(250, 400));
+  await tallEditor();
+  await sleep(2400);                                 // time to read it
+  await mark('result');
+}
+
+// Pulls the divider under the editor down, so a whole definition is in view.
+async function tallEditor() {
+  const b = await page.locator('.monaco-editor').filter({ visible: true }).first().boundingBox();
+  await glide(b.x + b.width * 0.55, b.y + b.height + 2, 1);
+  await sleep(between(80, 160));
+  await page.mouse.down();
+  await glide(pos.x + between(-10, 10), view.height - 130, 0.9);
+  await sleep(between(60, 120));
+  await page.mouse.up();
+}
+
+// The CREATE line is the first one in view, or the script can't go further down.
+async function showsCode(script) {
+  return script.evaluate(pre => {
+    const line = pre.textContent.split('\n').findIndex(text => /^\s*create\b/i.test(text));
+    const top = line * parseFloat(getComputedStyle(pre).lineHeight);
+    return pre.scrollTop >= top - 10 || pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 1;
+  });
 }
 
 async function inView(locator, list) {

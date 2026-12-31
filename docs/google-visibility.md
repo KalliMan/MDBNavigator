@@ -20,7 +20,7 @@ The basics are already in place: redirect, canonical address, sitemap, robots.tx
 
 ## Without waiting for the merge
 
-- [ ] Film the Ask AI and convert movies with the real AI service (step 9 of [plans/0.5g-start-page.md](plans/0.5g-start-page.md)). The ones filmed so far show answers written by hand, so the website leaves them out.
+- [x] Film the Ask AI and convert movies with the real AI service (step 9 of [plans/0.5g-start-page.md](plans/0.5g-start-page.md)).
 - [ ] GitHub: add a social preview picture (**Settings** → **General** → **Social preview**), e.g. `website/public/start/app.png`.
 - [ ] YouTube (channel "MDB Navigator"): upload the tour, then link it from the README. The website keeps its own copy, because its security policy blocks YouTube embeds.
 - [ ] Demo terms and emails: use the spelling "MDB Navigator" there too. The terms need a new terms version.
