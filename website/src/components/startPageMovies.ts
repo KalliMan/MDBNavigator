@@ -1,5 +1,5 @@
-// The three short movies at the top of the front page. tools/start-video records them (movies.mjs).
-export type MovieKey = 'ai' | 'copy' | 'convert';
+// The four short movies at the top of the front page. tools/start-video records them (movies.mjs).
+export type MovieKey = 'ai' | 'slow' | 'copy' | 'convert';
 
 export interface StartPageMovie {
   key: MovieKey;
@@ -26,6 +26,18 @@ export const START_PAGE_MOVIES: readonly StartPageMovie[] = [
     poster: '/start/movie-ai-poster.jpg',
     panel: 'bg-panel-blue',
     ink: 'text-[#1e3a8a]',
+    filmed: true,
+  },
+  {
+    key: 'slow',
+    tab: 'Slow query',
+    caption: 'See the slow step. Fix the query.',
+    label: 'A slow query, its plan with the slow step marked, and the rewritten query running in a fraction of the time',
+    note: 'You can try it in the demo: the table with a million sensor readings is there too.',
+    src: '/start/movie-slow.mp4',
+    poster: '/start/movie-slow-poster.jpg',
+    panel: 'bg-panel-teal',
+    ink: 'text-[#115e59]',
     filmed: true,
   },
   {

@@ -1,16 +1,20 @@
 import { SiGithub } from 'react-icons/si';
 import { CONTACT_URL, GITHUB_URL, GUIDES, NEW_LINK_URL } from '../site';
-import { container, focusOutline, textLink } from './startPageStyles';
+import { container, focusOutline, textLink, wideContainer } from './startPageStyles';
 
 const headerLink = `${textLink} gap-2`;
 const footerLink = `${textLink} text-accent-strong underline`;
 
+interface PageFrameProps {
+  wideHeader?: boolean;   // the header as wide as the front page's first section, so the logo stands above its text
+}
+
 // The header and footer around every page.
-export default function PageFrame({ children }: React.PropsWithChildren) {
+export default function PageFrame({ wideHeader = false, children }: React.PropsWithChildren<PageFrameProps>) {
   return (
     // The app's own 14 px are too small for a page that is read.
     <div className="min-h-screen overflow-x-clip bg-canvas text-[17px] leading-[1.55] text-fg">
-      <header className={`${container} flex flex-wrap items-center gap-x-7 gap-y-2 py-3.5`}>
+      <header className={`${wideHeader ? wideContainer : container} flex flex-wrap items-center gap-x-7 gap-y-2 py-3.5`}>
         <a href="/" className={`flex min-h-11 items-center gap-2.5 text-[19px] font-semibold ${focusOutline}`}>
           <img src="/icon.svg" alt="" className="size-[34px]" />
           MDB Navigator

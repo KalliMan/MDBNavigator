@@ -63,7 +63,7 @@ export const CONNECTIONS = {
   mariadb: { name: 'MariaDB (Sakila)', serverType: 'MySQL / MariaDB', color: '#ea580c', db: MARIADB },
 };
 
-// The three short movies (movies.mjs). An account of their own, because the connect dialog lists all saved
+// The four short movies (movies.mjs). An account of their own, because the connect dialog lists all saved
 // connections, and the tour shows that list.
 export const MOVIE_ACCOUNT = { email: 'alex@example.org', password: 'video-password-123' };
 export const MOVIE_DATABASE = 'pagila_copy';              // the copy movie's empty target on SQL Server

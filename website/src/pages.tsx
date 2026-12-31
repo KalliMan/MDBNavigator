@@ -56,7 +56,7 @@ const HOME: SitePage = {
   description: HOME_DESCRIPTION,
   listed: true,
   structuredData: APPLICATION,
-  element: <PageFrame><HomePage /></PageFrame>,
+  element: <PageFrame wideHeader><HomePage /></PageFrame>,
 };
 
 const FEATURES: SitePage = {

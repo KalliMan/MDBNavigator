@@ -94,30 +94,32 @@ npm run check-page    # one line per check: the links, nothing is wider than the
 
 Afterwards: Ctrl+C the API, `npm run db:down` (removes the three containers with their data).
 
-## The three short movies
+## The four short movies
 
-The website has three short movies above the tour: a question to the AI assistant (`ai`), four tables copied from
-PostgreSQL to SQL Server (`copy`), and a stored procedure converted to PostgreSQL (`convert`). They are filmed at
-1440×810 with an account and two connections of their own, and need PostgreSQL and SQL Server only. `ai` and `convert`
-need the real AI service (the user secrets, as for the tour), because its name shows in the dialogs.
+The website has four short movies above the tour: a question to the AI assistant (`ai`), a slow query and its plan
+(`slow`), four tables copied from PostgreSQL to SQL Server (`copy`), and a stored procedure converted to PostgreSQL
+(`convert`). They are filmed at 1440×810 with an account and two connections of their own, and need PostgreSQL and SQL
+Server only. `ai` and `convert` need the real AI service (the user secrets, as for the tour), because its name shows in
+the dialogs.
 
 ```sh
 npm run db -- postgres mssql && npm run build-app && npm run api   # the last one keeps running
 npm run setup:movies
-npm run movie -- ai && npm run cut -- ai        # then copy and convert
+npm run movie -- ai && npm run cut -- ai        # then slow, copy and convert
 ```
 
 `cut` makes `work/movie-<name>.mp4`, its poster and `work/sheet-<name>.jpg`. Look at the sheet and watch the movie,
 then `npm run cut -- <name> --install` copies both files into `website/public/start/`. The website shows a movie only
-when `filmed` is true for it in `website/src/components/startPageMovies.ts`, as it is for all three. A scene names moments
+when `filmed` is true for it in `website/src/components/startPageMovies.ts`, as it is for all four. A scene names moments
 (cues), which `cut` reads from `work/frames-<name>/cues.json`:
 
 - `start`: the movie begins here
-- `wait`, `waited`: the AI service is answering; however long it took, the movie shows 1.2 seconds of it
+- `wait`, `waited`: the AI service is answering, or the slow query is running; however long it took,
+  the movie shows 1.2 seconds of it
 - `poster`: the still picture before the movie plays
 
 The movie is played 1.25 times faster (`SPEED`); `CRF` changes the quality. Film the movies again when the Copy Tables
-or Convert dialogs change.
+or Convert dialogs or the plan viewer change.
 
 To try the scripts without an AI service, run `npm run standin` (port 5197) and `npm run api:standin` in place of
 `npm run api`. The dialogs then name "Stand-in (not an AI)": such a movie is never installed.

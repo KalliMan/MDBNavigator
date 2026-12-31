@@ -1,5 +1,6 @@
-// Films the three short movies at the top of the start page, each about the length of a breath:
+// Films the four short movies at the top of the start page, each about the length of a breath:
 //   node movies.mjs ai        a question to the AI assistant, its query, the result
+//   node movies.mjs slow      a slow query, the step at fault in its plan, the query rewritten
 //   node movies.mjs copy      four tables from PostgreSQL to SQL Server, from the database's menu
 //   node movies.mjs convert   a stored procedure from SQL Server to PostgreSQL: the old code, the review, the new code
 // Frames and cues go into work/frames-<name>/; cut.mjs makes the MP4 and says what the cues do. SEED and --dry as for
@@ -12,8 +13,16 @@ import {
 import { MOVIE_CONNECTIONS } from './common.mjs';
 
 const PG = MOVIE_CONNECTIONS.postgres.name, MSSQL = MOVIE_CONNECTIONS.mssql.name;
-const scenes = { ai, copy, convert };
-if (!scenes[TAKE]) throw new Error('Usage: node movies.mjs ai|copy|convert [--dry]');
+// The subquery runs once for each of the million rows. The rewrite asks for all sensors at once: the same 50 rows.
+const SLOW_QUERY = `-- The latest reading of every sensor
+select sensor, taken_at, value
+from demo.measurements m
+where taken_at = (
+    select max(taken_at) from demo.measurements where sensor = m.sensor
+)`;
+
+const scenes = { ai, slow, copy, convert };
+if (!scenes[TAKE]) throw new Error('Usage: node movies.mjs ai|slow|copy|convert [--dry]');
 
 // Off camera: connect to what the movie needs, so it starts in the middle of the work.
 await page.goto(BASE);
@@ -60,6 +69,55 @@ async function ai() {
   await failIfQueryFailed('The assistant\'s query');
   await glide(between(560, 640), between(500, 540), 0.8);
   await sleep(1700);
+  await mark('result');
+}
+
+async function slow() {
+  // The time above the plan. The second pattern matches only a time under a second.
+  const anyTime = /Execution [\d,.]+ ms/, shortTime = /Execution \d{1,3}(\.\d+)? ms/;
+  const summary = pattern => page.getByText(pattern).filter({ visible: true }).first();
+
+  // Off camera: the movie opens on the finished query.
+  await newQuery(PG, 'pagila');
+  await page.keyboard.insertText(SLOW_QUERY);
+  await page.keyboard.press('Shift+Tab');            // the editor indents the last bracket
+  await page.keyboard.press('Escape');
+  await glide(700, 330, 3);
+  await sleep(1200);
+  await startRecording();
+  await sleep(350);
+  await wiggle();
+  await sleep(1500);                                 // time to read it
+  await mark('query');
+  await click(visibleButton('Analyze'));
+  cue('wait');
+  await glide(pos.x - between(60, 100), pos.y + between(200, 240), 0.6);
+  await summary(anyTime).waitFor({ timeout: 60000 });
+  cue('waited');
+  await sleep(900);
+  // The pointer rests between two columns, so it covers no number.
+  const step = page.getByRole('tree', { name: 'Query plan' }).getByRole('treeitem', { name: /Index Only Scan/ });
+  await click(step, { fx: 0.56, spread: 0.02 });
+  await sleep(700);
+  cue('poster');
+  await sleep(1700);                                 // time to read it
+  await mark('plan');
+  const where = page.locator('.monaco-editor .view-line').filter({ hasText: 'where', visible: true }).first();
+  await click(where, { fx: 0.3, spread: 0.1 });
+  await sleep(between(150, 250));
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+End');
+  await sleep(between(350, 500));
+  // The editor adds the last bracket itself, on a line of its own.
+  await typeText('where (sensor, taken_at) in (\nselect sensor, max(taken_at) from demo.measurements group by sensor');
+  await page.keyboard.press('Escape');
+  await sleep(between(350, 500));
+  await mark('rewritten');
+  await click(visibleButton('Analyze'));
+  await summary(shortTime).waitFor({ timeout: 30000 });
+  await failIfQueryFailed('The rewritten query');
+  await moveTo(summary(anyTime), { fx: 0.9, fy: 0.8, spread: 0.04 });   // beside the time, not on it
+  await sleep(2200);
   await mark('result');
 }
 

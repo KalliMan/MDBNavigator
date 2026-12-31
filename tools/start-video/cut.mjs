@@ -1,8 +1,8 @@
-// Frames to a movie, a poster and a sheet of stills to look at: node cut.mjs ai|copy|convert [--install]
+// Frames to a movie, a poster and a sheet of stills to look at: node cut.mjs ai|slow|copy|convert [--install]
 // --install also copies the movie and its poster into website/public/start/.
 // cues.json, next to the frames, holds the moments the scene named (seconds, the frames' own clock):
 //   start          the movie begins here
-//   wait, waited   the AI service is answering: however long it took, the movie shows WAIT seconds of it
+//   wait, waited   the AI service is answering, or the slow query is running: however long it took, the movie shows WAIT seconds of it
 //   poster         the still picture before the movie plays
 import fs from 'node:fs'; import path from 'node:path'; import { START_MEDIA, ffmpeg, run, workPath } from './common.mjs';
 const SPEED = Number(process.env.SPEED ?? 1.25), WAIT = 1.2, LAST = 1.5;

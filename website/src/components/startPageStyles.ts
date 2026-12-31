@@ -15,3 +15,5 @@ export const textLink = `inline-flex min-h-11 items-center hover:underline ${foc
 export const sectionHeading = 'text-balance text-[clamp(28px,3vw,38px)] font-bold leading-[1.12] tracking-[-0.015em]';
 
 export const container = 'mx-auto w-full max-w-[1240px] px-5';
+// The front page's first section, as wide as its tour: the movie stands beside the text there. The header goes with it.
+export const wideContainer = 'mx-auto w-full max-w-[1400px] px-5';
