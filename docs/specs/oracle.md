@@ -1,0 +1,424 @@
+# Oracle Database support
+
+What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
+
+Status: written 2026-12-31, waiting for the owner's review. No step is built yet.
+
+**How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
+
+- [Goals](#goals) and [non-goals](#non-goals)
+- [What was tried](#what-was-tried)
+- [Decisions](#decisions)
+- [Behaviour by feature](#behaviour-by-feature)
+- [Contract changes](#contract-changes)
+- [Testing](#testing)
+- [Steps](#steps) and [how they are built](#how-the-steps-are-built)
+- [Risks](#risks)
+- [Later](#later)
+
+## Goals
+
+- **Everything MDBNavigator does for PostgreSQL also works for Oracle**: connect and browse, scripts, runs with limits and Stop, errors and messages, autocomplete, the assistant, the ER diagram, the plan viewer, server activity, edit data, import, copying tables, also from and to other database types, and Convert to….
+- **It feels native to someone who uses SQL Developer:** `/` ends a PL/SQL block, `DBMS_OUTPUT` appears in the messages, names in capitals stay without quotes, packages are in the tree.
+- **A stopped statement is never saved behind the user's back** (decision 4).
+- **Using the app never costs anyone an Oracle licence** (decision 13).
+- **The other servers' behaviour does not change.** Their tests pass unchanged after every step.
+
+## Non-goals
+
+- **The public demo.** It has no Oracle, and guests can't connect to one (decision 2).
+- Sign-in with anything but a user name and password: no wallet, client certificate, Kerberos, operating system or cloud token, and no `AS SYSDBA`.
+- Names from `tnsnames.ora` or a directory server, and connecting by SID. A connection is a host, a port (default 1521) and a service name.
+- SQL\*Plus as such: files (`@script`), `&` variables, `SPOOL`, formatting. A few of its lines are understood ([Running scripts](#running-scripts-221b)).
+- Creating, renaming and dropping "databases" (2.20). In Oracle that is creating a user, with a password, quotas and rights.
+- Sequences, synonyms, triggers, types, materialized views' own properties, jobs and users in the tree ([Later](#later)).
+
+## What was tried
+
+On 2026-12-31, with `Oracle.ManagedDataAccess.Core` 23.26.401 on .NET 10, against Oracle Free 23.26.4 and Oracle XE 21.3 in Docker. Stop was tried from Windows and from the app's Linux base image, the locked row on XE only from Windows. Both servers gave the same results, except where one is named.
+
+| Question | Result |
+|---|---|
+| Can a server send the driver on to another address? | **Yes.** A false listener answered with a redirect, and the driver connected to the other address and sent data there. No setting against it was found in its public API. |
+| Does Stop work? | A heavy query, fetching rows and a large update: ended in under 0.4 s; a PL/SQL loop: in under 1 s. The connection could be used afterwards, and none of the update's rows were changed. |
+| Where doesn't it? | **An update that waits for a row another session has locked**, and `DBMS_SESSION.SLEEP`. Cancelling made no difference, nor did the driver's time limit (tried with the sleep) or `DisableOOB` on or off (tried with the locked row on Oracle Free). Closing the connection waits as well. |
+| What becomes of that update? | **With the driver's own autocommit it was saved as soon as the other session let go.** In a transaction that is never committed, it wasn't. |
+| What does end it? | `ALTER SYSTEM CANCEL SQL` in about 25 ms and `ALTER SYSTEM KILL SESSION` in about 3 ms (it answers `ORA-00031`, which is no failure). An ordinary user gets `ORA-01031` for both, and can't read `V$SESSION`. |
+| How does a stopped run end? | With `ORA-01013`, or `ORA-00604` with `ORA-01013` inside it. The driver's time limit gives the same error as Stop. |
+| Certificates | An untrusted one is refused, also with the name check off. By IP address the driver compares the certificate with the address, so a right one fails; without the name check it is accepted; with the expected owner (`SSL_SERVER_CERT_DN`) the right owner is accepted and a wrong one refused. Tried with a false TLS server, not with an Oracle listener. The trusted authority came from `SSL_CERT_FILE`. |
+| Native encryption | Off by default. With the client's setting `requested` or `required` it was on, without any change on the server. |
+| Values | `GetValue` fails for `NUMBER` with many digits, for dates before year 1 and for intervals with nine decimals, and cuts a timestamp to seven. The driver's own types (`GetOracleValue`) hold all of them exactly. |
+| Large results | 200,000 rows of 200 characters in 0.5 s, with 19 MB of managed memory. Of a 9.6 MB CLOB and BLOB the first 1,000 can be read alone, with about 20 KB allocated. |
+| Errors | `ParseErrorOffset` gives the place, from 0, **counted in bytes of UTF-8**. A block's errors name line and column. `CREATE PROCEDURE` with a mistake succeeds and gives the notice `ORA-24344`; the mistakes are in the catalog. |
+| A `;` after a query | Refused by XE 21 (`ORA-00933`), accepted by Oracle Free 23. |
+| A typed `ROLLBACK` | Without a transaction of the driver it undoes nothing, because everything was saved already. Inside one, typed `SAVEPOINT`, `ROLLBACK TO` and `COMMIT` work as written. |
+| Memory | Each server used about 2.6 GB after its start, on a PC with 16 GB for Docker. |
+
+## Decisions
+
+Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planner's; the owner reviews them with this spec.
+
+### The owner's
+
+1. **All of it is planned, with a stop after 2.21f.** After autocomplete and the assistant the owner reviews what is there, and may release it, before the rest is built.
+
+2. **Oracle isn't in the public demo, and is switched off there.** Oracle asks for 2 GB of memory and took 2.6 GB in the trial, and the demo's server has 4 GB in all. So that nobody gets to it another way, this holds at every level:
+   - the server refuses a guest's connect and reconnect with `403`, as it does for SQLite, from the first step that can connect (2.21a);
+   - the connect dialog doesn't offer it to guests, and `Demo:` has no setting for an Oracle sample;
+   - `compose.demo.yaml` builds the app **without the driver** (decision 3) and takes the Oracle sample out, so `COMPOSE_PROFILES=oracle` starts nothing there; CI checks both.
+
+3. **Oracle's driver may be in the app's image: a fifth exception to the licence rule.** [Oracle.ManagedDataAccess.Core](https://www.nuget.org/packages/Oracle.ManagedDataAccess.Core) isn't open source, and no open-source driver for .NET was found. Its licence (Oracle Free Distribution, Hosting, and Use Terms and Conditions, version 1.0) allows passing the unmodified driver on, also inside a product that costs money. Its conditions, and what we do:
+
+   | Condition | What we do |
+   |---|---|
+   | A copy of the licence goes with it | The package's `LICENSE.txt` and `info.txt` (the notices of what is inside it) go into the image and into `THIRD-PARTY-NOTICES.txt` |
+   | No extra fee for the driver | Nothing to do now. A later paid edition must not charge for Oracle support as such without looking at this again |
+   | Unmodified | The DLL is copied as it is: no trimming, no merging into one file |
+   | No decompiling | Nobody working on this decompiles the driver, agents included. Its behaviour is found out by trying it |
+   | Export rules | Named in `docs/releasing.md` |
+
+   - **A build switch leaves it out:** the MSBuild property `IncludeOracle` (default `true`) and the Docker build argument `INCLUDE_ORACLE`. Without it the image has only open-source packages, the connect dialog doesn't offer Oracle, and a connect gets a message that this build has no Oracle support.
+   - The notices tool gets an exception for this one package by its name, not for a licence, so no other package slips through.
+
+4. **Each statement that succeeds is saved, but never by the driver.** Users of the app expect a statement to be saved when it has run, as with the other servers. Oracle's users expect `COMMIT` and `ROLLBACK` to mean something. Both hold:
+   - **Normally** the app runs each statement in a transaction of its own and commits it after the server has said that it succeeded. If the statement fails or is stopped, it is never committed.
+   - **A script with a `COMMIT`, `ROLLBACK`, `SAVEPOINT` or `SET TRANSACTION` of its own** (as a statement, not inside a PL/SQL block) runs as one transaction from its first statement. What isn't committed when the script ends, fails or is stopped is rolled back, and a message says so.
+   - The driver's autocommit is never used, also not for the app's own statements: with it, a stopped update was saved after all (*tried*).
+   - What the app can't change: a statement such as `CREATE TABLE` commits everything before it, and a PL/SQL block can commit by itself. The docs say so.
+
+5. **Built by agents, committed on a branch.** Each finished step is committed on `2.21-oracle`, one commit per step, never on `master` and never pushed. From time to time `master` is merged into it. The owner reviews, and merges the branch into `master` at the end, after 2.21m.
+
+### The planner's
+
+6. **Supported servers: Oracle Database 19c and later**, which is also what Oracle documents for the driver. Tests run on Oracle Free 23.26 and on XE 21. **19c itself isn't tested**, because no free image of it is known; the docs say this. So nothing that came after 19c may be used without asking for the version: `BOOLEAN` and `IF EXISTS` (23), the `JSON` type (21), a `SELECT` without `FROM` (23). Everything that depends on the version asks one small class, `OracleServerInfo`.
+
+7. **A schema is shown as a database**, as for MySQL (`hasSchemas: false`).
+   - A server can have hundreds of schemas with thousands of tables each. This way the tree, autocomplete and the diagram load one at a time.
+   - Opening one runs `ALTER SESSION SET CURRENT_SCHEMA`, so names without a schema work there. It gives the user no additional rights.
+   - The API gives the schema's name as the schema of every object, so no contract changes. Generated scripts name objects without it.
+   - The other way, the service as the database with schemas inside, is closer to Oracle's own words, but would load every schema at once and always show a list with one database.
+
+8. **The connect form's Database field is the service name, and is required.** It is labelled "Service name", for example `FREEPDB1`.
+   - A saved connection keeps it in `DatabaseName`, so the app's own database should need no migration; the 2.21a plan confirms that.
+   - Today [DatabaseConnector](../../src/Modules/Connections/MDBNavigator.Connections.Application/DatabaseConnector.cs) opens the connection's `DatabaseName` when a request names no database. For Oracle that would take the service for a schema. A new `ServerTypes.DatabaseIsService` decides: the provider then gets no database and opens the user's own schema. The connect result names that schema as the one to open first.
+
+9. **The connection guard's `Public` mode refuses Oracle; `AllowList` and `Off` allow it**, exactly as for SQL Server ([its decision 8a](sql-server.md#decisions)) and for the same reason: the server can send the driver on to an address that the guard never sees (*tried*). An allow-listed server is one the administrator trusts, redirects included.
+
+10. **The app writes the whole connect descriptor itself.** The driver also accepts names it looks up in files, directory servers and cloud services, so what the user types never reaches `Data Source` as it is.
+
+    | Part | Value | Why |
+    |---|---|---|
+    | `ADDRESS` | the checked addresses from `IConnectionGuard`, in order, never the host's name | As for every provider. Several addresses, IPv6 and going on to the next one: **(check)** |
+    | `SERVICE_NAME` | only letters, digits and `. _ - $ #`; anything else is a `400` | A bracket in it could add another address to the descriptor |
+    | `RETRY_COUNT` | 0, with a connect timeout | |
+    | Sign-in methods | password only; none of the operating system's or Kerberos | A false server could otherwise ask for the account the app runs as **(check)** |
+    | `Enlist`, `HA Events`, `Load Balancing`, `Self Tuning`, `Application Continuity` | off | Each opens connections or runs things that nobody asked for |
+    | Settings from files or the environment (`sqlnet.ora`, `TNS_ADMIN`) | must not change any of this **(check)** | |
+
+    A connection that ran a script is closed, not pooled, since a script can change its session. The other connections may be pooled; the current schema is set each time one is opened.
+
+11. **Encryption uses the three modes that exist, `prefer`, `require` and `verify-full`,** so `ConnectionEncryption` needs no change. Oracle has two different kinds of encryption, and the connect dialog names them by what they do:
+
+    | Mode | Shown as | What happens |
+    |---|---|---|
+    | `prefer` (default) | Preferred | Oracle's native encryption, asked for by the app; plain when the server refuses it. The server isn't checked. |
+    | `require` | Required | The same, but without it there is no connection. The app also reads from the driver that it is on. |
+    | `verify-full` | TLS, certificate checked | `TCPS`, usually on port 2484. The certificate must be trusted and for the host name the user typed. |
+
+    - TLS with an unchecked certificate isn't offered: the driver refuses an untrusted one even with its name check off (*tried*). A private authority works through `/app/ca-certificates`, as for the other servers.
+    - The app connects by address, and the driver then can't compare the host name. So before the driver connects, **the app opens a TLS connection of its own to the same address**, checks chain and host name as the other providers do, and reads the certificate's owner. The driver gets that owner as the only one it may accept, and checks the chain itself.
+    - Known limit, for `docs/security.md`: the driver accepts another certificate with the same owner from a trusted authority.
+    - **(check)** in 2.21a, against a real `TCPS` listener: the whole way; how owners with commas, quotes, brackets or non-English letters must be written (one that can't be written safely is refused); a certificate renewed while the app runs; a cloud database that chooses by host name.
+
+12. **Every session starts the same**, whatever the app's machine or the server's defaults are: English messages, `.` as the decimal sign, dates as `YYYY-MM-DD HH24:MI:SS`, timestamps in the same form, and UTC as the session's time zone. Otherwise `TO_CHAR` without a format, and a date typed as text, would mean something else on each installation. `SYSDATE` stays the server's. A script can change all of it for its own run.
+
+13. **The app never reads what needs a paid Oracle option or pack.** Reading such a view counts as using the pack, and the customer may have to pay for it. Forbidden are Active Session History (`V$ACTIVE_SESSION_HISTORY`), the workload repository (`DBA_HIST_…`, `DBMS_WORKLOAD_REPOSITORY`), SQL Monitor (`V$SQL_MONITOR`, `V$SQL_PLAN_MONITOR`, `DBMS_SQL_MONITOR`), `DBMS_SQLTUNE` and `DBMS_ADDM`. Tables the app makes have no partitions and no compression. The 2.21i plan checks the list against Oracle's licensing guide, and a unit test looks for these names in the provider's source. The assistant is told not to suggest them. What a user types is their own affair.
+
+14. **Values are read only through the driver's own types** (`GetOracleValue` and its relatives), never as .NET's `decimal`, `DateTime` or `TimeSpan` (*tried*, [above](#what-was-tried)). Text, CLOB and BLOB are read in pieces up to the limits, never whole.
+
+15. **An empty text is NULL.** Oracle makes no difference, so the app shows NULL, and says so where a user could lose something: Edit Data, import, and a copy from another database type.
+
+16. **Names are written as Oracle's users write them.** A name of capitals, digits, `_`, `$` and `#` that begins with a letter and isn't a reserved word stays as it is (`FILM`); every other one is quoted (`"Film"`). One class quotes, `OracleIdentifier`, and nothing else does. A name may have 128 bytes; a server that keeps to 30 (its `COMPATIBLE` setting) is asked.
+
+17. **New tables are filled under a temporary name**, as for MySQL ([its decision 13](mysql.md#decisions)), because `CREATE TABLE` commits and can't be rolled back: check the name and the rights, create `MDBNAVIGATOR_<random>`, fill it, rename it. On an error or Stop it is dropped with `PURGE`, so nothing stays in the recycle bin. If that fails too, the message names the table that stayed.
+
+18. **No direct-path loading.** `OracleBulkCopy` is fast, but it goes past triggers and locks the table; what it does to a transaction isn't clear. Copy and import send many rows per statement with array binding, inside transactions of ours.
+
+19. **Each feature is declared in the step that builds it**, so the UI never offers a half-built one.
+
+## Behaviour by feature
+
+Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
+
+### Connect and tree (2.21a)
+
+- **Connect dialog:** "Oracle", port 1521, the service name (decision 8), encryption (decision 11). It isn't there for demo guests, and not in a build without the driver.
+- **Messages that help:** a wrong service name (`ORA-12514`), a wrong password (`ORA-01017`), a locked account (`ORA-28000`), an expired password (`ORA-28001`, which the app can't change).
+- **Databases:** the user's own schema first, then those with at least one object the user may see, by name. Oracle's own (`ORACLE_MAINTAINED`) are left out unless the user signed in as one. A server can have many accounts that own nothing, so `ALL_USERS` alone won't do; what the query costs on a big server is a **(check)**.
+- **Tables** without those in the recycle bin, without nested tables' storage and without a materialized view's own table; **views** include materialized views; **procedures** and **functions** are those outside packages. Packages come with 2.21e.
+- **Table definition:** columns with the type as Oracle writes it (`NUMBER(10,2)`, `VARCHAR2(50 CHAR)`), identity and virtual columns, indexes, and the primary key, unique, foreign key and check constraints. The check that Oracle makes for each `NOT NULL` isn't listed.
+- Everything is read from the `ALL_…` views, which show each user what they may see, never from `DBA_…`.
+
+### Running scripts (2.21b)
+
+- **The splitter:**
+
+  | Text | Rule |
+  |---|---|
+  | SQL | Ends at `;`, which isn't sent: XE 21 refuses it (*tried*). |
+  | PL/SQL: `DECLARE`, `BEGIN`, a label, `CREATE … PROCEDURE`, `FUNCTION`, `PACKAGE`, `TRIGGER`, `TYPE`, and a `WITH` that defines a function | Ends at a line with only `/`, or at the end of the text. Its `;` are part of it and are sent. |
+  | A line with only `/` | Ends the statement before it. After one that has already ended at its `;`, it does nothing. SQL\*Plus would run that statement a second time; a message says that the app didn't. |
+  | `'…'`, `q'[…]'` with every kind of bracket, `N'…'`, `"…"`, `--`, `/* … */` | Never split inside. Hints (`/*+ … */`) are sent. |
+
+- **Lines of SQL\*Plus** are common in scripts, so a few are understood: `EXEC` runs as a block, `PROMPT` writes a message, and `SET` options (not `SET TRANSACTION`, `ROLE` or `CONSTRAINTS`) and `SHOW ERRORS` are skipped with a message, as the app does what they are for. Any other (`@file`, `SPOOL`, `DEFINE`, `WHENEVER`) is refused before anything runs, with its line.
+- **Saving:** decision 4. Whether a script has a transaction of its own is decided once, from its statements, before the first one runs.
+- **A `:name`** in a statement is a placeholder for a value the app doesn't have; the message says to write the value itself. `:NEW` and `:OLD` in a trigger must work **(check)**.
+- **Result sets:** one per query, and one for each cursor that a block returns with `DBMS_SQL.RETURN_RESULT` **(check)**.
+- **Stop** cancels the statement through the driver. That isn't always enough (*tried*), so:
+  1. After 1.5 seconds without an end, the app tries `ALTER SYSTEM CANCEL SQL` over a second connection. Only users with that right have it; for the others this step is skipped without a word. It is sent only when that connection sees the run's own session: same server, instance, number and serial number. How an ordinary connection learns its serial number is a **(check)**.
+  2. After 10 seconds the app gives the connection up. The run ends, and its message says that the statement may still be waiting in the server, and that its changes won't be saved; for a PL/SQL block, that the block may save its own (`ChangesKeptException`).
+  3. The connection given up is never committed. Closing it waits until the server is done (*tried*), so that happens in the background. Until then the run keeps its user's place (`IQueryRunner.ServerWork`, as for FerretDB), so nobody can pile up waiting statements.
+- **Stop or time limit** is decided by the app's own token, because the driver reports both alike.
+- **At a result set's row limit** the reader is closed and the script goes on.
+
+**Cell values** live in `OracleCellValue`, with unit tests, next to the others.
+
+| Type | JSON | Category |
+|---|---|---|
+| `NUMBER(p)` with at most 9 digits and no decimals | number | Number |
+| every other `NUMBER`, `FLOAT` | string, all digits | Number |
+| `BINARY_FLOAT`, `BINARY_DOUBLE` | number; `NaN` and infinity as PostgreSQL's | Number |
+| `BOOLEAN` (23) | true, false | as PostgreSQL's |
+| `DATE` | `2026-01-22 15:19:01`, always with its time | DateTime |
+| `TIMESTAMP` | `2026-01-22 15:19:01.123456789`, with the digits the column keeps | DateTime |
+| `TIMESTAMP WITH TIME ZONE` | the same with the offset, or with the region's name when it was stored with one | DateTime |
+| `TIMESTAMP WITH LOCAL TIME ZONE` | the same in the session's zone, UTC | DateTime |
+| `INTERVAL` types | as Oracle writes them: `+005 04:03:02.123456789` | Other |
+| `CHAR`, `VARCHAR2`, `NCHAR`, `NVARCHAR2`, `CLOB`, `NCLOB`, `LONG`, `ROWID` | string | Text |
+| `XMLTYPE` | string | Text |
+| `JSON` (21) | string | Json |
+| `RAW`, `LONG RAW`, `BLOB` | hexadecimal digits, as Oracle writes them | Binary |
+| `VECTOR` (23) | its numbers as a JSON array | Other |
+| `BFILE` | the directory's and the file's name; the file is never read | Other |
+| object types, nested tables, cursors as a column | the type's name in brackets; whether the driver can read past them is a **(check)** | Other |
+
+### Errors, messages, editor (2.21c)
+
+- **The message** is Oracle's own, `ORA-00942: …`, without the web address the driver adds.
+- **The place** of a SQL error is `ParseErrorOffset`, turned from bytes into characters. Servers with another character set than UTF-8: **(check)**. In a block it is the line and column that the message names.
+- **A procedure, function, package, trigger, type or view with mistakes is still created,** and Oracle reports success. The app then reads `ALL_ERRORS` and shows each mistake as an error in the messages, with its place in the script, and says that the object was created with errors. The run goes on.
+- **`DBMS_OUTPUT`** is switched on for every run and read after each statement, so a long block's lines come at its end. How many lines and characters are read has a limit, and a message says when it was reached.
+- **Stopped** is `ORA-01013`, also inside `ORA-00604`.
+- **Lost connections** are recognised by their numbers (`ORA-03113`, `ORA-03114`, `ORA-03135`, `ORA-00028`, `ORA-02396`, and the driver's own), for the automatic reconnect.
+- **The editor** gets a language of its own, `oracle`, written for Monaco as SQLite's is: Oracle's keywords, `q'[…]'`, hints and PL/SQL. Whether a package the UI already has brings one is a **(check)**; no new package.
+
+### Sample database (2.21d)
+
+- `sample-db-oracle`: Oracle Free with Sakila in the schema `SAKILA`, and a million rows in `DEMO.MEASUREMENTS`, the same as the others'. Built from `docker/sample-db-oracle` on [gvenzl/oracle-free](https://hub.docker.com/r/gvenzl/oracle-free) (x86-64 and ARM).
+- The user is `SAKILA`, because in Oracle the owner of a schema is its user, with full rights on the rows of `DEMO.MEASUREMENTS`.
+- Sakila is [jOOQ/sakila](https://github.com/jOOQ/sakila)'s Oracle port (BSD-2-Clause), at a fixed commit, checked by SHA-256.
+- A Compose profile, `oracle`, on port 1521 of `127.0.0.1` (`MDBNAV_ORACLE_PORT`). A plain `docker compose up` neither starts nor downloads it. The README says what it needs, about 3 GB of memory, and that starting it accepts [Oracle's licence for the free edition](https://www.oracle.com/downloads/licenses/oracle-free-license.html).
+- The big table gets its name last, and the health check looks for that name, as for MySQL.
+- `compose.demo.yaml` takes it out (decision 2).
+
+### Scripts from the tree, and packages (2.21e)
+
+| Script | Form |
+|---|---|
+| Select top 100 | `SELECT * FROM FILM FETCH FIRST 100 ROWS ONLY;` |
+| Create script of a table | The server's own `DBMS_METADATA.GET_DDL`, without storage clauses and without the schema |
+| Create script of a procedure, function or package | `CREATE OR REPLACE` with the text from `ALL_SOURCE`, and `/` after it. A package's has its specification and its body |
+| Create script of a view | `CREATE OR REPLACE VIEW` with the text from `ALL_VIEWS` |
+| New table | With `GENERATED BY DEFAULT AS IDENTITY` and a primary key |
+| Insert | All columns except virtual ones and identities that Oracle always fills |
+| New procedure, function, view, package | Short templates, with `/` after PL/SQL |
+| Drop | `DROP …;`, without `PURGE`: a dropped table can be brought back |
+
+- **Packages** are a new folder of the tree, with each package's create and drop scripts. Only Oracle has it.
+- `DBMS_METADATA` gives another user's objects only to users with `SELECT_CATALOG_ROLE`, and a package's body needs more than `EXECUTE`. Without the right the script is a comment that names it.
+- A text that the app's own splitter would cut elsewhere than Oracle does is returned as a comment.
+
+### Autocomplete and the assistant (2.21f)
+
+- The names of the open schema: tables, views, their columns, procedures, functions and packages. The text around the cursor is read by a small reader of our own, as for SQL Server and SQLite.
+- Names are offered in the form of decision 16. Unquoted names don't differ by case; quoted ones do.
+- After a package's name and a dot come its public procedures and functions.
+- The assistant's prompt names the server ("Oracle Database 19"), what that version doesn't have, that an empty text is NULL, and what it mustn't suggest (decision 13).
+
+**Here the work stops for the owner's review** (decision 1).
+
+### ER diagram (2.21g)
+
+- Tables and foreign keys from `ALL_CONSTRAINTS` and `ALL_CONS_COLUMNS`, with the same caps. Keys to other schemas are left out, as for MySQL.
+- These views can be slow on a big server, so the plan measures them on a schema with a thousand tables.
+
+### Plan viewer (2.21h)
+
+- **Explain** is `EXPLAIN PLAN`, which runs nothing. Oracle writes the plan into a temporary table that only the session sees; the app reads it, builds its own JSON of steps and rolls back. The plan column's type is a new `oracle-json`, with its own parser into the shared plan model. A schema can have an old table of the same name, `PLAN_TABLE`; the app must not use that one **(check)**.
+- **Explain Analyze takes only queries** (`analyzeReadOnly`), as for MySQL. The query runs to its end in a read-only transaction, with Oracle's statistics per step switched on for that statement, and the app then reads them from `V$SQL_PLAN_STATISTICS_ALL`. That needs a right that ordinary users don't have; without it the message names the right. A function that commits in a transaction of its own can still write.
+- Which rights are needed at least, and that none of it belongs to a paid pack, is a **(check)**.
+
+### Server activity (2.21i)
+
+- **Sessions, who waits for whom, and locks** from `V$SESSION`, `V$TRANSACTION`, `V$LOCK` and `V$SQL`. An ordinary user can't read them (*tried*): `missingPermission` then names `SELECT_CATALOG_ROLE`.
+- On a cluster the view shows the instance it is connected to, and says so.
+- **Cancel** is `ALTER SYSTEM CANCEL SQL`, **End session** is `ALTER SYSTEM KILL SESSION … IMMEDIATE`; "marked for kill" (`ORA-00031`) counts as done. Both need the right `ALTER SYSTEM`. The session's key is made from its number, serial number and sign-in time and the server's identity, and is checked on the same connection right before.
+- **Table sizes** from the user's own segments, or from `DBA_SEGMENTS` for those who may read it. Otherwise they are estimates from the last statistics, and the view says so.
+- Only views outside the paid packs (decision 13).
+
+### Edit data (2.21j)
+
+- **Read-only tables:** without a primary key, external and temporary tables, materialized views.
+- **Read-only columns:** virtual ones, identities that Oracle always fills, `LONG`, `RAW`, `BLOB`, `BFILE`, `XMLTYPE`, `VECTOR`, object types.
+- **An empty text is saved as NULL,** and the grid shows that before Apply. In a column that takes no NULL it is refused.
+- **A value the server would change without an error is refused** before anything runs: Oracle rounds decimals that a `NUMBER(p,s)` or a timestamp doesn't keep, and a character that the server's character set doesn't have becomes another one.
+- **Apply** is one transaction of at most 45 seconds.
+  - A lock could make it wait where the app can't stop it. So the rows to change or delete are first locked with a time limit (`SELECT … FOR UPDATE WAIT`), and a row that somebody else holds gives a message instead of a wait.
+  - An insert can still wait, for another session's row with the same key. If it doesn't end in time, the connection is given up as in 2.21b, and never committed.
+- **The concurrency check** compares numbers and dates by their value and texts exactly, whatever the session's sorting rules are.
+- **The filter** runs in a read-only transaction with a time limit.
+- **The review script** has the same statements with literals and a `COMMIT` at its end.
+
+### Copy tables and import files (2.21k)
+
+- **Copy Table… and Copy Tables…** between Oracle servers, **Import CSV…** and **Import Excel…**, and Replace the rows (2.14b), as for the others.
+- **A new table** has columns, types, defaults, identity, virtual columns and the primary key, made as in decision 17. What it doesn't get is named in the notes.
+- **Append** is one transaction. Triggers run and are named; one that commits in a transaction of its own can leave something behind after a failed copy.
+- **Replace the rows** uses `DELETE`, never `TRUNCATE`, which commits.
+- **Text** goes into `VARCHAR2(n CHAR)`, which holds at most 4,000 bytes whatever `n` says. A value that doesn't fit stops the copy and names the column.
+- **A server whose character set isn't Unicode** gets `NVARCHAR2` and `NCLOB` columns for new tables, so no character is lost. Into existing columns, a character it doesn't have stops the copy.
+- **Import's column types:** `CLOB`, `NUMBER(10)`, `NUMBER(19)`, `NUMBER`, `NUMBER(1)` or `BOOLEAN` (23), `DATE`, `TIMESTAMP`, `TIMESTAMP WITH TIME ZONE`, `VARCHAR2(36)`.
+
+### Copy to and from other types, and Convert to… (2.21l)
+
+Oracle gets the two halves that [copy-across-types.md](copy-across-types.md) describes, and can then copy to and from every other SQL server type. That spec's tables get an Oracle column in this step.
+
+| Shared type | From Oracle | A new column in Oracle |
+|---|---|---|
+| `Boolean` | `BOOLEAN` (23) | `BOOLEAN` from 23, `NUMBER(1)` before |
+| `Int16`, `Int32`, `Int64` | `NUMBER(p)` up to 4, 9 and 18 digits | `NUMBER(5)`, `NUMBER(10)`, `NUMBER(19)` |
+| `Decimal(p, s)` | other `NUMBER(p, s)`; a negative scale as a whole number | `NUMBER(p, s)`; over 38 digits `NUMBER` |
+| `Decimal` without limits | `NUMBER`, `FLOAT` | `NUMBER` |
+| `Float32`, `Float64` | `BINARY_FLOAT`, `BINARY_DOUBLE` | the same |
+| `Text(n)` | `VARCHAR2`, `NVARCHAR2`, `CHAR`, `NCHAR`, `CLOB`, `NCLOB`, `LONG` | `VARCHAR2(n CHAR)` up to 4,000, else `CLOB` |
+| `Binary(n)` | `RAW`, `BLOB`, `LONG RAW` | `RAW(n)` up to 2,000, else `BLOB` |
+| `Date` | – (`DATE` has a time) | `DATE` |
+| `Time(p)` | – | text |
+| `DateTime(p)` | `DATE`, `TIMESTAMP(p)` | `TIMESTAMP(p)` |
+| `Instant(p)` | both types with a time zone | `TIMESTAMP(p) WITH TIME ZONE` |
+| `Uuid` | – | `VARCHAR2(36)` |
+| `Json` | `JSON` (21) | `JSON` from 21; before, a `CLOB` that is checked to be JSON |
+| as text | the interval types, `ROWID`, `XMLTYPE`, `VECTOR` | |
+| not copied | `BFILE`, object types, nested tables | |
+
+- **The review names, before anything is written:** an empty text becomes NULL in Oracle (every text column); an eighth and ninth digit of a second is lost; a region's name becomes its offset.
+- **A value stops the copy** when it is an empty text for a column without NULL, more than 4,000 bytes for a `VARCHAR2`, a number with more digits than `NUMBER` keeps, or a date before year 1.
+- **Convert to…** takes views, procedures and functions from Oracle, and to Oracle; not packages. `CREATE` can't be rolled back, and succeeds even with mistakes, so the step's plan decides how an object is checked without leaving a broken one, or replacing one that worked.
+
+### Docs and website (2.21m)
+
+- README, `docs/api.md`, `docs/security.md`, `docs/hosting.md`, `docs/releasing.md`: whatever the steps before haven't already changed.
+- The website lists Oracle as supported and says that it isn't in the live demo.
+
+## Contract changes
+
+All are additive.
+
+| Where | Change | Step |
+|---|---|---|
+| `ServerType`, the API's server type names | New `Oracle` | 2.21a |
+| `ServerTypes`, `sqlDialect.ts` | New `DatabaseIsService`: the connection's database is a service name, and required (decision 8). Kept in sync across server and UI | 2.21a |
+| Connect and reconnect as a demo guest | `403` for Oracle | 2.21a |
+| `ConnectionGuard` | `Public` refuses Oracle | 2.21a |
+| What tells the UI which server types it may offer | Without Oracle in a build that has no driver | 2.21a |
+| `IQueryRunner.ServerWork` | Used by Oracle too; its comment changes | 2.21b |
+| `ISchemaReader`, `IScriptGenerator`, `GET databaseSchema/packages` and the package scripts' routes | New, empty for the other servers; `hasPackages` in `sqlDialect.ts` | 2.21e |
+| `CompletionFunction.Kind` | New `package` | 2.21f |
+| Plan column's `dataTypeName` | New `oracle-json` | 2.21h |
+| `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for Oracle, counted in bytes by the provider | 2.21k |
+
+`DatabaseScripts` is never declared for Oracle ([non-goals](#non-goals)).
+
+## Testing
+
+- **Unit tests:** a new project `tests/MDBNavigator.Providers.Oracle.Tests`, without Docker: the splitter, which scripts have a transaction of their own, the descriptor and what must not get into it, cell values, the error describer with its places, quoting and literals, the copy and import SQL, and the forbidden names of decision 13.
+- **API tests on both servers.** Each `Oracle<Feature>Tests` class is written once and runs on Oracle Free 23.26 and on XE 21. Together they need more than 5 GB of memory, so they run one after the other, as a part of their own (`--filter "FullyQualifiedName~Oracle"`), and in CI in a job of their own.
+- **Stop has a test for a locked row:** the update is stopped, the lock is released, and the row must be unchanged. The same for Apply, import and copy.
+- **The redirect has a test:** a false listener redirects, and in `Public` mode the app must not even have contacted it.
+- **The demo has a test:** a guest's connect and reconnect give `403`. CI checks that the demo's image has no Oracle driver and its Compose configuration no Oracle service.
+- **The build switch** has a CI build without the driver.
+- **TLS check** (`tools/tls-check`): a real `TCPS` listener with the right name, a wrong name and an untrusted certificate.
+- **Packages:** `Testcontainers.Oracle` (MIT), in the version of the others. **Docker images,** for tests, CI and the sample only, never in the app's image: Oracle Free and XE, both under Oracle's terms, not open source. That belongs to the exception of decision 3. The licence of the scripts that gvenzl's images add is a **(check)**.
+
+## Steps
+
+Each step ends with a working app, green tests and its docs updated. One commit per step on `2.21-oracle`.
+
+| Step | Contents | Needs |
+|---|---|---|
+| **2.21a** Connect and tree | Driver, notices, build switch; descriptor, encryption, guard; refused to guests; tree; connect dialog; test projects, both containers, CI | – |
+| **2.21b** Run scripts | Splitter, transactions, streaming, cell values, limits, Stop | a |
+| **2.21c** Errors, messages, editor | Error describer, compile errors, `DBMS_OUTPUT`, `oracle` editor language | b |
+| **2.21d** Sample database | Sakila and `MEASUREMENTS`, the Compose profile | a |
+| **2.21e** Scripts, packages | Script generator, the Packages folder | b |
+| **2.21f** Autocomplete, assistant | Completion, quoting, prompts | c, e |
+| | **The owner's review** | |
+| **2.21g** ER diagram | Tables and foreign keys | a |
+| **2.21h** Plan viewer | Explain and Analyze, the parser | c |
+| **2.21i** Server activity | Sessions, locks, sizes, Cancel, End session | b |
+| **2.21j** Edit data | Rows, filter, review script, apply | b |
+| **2.21k** Copy tables, import files | Temporary name, array binding, several tables | e, f |
+| **2.21l** Other types, Convert to… | Both halves, the review's remarks, prompts | k |
+| **2.21m** Docs and website | What is left | all |
+
+## How the steps are built
+
+As in 2.8 ([how](sql-server.md#how-the-steps-are-built)): an Opus agent writes the plan, a second agent reviews it, a Sonnet agent writes the code, an agent runs the checks, a fresh agent reviews the code, and the step is committed on `2.21-oracle`.
+
+**One part per session** (the owner, 2026-12-31). A step has two parts, each in a new session:
+
+| Part | Model of the session | Ends when |
+|---|---|---|
+| Plan: write it, have it reviewed | Opus | the plan is in `docs/plans/`, with its Review section, not committed yet |
+| Build: code, checks, code review | Sonnet; an Opus agent reviews the code | the step is committed, its plan with it |
+
+2.21a's plan was written with the spec, so its review is the first thing its build session does, by an Opus agent.
+
+**Every session ends with a comment to the owner**, also one that stopped early:
+
+1. What is done and verified, and what is open.
+2. "Start a new session now", with the model to choose.
+3. The prompt for it, in a code block, ready to paste. It names the part and the step, the files to read first (`CLAUDE.md`, this spec, the plan), and whatever the next session must know that isn't in a file. After 2.21f and 2.21m there is no such prompt but what the owner should review.
+
+A session never goes on to the next part by itself.
+
+**Keeping up with `master`:** a plan session begins with `git fetch` and a look at what `master` has that the branch hasn't. If there is something, and nothing uncommitted is in the way, it merges `master` into `2.21-oracle` (a merge, never a rebase), builds, and runs the tests of what both sides touched, before it plans. A conflict that needs a decision is the owner's: the merge is aborted, and the session asks. The other way, into `master`, only the owner merges, at the end.
+
+A step stops and waits for the owner when a question touches this spec, a check still fails after two rounds of fixes, another server's test would have to change, or after 2.21f.
+
+**Before 2.21a:** Docker must run on the owner's machine, with about 4 GB of memory free for one Oracle server.
+
+## Risks
+
+| Risk | What we do |
+|---|---|
+| A stopped statement goes on waiting in the server. | It is never committed, so nothing is saved; the message says that it may still wait, and it keeps its user's place until it ends (2.21b). Left: a PL/SQL block that commits by itself. |
+| A redirect sends a connection past the guard's address check. | Refused in `Public` mode (decision 9). |
+| The app's own certificate check and the driver's see different certificates. | The driver accepts only the owner that the app has checked, from a trusted authority (decision 11). What is left is in `docs/security.md`. |
+| `TCPS` doesn't work the planned way with a real listener: it was only tried with a false one. | The first thing 2.21a tries. If it fails, `verify-full` isn't offered until there is a way, and the owner is asked. |
+| 19c behaves differently from the servers we test on. | Nothing newer than 19c without asking for the version (decision 6); the docs say that it isn't tested. |
+| Oracle changes the driver's licence. | The version is fixed, and each update looks at the licence again. The build switch gives an app without it. |
+| A view of a paid pack gets into a query. | The unit test on the names (decision 13). |
+| Oracle's containers are big and slow. | One at a time, a CI job of their own, images that start with a finished database. |
+| XE's image isn't updated any more (last in October 2024). | It is only a test server. If it is withdrawn, Oracle Free alone stays, and the docs say so. |
+| Catalog views are slow on servers with very many objects. | One schema at a time (decision 7); each query is measured on a big one. |
+
+## Later
+
+- Sequences, synonyms, triggers and types in the tree, and marking objects that don't compile.
+- Creating and dropping a schema.
+- Wallets and client certificates, `AS SYSDBA`, connecting by SID.
+- Live lines from `DBMS_OUTPUT` while a block runs.
+- Sessions of all instances of a cluster.
+- Converting packages.
+- A test on a real 19c, if somebody offers one.
