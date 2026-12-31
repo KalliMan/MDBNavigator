@@ -5,7 +5,7 @@ import StartMovies from '../components/StartMovies';
 import SupportedDatabases from '../components/SupportedDatabases';
 import TryTheDemo from '../components/TryTheDemo';
 import { START_PAGE_VIDEO } from '../components/startPageMedia';
-import { container, primaryLink, secondaryLink } from '../components/startPageStyles';
+import { primaryLink, secondaryLink } from '../components/startPageStyles';
 import { DEMO_MINUTES, DEMO_SERVERS, TRY_DEMO_URL } from '../site';
 
 // The same words as ferretDbNote in the app (mdb-navigator-ui/src/features/demo/demoSamples.ts). Many know MongoDB and
@@ -16,13 +16,15 @@ const FERRETDB_NOTE = "FerretDB is an open-source database that understands Mong
 export default function HomePage() {
   return (
     <>
-      <section className={`${container} flex flex-wrap items-end gap-x-16 gap-y-6 pt-[clamp(24px,3.4vw,44px)] pb-8`}>
-        <h1 className="min-w-0 flex-[1_1_480px] text-balance text-[clamp(36px,4.9vw,62px)] font-bold leading-[1.05] tracking-[-0.025em]">
-          <span className="block">Multiple databases.</span>{' '}
-          <span className="block">One browser tab.</span>
-        </h1>
-        <div className="min-w-0 flex-[1_1_400px]">
-          <p className="mb-[22px] text-[19px] leading-normal text-fg-muted">
+      {/* The movies are on the first screen, beside the text, and the two stand in the middle of the page (the width of
+          wideContainer). In a narrow window the movies follow the text, from edge to edge. */}
+      <div className="grid gap-y-7 min-[1180px]:mx-auto min-[1180px]:max-w-[1400px] min-[1180px]:grid-cols-[400px_minmax(0,1fr)] min-[1180px]:gap-x-9 min-[1180px]:px-5 min-[1180px]:pb-10">
+        <section className="self-center px-5 pt-3 min-[1180px]:px-0 min-[1180px]:py-4">
+          <h1 className="text-[clamp(34px,5vw,44px)] font-bold leading-[1.08] tracking-[-0.025em]">
+            <span className="block">Multiple databases.</span>{' '}
+            <span className="block">One browser tab.</span>
+          </h1>
+          <p className="mt-3.5 mb-[18px] max-w-[640px] text-lg leading-normal text-fg-muted">
             An open-source SQL client that runs in your browser. Ask AI for a query, copy tables from one kind of database
             to another, and see why a query is slow.
           </p>
@@ -30,7 +32,7 @@ export default function HomePage() {
             <a href={TRY_DEMO_URL} className={primaryLink}>Try the demo</a>
             <a href="#run" className={secondaryLink}>Run it yourself</a>
           </div>
-          <p className="mt-3.5 text-[15px] text-fg-muted">
+          <p className="mt-3 max-w-[640px] text-[15px] leading-normal text-fg-muted">
             {/* The servers' names in the page's own text colour: in the muted line they were easy to miss. */}
             Free: a {DEMO_MINUTES}-minute session with sample databases on{' '}
             {DEMO_SERVERS.map((name, index) => (
@@ -43,11 +45,10 @@ export default function HomePage() {
             <br />
             {FERRETDB_NOTE}
           </p>
-        </div>
-      </section>
-
-      <SupportedDatabases />
-      <StartMovies />
+          <SupportedDatabases />
+        </section>
+        <StartMovies />
+      </div>
 
       <section id="tour" className="scroll-mt-4 bg-chrome">
         <div className="mx-auto w-full max-w-[1400px] px-5 py-[clamp(40px,5vw,72px)]">
