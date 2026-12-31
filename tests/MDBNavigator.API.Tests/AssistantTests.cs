@@ -75,6 +75,41 @@ namespace MDBNavigator.API.Tests
             Assert.DoesNotContain("'two'", sent.UserMessage);
         }
 
+        // The partitioned table has the partitions' rows, so the model must not add them up. A table that only inherits is sent.
+        [Fact]
+        public async Task The_provider_does_not_get_the_partitions_of_a_table()
+        {
+            var (session, connectionId) = await ConnectedUserAsync();
+            using var signedIn = session;
+            await using var hub = await session.ListenAsync();
+            const string drop = "drop table if exists assist_part, assist_plain cascade;";
+
+            try
+            {
+                var create = await session.RunAsync(connectionId,
+                    """
+                    create table assist_part (id int, made date) partition by range (made);
+                    create table assist_part_a partition of assist_part for values from ('2020-01-01') to ('2021-01-01');
+                    create table assist_part_b partition of assist_part default partition by list (id);
+                    create table assist_part_b_1 partition of assist_part_b default;
+                    create table assist_plain (id int);
+                    create table assist_plain_child () inherits (assist_plain);
+                    """, hub);
+                Assert.Equal("Completed", create.Finished.GetProperty("status").GetString());
+
+                await AskAsync(session, connectionId, Write()).ShouldBeAsync(HttpStatusCode.OK);
+
+                var message = Assert.Single(Providers.Requests).UserMessage;
+                Assert.Contains("table public.assist_part(id integer, made date)", message);
+                Assert.Contains("table public.assist_plain_child(id integer)", message);
+                Assert.DoesNotContain("assist_part_", message);
+            }
+            finally
+            {
+                await session.RunAsync(connectionId, drop, hub);
+            }
+        }
+
         [Fact]
         public async Task Explain_returns_text_and_no_sql()
         {

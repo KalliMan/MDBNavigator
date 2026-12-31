@@ -88,7 +88,8 @@ namespace MDBNavigator.Workbench.Application.Assistant
         private static string Describe(CompletionRelation relation)
         {
             var hasFields = HasFields(relation);
-            var name = $"{(hasFields && relation.Kind == "table" ? "collection" : relation.Kind)} {NameOf(relation)}";
+            var kind = relation.IsPartition ? "partition" : hasFields && relation.Kind == "table" ? "collection" : relation.Kind;
+            var name = $"{kind} {NameOf(relation)}";
             var word = hasFields ? "fields" : "columns";
             if (relation.ColumnsUnknown)
             {
@@ -103,7 +104,8 @@ namespace MDBNavigator.Workbench.Application.Assistant
         }
 
         // Relations named in the user's text first, then those the search path reaches, then the rest. Within a group by
-        // schema (in search-path order for the second group), then name.
+        // schema (in search-path order for the second group), then name. A partition is there only when the text names it: its
+        // rows are the partitioned table's too, and a model that sees both adds them up, so every row counts twice.
         private static List<CompletionRelation> Order(CompletionSchema schema, string focusText)
         {
             var searchPath = schema.SearchPath.ToList();
@@ -122,6 +124,7 @@ namespace MDBNavigator.Workbench.Application.Assistant
 
             return schema.Relations
                 .Select(relation => (Relation: relation, Group: Group(relation)))
+                .Where(x => !x.Relation.IsPartition || x.Group == 0)
                 .OrderBy(x => x.Group)
                 .ThenBy(x => SchemaRank(x.Relation, x.Group))
                 .ThenBy(x => x.Relation.Schema, StringComparer.OrdinalIgnoreCase)

@@ -33,6 +33,10 @@ namespace MDBNavigator.Providers.Abstractions.Schema
         // It has columns, but which isn't known (SQLite: a view that can't be read, or not safely). Not in the API's answer.
         [JsonIgnore]
         public bool ColumnsUnknown { get; init; }
+        // One of the tables a partitioned table is stored in (PostgreSQL only, as DbTable.IsPartition): the partitioned table has its rows
+        // too. Not in the API's answer.
+        [JsonIgnore]
+        public bool IsPartition { get; init; }
     }
 
     public class CompletionColumn

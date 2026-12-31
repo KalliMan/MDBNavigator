@@ -327,7 +327,7 @@ where c.relispartition;", ct: ct)))
             // One row per column; a relation without columns still gives one row (null column), so it is listed.
             var rows = (await _connection.QueryAsync<CompletionRow>(PostgresCommands.Command(
                 $@"select n.nspname as schema, c.relname as name,
-                         case when c.relkind in ('v', 'm') then 'view' else 'table' end as kind,
+                         case when c.relkind in ('v', 'm') then 'view' else 'table' end as kind, c.relispartition as ispartition,
                          a.attname as columnname, pg_catalog.format_type(a.atttypid, a.atttypmod) as datatype
                   from pg_catalog.pg_class c
                   join pg_catalog.pg_namespace n on n.oid = c.relnamespace
@@ -363,7 +363,7 @@ where c.relispartition;", ct: ct)))
                 if (columns == null || row.Schema != currentSchema || row.Name != currentName)
                 {
                     columns = new List<CompletionColumn>();
-                    relations.Add(new CompletionRelation { Schema = row.Schema, Name = row.Name, Kind = row.Kind, Columns = columns });
+                    relations.Add(new CompletionRelation { Schema = row.Schema, Name = row.Name, Kind = row.Kind, IsPartition = row.IsPartition, Columns = columns });
                     currentSchema = row.Schema;
                     currentName = row.Name;
                 }
@@ -406,6 +406,7 @@ where c.relispartition;", ct: ct)))
             public string Schema { get; set; } = "";
             public string Name { get; set; } = "";
             public string Kind { get; set; } = "";
+            public bool IsPartition { get; set; }
             public string? ColumnName { get; set; }
             public string? DataType { get; set; }
         }

@@ -41,6 +41,28 @@ namespace MDBNavigator.API.Tests
             Assert.False(text.Truncated);
         }
 
+        // PostgreSQL's: the partitioned table has their rows too, so a model that sees both counts every row twice.
+        [Fact]
+        public void Partitions_are_left_out_unless_the_text_names_them()
+        {
+            static CompletionRelation Partition(string name) => new()
+            {
+                Schema = "public",
+                Name = name,
+                Kind = "table",
+                IsPartition = true,
+                Columns = [new CompletionColumn { Name = "amount", DataType = "numeric" }]
+            };
+            var schema = Schema([Relation("public", "payment", "table", ("amount", "numeric")), Partition("payment_p1"), Partition("payment_p2")]);
+
+            var text = AssistantSchemaText.Build(schema, "Top 5 customers by total payment", 5000);
+            var named = AssistantSchemaText.Build(schema, "select * from payment_p2", 5000);
+
+            Assert.Equal(["search_path: public", "table public.payment(amount numeric)"], Lines(text));
+            Assert.False(text.Truncated);
+            Assert.Equal(["search_path: public", "partition public.payment_p2(amount numeric)", "table public.payment(amount numeric)"], Lines(named));
+        }
+
         // SQLite's columns need none.
         [Fact]
         public void A_column_without_a_type_has_only_its_name()
