@@ -24,7 +24,7 @@ The basics are already in place: redirect, canonical address, sitemap, robots.tx
 - [ ] GitHub: add a social preview picture (**Settings** → **General** → **Social preview**), e.g. `website/public/start/app.png`.
 - [ ] YouTube (channel "MDB Navigator"): upload the tour, then link it from the README. The website keeps its own copy, because its security policy blocks YouTube embeds.
 - [ ] Demo terms and emails: use the spelling "MDB Navigator" there too. The terms need a new terms version.
-- [ ] After 2.14b, film the copy movie again.
+- [x] After 2.14b, film the copy movie again.
 
 ### The tour on YouTube
 
