@@ -555,7 +555,7 @@ All endpoints are under `/api` and need sign-in plus an `id` header with the bro
 | `website` | The static pages of [mdbnavigator.com](https://mdbnavigator.com/), on GitHub Pages. See [its README](website/README.md). |
 | `docs/` | [API](docs/api.md), [security](docs/security.md), [specs](docs/specs), [roadmap](docs/ROADMAP.md) and implementation plans. |
 | `Dockerfile`, `docker-compose.yml`, `docker/sample-db`, `docker/sample-db-mssql`, `docker/sample-db-mysql`, `docker/sample-db-ferretdb`, `docker/sample-db-sqlite` | The app as one image, and a local try-out with sample data (PostgreSQL and SQLite files, and in profiles of their own MS SQL Server, MySQL, MariaDB and FerretDB). |
-| `tools/start-video` | Scripts that record the website's video and its three short movies. See [its README](tools/start-video/README.md). |
+| `tools/start-video` | Scripts that record the website's video and its four short movies. See [its README](tools/start-video/README.md). |
 | `tools/a11y-scan` | The accessibility scan (axe-core) and keyboard checks. See [its README](tools/a11y-scan/README.md). |
 | `tools/tls-check` | Checks the encryption options with real certificates and the app image. See [its README](tools/tls-check/README.md). |
 | `tools/image-check` | Starts an app image as people do, and signs in. See [its README](tools/image-check/README.md). |

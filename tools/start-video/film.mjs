@@ -1,6 +1,6 @@
-// What both films need: the tour (record.mjs) and the three short movies (movies.mjs). The browser with a drawn
+// What both films need: the tour (record.mjs) and the four short movies (movies.mjs). The browser with a drawn
 // pointer, the human-like mouse and keyboard, the frames, and the app's tree and dialogs.
-// The take is named by the first argument (ai, copy, convert); without one it is the tour.
+// The take is named by the first argument (ai, slow, copy, convert); without one it is the tour.
 //   --dry    a screenshot per mark in work/shots*/, no frames
 // SEED=n picks another take: the pointer's paths and the typing rhythm change, the scenes don't.
 import { chromium } from 'playwright-core';
@@ -11,7 +11,7 @@ import { BASE, BROWSER, DEVICE_SCALE, HERE, MOVIE_VIEW, VIEW, run, workPath } fr
 export { BASE };
 
 const DRY = process.argv.includes('--dry');
-export const TAKE = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'tour';   // tour, ai, copy, convert
+export const TAKE = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'tour';   // tour, ai, slow, copy, convert
 const tour = TAKE === 'tour';
 export const view = tour ? VIEW : MOVIE_VIEW;
 const FRAMES = workPath(tour ? 'frames' : `frames-${TAKE}`);

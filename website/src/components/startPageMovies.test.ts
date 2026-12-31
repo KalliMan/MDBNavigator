@@ -9,8 +9,9 @@ describe('filmedMovies', () => {
 });
 
 describe('nextMovie', () => {
-  it('goes through all three and starts again', () => {
-    expect(nextMovie(START_PAGE_MOVIES, 'ai')).toBe('copy');
+  it('goes through all four and starts again', () => {
+    expect(nextMovie(START_PAGE_MOVIES, 'ai')).toBe('slow');
+    expect(nextMovie(START_PAGE_MOVIES, 'slow')).toBe('copy');
     expect(nextMovie(START_PAGE_MOVIES, 'copy')).toBe('convert');
     expect(nextMovie(START_PAGE_MOVIES, 'convert')).toBe('ai');
   });
