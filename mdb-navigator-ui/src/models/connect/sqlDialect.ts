@@ -17,6 +17,9 @@ export interface SqlDialect {
   // MongoDB: a user belongs to a database, so the connect dialog's Database is also where the server looks the user up. Missing:
   // it is only the database opened first.
   databaseHint?: string;
+  // Oracle: the connect dialog's Database is the name of a service, and needed; the databases of the tree are the schemas in it.
+  // Missing: it is a database, and optional. Keep in sync with ServerTypes.DatabaseIsService. Ask databaseIsService, not this.
+  databaseIsService?: true;
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;
   // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object. Ask newObjectSchema, not this.
@@ -217,6 +220,29 @@ const MONGODB: SqlDialect = {
   },
 };
 
+const ORACLE: SqlDialect = {
+  defaultPort: 1521,
+  databaseIsService: true,
+  databaseHint: 'For example FREEPDB1',
+  // The API gives the schema's name as the database's, as MySQL's does.
+  hasSchemas: false,
+  defaultSchema: '',
+  // Oracle counts bytes; the provider does too when a table is made.
+  tableNameMaxLength: 128,
+  // Monaco's basic SQL language, until 2.21c brings our own.
+  editorLanguage: 'sql',
+  // Oracle has two kinds of encryption: its own on the normal port, and TLS on another. Named by what they do.
+  encryption: {
+    label: 'Encryption',
+    defaultMode: 'prefer',
+    options: [
+      { value: 'prefer', text: 'Preferred', hint: "Oracle's own encryption, unless the server refuses it. The server is not checked." },
+      { value: 'require', text: 'Required', hint: "Always encrypted with Oracle's own encryption. The server is not checked." },
+      { value: 'verify-full', text: 'TLS, certificate checked', hint: 'For a TLS port, usually 2484. The certificate and its host name are checked.' },
+    ],
+  },
+};
+
 // Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next three do.
 export function usesNetwork(dialect: SqlDialect): boolean {
   return dialect.usesNetwork !== false;
@@ -224,6 +250,11 @@ export function usesNetwork(dialect: SqlDialect): boolean {
 
 export function isSignInOptional(dialect: SqlDialect): boolean {
   return dialect.signInOptional === true;
+}
+
+// Whether the connection's database is a service name, which is needed (Oracle).
+export function databaseIsService(dialect: SqlDialect): boolean {
+  return dialect.databaseIsService === true;
 }
 
 export function objectNames(dialect: SqlDialect): ObjectNames {
@@ -272,6 +303,8 @@ export function sqlDialect(serverType: ServerType | null | undefined): SqlDialec
       return SQLITE;
     case ServerType.MongoDB:
       return MONGODB;
+    case ServerType.Oracle:
+      return ORACLE;
     case ServerType.MSSQLServer:
       return MSSQLSERVER;
     case ServerType.PostgreSQL:

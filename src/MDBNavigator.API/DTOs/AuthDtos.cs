@@ -5,10 +5,10 @@ namespace MDBNavigator.API.DTOs
     // and which CAPTCHA to show: "None", "Turnstile" (rendered with TurnstileSiteKey) or "Altcha", whether saved
     // connections can remember passwords (SavedConnections:PasswordKey is set), the demo (null when it is off),
     // the AI assistant's providers (null when it is off), and whether the server has a folder for SQLite files (Sqlite:Folder):
-    // without one, the UI doesn't offer SQLite.
+    // without one, the UI doesn't offer SQLite. And whether this build has Oracle's driver.
     public record AuthSettingsDto(string Mode, string SignUp, IReadOnlyList<string> Providers, bool EmailEnabled,
         string CaptchaProvider, string? TurnstileSiteKey, bool RememberPasswords, DemoSettingsDto? Demo,
-        AssistantSettingsDto? Assistant, bool SqliteEnabled);
+        AssistantSettingsDto? Assistant, bool SqliteEnabled, bool OracleEnabled);
 
     // Providers: the names of the AI services the assistant sends the user's text to, in the order they are tried.
     public record AssistantSettingsDto(IReadOnlyList<string> Providers);

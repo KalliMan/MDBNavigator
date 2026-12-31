@@ -27,6 +27,7 @@ import ConvertReview from './ConvertReview';
 import { conversionRequest, convertTargetsFor, KIND_WORDS, readiness, requestKey, type ConvertForm } from './convertForm';
 import { convertView } from './convertState';
 import useConversion, { useConversionCheck } from './useConversion';
+import { openDatabaseOf } from '../../models/connect/connectedResult';
 
 interface Props {
   source: ConvertSource;
@@ -78,7 +79,7 @@ function ConvertBody({ source, onClose, conversion }: BodyProps) {
   const targetEntry = connected.find(e => e.result.connectionId === form.connectionId);
   const dbList = databaseList(databaseSchemas?.find(s => s.connectionId === form.connectionId));
   const databaseName = dbList.state === 'loaded' && !dbList.names.includes(form.databaseName)
-    ? databaseForServer(source.databaseName, targetEntry?.connection.name ?? '', dbList, targetEntry?.result.databaseName).databaseName
+    ? databaseForServer(source.databaseName, targetEntry?.connection.name ?? '', dbList, openDatabaseOf(targetEntry?.result)).databaseName
     : form.databaseName;
 
   // The schemas of the picked database. An answer for an older choice is dropped.
@@ -121,7 +122,7 @@ function ConvertBody({ source, onClose, conversion }: BodyProps) {
       return f;
     }
     const list = databaseList(databaseSchemas?.find(s => s.connectionId === connectionId));
-    const choice = databaseForServer(source.databaseName, entry.connection.name, list, entry.result.databaseName);
+    const choice = databaseForServer(source.databaseName, entry.connection.name, list, openDatabaseOf(entry.result));
     return { ...f, connectionId, databaseName: choice.databaseName, schema: '' };
   }
 

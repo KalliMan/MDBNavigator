@@ -18,7 +18,7 @@ The server opens database connections itself, so on an instance where strangers 
 
 | Mode | Allows |
 |---|---|
-| `Public` | Public internet addresses, plus `Allow` entries; no MS SQL Server and no MongoDB (see below). The default with open sign-up. |
+| `Public` | Public internet addresses, plus `Allow` entries; no MS SQL Server, no MongoDB and no Oracle (see below). The default with open sign-up. |
 | `AllowList` | Only `Allow` entries, for example "only our three database servers". |
 | `Off` | Any address. The default without accounts (only the local machine is served) and with closed sign-up (an admin decides who gets in). |
 
@@ -27,6 +27,7 @@ The server opens database connections itself, so on an instance where strangers 
 - A host name `Allow` entry matches what the user typed and allows whatever it resolves to. Ranges and addresses match the resolved address.
 - The host must be a host name or an IP address. Unix socket paths, host lists (`a,b`) and `host:port` are refused; the port has its own field.
 - **MS SQL Server is refused in `Public` mode**, before anything is sent, even when an `Allow` entry covers the host. SQL Server can answer a login with "go on to this other server" (TDS routing): Azure SQL Database's `Redirect` connection policy and Always On read-only routing work that way, and SqlClient follows it to a host and port it resolves itself, which the guard never sees. On an instance where anyone can sign up, a SQL Server anyone can set up could otherwise send the app's connection to `localhost`, a private address or a cloud metadata address. SqlClient has no setting that turns routing off, so the server type is refused instead. `AllowList` and `Off` allow SQL Server: an allow-listed server is one the administrator trusts, including where it redirects, so list only servers you control or trust (for Azure SQL Database, the `Proxy` connection policy keeps connections on the listed address). PostgreSQL has no such message and is checked as before. The public demo runs in `AllowList`.
+- **Oracle is refused in `Public` mode too,** for the same reason and in the same way. Its server can answer a connection with "go on to this other address", and the driver does; no setting against that was found. This was tried with a false server: the driver connected to the address it named and sent data there. `AllowList` and `Off` allow Oracle, and **a listed server is trusted with where it redirects.** An automated test checks that `Public` doesn't even contact the server.
 - **MySQL and MariaDB are allowed in `Public` mode.** They too can answer a login with another address, but their driver has a switch for following it, and it is off. This was checked with a MariaDB server that redirects.
 - **MongoDB is refused in `Public` mode too**, FerretDB included, before anything is sent, and also when an `Allow` entry covers the host. The reason is another one: its driver trusts the server's bytes, and the app can't look at them first. So a server that was set up to do harm can
   - **end the whole app, for everybody,** with one small answer that is nested a few thousand levels deep (.NET can't recover from the stack overflow in the driver's reader), in its very first answer already;
@@ -139,7 +140,7 @@ The commands of a MongoDB tab look like JavaScript and are not run as such, neit
 
 ## Encryption to the database server
 
-Each connection says how it is encrypted and whether the server's certificate is checked, with the options people know from their own tools: pgAdmin's SSL mode for PostgreSQL and MongoDB, MySQL's own `--ssl-mode` for MySQL and MariaDB, and SQL Server Management Studio's Encryption and Trust server certificate for MS SQL Server.
+Each connection says how it is encrypted and whether the server's certificate is checked, with the options people know from their own tools: pgAdmin's SSL mode for PostgreSQL and MongoDB, MySQL's own `--ssl-mode` for MySQL and MariaDB, SQL Server Management Studio's Encryption and Trust server certificate for MS SQL Server, and for Oracle, whose two kinds of encryption the app names by what they do.
 
 | Server type | Option | Encrypted | Certificate checked |
 |---|---|---|---|
@@ -154,9 +155,12 @@ Each connection says how it is encrypted and whether the server's certificate is
 | | `verify-full` | always | yes: trusted authority and host name |
 | MS SQL Server, "Encryption" | `mandatory` (default) | always | unless "Trust server certificate" is ticked (ticked by default) |
 | | `strict` (SQL Server 2022, Azure SQL) | always, TLS first | always; the tick box is disabled |
+| Oracle, "Encryption" | "Preferred" (`prefer`, default) | if the server takes it (Oracle's native encryption) | no |
+| | "Required" (`require`) | always (native encryption) | no |
+| | "TLS, certificate checked" (`verify-full`, usually port 2484) | always (TLS) | yes: trusted authority and host name |
 
 - **The defaults are as before 2.9** and protect from someone listening on the way, but not from someone pretending to be the database server: nothing is compared with the certificate. They are what lets local and Docker servers with self-signed certificates connect without extra steps. Existing saved connections, the public demo and a client that sends none of the fields use them.
-- **For a database over the internet choose `verify-full`** (PostgreSQL, MongoDB), **`VERIFY_IDENTITY`** (MySQL and MariaDB), **or untick "Trust server certificate"** (SQL Server, or choose `strict`).
+- **For a database over the internet choose `verify-full`** (PostgreSQL, MongoDB), **`VERIFY_IDENTITY`** (MySQL and MariaDB), **"TLS, certificate checked"** (Oracle), **or untick "Trust server certificate"** (SQL Server, or choose `strict`).
 - There are no unencrypted options (pgAdmin's `disable` and `allow`, SSMS's Optional). `prefer` still works with a PostgreSQL server that has no TLS. `PREFERRED` also connects to a MySQL or MariaDB server without TLS, but most MySQL accounts can't sign in there (see below). There is no `verify-ca` (MySQL's `VERIFY_CA` either): it checks the authority but not the name, and with public authorities anyone can get a valid certificate for some name, so it looks safe without being safe.
 - **For MySQL and MariaDB the app checks the certificate itself.** The driver's own check isn't used, because it also accepts an untrusted certificate from a MariaDB server that proves it knows the password's hash. The server isn't told the host name, so a hosting service that picks the database by it won't work.
 - **`PREFERRED` and `REQUIRED` don't protect the password from a false server:** such a server can offer TLS with any certificate and ask for the password itself (`mysql_clear_password`), and the driver sends it. The password is encrypted then, but on its way to the false server. Only `VERIFY_IDENTITY` prevents this, because the certificate is checked before anything of the password is sent.
@@ -168,7 +172,11 @@ Each connection says how it is encrypted and whether the server's certificate is
 - **A refused certificate is never given up for an unchecked connection**, and no other address of the host is tried after it. The message says what was wrong (not for this name, expired, authority not trusted) and how to connect without the check.
 - **Private authorities** (a company's own, Amazon RDS, Supabase): the administrator puts the authority's certificate (`.crt` or `.pem`) into a folder on the server. In the image it is `/app/ca-certificates`, read through `SSL_CERT_DIR` next to the system's public authorities, so those stay trusted. Mount a folder there (`-v ./my-ca:/app/ca-certificates:ro`) and restart the app: the folder is read at startup. It is not per connection, because SqlClient has no such option, and it applies to all of the app's outgoing TLS (email, sign-in providers, the assistant). On Windows the Windows certificate store is used instead.
 - **A MongoDB server has to send the certificates between its own and its authority's** (put them behind its own in `tlsCertificateKeyFile`) for `verify-full`: the app doesn't fetch missing ones.
-- **Don't count on revocation.** For PostgreSQL, MySQL, MariaDB and MongoDB it is not checked (no CRL or OCSP lookup), so a certificate that was withdrawn but hasn't expired is still accepted. For SQL Server it is up to SqlClient, which does look it up on Windows and has no setting for it.
+- **Don't count on revocation.** For PostgreSQL, MySQL, MariaDB, MongoDB and Oracle it is not checked (no CRL or OCSP lookup), so a certificate that was withdrawn but hasn't expired is still accepted. For SQL Server it is up to SqlClient, which does look it up on Windows and has no setting for it.
+- **For Oracle's `verify-full` the app checks the certificate itself first.** The app connects by address, and Oracle's driver then can't compare the host name. So before the driver connects, the app opens a TLS connection of its own to the same address, checks the authority and the host name, and reads the certificate's owner. The driver accepts only that owner, and checks the authority itself. Two limits: the driver also accepts **another certificate with the same owner** from a trusted authority, and a service that chooses its server by the host name in the TLS greeting doesn't get it from the driver, so `verify-full` may fail there (not tried). A certificate that names no owner (an empty subject) is refused.
+- **A double quote is refused in an Oracle user name or password,** before anything is sent, except a pair around the whole user name. Oracle's driver takes the sign-in as part of a text of settings, and reads a value with both kinds of quote wrongly, so that the rest of it could count as further settings. Oracle allows no double quote inside either, so no account is shut out. A quoted user name with an apostrophe in it is refused too; without the quotes such a name works.
+- **Oracle's native encryption ("Preferred" and "Required") doesn't check who the server is,** so it protects from someone listening, not from a false server.
+- **Oracle is not for guests:** they are refused, and the public demo's image is built without Oracle's driver.
 - **A weaker choice forgets the remembered password** (see [Remembered passwords](#remembered-passwords)).
 
 ## Explain Analyze

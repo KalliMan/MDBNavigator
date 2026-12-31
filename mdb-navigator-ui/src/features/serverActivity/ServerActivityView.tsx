@@ -15,6 +15,7 @@ import LocksPanel from './LocksPanel';
 import SessionsPanel from './SessionsPanel';
 import TableSizesPanel from './TableSizesPanel';
 import useAutoRefresh from './useAutoRefresh';
+import { openDatabaseOf } from '../../models/connect/connectedResult';
 
 interface Props {
   connectionId: string;
@@ -80,7 +81,7 @@ export default function ServerActivityView({ connectionId }: Props) {
 
   // The connection's own database first; another one only when the user picked it (and the server still has it).
   const list = databaseList(databaseSchemas?.find(s => s.connectionId === connectionId));
-  const ownDatabase = findConnection(databaseServerConnections, connectionId)?.connectedResult?.databaseName;
+  const ownDatabase = openDatabaseOf(findConnection(databaseServerConnections, connectionId)?.connectedResult);
   const database = list.state !== 'loaded' ? null
     : pickedDatabase && list.names.includes(pickedDatabase) ? pickedDatabase
     : ownDatabase && list.names.includes(ownDatabase) ? ownDatabase

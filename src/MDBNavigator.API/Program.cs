@@ -57,6 +57,8 @@ builder.Services.AddPostgreSQLProvider();
 builder.Services.AddSqlServerProvider();
 builder.Services.AddMySqlProvider();
 builder.Services.AddMongoProvider();
+// Nothing in a build without Oracle's driver.
+builder.Services.AddOracleSupport();
 // Only with Sqlite:Folder set.
 builder.Services.AddSqliteProvider(sqliteOptions, builder.Environment.ContentRootPath, AppDb.TellingTables);
 // The one describer the app uses: it asks each provider's own (each AddXProvider registers one) by the exception's type.
@@ -156,7 +158,7 @@ if (serveUi)
 }
 
 var controllers = app.MapControllers();
-app.MapAuthEndpoints(authOptions, captchaOptions, demoOptions, sqliteOptions.Enabled);
+app.MapAuthEndpoints(authOptions, captchaOptions, demoOptions, sqliteOptions.Enabled, OracleSupport.IsIncluded);
 app.MapCaptchaEndpoints(captchaOptions);
 // Only with Demo:Enabled.
 app.MapDemoEndpoints(demoOptions);

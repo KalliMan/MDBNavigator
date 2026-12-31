@@ -14,7 +14,8 @@ namespace MDBNavigator.Providers.Abstractions
         // The database to open when a request names none: the connect test and the database list. Null: the server's
         // default (PostgreSQL: the database named like the user; SQL Server: the login's default database; MySQL: no
         // database, which is allowed there), which hosted servers often don't let the user open. For MongoDB it is also the database the
-        // user is looked up in, "admin" when null.
+        // user is looked up in, "admin" when null. For Oracle it is not a database but the name of the service, and needed
+        // (ServerTypes.DatabaseIsService): a request without a database then opens the user's own schema.
         public string? DatabaseName { get; set; }
 
         public required string Password { get; set; }

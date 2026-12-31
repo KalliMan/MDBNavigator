@@ -4,6 +4,15 @@
     <UserSecretsId>edce006a-081c-4bdf-9ead-1c13000da320</UserSecretsId>
   </PropertyGroup>
 
+  <!-- Oracle's driver isn't open source: a build with -p:IncludeOracle=false has none (docs/specs/oracle.md, decision 3). -->
+  <PropertyGroup>
+    <IncludeOracle Condition="'$(IncludeOracle)' == ''">true</IncludeOracle>
+    <DefineConstants Condition="'$(IncludeOracle)' == 'true'">$(DefineConstants);ORACLE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeOracle)' == 'true'">
+    <ProjectReference Include="..\Providers\MDBNavigator.Providers.Oracle\MDBNavigator.Providers.Oracle.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="FluentValidation" />
     <!-- For the EF Core tools (dotnet ef migrations add) only; not shipped with the app. -->

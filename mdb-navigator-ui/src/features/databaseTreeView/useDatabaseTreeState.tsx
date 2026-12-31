@@ -26,6 +26,7 @@ import {
 import { DatabaseServerConnection } from "../../contexts/databaseServerConnect/DatabaseServerConnectReducer";
 import TableDefinition from "../../models/schema/table/tableDefinitionDetails";
 import { hasSchemas, objectNames, ObjectNames, sqlDialect } from "../../models/connect/sqlDialect";
+import { openDatabaseOf } from "../../models/connect/connectedResult";
 
 export default function useDatabaseTreeState(
   databaseSchemas: DatabaseSchema[] | null,
@@ -69,7 +70,7 @@ export default function useDatabaseTreeState(
 
     schema.databasesDetails.databases?.forEach((db) => {
       // The connection's default database starts expanded; mergeTreeState keeps the user's choice after that.
-      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === connectedResult.databaseName, dialect);
+      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === openDatabaseOf(connectedResult), dialect);
       databasesFolder.nodes!.push(dbNode);
 
       // Tables --> TODDO Add the definition loading state

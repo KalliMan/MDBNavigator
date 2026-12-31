@@ -17,6 +17,10 @@ x-logging: &logging
 
 services:
   app:
+    # No Oracle in the demo: the app is built without its driver, so nobody can connect to one (docs/specs/oracle.md, decision 2).
+    build:
+      args:
+        INCLUDE_ORACLE: "false"
     # No SQLite in the demo: its sample, the folder and the setting of docker-compose.yml are taken out again.
     volumes: !override
       - app-data:/app/data

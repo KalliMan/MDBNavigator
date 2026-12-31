@@ -12,6 +12,8 @@ const NAMES: Record<ServerType, string> = {
   [ServerType.SQLite]: 'SQLite',
   // What the demo runs, not MongoDB's own server (docs/specs/mongodb.md, 2.15h). FERRETDB_NOTE says what it is.
   [ServerType.MongoDB]: 'FerretDB',
+  // Never a sample: guests don't get Oracle (docs/specs/oracle.md, decision 2).
+  [ServerType.Oracle]: 'Oracle',
 };
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four'];

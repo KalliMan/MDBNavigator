@@ -31,7 +31,8 @@ jobs:
       # Release treats warnings as errors.
       - name: Build
         run: dotnet build MDBNavigator.slnx -c Release --no-restore
-      # The API smoke tests start PostgreSQL, SQL Server, MySQL, MariaDB, MongoDB and FerretDB in containers; the runner has Docker. SQL Server's
+      # The API smoke tests start PostgreSQL, SQL Server, MySQL, MariaDB, MongoDB and FerretDB in containers (Oracle's are in
+      # the job oracle); the runner has Docker. SQL Server's
       # needs about 2 GB of memory and up to a minute to start (one container for all its tests); MySQL and MariaDB about
       # 700 MB a pair, and up to 1.7 GB while long rows are tested; there are up to three pairs. MongoDB and FerretDB
       # (with its own PostgreSQL) need about 1 GB together.
@@ -40,6 +41,7 @@ jobs:
       - name: Test
         run: >-
           dotnet test MDBNavigator.slnx -c Release --no-build --logger "trx" --results-directory test-results
+          --filter "FullyQualifiedName!~Tests.Oracle"
           --blame-hang-timeout 5m --blame-hang-dump-type mini
       # The image is passed on to others, and with it the licences of what is inside.
       - uses: actions/setup-node@v7
@@ -59,6 +61,37 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: backend-test-results
+          path: test-results
+
+  # Oracle has a job of its own: two servers' images to pull (2.6 GB of them in memory, one server at a time) would not fit
+  # next to the other containers of backend, nor inside its time.
+  oracle:
+    name: Oracle (tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      # Before the tests, so that a slow pull does not count as a test that hangs.
+      - name: Pull the Oracle images
+        run: |
+          docker pull gvenzl/oracle-free:23-slim-faststart
+          docker pull gvenzl/oracle-xe:21-slim-faststart
+      - name: Test the provider
+        run: >-
+          dotnet test tests/MDBNavigator.Providers.Oracle.Tests -c Release --logger "trx" --results-directory test-results
+      # On Oracle 23 (Free) and 21 (XE). One server runs at a time: each needs about 2.6 GB of memory.
+      - name: Test the API against Oracle
+        run: >-
+          dotnet test tests/MDBNavigator.API.Tests -c Release --logger "trx" --results-directory test-results
+          --filter "FullyQualifiedName~Tests.Oracle" --blame-hang-timeout 5m --blame-hang-dump-type mini
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: oracle-test-results
           path: test-results
 
   ui:
@@ -92,6 +125,18 @@ jobs:
           sh -n deploy/notify-failure.sh
       - name: Build the app image
         run: docker build -t mdbnavigator:ci .
+      # The public demo's app is built without Oracle's driver (compose.demo.yaml). The normal image has it.
+      - name: Build the demo's image without Oracle
+        run: |
+          docker build --build-arg INCLUDE_ORACLE=false -t mdbnavigator:ci-no-oracle .
+          # Into a variable first: in a pipe, a failing "docker run" would look like a clean image.
+          files=$(docker run --rm --entrypoint sh mdbnavigator:ci-no-oracle -c 'ls /app')
+          if grep -i oracle <<< "$files"; then
+            echo "The image built without Oracle has Oracle files."
+            exit 1
+          fi
+          docker run --rm --entrypoint sh mdbnavigator:ci -c 'test -f /app/Oracle.ManagedDataAccess.dll' \
+            || { echo "The image has no Oracle driver."; exit 1; }
       - name: Build the sample database image
         run: docker build -t mdbnavigator-sample-db:ci docker/sample-db
       # The MS SQL Server sample (Compose profile mssql) must build, load Sakila and the big table, and turn healthy.
@@ -201,12 +246,21 @@ jobs:
         run: |
           docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
           # Again with the optional samples.
-          COMPOSE_PROFILES=mssql,mariadb,ferretdb docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
+          COMPOSE_PROFILES=mssql,mariadb,ferretdb,oracle docker compose -f docker-compose.yml -f compose.demo.yaml config --quiet
           # SQLite is not part of the demo (docs/specs/sqlite.md, 2.13l).
           # Into a file first: in a pipe, a failing "config" would look like a clean one.
-          COMPOSE_PROFILES=mssql,mariadb,ferretdb docker compose -f docker-compose.yml -f compose.demo.yaml config > "$RUNNER_TEMP/demo.yaml"
+          COMPOSE_PROFILES=mssql,mariadb,ferretdb,oracle docker compose -f docker-compose.yml -f compose.demo.yaml config > "$RUNNER_TEMP/demo.yaml"
           if grep -i sqlite "$RUNNER_TEMP/demo.yaml"; then
             echo "compose.demo.yaml lets SQLite into the demo."
+            exit 1
+          fi
+          # Nor is Oracle (docs/specs/oracle.md, decision 2): the app is built without its driver, and no server of it starts.
+          if ! grep -q 'INCLUDE_ORACLE: "false"' "$RUNNER_TEMP/demo.yaml"; then
+            echo "compose.demo.yaml builds the app with Oracle's driver."
+            exit 1
+          fi
+          if grep -iE 'image: .*oracle' "$RUNNER_TEMP/demo.yaml"; then
+            echo "compose.demo.yaml starts an Oracle server."
             exit 1
           fi
           # Its MongoDB documents are on FerretDB; MongoDB's own server (SSPL) is for the API tests only.

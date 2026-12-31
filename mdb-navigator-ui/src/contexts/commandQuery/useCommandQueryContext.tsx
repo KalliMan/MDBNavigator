@@ -8,6 +8,7 @@ import useDatabaseServerConnectContext from "../databaseServerConnect/useDatabas
 import { scriptTitle } from "./scriptTitle";
 import { dialectOf } from "../../features/connect/connectionFeatures";
 import { changesDocuments, lineComment } from "../../models/connect/sqlDialect";
+import { openDatabaseOf } from '../../models/connect/connectedResult';
 
 export const CommandQueryContext = createContext<CommandQueryContextType | null>(null);
 
@@ -45,7 +46,7 @@ export default function useCommandQueryContext(){
 
   // The connection opens its own database first, which won't be there after the script.
   function withReconnectHint(connectionId: string, name: string, script: string): string {
-    const own = databaseServerConnections.find(c => c.connectedResult?.connectionId === connectionId)?.connectedResult?.databaseName;
+    const own = openDatabaseOf(databaseServerConnections.find(c => c.connectedResult?.connectionId === connectionId)?.connectedResult);
     return name === own
       ? `${lineComment(dialectOf(databaseServerConnections, connectionId))} This connection opens this database first. After running this, use Reconnect with another database.\n${script}`
       : script;

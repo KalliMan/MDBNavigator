@@ -22,6 +22,8 @@ export interface AuthSettings {
   assistant: { providers: string[] } | null;
   // The server has a folder for SQLite files (Sqlite:Folder): only then the connect dialog offers SQLite.
   sqliteEnabled: boolean;
+  // The server was built with Oracle's driver: only then the connect dialog offers Oracle.
+  oracleEnabled: boolean;
 }
 
 export interface DemoSettings {

@@ -34,10 +34,13 @@ namespace MDBNavigator.Connections.Application
         public ServerType? ServerTypeOf(string sessionId, string connectionId)
             => _cache.TryGet(sessionId, connectionId, out var settings) ? settings.ServerType : null;
 
-        // The provider of a server type. NotSupportedException when none is registered (the API answers 400).
+        // The provider of a server type. NotSupportedException when none is registered (the API answers 400). Oracle's is missing in a
+        // build without its driver (MDBNavigator.API.csproj, IncludeOracle).
         public IDatabaseProvider ProviderFor(ServerType serverType)
             => _providers.FirstOrDefault(p => p.ServerType == serverType)
-                ?? throw new NotSupportedException($"No provider registered for server type '{serverType}'.");
+                ?? throw new NotSupportedException(serverType == ServerType.Oracle
+                    ? "This build of MDBNavigator has no Oracle support."
+                    : $"No provider registered for server type '{serverType}'.");
 
         // For settings that are not cached yet (the connect test).
         public async Task<IDatabaseClient> OpenAsync(ConnectionSettings settings, string? databaseName = null, CancellationToken ct = default)
@@ -46,6 +49,11 @@ namespace MDBNavigator.Connections.Application
             if (settings.EffectiveEncryption.ProblemFor(settings.ServerType) is { } problem)
             {
                 throw new ArgumentException(problem);
+            }
+
+            if (ServiceName.ProblemFor(settings.ServerType, settings.DatabaseName) is { } serviceProblem)
+            {
+                throw new ArgumentException(serviceProblem);
             }
 
             if (settings.IsWithoutSignIn && settings.Password.Length > 0)
@@ -64,8 +72,10 @@ namespace MDBNavigator.Connections.Application
             }
 
             var addresses = usesNetwork ? await _connectionGuard.GetAllowedAddressesAsync(settings.ServerName, settings.ServerType, ct) : [];
-            // A request without a database (the connect test, the database list) opens the connection's default one.
-            var database = string.IsNullOrEmpty(databaseName) ? settings.DatabaseName : databaseName;
+            // A request without a database (the connect test, the database list) opens the connection's default one. Oracle's DatabaseName
+            // is the service, not a database: the provider then opens the user's own schema.
+            var database = !string.IsNullOrEmpty(databaseName) ? databaseName
+                : ServerTypes.DatabaseIsService(settings.ServerType) ? null : settings.DatabaseName;
             return await provider.ConnectAsync(settings, addresses, database, ct);
         }
     }

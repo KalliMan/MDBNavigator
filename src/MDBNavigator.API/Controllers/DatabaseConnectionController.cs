@@ -49,13 +49,15 @@ namespace MDBNavigator.API.Controllers
             return Ok();
         }
 
-        // The server's own files are for its users: a guest's query would run inside the app (docs/specs/sqlite.md, 2.13l).
-        private bool IsRefusedToGuest(ConnectionSettings settings) => settings.ServerType == ServerType.SQLite && GuestSessions.IsGuest(User);
+        // The server's own files are for its users: a guest's query would run inside the app (docs/specs/sqlite.md, 2.13l). And the
+        // demo has no Oracle: its server is too small for one, and no guest gets to somebody else's (docs/specs/oracle.md, decision 2).
+        private bool IsRefusedToGuest(ConnectionSettings settings)
+            => (settings.ServerType is ServerType.SQLite or ServerType.Oracle) && GuestSessions.IsGuest(User);
 
         private ObjectResult GuestRefused()
             => StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(StatusCodes.Status403Forbidden, RefuseGuestsAttribute.Message));
 
-        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite", "MongoDB"); an unknown name becomes
+        // The UI sends the server type by name ("PostgreSQL", "MS SQL Server", "MySQL", "SQLite", "MongoDB", "Oracle"); an unknown name becomes
         // ServerType.None, which the connect validator rejects.
         private static ConnectionSettings MapToSettings(ConnectionSettingsQuery q)
         {

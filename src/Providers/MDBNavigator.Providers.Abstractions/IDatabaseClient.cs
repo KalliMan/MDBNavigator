@@ -10,6 +10,9 @@ namespace MDBNavigator.Providers.Abstractions
         // adds the version, because what their SQL accepts differs by both. PostgreSQL's and SQL Server's give the names their
         // assistant prompts have always used, "PostgreSQL" and "Microsoft SQL Server"; those prompts don't read it.
         string ProductName { get; }
+        // The database that a connection without a choice opened, where that isn't the settings' DatabaseName. Only Oracle, whose
+        // DatabaseName is a service: the user's own schema. Null elsewhere.
+        string? OpenDatabaseName => null;
         // Whether nothing can be changed through this connection, whoever the user is; also for the prompt. Only SQLite and MongoDB say so: a
         // server decides by the user's rights.
         bool IsReadOnly => false;

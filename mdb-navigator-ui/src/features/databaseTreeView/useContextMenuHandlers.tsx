@@ -20,6 +20,7 @@ import type { TableRef } from "../../models/tableCopy/tableCopy";
 import type { CopyTablesSource } from "../../models/tableCopy/tableCopyBatch";
 import type { ConvertSource } from "../../models/objectConversion/objectConversion";
 import type { ImportCsvTarget, ImportFileKind } from "../../models/csvImport/csvImport";
+import { openDatabaseOf } from "../../models/connect/connectedResult";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -618,7 +619,7 @@ export default function useContextMenuHandlers({
   function databaseToOpen(connectionId: string, target: string | null): string {
     const databases = databaseSchemas?.find(s => s.connectionId === connectionId)?.databasesDetails?.databases.map(db => db.name) ?? [];
     const connected = databaseServerConnections.find(c => c.connectedResult?.connectionId === connectionId)?.connectedResult;
-    return databaseForScript(target, databases, connected?.databaseName, dialectOf(databaseServerConnections, connectionId).serverDatabase);
+    return databaseForScript(target, databases, openDatabaseOf(connected), dialectOf(databaseServerConnections, connectionId).serverDatabase);
   }
 
   // Reads the list again; what is loaded and open stays (the reducer).

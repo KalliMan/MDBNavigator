@@ -9,4 +9,11 @@ export interface ConnectedResult extends ConnectionBase {
   savedConnectionId?: string | null;
   // What the server type can do beyond connecting and browsing; the UI offers only these.
   features: DatabaseFeature[];
+  // Oracle: the schema that was opened, because databaseName is the service there. Null or missing: databaseName is it.
+  openDatabaseName?: string | null;
+}
+
+// The database that the connection opens first: the one the tree marks and a new query goes to.
+export function openDatabaseOf(connected: ConnectedResult | null | undefined): string | null {
+  return connected?.openDatabaseName ?? connected?.databaseName ?? null;
 }

@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31, waiting for the owner's review. No step is built yet.
+Status: written 2026-12-31. 2.21a is built (2026-12-31).
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -45,7 +45,9 @@ On 2026-12-31, with `Oracle.ManagedDataAccess.Core` 23.26.401 on .NET 10, agains
 | What becomes of that update? | **With the driver's own autocommit it was saved as soon as the other session let go.** In a transaction that is never committed, it wasn't. |
 | What does end it? | `ALTER SYSTEM CANCEL SQL` in about 25 ms and `ALTER SYSTEM KILL SESSION` in about 3 ms (it answers `ORA-00031`, which is no failure). An ordinary user gets `ORA-01031` for both, and can't read `V$SESSION`. |
 | How does a stopped run end? | With `ORA-01013`, or `ORA-00604` with `ORA-01013` inside it. The driver's time limit gives the same error as Stop. |
-| Certificates | An untrusted one is refused, also with the name check off. By IP address the driver compares the certificate with the address, so a right one fails; without the name check it is accepted; with the expected owner (`SSL_SERVER_CERT_DN`) the right owner is accepted and a wrong one refused. Tried with a false TLS server, not with an Oracle listener. The trusted authority came from `SSL_CERT_FILE`. |
+| Certificates | An untrusted one is refused, also with the name check off. By IP address the driver compares the certificate with the address, so a right one fails; without the name check it is accepted; with the expected owner (`SSL_SERVER_CERT_DN`) the right owner is accepted and a wrong one refused. Tried with a real `TCPS` listener for 2.21a. The trusted authority came from `SSL_CERT_FILE`. |
+| What stays in a pooled connection? | The current schema of its last user, so the app sets it every time, also to the user's own. |
+| Does the driver notice a cancelled connect? | No: it waited 10 seconds for a silent address. The app stops waiting by itself. |
 | Native encryption | Off by default. With the client's setting `requested` or `required` it was on, without any change on the server. |
 | Values | `GetValue` fails for `NUMBER` with many digits, for dates before year 1 and for intervals with nine decimals, and cuts a timestamp to seven. The driver's own types (`GetOracleValue`) hold all of them exactly. |
 | Large results | 200,000 rows of 200 characters in 0.5 s, with 19 MB of managed memory. Of a 9.6 MB CLOB and BLOB the first 1,000 can be read alone, with about 20 KB allocated. |
@@ -71,7 +73,7 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
 
    | Condition | What we do |
    |---|---|
-   | A copy of the licence goes with it | The package's `LICENSE.txt` and `info.txt` (the notices of what is inside it) go into the image and into `THIRD-PARTY-NOTICES.txt` |
+   | A copy of the licence goes with it | The package's `LICENSE.txt` and `info.txt` (the notices of what is inside it) are inside `THIRD-PARTY-NOTICES.txt`, which is in the image; there are no separate files |
    | No extra fee for the driver | Nothing to do now. A later paid edition must not charge for Oracle support as such without looking at this again |
    | Unmodified | The DLL is copied as it is: no trimming, no merging into one file |
    | No decompiling | Nobody working on this decompiles the driver, agents included. Its behaviour is found out by trying it |
@@ -99,8 +101,8 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
    - The other way, the service as the database with schemas inside, is closer to Oracle's own words, but would load every schema at once and always show a list with one database.
 
 8. **The connect form's Database field is the service name, and is required.** It is labelled "Service name", for example `FREEPDB1`.
-   - A saved connection keeps it in `DatabaseName`, so the app's own database should need no migration; the 2.21a plan confirms that.
-   - Today [DatabaseConnector](../../src/Modules/Connections/MDBNavigator.Connections.Application/DatabaseConnector.cs) opens the connection's `DatabaseName` when a request names no database. For Oracle that would take the service for a schema. A new `ServerTypes.DatabaseIsService` decides: the provider then gets no database and opens the user's own schema. The connect result names that schema as the one to open first.
+   - A saved connection keeps it in `DatabaseName`, so the app's own database needs no migration.
+   - Today [DatabaseConnector](../../src/Modules/Connections/MDBNavigator.Connections.Application/DatabaseConnector.cs) opens the connection's `DatabaseName` when a request names no database. For Oracle that would take the service for a schema. A new `ServerTypes.DatabaseIsService` decides: the provider then gets no database and opens the user's own schema. The connect result names that schema as the one to open first, in the field `openDatabaseName`.
 
 9. **The connection guard's `Public` mode refuses Oracle; `AllowList` and `Off` allow it**, exactly as for SQL Server ([its decision 8a](sql-server.md#decisions)) and for the same reason: the server can send the driver on to an address that the guard never sees (*tried*). An allow-listed server is one the administrator trusts, redirects included.
 
@@ -108,12 +110,12 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
 
     | Part | Value | Why |
     |---|---|---|
-    | `ADDRESS` | the checked addresses from `IConnectionGuard`, in order, never the host's name | As for every provider. Several addresses, IPv6 and going on to the next one: **(check)** |
+    | `ADDRESS` | the checked addresses from `IConnectionGuard`, in order, never the host's name | As for every provider. `ADDRESS_LIST` goes on to the next address when the first is dead, and IPv6 works without brackets (*tried*) |
     | `SERVICE_NAME` | only letters, digits and `. _ - $ #`; anything else is a `400` | A bracket in it could add another address to the descriptor |
     | `RETRY_COUNT` | 0, with a connect timeout | |
-    | Sign-in methods | password only; none of the operating system's or Kerberos | A false server could otherwise ask for the account the app runs as **(check)** |
+    | Sign-in methods | password only; none of the operating system's or Kerberos | A false server could otherwise ask for the account the app runs as |
     | `Enlist`, `HA Events`, `Load Balancing`, `Self Tuning`, `Application Continuity` | off | Each opens connections or runs things that nobody asked for |
-    | Settings from files or the environment (`sqlnet.ora`, `TNS_ADMIN`) | must not change any of this **(check)** | |
+    | Settings from files or the environment (`sqlnet.ora`, `TNS_ADMIN`) | must not change any of this | A `sqlnet.ora` in `TNS_ADMIN` that said otherwise changed nothing (*tried*) |
 
     A connection that ran a script is closed, not pooled, since a script can change its session. The other connections may be pooled; the current schema is set each time one is opened.
 
@@ -128,7 +130,8 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
     - TLS with an unchecked certificate isn't offered: the driver refuses an untrusted one even with its name check off (*tried*). A private authority works through `/app/ca-certificates`, as for the other servers.
     - The app connects by address, and the driver then can't compare the host name. So before the driver connects, **the app opens a TLS connection of its own to the same address**, checks chain and host name as the other providers do, and reads the certificate's owner. The driver gets that owner as the only one it may accept, and checks the chain itself.
     - Known limit, for `docs/security.md`: the driver accepts another certificate with the same owner from a trusted authority.
-    - **(check)** in 2.21a, against a real `TCPS` listener: the whole way; how owners with commas, quotes, brackets or non-English letters must be written (one that can't be written safely is refused); a certificate renewed while the app runs; a cloud database that chooses by host name.
+    - *Tried* against a real `TCPS` listener: the whole way works. The owner is .NET's `certificate.Subject`, given as the property `SSLServerCertDN`; inside the descriptor an owner with quotes or brackets is a syntax error (`ORA-00303`), as the property commas, quotes, brackets and umlauts work. When a certificate is renewed with another owner while the app runs, the driver refuses with `ORA-29003`, and the app looks at the certificate again and connects.
+    - Known limit, not tried: a service that chooses its server by the host name in the TLS greeting (some cloud databases) doesn't get it from the driver, because the driver is given an address, so `verify-full` may fail there.
 
 12. **Every session starts the same**, whatever the app's machine or the server's defaults are: English messages, `.` as the decimal sign, dates as `YYYY-MM-DD HH24:MI:SS`, timestamps in the same form, and UTC as the session's time zone. Otherwise `TO_CHAR` without a format, and a date typed as text, would mean something else on each installation. `SYSDATE` stays the server's. A script can change all of it for its own run.
 
@@ -154,7 +157,7 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 
 - **Connect dialog:** "Oracle", port 1521, the service name (decision 8), encryption (decision 11). It isn't there for demo guests, and not in a build without the driver.
 - **Messages that help:** a wrong service name (`ORA-12514`), a wrong password (`ORA-01017`), a locked account (`ORA-28000`), an expired password (`ORA-28001`, which the app can't change).
-- **Databases:** the user's own schema first, then those with at least one object the user may see, by name. Oracle's own (`ORACLE_MAINTAINED`) are left out unless the user signed in as one. A server can have many accounts that own nothing, so `ALL_USERS` alone won't do; what the query costs on a big server is a **(check)**.
+- **Databases:** the user's own schema first, then those with at least one object the user may see, by name. Oracle's own (`ORACLE_MAINTAINED`) are left out unless the user signed in as one. A server can have many accounts that own nothing, so `ALL_USERS` alone won't do; A user who is one of Oracle's own, such as `SYSTEM`, sees their own schema and the users' ones, not Oracle's others. The query took 0.1 s on 400 schemas and 2,400 tables (*tried*).
 - **Tables** without those in the recycle bin, without nested tables' storage and without a materialized view's own table; **views** include materialized views; **procedures** and **functions** are those outside packages. Packages come with 2.21e.
 - **Table definition:** columns with the type as Oracle writes it (`NUMBER(10,2)`, `VARCHAR2(50 CHAR)`), identity and virtual columns, indexes, and the primary key, unique, foreign key and check constraints. The check that Oracle makes for each `NOT NULL` isn't listed.
 - Everything is read from the `ALL_…` views, which show each user what they may see, never from `DBA_…`.
@@ -328,9 +331,10 @@ All are additive.
 |---|---|---|
 | `ServerType`, the API's server type names | New `Oracle` | 2.21a |
 | `ServerTypes`, `sqlDialect.ts` | New `DatabaseIsService`: the connection's database is a service name, and required (decision 8). Kept in sync across server and UI | 2.21a |
+| The result of connect and reconnect | New `openDatabaseName`: the schema that was opened, for Oracle; null for every other type | 2.21a |
+| `GET /api/auth/settings` | New `oracleEnabled`: whether this build has Oracle support | 2.21a |
 | Connect and reconnect as a demo guest | `403` for Oracle | 2.21a |
 | `ConnectionGuard` | `Public` refuses Oracle | 2.21a |
-| What tells the UI which server types it may offer | Without Oracle in a build that has no driver | 2.21a |
 | `IQueryRunner.ServerWork` | Used by Oracle too; its comment changes | 2.21b |
 | `ISchemaReader`, `IScriptGenerator`, `GET databaseSchema/packages` and the package scripts' routes | New, empty for the other servers; `hasPackages` in `sqlDialect.ts` | 2.21e |
 | `CompletionFunction.Kind` | New `package` | 2.21f |
@@ -342,13 +346,13 @@ All are additive.
 ## Testing
 
 - **Unit tests:** a new project `tests/MDBNavigator.Providers.Oracle.Tests`, without Docker: the splitter, which scripts have a transaction of their own, the descriptor and what must not get into it, cell values, the error describer with its places, quoting and literals, the copy and import SQL, and the forbidden names of decision 13.
-- **API tests on both servers.** Each `Oracle<Feature>Tests` class is written once and runs on Oracle Free 23.26 and on XE 21. Together they need more than 5 GB of memory, so they run one after the other, as a part of their own (`--filter "FullyQualifiedName~Oracle"`), and in CI in a job of their own.
+- **API tests on both servers.** Each `Oracle<Feature>Tests` class is written once and runs on Oracle Free 23.26 and on XE 21. Together they need more than 5 GB of memory, so they run one after the other, as a part of their own (`--filter "FullyQualifiedName~Tests.Oracle"`, because `~Oracle` also matches a MySQL test), and in CI in a job of their own.
 - **Stop has a test for a locked row:** the update is stopped, the lock is released, and the row must be unchanged. The same for Apply, import and copy.
 - **The redirect has a test:** a false listener redirects, and in `Public` mode the app must not even have contacted it.
 - **The demo has a test:** a guest's connect and reconnect give `403`. CI checks that the demo's image has no Oracle driver and its Compose configuration no Oracle service.
 - **The build switch** has a CI build without the driver.
-- **TLS check** (`tools/tls-check`): a real `TCPS` listener with the right name, a wrong name and an untrusted certificate.
-- **Packages:** `Testcontainers.Oracle` (MIT), in the version of the others. **Docker images,** for tests, CI and the sample only, never in the app's image: Oracle Free and XE, both under Oracle's terms, not open source. That belongs to the exception of decision 3. The licence of the scripts that gvenzl's images add is a **(check)**.
+- **TLS check** (`tools/tls-check`): a `TCPS` port with the right name, a wrong name and an untrusted certificate. TLS there is nginx's, in front of Oracle: a listener needs its certificate in an Oracle wallet, and the images can't make one, because they have no Java. The app's side is the same.
+- **Packages:** `Testcontainers.Oracle` (MIT), in the version of the others. **Docker images,** for tests, CI and the sample only, never in the app's image: Oracle Free and XE, both under Oracle's terms, not open source. That belongs to the exception of decision 3. The scripts that gvenzl's images add are Apache-2.0.
 
 ## Steps
 
@@ -405,7 +409,6 @@ A step stops and waits for the owner when a question touches this spec, a check 
 | A stopped statement goes on waiting in the server. | It is never committed, so nothing is saved; the message says that it may still wait, and it keeps its user's place until it ends (2.21b). Left: a PL/SQL block that commits by itself. |
 | A redirect sends a connection past the guard's address check. | Refused in `Public` mode (decision 9). |
 | The app's own certificate check and the driver's see different certificates. | The driver accepts only the owner that the app has checked, from a trusted authority (decision 11). What is left is in `docs/security.md`. |
-| `TCPS` doesn't work the planned way with a real listener: it was only tried with a false one. | The first thing 2.21a tries. If it fails, `verify-full` isn't offered until there is a way, and the owner is asked. |
 | 19c behaves differently from the servers we test on. | Nothing newer than 19c without asking for the version (decision 6); the docs say that it isn't tested. |
 | Oracle changes the driver's licence. | The version is fixed, and each update looks at the licence again. The build switch gives an app without it. |
 | A view of a paid pack gets into a query. | The unit test on the names (decision 13). |
