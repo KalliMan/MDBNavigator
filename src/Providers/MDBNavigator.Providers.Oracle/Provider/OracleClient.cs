@@ -20,7 +20,7 @@ namespace MDBNavigator.Providers.Oracle
             DataSource = $"{settings.ServerName}:{(settings.Port > 0 ? settings.Port : OracleConnectDescriptor.DefaultPort)}";
             ProductName = OracleServerInfo.Parse(_connection.ServerVersion).ProductName;
             Schema = new OracleSchemaReader(_connection, _schema);
-            Scripts = new OracleScriptGenerator();
+            Scripts = new OracleScriptGenerator(_connection, _schema);
             Queries = _runner = new OracleQueryRunner(_connection, connections, opened.Session);
             Activity = new OracleActivityReader();
             TableData = new OracleTableEditor();

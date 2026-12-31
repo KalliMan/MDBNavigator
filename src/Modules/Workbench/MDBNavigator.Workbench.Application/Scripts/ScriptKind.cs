@@ -15,6 +15,10 @@ namespace MDBNavigator.Workbench.Application.Scripts
         ViewDefinition,
         CreateView,
         DropView,
+        // Only where there are packages (IPackageScriptGenerator).
+        CreatePackage,
+        PackageDefinition,
+        DropPackage,
         // Only where the tables are collections (ICollectionScriptGenerator).
         CountDocuments,
         RenameTable,

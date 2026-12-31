@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21d are built.
+Status: written 2026-12-31. 2.21a to 2.21e are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -141,7 +141,7 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
 
 15. **An empty text is NULL.** Oracle makes no difference, so the app shows NULL, and says so where a user could lose something: Edit Data, import, and a copy from another database type.
 
-16. **Names are written as Oracle's users write them.** A name of capitals, digits, `_`, `$` and `#` that begins with a letter and isn't a reserved word stays as it is (`FILM`); every other one is quoted (`"Film"`). One class quotes, `OracleIdentifier`, and nothing else does. A name may have 128 bytes; a server that keeps to 30 (its `COMPATIBLE` setting) is asked.
+16. **Names are written as Oracle's users write them.** A name of capitals, digits, `_`, `$` and `#` that begins with a letter and isn't one of the 172 words that need quotes somewhere (*tried*; `OracleWords`, more than the reserved ones) stays as it is (`FILM`); every other one is quoted (`"Film"`). One class quotes, `OracleIdentifier`, and nothing else does. A name may have 128 bytes; a server that keeps to 30 (its `COMPATIBLE` setting) is asked.
 
 17. **New tables are filled under a temporary name**, as for MySQL ([its decision 13](mysql.md#decisions)), because `CREATE TABLE` commits and can't be rolled back: check the name and the rights, create `MDBNAVIGATOR_<random>`, fill it, rename it. On an error or Stop it is dropped with `PURGE`, so nothing stays in the recycle bin. If that fails too, the message names the table that stayed.
 
@@ -158,9 +158,9 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 - **Connect dialog:** "Oracle", port 1521, the service name (decision 8), encryption (decision 11). It isn't there for demo guests, and not in a build without the driver.
 - **Messages that help:** a wrong service name (`ORA-12514`), a wrong password (`ORA-01017`), a locked account (`ORA-28000`), an expired password (`ORA-28001`, which the app can't change).
 - **Databases:** the user's own schema first, then those with at least one object the user may see, by name. Oracle's own (`ORACLE_MAINTAINED`) are left out unless the user signed in as one. A server can have many accounts that own nothing, so `ALL_USERS` alone won't do; A user who is one of Oracle's own, such as `SYSTEM`, sees their own schema and the users' ones, not Oracle's others. The query took 0.1 s on 400 schemas and 2,400 tables (*tried*).
-- **Tables** without those in the recycle bin, without nested tables' storage and without a materialized view's own table; **views** include materialized views; **procedures** and **functions** are those outside packages. Packages come with 2.21e.
+- **Tables** without those in the recycle bin, without nested tables' storage and without a materialized view's own table; **views** include materialized views; **procedures** and **functions** are those outside packages. **Packages** have a folder of their own (2.21e).
 - **Table definition:** columns with the type as Oracle writes it (`NUMBER(10,2)`, `VARCHAR2(50 CHAR)`), identity and virtual columns, indexes, and the primary key, unique, foreign key and check constraints. The check that Oracle makes for each `NOT NULL` isn't listed.
-- Everything is read from the `ALL_…` views, which show each user what they may see, never from `DBA_…`.
+- Everything is read from the `ALL_…` views, which show each user what they may see, never from `DBA_…`. They are named with `SYS.`: a name without a schema is looked for in the opened one first, where its owner could have a view of the same name (found in 2.21e's review).
 
 ### Running scripts (2.21b)
 
@@ -230,17 +230,19 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 | Script | Form |
 |---|---|
 | Select top 100 | `SELECT * FROM FILM FETCH FIRST 100 ROWS ONLY;` |
-| Create script of a table | The server's own `DBMS_METADATA.GET_DDL`, without storage clauses and without the schema |
+| Create script of a table | The server's own `DBMS_METADATA`, with indexes and comments, without storage clauses and without the open schema; another schema's name stays. Triggers are named, not made |
 | Create script of a procedure, function or package | `CREATE OR REPLACE` with the text from `ALL_SOURCE`, and `/` after it. A package's has its specification and its body |
-| Create script of a view | `CREATE OR REPLACE VIEW` with the text from `ALL_VIEWS` |
+| Create script of a view | `CREATE OR REPLACE VIEW` with the columns' names and the text from `ALL_VIEWS`, then its comments and triggers, which Oracle drops when a view is replaced. A view of an object type and a JSON duality view: `DBMS_METADATA`'s |
+| Create script of a materialized view | `DBMS_METADATA`'s, with its `DROP` as a comment above, because Oracle can't replace one |
 | New table | With `GENERATED BY DEFAULT AS IDENTITY` and a primary key |
 | Insert | All columns except virtual ones and identities that Oracle always fills |
 | New procedure, function, view, package | Short templates, with `/` after PL/SQL |
-| Drop | `DROP …;`, without `PURGE`: a dropped table can be brought back |
+| Drop | `DROP …;`, without `PURGE`: a dropped table can be brought back. A materialized view's is `DROP MATERIALIZED VIEW` |
 
 - **Packages** are a new folder of the tree, with each package's create and drop scripts. Only Oracle has it.
 - `DBMS_METADATA` gives another user's objects only to users with `SELECT_CATALOG_ROLE`, and a package's body needs more than `EXECUTE`. Without the right the script is a comment that names it.
 - A text that the app's own splitter would cut elsewhere than Oracle does is returned as a comment.
+- `DBMS_METADATA` is slow right after a server's start: 15 to 40 seconds for the first of each kind of table (with a LOB, partitioned, temporary) and the first materialized view (*tried*). These requests have a limit of 150 seconds.
 
 ### Autocomplete and the assistant (2.21f)
 
@@ -338,7 +340,7 @@ All are additive.
 | `ConnectionGuard` | `Public` refuses Oracle | 2.21a |
 | `IQueryRunner.ServerWork` | Used by Oracle too; its comment changes | 2.21b |
 | `QueryNotice.IsOutcome` | New: what became of a script's changes. Sent also after a run limit and beyond 1,000 notices | 2.21b |
-| `ISchemaReader`, `IScriptGenerator`, `GET databaseSchema/packages` and the package scripts' routes | New, empty for the other servers; `hasPackages` in `sqlDialect.ts` | 2.21e |
+| `ISchemaReader.GetPackages`, `IPackageScriptGenerator`, `IScriptGenerator.GetDropViewScript` with a token, `GET databaseSchema/packages` and the package scripts' routes | New. For the other servers the list is empty and a package script is refused with `400`, `Not available for ….`; `hasPackages`, `convertsObjects` and `slowDefinitions` in `sqlDialect.ts` | 2.21e |
 | `CompletionFunction.Kind` | New `package` | 2.21f |
 | Plan column's `dataTypeName` | New `oracle-json` | 2.21h |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for Oracle, counted in bytes by the provider | 2.21k |

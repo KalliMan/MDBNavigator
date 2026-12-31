@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Database } from '../../models/schema/database/database'
+import { PackagesDetails } from '../../models/schema/package/packagesDetails'
 import { ProceduresDetails } from '../../models/schema/procedure/proceduresDetails'
 import { TableDefinitionDetails } from '../../models/schema/table/tableDefinitionDetails'
 import { TablesDetails } from '../../models/schema/table/tablesDetails'
@@ -20,6 +21,7 @@ function database(name: string, overrides: Partial<Database> = {}): Database {
     tableDefinitionDetails: null,
     storedProceduresDetails: null,
     functionsDetails: null,
+    packagesDetails: null,
     viewsDetails: null,
     ...overrides,
   }
@@ -46,6 +48,10 @@ function tables(connectionId: string, databaseName: string): TablesDetails {
 
 function routines(connectionId: string, databaseName: string): ProceduresDetails {
   return { connectionId, dataSource: 'host', databaseName, procedures: [] }
+}
+
+function packages(connectionId: string, databaseName: string): PackagesDetails {
+  return { connectionId, dataSource: 'host', databaseName, packages: [{ databaseSchema: databaseName, name: 'p' }] }
 }
 
 function views(connectionId: string, databaseName: string): ViewDetails {
@@ -133,7 +139,7 @@ describe('FetchedDatabases again (Refresh)', () => {
   })
 })
 
-describe('Fetched tables, views, functions and stored procedures', () => {
+describe('Fetched tables, views, packages, functions and stored procedures', () => {
   const cases: { name: string, action: (db: string) => DatabaseSchemaActions, field: keyof Database }[] = [
     {
       name: 'FetchedTables',
@@ -144,6 +150,11 @@ describe('Fetched tables, views, functions and stored procedures', () => {
       name: 'FetchedViews',
       action: db => ({ type: DatabaseSchemaActionTypes.FetchedViews, payload: views('c1', db) }),
       field: 'viewsDetails',
+    },
+    {
+      name: 'FetchedPackages',
+      action: db => ({ type: DatabaseSchemaActionTypes.FetchedPackages, payload: packages('c1', db) }),
+      field: 'packagesDetails',
     },
     {
       name: 'FetchedFunctions',
@@ -240,6 +251,14 @@ describe('Error', () => {
     expect(second.tablesDetails).toEqual(tables('c1', 'db2'))
   })
 
+  it('Packages scope sets packagesError and clears the packages', () => {
+    const state = stateOf(schema('c1', [database('db1', { packagesDetails: packages('c1', 'db1') })]))
+
+    const next = reduce(state, error({ connectionId: 'c1', databaseName: 'db1', scope: DatabaseSchemaErrorScope.Packages }))
+
+    expect(firstDatabase(next)).toMatchObject({ packagesDetails: null, packagesError: 'it failed' })
+  })
+
   it('TableDefinition scope replaces only that table\'s entry with an error entry', () => {
     const state = stateOf(schema('c1', [database('db1', {
       tableDefinitionDetails: [definition('a', { columns: [{ columnName: 'id', dataType: 'integer', isNullable: false }] }), definition('b')],
@@ -281,12 +300,14 @@ describe('Reset', () => {
   it.each([
     [DatabaseSchemaActionTypes.ResetTables, 'tablesDetails'],
     [DatabaseSchemaActionTypes.ResetViews, 'viewsDetails'],
+    [DatabaseSchemaActionTypes.ResetPackages, 'packagesDetails'],
     [DatabaseSchemaActionTypes.ResetFunctions, 'functionsDetails'],
     [DatabaseSchemaActionTypes.ResetStoredProcedures, 'storedProceduresDetails'],
   ] as const)('%s clears %s', (type, field) => {
     const state = stateOf(schema('c1', [database('db1', {
       tablesDetails: tables('c1', 'db1'),
       viewsDetails: views('c1', 'db1'),
+      packagesDetails: packages('c1', 'db1'),
       functionsDetails: routines('c1', 'db1'),
       storedProceduresDetails: routines('c1', 'db1'),
     })]))
@@ -295,8 +316,8 @@ describe('Reset', () => {
 
     const db = firstDatabase(next)
     expect(db[field]).toBeNull()
-    // The other three are still there.
-    const others = (['tablesDetails', 'viewsDetails', 'functionsDetails', 'storedProceduresDetails'] as const).filter(f => f !== field)
+    // The others are still there.
+    const others = (['tablesDetails', 'viewsDetails', 'packagesDetails', 'functionsDetails', 'storedProceduresDetails'] as const).filter(f => f !== field)
     for (const other of others) {
       expect(db[other]).not.toBeNull()
     }

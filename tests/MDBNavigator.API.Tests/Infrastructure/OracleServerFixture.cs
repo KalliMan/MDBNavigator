@@ -230,8 +230,8 @@ namespace MDBNavigator.API.Tests.Infrastructure
             return Convert.ToInt64(await command.ExecuteScalarAsync());
         }
 
-        // The provider's client without the app. port: a proxy's on this machine.
-        internal async Task<OracleClient> OpenAsync(string user = RunnerUser, string password = UserPassword, int? port = null)
+        // The provider's client without the app. port: a proxy's on this machine. schema: null for the user's own.
+        internal async Task<OracleClient> OpenAsync(string user = RunnerUser, string password = UserPassword, int? port = null, string? schema = null)
         {
             var settings = new ConnectionSettings
             {
@@ -243,7 +243,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
                 DatabaseName = Service
             };
             var addresses = port is null ? await Dns.GetHostAddressesAsync(Host) : [IPAddress.Loopback];
-            return await OracleClient.OpenAsync(settings, addresses, null, CancellationToken.None);
+            return await OracleClient.OpenAsync(settings, addresses, schema, CancellationToken.None);
         }
 
         // Whether nothing of the user is running in the server any more, asked every 200 ms. An idle connection of the pool may still be

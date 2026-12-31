@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 
 namespace MDBNavigator.Providers.Oracle.Tests
 {
@@ -25,6 +26,20 @@ namespace MDBNavigator.Providers.Oracle.Tests
                         from name in Forbidden
                         where text.Contains(name, StringComparison.OrdinalIgnoreCase)
                         select $"{Path.GetFileName(file)}: {name}";
+            Assert.Empty(found);
+        }
+
+        // A session's current schema is the one opened in the tree, and a name without a schema is looked for there first. A view ALL_SOURCE of
+        // that schema's owner would then stand in for Oracle's, and could run their code with the rights of whoever opens it. So every
+        // dictionary view is named with SYS. Lines of comment are left out; DUAL in capitals is in scripts for the user, who runs them.
+        [Fact]
+        public void The_provider_reads_the_dictionary_only_from_sys()
+        {
+            var found = from file in Directory.EnumerateFiles(ProviderFolder(), "*.cs", SearchOption.AllDirectories)
+                        where !Path.GetRelativePath(ProviderFolder(), file).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj")
+                        let code = string.Join('\n', File.ReadLines(file).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))
+                        from match in Regex.Matches(code, @"\b(?i:from|join)\s+((?i:all_|user_|dba_|v\$|gv\$)[\w$]+|dual\b)")
+                        select $"{Path.GetFileName(file)}: {match.Value}";
             Assert.Empty(found);
         }
 

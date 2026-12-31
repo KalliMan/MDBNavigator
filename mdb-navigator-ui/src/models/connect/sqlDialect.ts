@@ -56,6 +56,15 @@ export interface SqlDialect {
   changesDocuments?: true;
   // SQLite and MongoDB: no procedures and no functions of the user's, so the tree has no folders for them. Missing: it has them.
   hasRoutines?: false;
+  // Oracle: procedures and functions can be grouped in packages, which have a folder of their own in the tree. Missing: there are none. Ask
+  // hasPackages, not this.
+  hasPackages?: true;
+  // Oracle, for now (2.21l): Convert to… can't read its procedures, functions and views yet, and can't make any there. Missing: it can. Ask
+  // convertsObjects, not this.
+  convertsObjects?: false;
+  // Oracle: right after the server's start the definition of a table or view can take most of a minute. Missing: it comes at once. Ask
+  // hasSlowDefinitions, not this.
+  slowDefinitions?: true;
   // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
@@ -226,6 +235,9 @@ const ORACLE: SqlDialect = {
   databaseHint: 'For example FREEPDB1',
   // The API gives the schema's name as the database's, as MySQL's does.
   hasSchemas: false,
+  hasPackages: true,
+  convertsObjects: false,
+  slowDefinitions: true,
   defaultSchema: '',
   // Oracle counts bytes; the provider does too when a table is made.
   tableNameMaxLength: 128,
@@ -276,6 +288,18 @@ export function writesSql(dialect: SqlDialect): boolean {
 
 export function hasRoutines(dialect: SqlDialect): boolean {
   return dialect.hasRoutines !== false;
+}
+
+export function hasPackages(dialect: SqlDialect): boolean {
+  return dialect.hasPackages === true;
+}
+
+export function convertsObjects(dialect: SqlDialect): boolean {
+  return dialect.convertsObjects !== false;
+}
+
+export function hasSlowDefinitions(dialect: SqlDialect): boolean {
+  return dialect.slowDefinitions === true;
 }
 
 export function hasAnalyze(dialect: SqlDialect): boolean {

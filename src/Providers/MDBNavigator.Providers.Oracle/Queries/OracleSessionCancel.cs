@@ -26,7 +26,7 @@ namespace MDBNavigator.Providers.Oracle
                 await using var find = connection.CreateCommand();
                 find.BindByName = true;
                 find.CommandTimeout = OracleCommands.TimeoutSeconds;
-                find.CommandText = "select serial# from v$session where sid = :session_number and audsid = :audit_number";
+                find.CommandText = "select serial# from sys.v_$session where sid = :session_number and audsid = :audit_number";
                 find.Parameters.Add("session_number", OracleDbType.Int64, session.Sid, System.Data.ParameterDirection.Input);
                 find.Parameters.Add("audit_number", OracleDbType.Int64, session.AuditId, System.Data.ParameterDirection.Input);
                 if (await find.ExecuteScalarAsync(ct) is not { } serial)

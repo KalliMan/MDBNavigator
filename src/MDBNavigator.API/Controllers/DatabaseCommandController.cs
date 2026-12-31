@@ -93,6 +93,21 @@ namespace MDBNavigator.API.Controllers
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropView, schema, name), cancellationToken));
 
+        [HttpGet("createPackageScript/{connectionId}")]
+        public async Task<IActionResult> GetCreatePackageScript(string connectionId, [FromQuery] string database, [FromQuery] string schema,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.CreatePackage, schema), cancellationToken));
+
+        [HttpGet("packageDefinition/{connectionId}")]
+        public async Task<IActionResult> GetPackageDefinition(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string name,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.PackageDefinition, schema, name), cancellationToken));
+
+        [HttpGet("dropPackageScript/{connectionId}")]
+        public async Task<IActionResult> GetDropPackageScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string name,
+            [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetScriptQuery(SessionId, connectionId, database, ScriptKind.DropPackage, schema, name), cancellationToken));
+
         [HttpGet("countDocumentsScript/{connectionId}")]
         public async Task<IActionResult> GetCountDocumentsScript(string connectionId, [FromQuery] string database, [FromQuery] string schema, [FromQuery] string table,
             [FromServices] IQueryHandler<GetScriptQuery, string> handler, CancellationToken cancellationToken)

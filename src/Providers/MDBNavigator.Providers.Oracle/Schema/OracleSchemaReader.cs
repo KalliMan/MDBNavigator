@@ -25,11 +25,11 @@ namespace MDBNavigator.Providers.Oracle
             => await _connection.QueryAsync<DbDatabase>(OracleCommands.Command(@"
 SELECT name AS ""InternalId"", name AS ""Name""
 FROM (
-    SELECT user AS name, 0 AS place FROM dual
+    SELECT user AS name, 0 AS place FROM sys.dual
     UNION ALL
     SELECT DISTINCT o.owner, 1
-    FROM all_objects o
-    JOIN all_users u ON u.username = o.owner
+    FROM sys.all_objects o
+    JOIN sys.all_users u ON u.username = o.owner
     WHERE u.oracle_maintained = 'N' AND o.owner <> user
 )
 ORDER BY place, name", ct: ct));
@@ -40,27 +40,33 @@ ORDER BY place, name", ct: ct));
         public async Task<IEnumerable<DbTable>> GetTables(CancellationToken ct = default)
             => await _connection.QueryAsync<DbTable>(OracleCommands.Command(@"
 SELECT t.owner AS ""DatabaseSchema"", t.table_name AS ""Name""
-FROM all_tables t
+FROM sys.all_tables t
 WHERE t.owner = :owner_name AND t.nested = 'NO' AND t.secondary = 'N' AND t.dropped = 'NO' AND (t.iot_type IS NULL OR t.iot_type = 'IOT')
-  AND NOT EXISTS (SELECT 1 FROM all_mviews m WHERE m.owner = t.owner AND m.container_name = t.table_name)
+  AND NOT EXISTS (SELECT 1 FROM sys.all_mviews m WHERE m.owner = t.owner AND m.container_name = t.table_name)
 ORDER BY t.table_name", new { owner_name = _schema }, ct));
 
         public async Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default)
             => await _connection.QueryAsync<DbView>(OracleCommands.Command(@"
-SELECT owner AS ""DatabaseSchema"", view_name AS ""Name"" FROM all_views WHERE owner = :owner_name
+SELECT owner AS ""DatabaseSchema"", view_name AS ""Name"" FROM sys.all_views WHERE owner = :owner_name
 UNION ALL
-SELECT owner, mview_name FROM all_mviews WHERE owner = :owner_name
+SELECT owner, mview_name FROM sys.all_mviews WHERE owner = :owner_name
 ORDER BY 2", new { owner_name = _schema }, ct));
 
         public Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default) => RoutinesAsync("PROCEDURE", ProcedureType.Procedure, ct);
 
         public Task<IEnumerable<DbProcedure>> GetFunctions(CancellationToken ct = default) => RoutinesAsync("FUNCTION", ProcedureType.Function, ct);
 
+        // Also with mistakes in them, and without a body.
+        public async Task<IEnumerable<DbPackage>> GetPackages(CancellationToken ct = default)
+            => await _connection.QueryAsync<DbPackage>(OracleCommands.Command(@"
+SELECT owner AS ""DatabaseSchema"", object_name AS ""Name"" FROM sys.all_objects WHERE owner = :owner_name AND object_type = 'PACKAGE'
+ORDER BY object_name", new { owner_name = _schema }, ct));
+
         // Those outside packages, also with mistakes in them (STATUS = 'INVALID').
         private async Task<IEnumerable<DbProcedure>> RoutinesAsync(string objectType, ProcedureType procedureType, CancellationToken ct)
             => await _connection.QueryAsync<DbProcedure>(OracleCommands.Command(@"
 SELECT owner AS ""DatabaseSchema"", object_name AS ""Name"", :procedure_type AS ""ProcedureType""
-FROM all_objects
+FROM sys.all_objects
 WHERE owner = :owner_name AND object_type = :type_name
 ORDER BY object_name", new { owner_name = _schema, type_name = objectType, procedure_type = (int)procedureType }, ct));
 
@@ -88,7 +94,7 @@ ORDER BY object_name", new { owner_name = _schema, type_name = objectType, proce
         private const string ColumnsQuery = @"
 SELECT column_name AS ""ColumnName"", data_type AS ""DataType"", data_type_owner AS ""TypeOwner"", data_precision AS ""Precision"",
        data_scale AS ""Scale"", data_length AS ""DataLength"", char_length AS ""CharLength"", char_used AS ""CharUsed"", nullable AS ""Nullable""
-FROM all_tab_cols
+FROM sys.all_tab_cols
 WHERE owner = :owner_name AND table_name = :object_name AND user_generated = 'YES'
 ORDER BY column_id NULLS LAST, internal_column_id";
 
@@ -97,11 +103,11 @@ ORDER BY column_id NULLS LAST, internal_column_id";
         private const string IndexesQuery = @"
 SELECT i.index_name AS ""IndexName"", CASE i.uniqueness WHEN 'UNIQUE' THEN 1 ELSE 0 END AS ""IsUnique"",
        CASE WHEN c.primary_keys > 0 THEN 2 WHEN c.unique_keys > 0 THEN 3 WHEN i.uniqueness = 'UNIQUE' THEN 1 ELSE 0 END AS ""IndexType""
-FROM all_indexes i
+FROM sys.all_indexes i
 LEFT JOIN (
     SELECT NVL(index_owner, owner) AS index_owner, index_name, COUNT(CASE constraint_type WHEN 'P' THEN 1 END) AS primary_keys,
            COUNT(CASE constraint_type WHEN 'U' THEN 1 END) AS unique_keys
-    FROM all_constraints
+    FROM sys.all_constraints
     WHERE owner = :owner_name AND table_name = :object_name AND constraint_type IN ('P', 'U') AND index_name IS NOT NULL
     GROUP BY NVL(index_owner, owner), index_name
 ) c ON c.index_owner = i.owner AND c.index_name = i.index_name
@@ -112,7 +118,7 @@ ORDER BY CASE WHEN c.primary_keys > 0 THEN 0 WHEN c.unique_keys > 0 THEN 1 WHEN 
         private const string ConstraintsQuery = @"
 SELECT constraint_name AS ""ConstraintName"",
        CASE constraint_type WHEN 'P' THEN 'PRIMARY KEY' WHEN 'U' THEN 'UNIQUE' WHEN 'R' THEN 'FOREIGN KEY' ELSE 'CHECK' END AS ""ConstraintType""
-FROM all_constraints
+FROM sys.all_constraints
 WHERE owner = :owner_name AND table_name = :object_name AND constraint_type IN ('P', 'U', 'R', 'C')
   AND NOT (constraint_type = 'C' AND search_condition_vc IS NOT NULL AND REGEXP_LIKE(search_condition_vc, '^""[^""]+"" IS NOT NULL$'))
 ORDER BY CASE constraint_type WHEN 'P' THEN 0 WHEN 'U' THEN 1 WHEN 'R' THEN 2 ELSE 3 END, constraint_name";

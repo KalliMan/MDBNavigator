@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace MDBNavigator.Providers.Oracle
 {
-    // A connect that failed, in words for the user. It has no inner exception: ConnectionOpener would append its text. The log takes
+    // A connect that failed, or a definition that didn't come in time, in words for the user. It has no inner exception: ConnectionOpener would append its text. The log takes
     // Oracle's number (LoggedError), never the message, which names the service or the host.
     public sealed class OracleDatabaseException : DbException
     {

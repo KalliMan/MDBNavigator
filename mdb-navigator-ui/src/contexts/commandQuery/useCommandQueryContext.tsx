@@ -7,7 +7,7 @@ import { newQueryText } from "./newQueryText";
 import useDatabaseServerConnectContext from "../databaseServerConnect/useDatabaseServerConnect";
 import { scriptTitle } from "./scriptTitle";
 import { dialectOf } from "../../features/connect/connectionFeatures";
-import { changesDocuments, lineComment } from "../../models/connect/sqlDialect";
+import { changesDocuments, hasSlowDefinitions, lineComment } from "../../models/connect/sqlDialect";
 import { openDatabaseOf } from '../../models/connect/connectedResult';
 
 export const CommandQueryContext = createContext<CommandQueryContextType | null>(null);
@@ -22,6 +22,9 @@ export default function useCommandQueryContext(){
 
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   const title = (connectionId: string, schema: string, name: string) => scriptTitle(databaseServerConnections, connectionId, schema, name);
+
+  // How long to wait for the definition of a table or view.
+  const isSlow = (connectionId: string) => hasSlowDefinitions(dialectOf(databaseServerConnections, connectionId));
 
   // Every tree action ends here: a new query becomes a new tab (see MainBar).
   function openQueryTab(connectionId: string, databaseName: string, name: string, cmdQuery: string, executeImmediately = false) {
@@ -69,7 +72,7 @@ export default function useCommandQueryContext(){
   }
 
   async function queryCommandCreateTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
-    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getCreateTableScript(connectionId, databaseName, schema, table));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, table), await api.getCreateTableScript(connectionId, databaseName, schema, table, isSlow(connectionId)));
   }
 
   async function queryCommandInsertTableScript(connectionId: string, databaseName: string, schema: string, table: string) {
@@ -118,9 +121,22 @@ export default function useCommandQueryContext(){
     openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getDropProcedureScript(connectionId, databaseName, schema, name));
   }
 
+  // Packages
+  async function queryCommandPackageDefinition(connectionId: string, databaseName: string, schema: string, name: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getPackageDefinition(connectionId, databaseName, schema, name));
+  }
+
+  async function queryCommandCreatePackageScript(connectionId: string, databaseName: string, schema: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, 'PackageName'), await api.getCreatePackageScript(connectionId, databaseName, schema));
+  }
+
+  async function queryCommandDropPackageScript(connectionId: string, databaseName: string, schema: string, name: string) {
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getDropPackageScript(connectionId, databaseName, schema, name));
+  }
+
   // Views
   async function queryCommandViewDefinition(connectionId: string, databaseName: string, schema: string, name: string) {
-    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getViewDefinition(connectionId, databaseName, schema, name));
+    openQueryTab(connectionId, databaseName, title(connectionId, schema, name), await api.getViewDefinition(connectionId, databaseName, schema, name, isSlow(connectionId)));
   }
 
   async function queryCommandCreateViewScript(connectionId: string, databaseName: string, schema: string) {
@@ -148,6 +164,9 @@ export default function useCommandQueryContext(){
     queryCommandProcedureDefinition: catchErrors(queryCommandProcedureDefinition),
     queryCommandCreateStoredProcedureScript: catchErrors(queryCommandCreateStoredProcedureScript),
     queryCommandCreateFunctionScript: catchErrors(queryCommandCreateFunctionScript),
+    queryCommandPackageDefinition: catchErrors(queryCommandPackageDefinition),
+    queryCommandCreatePackageScript: catchErrors(queryCommandCreatePackageScript),
+    queryCommandDropPackageScript: catchErrors(queryCommandDropPackageScript),
     queryCommandViewDefinition: catchErrors(queryCommandViewDefinition),
     queryCommandCreateViewScript: catchErrors(queryCommandCreateViewScript),
     queryCommandCreateNewTableScript: catchErrors(queryCommandCreateNewTableScript),

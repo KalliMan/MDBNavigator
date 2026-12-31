@@ -60,10 +60,12 @@ export default function useContextMenuHandlers({
     fetchTableDefinition,
     fetchStoredProcedures,
     fetchFunctions,
+    fetchPackages,
     fetchViews,
     resetTables,
     resetStoredProcedures,
     resetFunctions,
+    resetPackages,
     resetViews,
   } = useDatabaseSchemaContext();
 
@@ -73,6 +75,9 @@ export default function useContextMenuHandlers({
     queryForDatabase,
     queryCommandProcedureDefinition,
     queryCommandCreateStoredProcedureScript,
+    queryCommandPackageDefinition,
+    queryCommandCreatePackageScript,
+    queryCommandDropPackageScript,
     queryCommandViewDefinition,
     queryCommandCreateNewTableScript,
     queryCommandCreateTableScript,
@@ -142,6 +147,9 @@ export default function useContextMenuHandlers({
             break;
           case NodeType.Functions:
             await fetchFunctions(serverNode.id, databaseNode.nodeName);
+            break;
+          case NodeType.Packages:
+            await fetchPackages(serverNode.id, databaseNode.nodeName);
             break;
           case NodeType.Views:
             await fetchViews(serverNode.id, databaseNode.nodeName);
@@ -566,6 +574,41 @@ export default function useContextMenuHandlers({
     }
   }
 
+  async function handleQueryPackageDefinition(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes && targetNode) {
+      await queryCommandPackageDefinition(nodes.serverNode.id, nodes.databaseNode.nodeName, targetNode.metaData || "", targetNode.nodeName);
+    }
+  }
+
+  async function handleQueryCreatePackageScript(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      const { id } = nodes.serverNode;
+      await queryCommandCreatePackageScript(id, nodes.databaseNode.nodeName, newObjectSchema(dialectOf(databaseServerConnections, id), nodes.databaseNode.nodeName));
+    }
+  }
+
+  async function handleQueryDropPackageScript(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes && targetNode) {
+      await queryCommandDropPackageScript(nodes.serverNode.id, nodes.databaseNode.nodeName, targetNode.metaData || "", targetNode.nodeName);
+    }
+  }
+
+  // Autocomplete doesn't know packages, so its names stay.
+  async function handleRefreshPackages(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      resetPackages(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      await fetchPackages(nodes.serverNode.id, nodes.databaseNode.nodeName);
+    }
+  }
+
   async function handleRefreshViews(targetNode: TreeViewNodeData | undefined) {
     setContextMenuTarget(EmptyPosition);
     const nodes = getNodeHierarchy(targetNode);
@@ -664,6 +707,10 @@ export default function useContextMenuHandlers({
     handleInsertTableScript,
     handleRefreshTables,
     handleDropTable,
+    handleRefreshPackages,
+    handleQueryPackageDefinition,
+    handleQueryCreatePackageScript,
+    handleQueryDropPackageScript,
     handleRefreshViews,
     handleQueryDropProcedureScript,
     handleQueryDropViewScript,

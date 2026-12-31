@@ -18,5 +18,7 @@ namespace MDBNavigator.Providers.Abstractions
         Task<string> GetViewDefinition(string schema, string name, CancellationToken ct = default);
         string GetCreateViewScript(string schema);
         string GetDropViewScript(string schema, string name);
+        // What is asked for. Oracle must look first: its materialized views are among the views, and are dropped with other words.
+        Task<string> GetDropViewScript(string schema, string name, CancellationToken ct) => Task.FromResult(GetDropViewScript(schema, name));
     }
 }

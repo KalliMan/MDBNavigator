@@ -4,7 +4,7 @@ import {
 } from '../../features/connect/savedConnectionForm'
 import { offeredServerTypes, ServerType, serverTypeText } from '../../types/serverTypeOptions'
 import { ConnectedResult, openDatabaseOf } from './connectedResult'
-import { databaseIsService, hasAnalyze, hasRoutines, hasSchemas, isSignInOptional, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
+import { convertsObjects, databaseIsService, hasAnalyze, hasPackages, hasRoutines, hasSchemas, hasSlowDefinitions, isSignInOptional, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
   return {
@@ -27,7 +27,8 @@ const OTHERS = [ServerType.PostgreSQL, ServerType.MSSQLServer, ServerType.MySQL,
 describe('the Oracle dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.Oracle)).toEqual({
-      defaultPort: 1521, databaseIsService: true, databaseHint: 'For example FREEPDB1', hasSchemas: false, defaultSchema: '',
+      defaultPort: 1521, databaseIsService: true, databaseHint: 'For example FREEPDB1', hasSchemas: false, hasPackages: true,
+      convertsObjects: false, slowDefinitions: true, defaultSchema: '',
       tableNameMaxLength: 128, editorLanguage: 'oracle', encryption: expect.any(Object) as unknown,
     })
     const dialect = sqlDialect(ServerType.Oracle)
@@ -50,6 +51,13 @@ describe('the Oracle dialect', () => {
     for (const type of OTHERS) {
       expect(databaseIsService(sqlDialect(type))).toBe(false)
       expect('databaseIsService' in sqlDialect(type)).toBe(false)
+    }
+  })
+
+  it('is the only one with packages, and the only one that Convert to… leaves out', () => {
+    expect([hasPackages(sqlDialect(ServerType.Oracle)), convertsObjects(sqlDialect(ServerType.Oracle)), hasSlowDefinitions(sqlDialect(ServerType.Oracle))]).toEqual([true, false, true])
+    for (const type of OTHERS) {
+      expect([hasPackages(sqlDialect(type)), convertsObjects(sqlDialect(type)), hasSlowDefinitions(sqlDialect(type))]).toEqual([false, true, false])
     }
   })
 

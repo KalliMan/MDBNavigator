@@ -96,6 +96,9 @@ namespace MDBNavigator.API.Tests
         }
 
         [Fact]
+        public async Task Packages_are_listed_also_without_a_body() => Assert.Equal(["SMOKE_PACK"], await NamesAsync("packages", "packages"));
+
+        [Fact]
         public async Task Column_types_are_written_as_Oracle_writes_them()
         {
             var columns = (await DefinitionAsync("SCHEMA_TYPES")).GetProperty("columns");

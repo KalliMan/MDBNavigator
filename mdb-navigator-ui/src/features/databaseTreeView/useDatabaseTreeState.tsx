@@ -5,6 +5,7 @@ import {
   createDatabaseNode,
   createDatabasesFolderNode,
   createFunctionNode,
+  createPackageNode,
   createServerNode,
   createServersNode,
   createStoredProcedureNode,
@@ -12,6 +13,7 @@ import {
   createViewNode,
   createErrorNode,
   getFunctionsNode,
+  getPackagesFolderNode,
   getStoredProceduresNode,
   getTablesFolderNode,
   getViewsFolderNode,
@@ -131,6 +133,20 @@ export default function useDatabaseTreeState(
               functionsFolder,
               `Error loading functions: ${db.functionsError}`
             ),
+          ];
+        }
+      }
+
+      // Packages (Oracle)
+      const packagesFolder = getPackagesFolderNode(dbNode);
+      if (packagesFolder) {
+        if (db.packagesDetails?.packages) {
+          packagesFolder.nodes = db.packagesDetails.packages.map((p) =>
+            createPackageNode(p.databaseSchema, p.name, packagesFolder, showSchema)
+          );
+        } else if (db.packagesError) {
+          packagesFolder.nodes = [
+            createErrorNode(packagesFolder, `Error loading packages: ${db.packagesError}`),
           ];
         }
       }

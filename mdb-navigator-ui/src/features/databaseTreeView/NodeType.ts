@@ -20,6 +20,10 @@ export enum NodeType {
   Functions = 'Functions',
   Function = 'Function',
 
+  // Oracle.
+  Packages = 'Packages',
+  Package = 'Package',
+
   Views = 'Views',
   View = 'View',
   // MongoDB: the collection a view reads, and a stage of its pipeline.

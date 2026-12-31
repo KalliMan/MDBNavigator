@@ -26,7 +26,10 @@ namespace MDBNavigator.Workbench.Application.Scripts
                 ScriptKind.DropProcedure => scripts.GetDropProcedureScript(schema, NameOf(request), cancellationToken),
                 ScriptKind.ViewDefinition => scripts.GetViewDefinition(schema, NameOf(request), cancellationToken),
                 ScriptKind.CreateView => Task.FromResult(scripts.GetCreateViewScript(schema)),
-                ScriptKind.DropView => Task.FromResult(scripts.GetDropViewScript(schema, NameOf(request))),
+                ScriptKind.DropView => scripts.GetDropViewScript(schema, NameOf(request), cancellationToken),
+                ScriptKind.CreatePackage => Task.FromResult(PackageScripts(database).GetCreatePackageScript(schema)),
+                ScriptKind.PackageDefinition => PackageScripts(database).GetPackageDefinition(schema, NameOf(request), cancellationToken),
+                ScriptKind.DropPackage => Task.FromResult(PackageScripts(database).GetDropPackageScript(schema, NameOf(request))),
                 ScriptKind.CountDocuments => Task.FromResult(CollectionScripts(database).GetCountDocumentsScript(schema, NameOf(request))),
                 ScriptKind.RenameTable => Task.FromResult(CollectionScripts(database).GetRenameCollectionScript(schema, NameOf(request))),
                 ScriptKind.CreateNewIndex => Task.FromResult(CollectionScripts(database).GetCreateNewIndexScript(schema, NameOf(request))),
@@ -38,6 +41,10 @@ namespace MDBNavigator.Workbench.Application.Scripts
                 _ => throw new ArgumentOutOfRangeException(nameof(request), request.Kind, "Unknown script kind.")
             };
         }
+
+        // Only Oracle has these.
+        private static IPackageScriptGenerator PackageScripts(IDatabaseClient database)
+            => database.Scripts as IPackageScriptGenerator ?? throw new FeatureNotAvailableException(database.ServerType, DatabaseFeature.Scripts);
 
         // The SQL types have none of these scripts.
         private static ICollectionScriptGenerator CollectionScripts(IDatabaseClient database)

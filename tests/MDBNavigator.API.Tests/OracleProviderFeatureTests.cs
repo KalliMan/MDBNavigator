@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 
 namespace MDBNavigator.API.Tests
 {
-    // Oracle declares only what its steps have built so far: connecting and browsing, and since 2.21b running queries.
+    // Oracle declares only what its steps have built so far: connecting and browsing, running queries (2.21b) and the scripts from the tree (2.21e).
     public abstract class OracleProviderFeatureTests
     {
         private const string NotAvailable = "Not available for Oracle.";
@@ -16,9 +16,6 @@ namespace MDBNavigator.API.Tests
         [Theory]
         [InlineData("databaseSchema/completion/{0}?database=SMOKE")]
         [InlineData("databaseSchema/diagram/{0}?database=SMOKE")]
-        [InlineData("databaseCommand/createNewTableScript/{0}?database=SMOKE&schema=SMOKE")]
-        [InlineData("databaseCommand/createTableScript/{0}?database=SMOKE&schema=SMOKE&table=SMOKE_ITEMS")]
-        [InlineData("databaseCommand/viewDefinition/{0}?database=SMOKE&schema=SMOKE&name=SMOKE_ITEMS_VIEW")]
         [InlineData("serverActivity/sessions/{0}")]
         [InlineData("serverActivity/locks/{0}")]
         [InlineData("serverActivity/tableSizes/{0}?database=SMOKE")]
@@ -111,7 +108,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")
