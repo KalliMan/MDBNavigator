@@ -124,8 +124,40 @@ WHERE owner = :owner_name AND table_name = :object_name AND constraint_type IN (
   AND NOT (constraint_type = 'C' AND search_condition_vc IS NOT NULL AND REGEXP_LIKE(search_condition_vc, '^""[^""]+"" IS NOT NULL$'))
 ORDER BY CASE constraint_type WHEN 'P' THEN 0 WHEN 'U' THEN 1 WHEN 'R' THEN 2 ELSE 3 END, constraint_name";
 
-        // Until 2.21g.
-        public Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default) => throw new FeatureNotAvailableException(ServerType.Oracle, DatabaseFeature.Diagram);
+        // The tables of the tree, and the foreign keys between them; OracleDiagram keeps the caps and drops the keys that can't be drawn.
+        public async Task<DatabaseDiagram> GetDiagram(CancellationToken ct = default)
+        {
+            var tables = (await GetTables(ct)).Take(OracleDiagram.MaxTables + 1).Select(table => table.Name).ToList();
+            if (tables.Count == 0)
+            {
+                return new DatabaseDiagram { Tables = [], ForeignKeys = [], Truncated = false };
+            }
+            // Always the same number of names, filled up with the last one: the server takes 0.6 to 1.5 s to parse the keys' query for each
+            // new number of them, and with one number it does that once.
+            var names = new { owner_name = _schema, tables = tables.Concat(Enumerable.Repeat(tables[^1], OracleDiagram.MaxTables + 1 - tables.Count)), max_rows = OracleDiagram.MaxColumnRows + 1 };
+            var columns = (await _connection.QueryAsync<OracleColumnRow>(OracleCommands.Command(DiagramColumnsQuery, names, ct))).ToList();
+            var keys = (await _connection.QueryAsync<OracleDiagramKeyRow>(OracleCommands.Command(DiagramKeysQuery, names, ct))).ToList();
+            return OracleDiagram.Build(_schema, tables, columns, keys);
+        }
+
+        // As CompletionColumnsQuery, of the diagram's tables only.
+        private const string DiagramColumnsQuery = @"
+SELECT table_name AS ""TableName"", column_name AS ""ColumnName"", data_type AS ""DataType"", data_type_owner AS ""TypeOwner"", data_precision AS ""Precision"",
+       data_scale AS ""Scale"", data_length AS ""DataLength"", char_length AS ""CharLength"", char_used AS ""CharUsed"", nullable AS ""Nullable""
+FROM sys.all_tab_cols
+WHERE owner = :owner_name AND table_name IN :tables AND user_generated = 'YES'
+ORDER BY table_name, column_id NULLS LAST, internal_column_id
+FETCH FIRST :max_rows ROWS ONLY";
+
+        // What a foreign key points to is found in OracleDiagram, among the same rows: joining both views a second time took about a
+        // second longer when the server saw the query first.
+        private const string DiagramKeysQuery = @"
+SELECT c.table_name AS ""TableName"", c.constraint_name AS ""Name"", c.constraint_type AS ""Type"", c.r_owner AS ""TargetOwner"", c.r_constraint_name AS ""TargetName"",
+       k.column_name AS ""ColumnName""
+FROM sys.all_constraints c
+JOIN sys.all_cons_columns k ON k.owner = c.owner AND k.constraint_name = c.constraint_name AND k.table_name = c.table_name
+WHERE c.owner = :owner_name AND c.table_name IN :tables AND c.constraint_type IN ('P', 'U', 'R')
+ORDER BY c.table_name, c.constraint_name, k.position";
 
         private const int MaxCompletionColumns = 50_000;
         private const int MaxCompletionFunctions = 5_000;

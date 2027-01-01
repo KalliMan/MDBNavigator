@@ -5,7 +5,7 @@ using System.Net.Http.Json;
 namespace MDBNavigator.API.Tests
 {
     // Oracle declares only what its steps have built so far: connecting and browsing, running queries (2.21b), the scripts from the
-    // tree (2.21e), autocomplete and the assistant (2.21f).
+    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g).
     public abstract class OracleProviderFeatureTests
     {
         private const string NotAvailable = "Not available for Oracle.";
@@ -15,7 +15,6 @@ namespace MDBNavigator.API.Tests
         protected OracleProviderFeatureTests(OracleServerFixture fixture) => _fixture = fixture;
 
         [Theory]
-        [InlineData("databaseSchema/diagram/{0}?database=SMOKE")]
         [InlineData("serverActivity/sessions/{0}")]
         [InlineData("serverActivity/locks/{0}")]
         [InlineData("serverActivity/tableSizes/{0}?database=SMOKE")]
@@ -108,7 +107,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

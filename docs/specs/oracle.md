@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21f are built.
+Status: written 2026-12-31. 2.21a to 2.21g are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -251,12 +251,14 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 - After a package's name and a dot come its public procedures and functions, in a query only the functions.
 - The assistant's prompt names the server ("Oracle Database 19"), what that version doesn't have, that an empty text is NULL, and what it mustn't suggest (decision 13).
 
-**Here the work stops for the owner's review** (decision 1).
+**Here the work stopped for the owner's review** (decision 1). It was on 2027-01-01, with nothing to change.
 
 ### ER diagram (2.21g)
 
-- Tables and foreign keys from `ALL_CONSTRAINTS` and `ALL_CONS_COLUMNS`, with the same caps. Keys to other schemas are left out, as for MySQL.
-- These views can be slow on a big server, so the plan measures them on a schema with a thousand tables.
+- The tree's tables, and their foreign keys from `ALL_CONSTRAINTS` and `ALL_CONS_COLUMNS`, with the same caps. Every table's schema is the open one.
+- A key needs both its ends. Left out are keys to other schemas, as for MySQL, to a view or a materialized view, to a table the user may not see, and keys on an attribute of an object column.
+- What a key points to is looked up in the app, among the keys of the same tables: joining the two views a second time took about a second longer when the server saw the query first. On a schema with 1,200 tables of 27 columns a diagram of the first 200 took 0.15 to 0.25 s, and 2 to 3 s as the first one after the server's start (*tried*, Free and XE).
+- The names of the tables are always sent as a list of 201, because the server parses the query anew for each length of the list, which took up to 1.5 s.
 
 ### Plan viewer (2.21h)
 
@@ -425,7 +427,7 @@ A step stops and waits for the owner when a question touches this spec, a check 
 
 ## Later
 
-- Sequences, synonyms, triggers and types in the tree, and marking objects that don't compile.
+- Sequences, synonyms, triggers, types and object tables (`CREATE TABLE … OF`) in the tree, the last also in the diagram, and marking objects that don't compile.
 - Creating and dropping a schema.
 - Wallets and client certificates, `AS SYSDBA`, connecting by SID.
 - Live lines from `DBMS_OUTPUT` while a block runs.

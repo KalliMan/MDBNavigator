@@ -12,7 +12,7 @@ namespace MDBNavigator.Providers.Oracle.Tests
             var provider = new OracleProvider();
 
             Assert.Equal(ServerType.Oracle, provider.ServerType);
-            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant], provider.Features.Order());
+            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram], provider.Features.Order());
         }
 
         // A part that isn't built refuses; it never answers as if there were nothing.
@@ -20,12 +20,10 @@ namespace MDBNavigator.Providers.Oracle.Tests
         public async Task A_part_that_is_not_built_refuses()
         {
             await using var connection = new OracleConnection();
-            var schema = new OracleSchemaReader(connection, "SCOTT");
             var settings = new ConnectionSettings { ServerType = ServerType.Oracle, ServerName = "127.0.0.1", DatabaseName = "FREEPDB1", UserName = "scott", Password = "tiger" };
             var runner = new OracleQueryRunner(connection, new OracleConnections(settings, [IPAddress.Loopback]), new OracleSession(1, 1, ""));
             (Action Ask, DatabaseFeature Feature)[] parts =
             [
-                (() => schema.GetDiagram(), DatabaseFeature.Diagram),
                 (() => runner.StreamPlan("select 1 from dual", analyze: false), DatabaseFeature.Plan),
                 (() => new OracleActivityReader().GetSessions(), DatabaseFeature.ServerActivity),
                 (() => new OracleActivityReader().CancelQuery(1, null), DatabaseFeature.CancelQuery),
