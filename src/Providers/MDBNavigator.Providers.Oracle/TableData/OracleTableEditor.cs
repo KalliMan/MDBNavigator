@@ -358,26 +358,14 @@ ORDER BY k.position";
             var info = await ReadTableAsync(schema, table, ct);
             changes = OracleTableEdits.EmptyAsNull(changes);
             OracleTableEdits.Validate(info, changes);
-            OracleTableEdits.RefuseLost(info, changes, await LostAsync(OracleTableEdits.DoubtfulCharacters(info, changes), ct));
+            OracleTableEdits.RefuseLost(info, changes, await OracleCharacters.LostAsync(OracleTableEdits.DoubtfulCharacters(info, changes), async (sql, parameter) =>
+            {
+                await using var command = _transaction.Command(sql, [parameter]);
+                command.CommandTimeout = OracleCommands.TimeoutSeconds;
+                return await command.ExecuteScalarAsync(ct) as string;
+            }));
             await CheckRegionsAsync(OracleTableEdits.InRegions(info, changes), ct);
             return (info, changes);
-        }
-
-        // Which of these characters the server's character set doesn't have: it makes another one of them, without an error. The server is asked, because only it
-        // has the tables of all its sets. No round trip for a server with Unicode.
-        private async Task<IReadOnlySet<Rune>> LostAsync(IReadOnlyList<Rune> characters, CancellationToken ct)
-        {
-            var lost = new HashSet<Rune>();
-            // A text has room for 4,000 bytes, and a character with its line break takes 6 at most.
-            foreach (var some in characters.Chunk(500))
-            {
-                await using var command = _transaction.Command("SELECT TO_NCHAR(TO_CHAR(:p)) FROM SYS.DUAL",
-                    [new OracleParameter("p", OracleDbType.NVarchar2) { Value = string.Join('\n', some) }]);
-                command.CommandTimeout = OracleCommands.TimeoutSeconds;
-                var kept = ((string?)await command.ExecuteScalarAsync(ct) ?? "").Split('\n');
-                lost.UnionWith(some.Where((rune, i) => i >= kept.Length || kept[i] != rune.ToString()));
-            }
-            return lost;
         }
 
         // Refuses a time that comes twice in its region, and one whose offset there the driver couldn't read again.

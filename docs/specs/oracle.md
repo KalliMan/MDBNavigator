@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21j are built.
+Status: written 2026-12-31. 2.21a to 2.21k are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -308,10 +308,12 @@ Tried on Free 23.26 and XE 21 on 2027-01-01, except where a point says otherwise
 ### Copy tables and import files (2.21k)
 
 - **Copy Table… and Copy Tables…** between Oracle servers, **Import CSV…** and **Import Excel…**, and Replace the rows (2.14b), as for the others.
-- **A new table** has columns, types, defaults, identity, virtual columns and the primary key, made as in decision 17. What it doesn't get is named in the notes.
-- **Append** is one transaction. Triggers run and are named; one that commits in a transaction of its own can leave something behind after a failed copy.
+- **A new table** has columns, types, defaults, identity, virtual columns and the primary key, made as in decision 17. What it doesn't get is named in the notes. A default from a sequence is kept only within the same schema.
+- **Rights:** they are checked before the table is made, because a user can have the right to make a table in another schema and not the one to drop it (*tried*). With an identity column in another schema that also takes the four `ANY SEQUENCE` rights.
+- **Append** is one transaction. Triggers run and are named; one that commits in a transaction of its own can leave something behind after a failed copy. The driver's `Cancel` is never used for an array of rows: the driver can close the connection then, which saves the rows that were in. An identity's next number is moved after the commit, because that is an `ALTER TABLE`; when it can't be moved, the rows stay and a note has the statement.
 - **Replace the rows** uses `DELETE`, never `TRUNCATE`, which commits.
-- **Text** goes into `VARCHAR2(n CHAR)`, which holds at most 4,000 bytes whatever `n` says. A value that doesn't fit stops the copy and names the column.
+- **Text** keeps its type between servers with the same character set. Otherwise it goes into `VARCHAR2(n CHAR)`, because it can need more bytes; that holds at most 4,000 bytes whatever `n` says. A value that doesn't fit stops the copy and names the column.
+- **Values** go as arrays of the driver's own types, with four exceptions (*tried*): a `BINARY_FLOAT` and a `BINARY_DOUBLE` are read as .NET's, because the driver's own lose bits; a long text or binary value is sent as a `LONG`, ten times as fast as a `CLOB`; a moment with a time zone goes as UTC and the zone's name, because the driver is an hour off in the hour that comes twice; and JSON goes in Oracle's binary form (OSON), because its text loses types. Beside each text the source's server sends its hash, which the app compares with what it was given, because the driver changes or drops bytes that are no characters without an error. On a server whose character set isn't Unicode only a `U+FFFD` in the text is noticed.
 - **A server whose character set isn't Unicode** gets `NVARCHAR2` and `NCLOB` columns for new tables, so no character is lost. Into existing columns, a character it doesn't have stops the copy.
 - **Import's column types:** `CLOB`, `NUMBER(10)`, `NUMBER(19)`, `NUMBER`, `NUMBER(1)` or `BOOLEAN` (23), `DATE`, `TIMESTAMP`, `TIMESTAMP WITH TIME ZONE`, `VARCHAR2(36)`.
 

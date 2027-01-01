@@ -8,7 +8,7 @@ import type {
 } from '../../models/csvImport/csvImport';
 import { IMPORT_COLUMN_TYPES } from '../../models/csvImport/csvImport';
 import { MAX_FILE_BYTES, NAME_MAX_LENGTH } from '../../models/csvImport/csvImportLimits';
-import { hasSchemas } from '../../models/connect/sqlDialect';
+import { emptyTextIsNull, hasSchemas } from '../../models/connect/sqlDialect';
 import type { CompletionRelation } from '../../models/schema/completion/completionSchema';
 import agent from '../../services/apiAgent';
 import { getErrorMessage } from '../../utils/errorMessage';
@@ -693,9 +693,14 @@ function ImportCsvBody({ target, onClose, phase, setPhase }: BodyProps) {
                 )}
                 <div className="col-span-2 flex flex-col gap-1">
                   <Checkbox checked={form.hasHeader} onChange={handleHeaderChange}>First row has the column names</Checkbox>
-                  <Checkbox checked={form.emptyAsNull} onChange={emptyAsNull => setForm(f => ({ ...f, emptyAsNull }))}>
-                    Empty values become NULL
-                  </Checkbox>
+                  {emptyTextIsNull(dialect) ? (
+                    // No choice: Oracle has no empty text.
+                    <p className="text-sm text-fg-muted">Empty values become NULL: to Oracle an empty text is NULL.</p>
+                  ) : (
+                    <Checkbox checked={form.emptyAsNull} onChange={emptyAsNull => setForm(f => ({ ...f, emptyAsNull }))}>
+                      Empty values become NULL
+                    </Checkbox>
+                  )}
                 </div>
                 {preview !== null && (
                   <p className="col-span-2 text-sm text-fg-muted">

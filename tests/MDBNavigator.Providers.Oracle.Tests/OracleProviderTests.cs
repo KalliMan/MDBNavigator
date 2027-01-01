@@ -11,7 +11,7 @@ namespace MDBNavigator.Providers.Oracle.Tests
 
             Assert.Equal(ServerType.Oracle, provider.ServerType);
             Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan,
-                DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData], provider.Features.Order());
+                DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv], provider.Features.Order());
         }
 
         // A part that isn't built refuses; it never answers as if there were nothing.
@@ -20,11 +20,8 @@ namespace MDBNavigator.Providers.Oracle.Tests
         {
             (Action Ask, DatabaseFeature Feature)[] parts =
             [
-                (() => new OracleTableCopier().CopyFrom(null!, null!, _ => Task.CompletedTask, _ => Task.CompletedTask), DatabaseFeature.CopyTable),
-                (() => new OracleTableImporter().BuildScript(null!, [], false), DatabaseFeature.ImportCsv),
                 (() => new OracleTransferReader().Describe("SCOTT", "T"), DatabaseFeature.CopyToOtherTypes),
                 (() => new OracleTransferWriter().Review(null!, null!), DatabaseFeature.CopyFromOtherTypes),
-                (() => new OracleTableSetWriter().ReadKeys("SCOTT", ["T"]), DatabaseFeature.CopyFromOtherTypes),
                 (() => new OracleObjectConverter().ReadSource(default, "SCOTT", "T"), DatabaseFeature.CopyFromOtherTypes),
             ];
 

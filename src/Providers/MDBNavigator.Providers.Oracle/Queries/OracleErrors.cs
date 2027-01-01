@@ -40,6 +40,11 @@ namespace MDBNavigator.Providers.Oracle
             {
                 return error;
             }
+            // Only says that there are more errors, one for each row that was refused. The server adds them in the rows' order.
+            if (number == OracleGuardedTransaction.ArrayErrors && failed.Errors.Cast<OracleError>().Where(row => row.ArrayBindIndex >= 0).MinBy(row => row.ArrayBindIndex) is { } first)
+            {
+                return new OracleStatementException(first.Message.TrimEnd(), first.Number, arrayIndex: first.ArrayBindIndex);
+            }
             var bytes = failed.Errors.Count > 0 ? failed.Errors[0].ParseErrorOffset : 0;
             var index = statement is null ? null : OracleErrorPlace.InText(statement, number, bytes, failed.Message, charset, isReading);
             var hint = number == MissingValue ? PlaceholderHint

@@ -15,6 +15,7 @@ namespace MDBNavigator.Providers.Oracle
         private static readonly TimeSpan GiveUpAfter = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan RollbackWait = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan CommitWait = TimeSpan.FromSeconds(10);
+        internal const int ArrayErrors = 24381;
 
         private readonly OracleConnection _connection;
         private readonly OracleConnections _connections;
@@ -31,9 +32,24 @@ namespace MDBNavigator.Providers.Oracle
         // Set when something on the connection didn't end: over when the connection may be closed. Null: now.
         internal Task? StillBusy { get; private set; }
 
+        // The connection was closed, and not because the network or the server broke it. The driver does that when its Cancel hits an array of rows in the middle, and
+        // then the rows that were in are saved (tried; it isn't used for an array any more). So after such a closing nobody knows what became of the changes.
+        internal bool MayBeSaved { get; private set; }
+
+        private void LookForClosing(Exception exception)
+            => MayBeSaved |= _connection.State != ConnectionState.Open && !OracleConnectErrors.IsLostConnection(OracleConnectErrors.NumberOf(exception));
+
         // A statement that returns no rows. Returns the rows it changed.
         internal Task<int> ChangeAsync(string sql, IEnumerable<OracleParameter> parameters, int limitSeconds, CancellationToken ct)
-            => RunAsync(Command(sql, parameters), OracleStatementKind.Change, (_, reader) => reader.RecordsAffected, limitSeconds, ct);
+            => ChangeAsync(Command(sql, parameters), limitSeconds, ct);
+
+        // command: from Command; with an ArrayBindCount it runs once for each row, and an OracleStatementException says for which one it failed first (ArrayIndex).
+        internal Task<int> ChangeAsync(OracleCommand command, int limitSeconds, CancellationToken ct)
+            => RunAsync(command, OracleStatementKind.Change, (_, reader) => reader.RecordsAffected, limitSeconds, ct);
+
+        // A CREATE, ALTER or DROP, with which Oracle also saves what was open before it.
+        internal Task DefineAsync(string sql, int limitSeconds, CancellationToken ct)
+            => RunAsync(Command(sql, []), OracleStatementKind.Other, (_, _) => true, limitSeconds, ct);
 
         internal Task<T> QueryAsync<T>(OracleCommand command, Func<OracleRunningStatement, OracleDataReader, T> read, int limitSeconds, CancellationToken ct)
             => RunAsync(command, OracleStatementKind.Query, read, limitSeconds, ct);
@@ -45,17 +61,47 @@ namespace MDBNavigator.Providers.Oracle
             return command;
         }
 
+        // A query whose rows are read in several calls, while other things happen in between. Without a time limit, only with a Stop.
+        internal async Task<Reading> OpenAsync(OracleCommand command, CancellationToken ct)
+        {
+            _connection.AutoCommit = false;
+            var running = Running(command, OracleStatementKind.Query, 0, ct);
+            try
+            {
+                return new Reading(this, running, await GuardAsync(running, running.ExecuteAsync, ct), ct);
+            }
+            catch
+            {
+                await running.DisposeAsync();
+                throw;
+            }
+        }
+
+        internal sealed class Reading(OracleGuardedTransaction transaction, OracleRunningStatement running, OracleDataReader reader, CancellationToken ct) : IAsyncDisposable
+        {
+            internal Task<T> ReadAsync<T>(Func<OracleRunningStatement, OracleDataReader, T> read)
+                => transaction.GuardAsync(running, () => running.RunAsync(() => Task.FromResult(read(running, reader))), ct);
+
+            public ValueTask DisposeAsync()
+            {
+                // A Stop that came between two calls has begun to cancel here too.
+                transaction._discard |= running.IsStopping;
+                return running.DisposeAsync();
+            }
+        }
+
+        private OracleRunningStatement Running(OracleCommand command, OracleStatementKind kind, int limitSeconds, CancellationToken ct)
+            => new(command, new OracleStatement(command.CommandText, 1, 0, kind), over => OracleSessionCancel.RunAsync(_connections, _session, over), limitSeconds, ct, GiveUpAfter);
+
         // Throws TimeoutException when the time was up, whether the statement ended then or was given up; an OperationCanceledException after a Stop.
         private async Task<T> RunAsync<T>(OracleCommand command, OracleStatementKind kind, Func<OracleRunningStatement, OracleDataReader, T> read, int limitSeconds, CancellationToken ct)
         {
             _connection.AutoCommit = false;
-            T result;
-            await using var running = new OracleRunningStatement(command, new OracleStatement(command.CommandText, 1, 0, kind),
-                over => OracleSessionCancel.RunAsync(_connections, _session, over), limitSeconds, ct, GiveUpAfter);
-            try
+            await using var running = Running(command, kind, limitSeconds, ct);
+            return await GuardAsync(running, async () =>
             {
                 var reader = await running.ExecuteAsync();
-                result = await running.RunAsync(() => Task.FromResult(read(running, reader)));
+                var result = await running.RunAsync(() => Task.FromResult(read(running, reader)));
                 // From here on no limit and no Stop can begin for it.
                 await running.DisposeAsync();
                 if (running.IsStopping)
@@ -64,6 +110,14 @@ namespace MDBNavigator.Providers.Oracle
                     throw new TimeoutException();
                 }
                 return result;
+            }, ct);
+        }
+
+        private async Task<T> GuardAsync<T>(OracleRunningStatement running, Func<Task<T>> call, CancellationToken ct)
+        {
+            try
+            {
+                return await call();
             }
             catch (Exception ex) when (running.IsStopping)
             {
@@ -73,11 +127,16 @@ namespace MDBNavigator.Providers.Oracle
                 {
                     StillBusy = FinishAsync(leftBehind);
                 }
+                else
+                {
+                    LookForClosing(ex);
+                }
                 ct.ThrowIfCancellationRequested();
                 throw new TimeoutException(null, ex);
             }
             catch (Exception ex)
             {
+                LookForClosing(ex);
                 throw OracleErrors.Of(ex, _connection, null, _session.Charset);
             }
         }
@@ -88,10 +147,11 @@ namespace MDBNavigator.Providers.Oracle
 
         // Never cancelled: nobody would know then whether it happened. Throws NotConfirmedException when nobody knows, which is any error but those above: with a
         // database link, for example, the transaction can be in doubt. Any other exception is the server's refusal.
-        internal async Task CommitAsync()
+        // wait: for a transaction that can be large; otherwise it must fit into the browser's 60 seconds.
+        internal async Task CommitAsync(TimeSpan? wait = null)
         {
             var saving = Task.Run(_connection.Commit);
-            if (await Task.WhenAny(saving, Task.Delay(CommitWait)) != saving)
+            if (await Task.WhenAny(saving, Task.Delay(wait ?? CommitWait)) != saving)
             {
                 StillBusy = FinishAsync(saving);
                 throw new NotConfirmedException();

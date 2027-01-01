@@ -29,12 +29,19 @@ describe('the Oracle dialect', () => {
     expect(sqlDialect(ServerType.Oracle)).toEqual({
       defaultPort: 1521, databaseIsService: true, databaseHint: 'For example FREEPDB1', hasSchemas: false, hasPackages: true,
       convertsObjects: false, slowDefinitions: true, emptyTextIsNull: true, analyzeReadOnly: true, slowRollback: true, defaultSchema: '',
-      tableNameMaxLength: 128, editorLanguage: 'oracle', encryption: expect.any(Object) as unknown,
+      tableNameMaxLength: 128, importColumnTypes: expect.any(Array) as unknown, editorLanguage: 'oracle', encryption: expect.any(Object) as unknown,
     })
     const dialect = sqlDialect(ServerType.Oracle)
     expect([usesNetwork(dialect), hasSchemas(dialect), hasRoutines(dialect), hasAnalyze(dialect), isSignInOptional(dialect)])
       .toEqual([true, false, true, true, false])
     expect(objectNames(dialect).tables).toBe('Tables')
+  })
+
+  it('names the types an import can give a new column, without a JSON one', () => {
+    expect(sqlDialect(ServerType.Oracle).importColumnTypes?.map(type => `${type.value} ${type.text}`)).toEqual([
+      'Text CLOB', 'Integer NUMBER(10)', 'BigInt NUMBER(19)', 'Numeric NUMBER', 'Boolean BOOLEAN or NUMBER(1)', 'Date DATE', 'Timestamp TIMESTAMP',
+      'TimestampTz TIMESTAMP WITH TIME ZONE', 'Uuid VARCHAR2(36)',
+    ])
   })
 
   it('has three modes, named by what they do, Preferred by default', () => {

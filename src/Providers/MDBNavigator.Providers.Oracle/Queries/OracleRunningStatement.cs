@@ -6,7 +6,8 @@ namespace MDBNavigator.Providers.Oracle
 {
     // One statement of a script on the server, from sending it to closing its last result. Every call of the driver goes through
     // RunAsync, on a thread of its own, so that Stop and the time limit end the wait even when the server doesn't obey:
-    // - The driver's Cancel, at once and then again and again: one that comes before the statement is on its way does nothing.
+    // - The driver's Cancel, at once and then again and again: one that comes before the statement is on its way does nothing. Never for an array of rows: in the
+    //   middle of one the driver takes the answer for a lost connection and closes it, and the rows that were in are saved (tried).
     // - After 1.5 seconds ALTER SYSTEM CANCEL SQL over a second connection, for users who may (OracleSessionCancel). It is what ends an
     //   update that waits for a locked row; the driver's Cancel doesn't (tried).
     // - After 10 seconds the connection is given up. The driver can't close it before the server is done, so what is left is done in
@@ -128,6 +129,10 @@ namespace MDBNavigator.Providers.Oracle
 
         private async Task CancelUntilOverAsync()
         {
+            if (_command.ArrayBindCount > 0)
+            {
+                return;
+            }
             while (!_over.IsCancellationRequested && !_giveUp.Task.IsCompleted)
             {
                 try

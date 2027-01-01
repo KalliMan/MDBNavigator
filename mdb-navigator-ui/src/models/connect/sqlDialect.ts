@@ -248,6 +248,12 @@ const ORACLE: SqlDialect = {
   defaultSchema: '',
   // Oracle counts bytes; the provider does too when a table is made.
   tableNameMaxLength: 128,
+  // OracleImportColumn.cs makes them. Without Jsonb: only newer servers have a JSON type, and a CLOB keeps the text as it is.
+  importColumnTypes: [
+    { value: 'Text', text: 'CLOB' }, { value: 'Integer', text: 'NUMBER(10)' }, { value: 'BigInt', text: 'NUMBER(19)' },
+    { value: 'Numeric', text: 'NUMBER' }, { value: 'Boolean', text: 'BOOLEAN or NUMBER(1)' }, { value: 'Date', text: 'DATE' },
+    { value: 'Timestamp', text: 'TIMESTAMP' }, { value: 'TimestampTz', text: 'TIMESTAMP WITH TIME ZONE' }, { value: 'Uuid', text: 'VARCHAR2(36)' },
+  ],
   // Ours: neither Monaco nor monaco-sql-languages has one (editor/oracleLanguage.ts).
   editorLanguage: 'oracle',
   // Oracle has two kinds of encryption: its own on the normal port, and TLS on another. Named by what they do.

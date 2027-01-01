@@ -12,7 +12,8 @@ namespace MDBNavigator.Providers.Oracle
         public IReadOnlySet<DatabaseFeature> Features => new[]
         {
             DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram,
-            DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData
+            DatabaseFeature.Plan, DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData,
+            DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv
         }.ToFrozenSet();
 
         public async Task<IDatabaseClient> ConnectAsync(ConnectionSettings settings, IReadOnlyList<IPAddress> addresses, string? databaseName = null, CancellationToken ct = default)

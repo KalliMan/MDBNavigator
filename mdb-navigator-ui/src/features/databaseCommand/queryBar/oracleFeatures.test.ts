@@ -6,7 +6,7 @@ import { treeMenuItems } from '../../databaseTreeView/menuItems'
 import { queryBarActions } from './queryBarActions'
 
 // What Oracle declares so far (OracleProvider.cs). The rest comes with later steps.
-const features = new Set<DatabaseFeature>(['RunQueries', 'Scripts', 'Autocomplete', 'Assistant', 'Diagram', 'Plan', 'ServerActivity', 'CancelQuery', 'EditData'])
+const features = new Set<DatabaseFeature>(['RunQueries', 'Scripts', 'Autocomplete', 'Assistant', 'Diagram', 'Plan', 'ServerActivity', 'CancelQuery', 'EditData', 'CopyTable', 'ImportCsv'])
 
 describe('an Oracle connection', () => {
   it('runs, completes names and asks the assistant, and shows plans', () => {
@@ -27,9 +27,8 @@ describe('an Oracle connection', () => {
     expect(actions.canComplete).toBe(true)
   })
 
-  it("offers a table's scripts and its rows, and nothing of the later steps", () => {
-    expect(treeMenuItems(NodeType.Table, features, false)).toEqual(expect.arrayContaining(['SelectTop100', 'EditData']))
-    expect(treeMenuItems(NodeType.Table, features, false)).not.toContain('CopyTable')
+  it("offers a table's scripts and its rows, its copy and an import", () => {
+    expect(treeMenuItems(NodeType.Table, features, false)).toEqual(expect.arrayContaining(['SelectTop100', 'EditData', 'CopyTable', 'CopyTableToServer', 'ImportCsv', 'ImportExcel']))
   })
 
   it('offers a new query on a schema, and its diagram', () => {
