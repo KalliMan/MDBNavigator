@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21h are built.
+Status: written 2026-12-31. 2.21a to 2.21i are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -135,7 +135,7 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
 
 12. **Every session starts the same**, whatever the app's machine or the server's defaults are: English messages, `.` as the decimal sign, dates as `YYYY-MM-DD HH24:MI:SS`, timestamps in the same form, and UTC as the session's time zone. Otherwise `TO_CHAR` without a format, and a date typed as text, would mean something else on each installation. `SYSDATE` stays the server's. A script can change all of it for its own run.
 
-13. **The app never reads what needs a paid Oracle option or pack.** Reading such a view counts as using the pack, and the customer may have to pay for it. Forbidden are Active Session History (`V$ACTIVE_SESSION_HISTORY`), the workload repository (`DBA_HIST_…`, `DBMS_WORKLOAD_REPOSITORY`), SQL Monitor (`V$SQL_MONITOR`, `V$SQL_PLAN_MONITOR`, `DBMS_SQL_MONITOR`), `DBMS_SQLTUNE` and `DBMS_ADDM`. Tables the app makes have no partitions and no compression. The 2.21i plan checks the list against Oracle's licensing guide, and a unit test looks for these names in the provider's source. The assistant is told not to suggest them. What a user types is their own affair.
+13. **The app never reads what needs a paid Oracle option or pack.** Reading such a view counts as using the pack, and the customer may have to pay for it. Forbidden are Active Session History (`V$ACTIVE_SESSION_HISTORY`, `X$ASH`), the workload repository (`DBA_HIST_…`, `DBMS_WORKLOAD_REPOSITORY`), SQL Monitor (`V$SQL_MONITOR`, `V$SQL_PLAN_MONITOR`, `DBMS_SQL_MONITOR`), the advisors (`DBMS_SQLTUNE`, `DBMS_AUTO_SQLTUNE`, `DBMS_ADVISOR`, `DBMS_ADDM`, `DBA_ADDM_…`, `DBA_ADVISOR_…`), and what else Oracle's licensing guides for 19c, 21c and 26ai (23's new name) name under the Diagnostics Pack, the Tuning Pack and Real Application Testing (`DBMS_PERF`, `DBMS_UMF` and others). Tables the app makes have no partitions and no compression. The whole list is in `OracleForbiddenViewsTests`, which looks for these names in the provider's source; it was checked against the three guides on 2027-01-01. The assistant is told not to suggest them. What a user types is their own affair.
 
 14. **Values are read only through the driver's own types** (`GetOracleValue` and its relatives), never as .NET's `decimal`, `DateTime` or `TimeSpan` (*tried*, [above](#what-was-tried)). Of a CLOB or BLOB longer than the limit only the beginning or the size is read. A `LONG` must be asked for with its limit before the query (*tried*).
 
@@ -272,11 +272,18 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 
 ### Server activity (2.21i)
 
-- **Sessions, who waits for whom, and locks** from `V$SESSION`, `V$TRANSACTION`, `V$LOCK` and `V$SQL`. An ordinary user can't read them (*tried*): `missingPermission` then names `SELECT_CATALOG_ROLE`.
-- On a cluster the view shows the instance it is connected to, and says so.
-- **Cancel** is `ALTER SYSTEM CANCEL SQL`, **End session** is `ALTER SYSTEM KILL SESSION … IMMEDIATE`; "marked for kill" (`ORA-00031`) counts as done. Both need the right `ALTER SYSTEM`. The session's key is made from its number, serial number and sign-in time and the server's identity, and is checked on the same connection right before.
-- **Table sizes** from the user's own segments, or from `DBA_SEGMENTS` for those who may read it. Otherwise they are estimates from the last statistics, and the view says so.
-- Only views outside the paid packs (decision 13).
+Tried on Free 23.26 and XE 21 on 2027-01-01, except where a point says otherwise.
+
+- **Sessions, who waits for whom, and locks** from `V$SESSION`, `V$TRANSACTION`, `V$LOCK` and `V$SQL`. An ordinary user can't read them: `missingPermission` then names `SELECT_CATALOG_ROLE`. `SELECT` on the four views alone is enough (*tried*).
+- **A role counts from the next sign-in,** and the pool keeps a session as long as the view is refreshed. So when the user has a role that isn't on, the next request signs in again (*tried*).
+- **On a cluster** the view shows the instance it is connected to, and says so; the app asks `DBMS_UTILITY.IS_CLUSTER_DATABASE`, which everybody may. That could not be tried: there was no cluster.
+- **Cancel** is `ALTER SYSTEM CANCEL SQL` with the id of the running statement. Without the id, a session that runs nothing would have its next statement cancelled (*tried*); so such a session is left alone, and one between two statements, which has no id, is looked at again. A block's inner statements each have an id of their own, so a few are tried.
+- **End session** is `ALTER SYSTEM KILL SESSION … IMMEDIATE`; "marked for kill" (`ORA-00031`) counts as done (*tried*). While a large transaction is undone, the session is listed as `rolling back`; it can leave the list a few seconds before the last rows are free (*tried*).
+- **Both need the right `ALTER SYSTEM`,** also for one's own sessions (*tried*).
+- **The session's key** is made from its number, serial number and sign-in time and the server's identity, and is checked on the same connection right before. The serial number is in the statement too, so the server refuses when the session has changed in between (`ORA-00026`, `ORA-00030`) (*tried*). A key of another server or instance gets a message of its own.
+- **Table sizes** from the user's own segments, or from `DBA_SEGMENTS` for those who may read it. Otherwise they are estimates from the last statistics, and the view says so, with the number of tables that have none.
+- **Only views outside the paid packs** (decision 13): Oracle's licensing guides for 19c, 21c and 26ai (23's new name) name none of those used here.
+- **Limits:** of several holders of a table's lock Oracle names only one as the blocker. A session that waits to change an object's definition shows its blocker, but `V$LOCK` doesn't list that lock. The storage of tables in a table cluster isn't counted.
 
 ### Edit data (2.21j)
 
@@ -351,6 +358,8 @@ All are additive.
 | `CompletionSchema.NamesInQuotes`, `namesInQuotes` in the answer | New: the names that need quotes. Only Oracle sends it | 2.21f |
 | `IDatabaseClient.VersionNotes` | New, with a default of null: what the server's version doesn't have, for the assistant's prompt | 2.21f |
 | Plan column's `dataTypeName` | New `oracle-json` | 2.21h |
+| `ServerSessions.Instance`, `ServerLocks.Instance`, `instance` in the answers | New: the instance's name when the server is a cluster, else null | 2.21i |
+| `TableSizes.IsEstimate`, `TableSizes.UnknownTables`, `isEstimate` and `unknownTables` in the answer | New: the sizes come from the last statistics, and how many tables have none. False and 0 for the other servers | 2.21i |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for Oracle, counted in bytes by the provider | 2.21k |
 
 `DatabaseScripts` is never declared for Oracle ([non-goals](#non-goals)).

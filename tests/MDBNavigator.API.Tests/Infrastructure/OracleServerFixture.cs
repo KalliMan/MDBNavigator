@@ -165,6 +165,14 @@ namespace MDBNavigator.API.Tests.Infrastructure
             Check(await _container.ExecAsync(["sqlplus", "-s", $"system/{Password}@//localhost:1521/{Service}", $"@{path}"]));
         }
 
+        // As SYS, which alone may give a right to one of its own views (V_$SESSION).
+        public async Task RunAsSysAsync(string sql)
+        {
+            var path = $"/tmp/{Guid.NewGuid():N}.sql";
+            await _container.CopyAsync(Encoding.UTF8.GetBytes($"whenever sqlerror exit failure\nalter session set container = {Service};\n{sql}\nexit\n"), path);
+            Check(await _container.ExecAsync(["sqlplus", "-s", "/", "as", "sysdba", $"@{path}"]));
+        }
+
         private static void Check(DotNet.Testcontainers.Containers.ExecResult result)
         {
             if (result.ExitCode != 0)

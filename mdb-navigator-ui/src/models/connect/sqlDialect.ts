@@ -43,7 +43,7 @@ export interface SqlDialect {
   // dialog). Missing: only the columns and the primary key do.
   copyKeepsChecks?: true;
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
-  // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
+  // (PostgreSQL's takes no time, and has no value here): SQL Server, InnoDB on MySQL and MariaDB, and Oracle. The activity view then
   // says so before and after.
   slowRollback?: true;
   // MySQL and MariaDB: a table can have a storage engine that can't undo changes, so what a trigger wrote to one stays after a
@@ -240,6 +240,7 @@ const ORACLE: SqlDialect = {
   convertsObjects: false,
   slowDefinitions: true,
   analyzeReadOnly: true,
+  slowRollback: true,
   defaultSchema: '',
   // Oracle counts bytes; the provider does too when a table is made.
   tableNameMaxLength: 128,

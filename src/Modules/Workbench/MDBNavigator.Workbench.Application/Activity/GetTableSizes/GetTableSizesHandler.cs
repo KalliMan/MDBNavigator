@@ -19,7 +19,9 @@ namespace MDBNavigator.Workbench.Application.Activity.GetTableSizes
                 DataSource = database.DataSource,
                 DatabaseName = request.DatabaseName,
                 Tables = sizes.Tables,
-                LockedTables = sizes.LockedTables
+                LockedTables = sizes.LockedTables,
+                IsEstimate = sizes.IsEstimate,
+                UnknownTables = sizes.UnknownTables
             };
         }
     }

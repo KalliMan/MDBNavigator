@@ -10,7 +10,8 @@ namespace MDBNavigator.Providers.Oracle.Tests
             var provider = new OracleProvider();
 
             Assert.Equal(ServerType.Oracle, provider.ServerType);
-            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan], provider.Features.Order());
+            Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan,
+                DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery], provider.Features.Order());
         }
 
         // A part that isn't built refuses; it never answers as if there were nothing.
@@ -19,8 +20,6 @@ namespace MDBNavigator.Providers.Oracle.Tests
         {
             (Action Ask, DatabaseFeature Feature)[] parts =
             [
-                (() => new OracleActivityReader().GetSessions(), DatabaseFeature.ServerActivity),
-                (() => new OracleActivityReader().CancelQuery(1, null), DatabaseFeature.CancelQuery),
                 (() => new OracleTableEditor().GetRows("SCOTT", "T", null, 100, 100), DatabaseFeature.EditData),
                 (() => new OracleTableCopier().CopyFrom(null!, null!, _ => Task.CompletedTask, _ => Task.CompletedTask), DatabaseFeature.CopyTable),
                 (() => new OracleTableImporter().BuildScript(null!, [], false), DatabaseFeature.ImportCsv),

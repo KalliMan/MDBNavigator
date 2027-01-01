@@ -21,7 +21,8 @@ namespace MDBNavigator.Workbench.Application.Activity.GetSessions
                 ConnectionId = request.ConnectionId,
                 DataSource = database.DataSource,
                 Sessions = sessions.Sessions,
-                MissingPermission = sessions.MissingPermission
+                MissingPermission = sessions.MissingPermission,
+                Instance = sessions.Instance
             };
         }
     }

@@ -4,13 +4,19 @@ using System.Text.RegularExpressions;
 namespace MDBNavigator.Providers.Oracle.Tests
 {
     // Reading these counts as using a paid Oracle pack, which the customer may have to pay for (docs/specs/oracle.md, decision 13). So the
-    // provider never names them. GV$ views are caught by their V$ names.
+    // provider never names them. Checked on 2027-01-01 against the lists of the Diagnostics Pack, the Tuning Pack and Real Application Testing in
+    // Oracle's "Database Licensing Information User Manual" for 19c, 21c and 26ai. Some names are free in part, and are here all the same: six of
+    // the DBA_HIST_ views, DBA_ADVISOR_ and DBMS_ADVISOR without ADDM and the tuning advisors, and DBMS_SQLTUNE for SQL tuning sets.
+    // V$ views are written without their V: GV$SQL_MONITOR and V_$SQL_MONITOR are the same view.
     public class OracleForbiddenViewsTests
     {
         private static readonly string[] Forbidden =
         [
-            "V$ACTIVE_SESSION_HISTORY", "DBA_HIST_", "DBMS_WORKLOAD_REPOSITORY", "V$SQL_MONITOR", "V$SQL_PLAN_MONITOR", "DBMS_SQL_MONITOR",
-            "DBMS_SQLTUNE", "DBMS_ADDM"
+            "$ACTIVE_SESSION_HISTORY", "X$ASH", "DBA_HIST_", "DBA_ADDM_", "DBA_ADVISOR_", "DBA_STREAMS_TP_", "DBMS_ADDM", "DBMS_ADVISOR",
+            "DBMS_AWRHUB", "DBMS_PERF", "DBMS_UMF", "DBMS_WORKLOAD_",
+            "$SQL_MONITOR", "$SQL_PLAN_MONITOR", "DBMS_AUTO_SQLTUNE", "DBMS_SQL_MONITOR", "DBMS_SQLTUNE", "DBMS_SQLPA",
+            // Not in the manual by name: the same data as DBA_HIST_, and its "underlying tables".
+            "CDB_HIST_", "AWR_PDB_", "AWR_ROOT_", "WRH$_"
         ];
 
         [Fact]

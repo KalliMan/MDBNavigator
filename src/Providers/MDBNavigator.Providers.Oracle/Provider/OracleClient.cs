@@ -24,7 +24,7 @@ namespace MDBNavigator.Providers.Oracle
             Schema = new OracleSchemaReader(_connection, _schema);
             Scripts = new OracleScriptGenerator(_connection, _schema);
             Queries = _runner = new OracleQueryRunner(_connection, connections, opened.Session);
-            Activity = new OracleActivityReader();
+            Activity = new OracleActivityReader(_connection, _schema, opened.Session);
             TableData = new OracleTableEditor();
             TableCopy = new OracleTableCopier();
             TableImport = new OracleTableImporter();

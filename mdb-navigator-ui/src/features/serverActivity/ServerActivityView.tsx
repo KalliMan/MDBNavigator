@@ -32,7 +32,7 @@ const TABS: { tab: ActivityTab; label: string }[] = [
 const REFRESH_MS = 5000;
 // Every request keeps the connection's cached password alive on the server: a view nobody uses stops asking.
 const IDLE_LIMIT_MS = 15 * 60 * 1000;
-// The server's limit on the table list (PostgresActivityReader, SqlServerActivityReader, MySqlActivityReader).
+// The server's limit on the table list (PostgresActivityReader, SqlServerActivityReader, MySqlActivityReader, OracleTableSizes).
 const TABLE_LIMIT = 200;
 
 interface Loaded<T> {
@@ -124,6 +124,7 @@ export default function ServerActivityView({ connectionId }: Props) {
 
   const refreshing = tab === 'sessions' ? sessionsRefresh : tab === 'locks' ? locksRefresh : null;
   const error = current.state.error;
+  const instance = tab === 'sessions' ? sessions.state.data?.instance : tab === 'locks' ? locks.state.data?.instance : null;
 
   function sizesBody() {
     if (list.state === 'failed') {
@@ -141,6 +142,8 @@ export default function ServerActivityView({ connectionId }: Props) {
         limit={TABLE_LIMIT}
         tables={result && result.databaseName === database ? result.tables : null}
         lockedTables={result && result.databaseName === database ? result.lockedTables : 0}
+        isEstimate={result !== null && result.databaseName === database && result.isEstimate}
+        unknownTables={result && result.databaseName === database ? result.unknownTables : 0}
         showSchema={hasSchemas(dialectOf(databaseServerConnections, connectionId))}
         lockedTablesInLocks={dialectOf(databaseServerConnections, connectionId).lockedTablesInLocks !== false}
       />
@@ -203,6 +206,9 @@ export default function ServerActivityView({ connectionId }: Props) {
           <div className="min-w-0 flex-1"><Notice tone="error">{error}</Notice></div>
           <Button type={ButtonType.secondary} onClick={refreshCurrent}>Retry</Button>
         </div>
+      )}
+      {instance && (
+        <div className="flex-none px-3 pt-1.5 text-xs text-fg-muted">This server is a cluster. Only the sessions and locks of its instance {instance} are shown.</div>
       )}
       <div className="min-h-0 flex-1">{body()}</div>
     </div>

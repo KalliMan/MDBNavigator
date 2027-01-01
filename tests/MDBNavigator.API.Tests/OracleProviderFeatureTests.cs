@@ -5,7 +5,7 @@ using System.Net.Http.Json;
 namespace MDBNavigator.API.Tests
 {
     // Oracle declares only what its steps have built so far: connecting and browsing, running queries (2.21b), the scripts from the
-    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g), plans (2.21h).
+    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g), plans (2.21h), the server's activity (2.21i).
     public abstract class OracleProviderFeatureTests
     {
         private const string NotAvailable = "Not available for Oracle.";
@@ -14,23 +14,8 @@ namespace MDBNavigator.API.Tests
 
         protected OracleProviderFeatureTests(OracleServerFixture fixture) => _fixture = fixture;
 
-        [Theory]
-        [InlineData("serverActivity/sessions/{0}")]
-        [InlineData("serverActivity/locks/{0}")]
-        [InlineData("serverActivity/tableSizes/{0}?database=SMOKE")]
-        public async Task What_is_not_built_is_refused(string route)
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-
-            var response = await session.Client.GetAsync("/api/" + string.Format(route, connectionId)).ShouldBeAsync(HttpStatusCode.BadRequest);
-
-            Assert.Equal(NotAvailable, await response.ErrorMessageAsync());
-        }
-
         [Fact]
-        public async Task Reading_rows_for_editing_and_cancelling_a_query_are_refused()
+        public async Task Reading_rows_for_editing_is_refused()
         {
             var (session, _, _) = await _fixture.App.NewUserAsync();
             using var signedIn = session;
@@ -39,9 +24,6 @@ namespace MDBNavigator.API.Tests
             var rows = await session.Client.PostAsJsonAsync($"/api/tableData/rows/{connectionId}", new { database = "SMOKE", schema = "SMOKE", table = "SMOKE_ITEMS" })
                 .ShouldBeAsync(HttpStatusCode.BadRequest);
             Assert.Equal(NotAvailable, await rows.ErrorMessageAsync());
-            var cancel = await session.Client.PostAsJsonAsync($"/api/serverActivity/cancel/{connectionId}", new { pid = 1 })
-                .ShouldBeAsync(HttpStatusCode.BadRequest);
-            Assert.Equal(NotAvailable, await cancel.ErrorMessageAsync());
         }
 
         // Within Oracle the copy itself refuses; from another type, the app does before it gets there.
@@ -90,7 +72,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

@@ -6,7 +6,7 @@ import { treeMenuItems } from '../../databaseTreeView/menuItems'
 import { queryBarActions } from './queryBarActions'
 
 // What Oracle declares so far (OracleProvider.cs). The rest comes with later steps.
-const features = new Set<DatabaseFeature>(['RunQueries', 'Scripts', 'Autocomplete', 'Assistant', 'Diagram', 'Plan'])
+const features = new Set<DatabaseFeature>(['RunQueries', 'Scripts', 'Autocomplete', 'Assistant', 'Diagram', 'Plan', 'ServerActivity', 'CancelQuery'])
 
 describe('an Oracle connection', () => {
   it('runs, completes names and asks the assistant, and shows plans', () => {
@@ -34,5 +34,9 @@ describe('an Oracle connection', () => {
 
   it('offers a new query on a schema, and its diagram', () => {
     expect(treeMenuItems(NodeType.Database, features, false)).toEqual(expect.arrayContaining(['NewQuery', 'ShowDiagram']))
+  })
+
+  it("offers the server's activity", () => {
+    expect(treeMenuItems(NodeType.Server, features, false)).toContain('ServerActivity')
   })
 })
