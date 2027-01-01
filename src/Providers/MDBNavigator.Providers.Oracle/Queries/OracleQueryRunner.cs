@@ -4,6 +4,7 @@ using Oracle.ManagedDataAccess.Client;
 using System.Data;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text;
 
 namespace MDBNavigator.Providers.Oracle
 {
@@ -15,7 +16,8 @@ namespace MDBNavigator.Providers.Oracle
     // - After a statement the app asks for what it printed (OracleOutput), and for the mistakes of what it created (OracleCompileErrors).
     // - Stop and the time limits: OracleRunningStatement.
     // - Every run ends with a rollback, and its connection never goes back to the pool, because a script can change its session.
-    // Plans come with 2.21h.
+    // - StreamPlan sends one statement (OracleExplain) and a few of the app's own around it, each through OracleRunningStatement. Nothing of it
+    //   is ever committed.
     internal sealed class OracleQueryRunner : IQueryRunner
     {
         // A batch is sent when it has batchSize rows or its values reach this many bytes.
@@ -139,8 +141,7 @@ namespace MDBNavigator.Providers.Oracle
                     }
                     else
                     {
-                        await using var running = new OracleRunningStatement(command, statement, over => OracleSessionCancel.RunAsync(_connections, _session, over),
-                            commandTimeoutSeconds ?? 0, ct);
+                        await using var running = Running(command, statement, commandTimeoutSeconds ?? 0, ct);
                         var reader = await OrFailedAsync(running, running.ExecuteAsync(), isReading: false);
                         recordsAffected = reader.RecordsAffected;
                         do
@@ -252,9 +253,176 @@ namespace MDBNavigator.Providers.Oracle
             }
         }
 
-        public IAsyncEnumerable<QueryStreamItem> StreamPlan(string script, bool analyze, int? commandTimeoutSeconds = null, int? maxRowBytes = null,
-            CancellationToken ct = default)
-            => throw new FeatureNotAvailableException(ServerType.Oracle, DatabaseFeature.Plan);
+        public async IAsyncEnumerable<QueryStreamItem> StreamPlan(string script, bool analyze, int? commandTimeoutSeconds = null, int? maxRowBytes = null,
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            var statement = OracleExplain.Check(OracleScriptSplitter.Split(script).Statements, analyze);
+            _connection.AutoCommit = false;
+            _uncommitted = false;
+            _output = new OracleOutput();
+            try
+            {
+                yield return new StatementStarted { StatementIndex = 0, StatementCount = 1, Line = statement.Line, Offset = statement.Offset };
+
+                var limit = commandTimeoutSeconds ?? 0;
+                var plan = analyze ? await AnalyzeAsync(statement, limit, ct) : await ExplainAsync(statement, limit, ct);
+                // Refused rather than cut: a cut JSON can't be read.
+                var size = Encoding.UTF8.GetByteCount(plan);
+                if (maxRowBytes.HasValue && size > maxRowBytes.Value)
+                {
+                    throw new InvalidScriptException(
+                        $"The plan is {CutCellText.Size(size)}, more than this server's limit of {CutCellText.Size(maxRowBytes.Value)} per row (QueryExecution:MaxRowBytes).");
+                }
+                yield return new QueryBatch
+                {
+                    StatementIndex = 0,
+                    ResultSetIndex = 0,
+                    IsFirstBatch = true,
+                    IsLastBatch = true,
+                    BatchIndex = 0,
+                    // The type name tells the UI which plan format this is.
+                    Columns = [new ColumnInfo("QUERY PLAN", DbTypeCategory.Json, OracleExplain.Format)],
+                    Rows = [[plan]]
+                };
+            }
+            finally
+            {
+                await EndRunAsync();
+            }
+        }
+
+        private async Task<string> ExplainAsync(OracleStatement statement, int limitSeconds, CancellationToken ct)
+        {
+            try
+            {
+                await using var running = Running(new OracleCommand(statement.Text, _connection) { AddToStatementCache = false }, statement, limitSeconds, ct);
+                await OrFailedAsync(running, running.ExecuteAsync(), isReading: false);
+            }
+            catch (OracleStatementException ex) when (OracleExplain.IsNoPlanTable(ex.Number))
+            {
+                throw new InvalidScriptException(OracleExplain.NoPlanTableMessage);
+            }
+            catch (OracleStatementException ex) when (ex.Number == OracleExplain.NoRightUnderneath)
+            {
+                throw new OracleStatementException(ex.Message, ex.Number, ex.Place, OracleExplain.UnderlyingHint);
+            }
+            catch (OracleStatementException ex) when (ex.Number == OracleExplain.NotExplained)
+            {
+                // Without a place: the one the server gives is behind the statement's last character (tried).
+                throw new OracleStatementException(ex.Message, ex.Number, null, OracleExplain.NotExplainedHint);
+            }
+            return await ReadStepsAsync(OracleExplain.EstimateQuery, [], null, limitSeconds, ct);
+        }
+
+        // The query as the user wrote it, without a mark of the app's in it: for another text Oracle could choose another plan.
+        private async Task<string> AnalyzeAsync(OracleStatement statement, int limitSeconds, CancellationToken ct)
+        {
+            OracleParameter[] Me() => [new("sid", _session.Sid), new("audsid", _session.AuditId)];
+            try
+            {
+                await AskOwnAsync(OracleExplain.RightsQuery, [new("sid", _session.Sid)], reader => reader.Read(), limitSeconds, ct);
+            }
+            catch (OracleStatementException ex) when (OracleExplain.IsNoRight(ex.Number))
+            {
+                throw new InvalidScriptException(OracleExplain.NoRightToAnalyzeMessage);
+            }
+            await AskOwnAsync(OracleExplain.Setup, [], _ => true, limitSeconds, ct);
+
+            double elapsedMs;
+            try
+            {
+                var cursors = await CursorColumnsAsync(statement, limitSeconds, ct);
+                // The app's own clock, with the way of the rows to the app in it: the time of a function in the select list is in no step.
+                var clock = Stopwatch.StartNew();
+                await using (var running = Running(new OracleCommand(statement.Text, _connection) { AddToStatementCache = false }, statement, limitSeconds, ct))
+                {
+                    var reader = await OrFailedAsync(running, running.ExecuteAsync(), isReading: false);
+                    await OrFailedAsync(running, running.RunAsync(() => ReadToEndAsync(running, reader, cursors)));
+                }
+                elapsedMs = clock.Elapsed.TotalMilliseconds;
+            }
+            catch (OracleStatementException ex) when (OracleExplain.AnalyzeHint(ex.Number) is { } hint)
+            {
+                throw new OracleStatementException(ex.Message, ex.Number, ex.Place, hint);
+            }
+
+            var last = await AskOwnAsync(OracleExplain.LastQuery, Me(),
+                reader => reader.Read() && !reader.IsDBNull(0) && !reader.IsDBNull(1) ? (Id: reader.GetString(0), Child: reader.GetInt64(1), Address: reader.GetString(2)) : default, limitSeconds, ct);
+            return last.Id is null
+                ? throw new InvalidScriptException(OracleExplain.NoStatisticsMessage)
+                : await ReadStepsAsync(OracleExplain.MeasuredQuery, [new("id", last.Id), new("child", last.Child), new("address", last.Address)], elapsedMs, limitSeconds, ct);
+        }
+
+        // Which columns are cursors. The query is only described for that, and runs later: when it is asked for the type of an
+        // object column, the driver asks the server, and after that LastQuery would find that question instead of the user's query (tried).
+        private async Task<List<int>> CursorColumnsAsync(OracleStatement statement, int limitSeconds, CancellationToken ct)
+        {
+            await using var running = Running(new OracleCommand(statement.Text, _connection) { AddToStatementCache = false }, statement, limitSeconds, ct);
+            return await OrFailedAsync(running, running.RunAsync(() =>
+            {
+                using var reader = running.Describe();
+                return Task.FromResult(Enumerable.Range(0, reader.FieldCount).Where(i => reader.GetDataTypeName(i) == "RefCursor").ToList());
+            }), isReading: false);
+        }
+
+        // Every row, and no value of it: a large one stays in the server. A row's cursors are open there until they are closed, and a session
+        // may have only so many.
+        private static async Task<bool> ReadToEndAsync(OracleRunningStatement running, OracleDataReader reader, List<int> cursors)
+        {
+            if (cursors.Count > 0)
+            {
+                reader.RowsToFetchPerRoundTrip = RowsWithCursors;
+            }
+            // Rows that are here already don't hear of a Cancel.
+            while (!running.IsStopping && await reader.ReadAsync(CancellationToken.None))
+            {
+                foreach (var column in cursors)
+                {
+                    if (!reader.IsDBNull(column))
+                    {
+                        reader.GetOracleRefCursor(column).Dispose();
+                    }
+                }
+            }
+            return true;
+        }
+
+        private async Task<string> ReadStepsAsync(string sql, OracleParameter[] parameters, double? elapsedMs, int limitSeconds, CancellationToken ct)
+        {
+            var (steps, otherXml) = await AskOwnAsync(sql, parameters, reader =>
+            {
+                var read = new List<OraclePlanStep>();
+                string? other = null;
+                while (reader.Read())
+                {
+                    string? Text(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
+                    double? Number(int i) => reader.IsDBNull(i) ? null : reader.GetDouble(i);
+                    double? Measured(int i) => elapsedMs is null ? null : Number(OracleExplain.EstimateColumns + i);
+                    read.Add(new OraclePlanStep(reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetInt32(1), Text(2) ?? "", Text(3), Text(4), Text(5), Text(6), Text(7),
+                        Number(8), Number(9), Number(10), Number(11), Text(12), Text(13), Text(14), Text(15), Text(16),
+                        Measured(0), Measured(1), Measured(2), Measured(3), Measured(4), Measured(5), Measured(6), Measured(7)));
+                    other ??= Text(17);
+                }
+                return (read, other);
+            }, limitSeconds, ct);
+            return steps.Count > 0
+                ? OracleExplain.ToJson(steps, otherXml, elapsedMs)
+                : throw new InvalidScriptException(OracleExplain.NoStatisticsMessage);
+        }
+
+        // Statements of the app's own around the plan's. Stop, the time limit and giving up work for them too; their errors have no place in the script.
+        private async Task<T> AskOwnAsync<T>(string sql, OracleParameter[] parameters, Func<OracleDataReader, T> read, int limitSeconds, CancellationToken ct)
+        {
+            var command = new OracleCommand(sql, _connection) { AddToStatementCache = false, BindByName = true, InitialLOBFetchSize = OracleCellValue.LobPrefetch };
+            command.Parameters.AddRange(parameters);
+            await using var running = Running(command, new OracleStatement(sql, 1, 0, OracleStatementKind.Query), limitSeconds, ct);
+            var reader = await OrFailedAsync(running, running.ExecuteAsync(), isReading: false, isOwn: true);
+            return await OrFailedAsync(running, running.RunAsync(() => Task.FromResult(read(reader))), isOwn: true);
+        }
+
+        private OracleRunningStatement Running(OracleCommand command, OracleStatement statement, int limitSeconds, CancellationToken ct)
+            => new(command, statement, over => OracleSessionCancel.RunAsync(_connections, _session, over), limitSeconds, ct);
 
         // Rows until the batch is full, the result ends or left is reached. One more row is read then, only to learn whether there is one:
         // a result of exactly the limit is complete. The rest is never fetched: Oracle sends rows only when they are asked for.
@@ -281,8 +449,8 @@ namespace MDBNavigator.Providers.Oracle
             return (rows, false, false);
         }
 
-        // isReading: the statement has run, and this reads what it returned.
-        private async Task<T> OrFailedAsync<T>(OracleRunningStatement running, Task<T> call, bool isReading = true)
+        // isReading: the statement has run, and this reads what it returned. isOwn: the statement is the app's, not the script's.
+        private async Task<T> OrFailedAsync<T>(OracleRunningStatement running, Task<T> call, bool isReading = true, bool isOwn = false)
         {
             try
             {
@@ -307,7 +475,7 @@ namespace MDBNavigator.Providers.Oracle
             }
             catch (Exception ex) when (!running.IsStopping)
             {
-                throw OracleErrors.Of(ex, _connection, running.Statement, _session.Charset, isReading);
+                throw OracleErrors.Of(ex, _connection, isOwn ? null : running.Statement, _session.Charset, isReading);
             }
         }
 

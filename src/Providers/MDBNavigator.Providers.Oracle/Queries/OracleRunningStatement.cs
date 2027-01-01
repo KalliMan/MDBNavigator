@@ -1,5 +1,6 @@
 using MDBNavigator.Providers.Abstractions;
 using Oracle.ManagedDataAccess.Client;
+using System.Data;
 
 namespace MDBNavigator.Providers.Oracle
 {
@@ -65,6 +66,9 @@ namespace MDBNavigator.Providers.Oracle
             _reader = await RunAsync(() => _command.ExecuteReaderAsync(CancellationToken.None), isSaved: Kind == OracleStatementKind.Other);
             return _reader;
         }
+
+        // The columns of a query, without running it. Called inside RunAsync.
+        internal OracleDataReader Describe() => _command.ExecuteReader(CommandBehavior.SchemaOnly);
 
         // isSaved: a call that ended well counts, also when Stop came meanwhile, because it can't be undone.
         internal async Task<T> RunAsync<T>(Func<Task<T>> call, bool isSaved = false)

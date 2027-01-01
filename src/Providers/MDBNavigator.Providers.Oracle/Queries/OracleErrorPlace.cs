@@ -60,14 +60,9 @@ namespace MDBNavigator.Providers.Oracle
             return number == InvalidStatement ? 0 : null;
         }
 
-        // The same from the statement's Offset in the script. What the app puts around an EXEC isn't the user's.
+        // The same from the statement's Offset in the script. What the app puts around an EXEC or before a plan's statement isn't the user's.
         internal static int FromOffset(OracleStatement statement, int index)
-        {
-            var length = statement.PrefixLength > 0
-                ? statement.Text.Length - statement.PrefixLength - OracleScriptSplitter.ExecSuffix.Length
-                : statement.Text.Length;
-            return Math.Clamp(index - statement.PrefixLength, 0, length);
-        }
+            => Math.Clamp(index - statement.PrefixLength, 0, statement.Text.Length - statement.PrefixLength - statement.SuffixLength);
 
         // Line and column of an index, both from 1, as the editor counts them.
         internal static (int Line, int Column) LineAndColumn(string script, int index)

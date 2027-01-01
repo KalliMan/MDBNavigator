@@ -66,7 +66,7 @@ export interface SqlDialect {
   // Oracle: right after the server's start the definition of a table or view can take most of a minute. Missing: it comes at once. Ask
   // hasSlowDefinitions, not this.
   slowDefinitions?: true;
-  // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
+  // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL, MariaDB and Oracle:
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
   analyzeReadOnly?: true;
@@ -239,6 +239,7 @@ const ORACLE: SqlDialect = {
   hasPackages: true,
   convertsObjects: false,
   slowDefinitions: true,
+  analyzeReadOnly: true,
   defaultSchema: '',
   // Oracle counts bytes; the provider does too when a table is made.
   tableNameMaxLength: 128,

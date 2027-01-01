@@ -136,7 +136,13 @@ namespace MDBNavigator.Workbench.Application.Assistant
         // Whole word, any case: "film" is named in "select * from Film", but not in "films of 2006".
         internal static bool IsNamedIn(string focusText, string name)
             => !string.IsNullOrEmpty(focusText) && !string.IsNullOrEmpty(name)
-                && Regex.IsMatch(focusText, @"\b" + Regex.Escape(name) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                && Regex.IsMatch(focusText, StartOf(name) + Regex.Escape(name) + EndOf(name), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
                     TimeSpan.FromSeconds(1));
+
+        // \b wants a letter, digit or _ on one side. Beside a $ or # at the end of a name, as Oracle allows (EMP$, LOG#), it would want the next
+        // word right behind it, so there the rule is that the name doesn't go on.
+        private static string StartOf(string name) => Regex.IsMatch(name, @"\A\w") ? @"\b" : @"(?<![\w$#])";
+
+        private static string EndOf(string name) => Regex.IsMatch(name, @"\w\z") ? @"\b" : @"(?![\w$#])";
     }
 }

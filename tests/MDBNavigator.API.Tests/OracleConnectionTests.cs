@@ -42,7 +42,7 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("SMOKE", connection.GetProperty("openDatabaseName").GetString());
             Assert.Equal(_fixture.Port, connection.GetProperty("port").GetInt32());
             Assert.Equal("prefer", connection.GetProperty("encryption").GetString());
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram"], connection.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], connection.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
         }
 
         // The server takes Oracle's own encryption without any setting.

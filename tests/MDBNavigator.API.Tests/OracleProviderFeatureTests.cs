@@ -5,7 +5,7 @@ using System.Net.Http.Json;
 namespace MDBNavigator.API.Tests
 {
     // Oracle declares only what its steps have built so far: connecting and browsing, running queries (2.21b), the scripts from the
-    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g).
+    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g), plans (2.21h).
     public abstract class OracleProviderFeatureTests
     {
         private const string NotAvailable = "Not available for Oracle.";
@@ -42,23 +42,6 @@ namespace MDBNavigator.API.Tests
             var cancel = await session.Client.PostAsJsonAsync($"/api/serverActivity/cancel/{connectionId}", new { pid = 1 })
                 .ShouldBeAsync(HttpStatusCode.BadRequest);
             Assert.Equal(NotAvailable, await cancel.ErrorMessageAsync());
-        }
-
-        [Fact]
-        public async Task A_plan_fails_with_the_same_words()
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-            await using var hub = await session.ListenAsync();
-            var executionId = Guid.NewGuid().ToString();
-            var body = new { connectionId, databaseName = "SMOKE", cmdQuery = "select * from smoke_items", executionId, plan = "Estimate" };
-
-            await session.Client.PostAsJsonAsync("/api/databaseCommand", body).ShouldBeAsync(HttpStatusCode.Accepted);
-
-            var finished = await hub.WaitForFinishedAsync(executionId, TimeSpan.FromSeconds(30));
-            Assert.Equal("Failed", finished.GetProperty("status").GetString());
-            Assert.Equal(NotAvailable, finished.GetProperty("error").GetString());
         }
 
         // Within Oracle the copy itself refuses; from another type, the app does before it gets there.
@@ -107,7 +90,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

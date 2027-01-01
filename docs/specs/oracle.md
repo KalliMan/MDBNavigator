@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21g are built.
+Status: written 2026-12-31. 2.21a to 2.21h are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -262,9 +262,13 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 
 ### Plan viewer (2.21h)
 
-- **Explain** is `EXPLAIN PLAN`, which runs nothing. Oracle writes the plan into a temporary table that only the session sees; the app reads it, builds its own JSON of steps and rolls back. The plan column's type is a new `oracle-json`, with its own parser into the shared plan model. A schema can have an old table of the same name, `PLAN_TABLE`; the app must not use that one **(check)**.
-- **Explain Analyze takes only queries** (`analyzeReadOnly`), as for MySQL. The query runs to its end in a read-only transaction, with Oracle's statistics per step switched on for that statement, and the app then reads them from `V$SQL_PLAN_STATISTICS_ALL`. That needs a right that ordinary users don't have; without it the message names the right. A function that commits in a transaction of its own can still write.
-- Which rights are needed at least, and that none of it belongs to a paid pack, is a **(check)**.
+- **Explain** is `EXPLAIN PLAN`, which runs nothing. The plan column's type is a new `oracle-json`: the app's own JSON of steps, with its own parser into the shared plan model.
+- **The plan goes into `SYS.PLAN_TABLE$`,** a temporary table that only the session sees and every user may write to, named in full (`INTO`), and is rolled back. A schema can have an old `PLAN_TABLE` of another form, and a plain `EXPLAIN PLAN` takes that one and fails (`ORA-02403`) (*tried*).
+- **Explain Analyze takes only queries** (`analyzeReadOnly`), as for MySQL. The query runs to its end in a read-only transaction, with Oracle's statistics per step switched on for that connection, and the app then reads them from `V$SQL_PLAN_STATISTICS_ALL`. A function that commits in a transaction of its own can still write.
+- **The rights it needs at least** are `SELECT` (or `READ`) on `SYS.V_$SESSION`, which says what the session ran last, and on `SYS.V_$SQL_PLAN_STATISTICS_ALL` (*tried*). `SELECT_CATALOG_ROLE` has both. The app asks for them before the query runs, and the message names them. Explain needs no right beyond `CREATE SESSION` and those on the tables; for a query on a view Oracle wants the right to the tables behind it too (`ORA-01039`).
+- **None of it belongs to a paid pack:** Oracle's licensing guides for 19c and 23 name neither of the two views, nor `EXPLAIN PLAN` or `STATISTICS_LEVEL`, under the Diagnostics or the Tuning Pack (read 2027-01-01).
+- **The query is described before it runs,** because the app must know which columns are cursors. Asked for the type of an object column, the driver asks the server, and that question would then be the session's last statement (*tried*).
+- A parallel query's plan couldn't be tried: neither Free nor XE runs one.
 
 ### Server activity (2.21i)
 

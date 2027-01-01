@@ -43,9 +43,10 @@ namespace MDBNavigator.Providers.Abstractions
         // "QUERY PLAN", one row whose value is the plan as a string. The column's DataTypeName names the format, and the UI
         // picks its reader by it: "json" (category Json) is PostgreSQL's EXPLAIN, "xml" (category Text) SQL Server's showplan,
         // "mysql-json" and "mariadb-json" (category Json) the EXPLAIN FORMAT=JSON of MySQL (version 2) and MariaDB, "sqlite-json"
-        // (category Json) the steps of SQLite's EXPLAIN QUERY PLAN as a list of { id, parent, detail }.
+        // (category Json) the steps of SQLite's EXPLAIN QUERY PLAN as a list of { id, parent, detail }, "oracle-json" (category Json) the
+        // steps of Oracle's plan table (docs/api.md, "Oracle").
         // Without analyze nothing runs. analyze: the statement really runs, inside a transaction that is rolled back afterwards
-        // (MySQL and MariaDB: only a query, in a read-only transaction). SQLite has no such thing and refuses it.
+        // (MySQL, MariaDB and Oracle: only a query, in a read-only transaction). SQLite has no such thing and refuses it.
         // Throws InvalidScriptException before anything runs when the script is not exactly one statement that can be explained,
         // and when the plan is larger than maxRowBytes. Throws ChangesKeptException, at the end, when changes of an analyze stayed
         // or may have: the caller must show its message whatever else ended the run.

@@ -382,7 +382,7 @@ namespace MDBNavigator.Providers.Oracle
                 // A hyphen that carries the line on isn't part of the statement: a blank in its place keeps every position.
                 body = Unhyphened(body);
                 _statements.Add(new OracleStatement($"{ExecPrefix}{body}{(body.EndsWith(';') ? "" : ";")}{ExecSuffix}", line, start,
-                    OracleStatementKind.Block, PrefixLength: ExecPrefix.Length));
+                    OracleStatementKind.Block, PrefixLength: ExecPrefix.Length, SuffixLength: ExecSuffix.Length));
                 Advance(end - _i);
                 _textStart = -1;
             }

@@ -202,6 +202,10 @@ On MySQL and MariaDB, Explain Analyze takes only queries, and runs them in a rea
 
 Explain, without Analyze, never runs anything on PostgreSQL and SQL Server. MySQL and MariaDB can call a function of the query while they plan it (MySQL in a subquery of constants; MariaDB also with constant arguments, in a derived table or an `IN` subquery). So a query is explained in a read-only transaction too. A change (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`) or a query with `FOR UPDATE` can't be explained in one; it gets an ordinary transaction, which is rolled back, so what a function writes to a table without transactions while the server plans such a statement stays, and the sequence values it takes stay used. On SQL Server the switch that makes it answer with plans (`SHOWPLAN_XML`) is checked with a harmless statement before the batch is sent, and it can't be switched off from inside a batch. The session is put back after every plan run, or its connection is closed, so no later run is affected.
 
+On Oracle, Explain Analyze takes only queries too, and runs them in a read-only transaction, which refuses every change to a table and `FOR UPDATE`. So the UI doesn't ask first. Two things get past it, as in any query: a function with a transaction of its own (`PRAGMA AUTONOMOUS_TRANSACTION`) can write and commit, and a sequence's `NEXTVAL` uses a number up. Explain runs nothing: a function in the query isn't called. It writes the plan into a temporary table of Oracle's that only the session sees, and rolls that back.
+
+Explain Analyze on Oracle needs the right to read `SYS.V_$SESSION` and `SYS.V_$SQL_PLAN_STATISTICS_ALL`. Whoever has it can read more than their own plans: all sessions of the server, and the plans of everybody's statements with the values in their conditions. So give it only to people who may see that. Explain needs no such right.
+
 SQL Server's cached plans remember the parameter values they were compiled for, possibly from someone else's query. The server takes those out of the plan (`ParameterCompiledValue`).
 
 ## Remembered passwords
