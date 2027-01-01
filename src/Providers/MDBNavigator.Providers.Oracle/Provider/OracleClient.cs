@@ -11,6 +11,7 @@ namespace MDBNavigator.Providers.Oracle
         // The schema that is open: what the app calls the database (spec, decision 7).
         private readonly string _schema;
         private readonly OracleQueryRunner _runner;
+        private readonly OracleTableEditor _editor;
 
         private OracleClient(ConnectionSettings settings, OracleConnections connections, OracleConnections.Opened opened)
         {
@@ -25,7 +26,7 @@ namespace MDBNavigator.Providers.Oracle
             Scripts = new OracleScriptGenerator(_connection, _schema);
             Queries = _runner = new OracleQueryRunner(_connection, connections, opened.Session);
             Activity = new OracleActivityReader(_connection, _schema, opened.Session);
-            TableData = new OracleTableEditor();
+            TableData = _editor = new OracleTableEditor(_connection, connections, opened.Session, _schema);
             TableCopy = new OracleTableCopier();
             TableImport = new OracleTableImporter();
             TransferReader = new OracleTransferReader();
@@ -71,7 +72,7 @@ namespace MDBNavigator.Providers.Oracle
         // closed in the background, when the server is done.
         public ValueTask DisposeAsync()
         {
-            if (_runner.StillBusy is not { } busy)
+            if ((_runner.StillBusy ?? _editor.StillBusy) is not { } busy)
             {
                 return _connection.DisposeAsync();
             }

@@ -586,33 +586,7 @@ namespace MDBNavigator.Providers.Oracle
             return [];
         }
 
-        // Never throws. Twice, because a Cancel that came too late for its statement can hit the first one.
-        private void RollBack()
-        {
-            for (var attempt = 0; attempt < 2; attempt++)
-            {
-                try
-                {
-                    if (_connection.State == ConnectionState.Open && _connection.IsInTransaction)
-                    {
-                        _connection.Rollback();
-                    }
-                    break;
-                }
-                catch (Exception)
-                {
-                    // Closing it without a commit undoes the changes too.
-                }
-            }
-            try
-            {
-                OracleConnection.ClearPool(_connection);
-            }
-            catch (Exception)
-            {
-                // It is lost, and the pool doesn't keep it either.
-            }
-        }
+        private void RollBack() => OracleGuardedTransaction.RollBack(_connection, discard: true);
 
         private async Task FinishAsync(Task leftBehind)
         {

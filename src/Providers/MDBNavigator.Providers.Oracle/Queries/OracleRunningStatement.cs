@@ -27,6 +27,7 @@ namespace MDBNavigator.Providers.Oracle
         private readonly Func<CancellationToken, Task> _cancelSql;
         private readonly CancellationToken _ct;
         private readonly int _limitSeconds;
+        private readonly TimeSpan _giveUpAfter;
         private readonly CancellationTokenRegistration _registration;
         private readonly Timer? _limit;
         private readonly CancellationTokenSource _over = new();
@@ -37,9 +38,12 @@ namespace MDBNavigator.Providers.Oracle
         private OracleDataReader? _reader;
         private bool _disposed;
 
-        // cancelSql: OracleSessionCancel's. limitSeconds: for the whole statement with its rows; 0: none.
-        internal OracleRunningStatement(OracleCommand command, OracleStatement statement, Func<CancellationToken, Task> cancelSql, int limitSeconds, CancellationToken ct)
+        // cancelSql: OracleSessionCancel's. limitSeconds: for the whole statement with its rows; 0: none. giveUpAfter: another time than GiveUpAfter,
+        // for a caller with words of its own (OracleGuardedTransaction).
+        internal OracleRunningStatement(OracleCommand command, OracleStatement statement, Func<CancellationToken, Task> cancelSql, int limitSeconds, CancellationToken ct,
+            TimeSpan? giveUpAfter = null)
         {
+            _giveUpAfter = giveUpAfter ?? GiveUpAfter;
             _command = command;
             _statement = statement;
             _cancelSql = cancelSql;
@@ -154,7 +158,7 @@ namespace MDBNavigator.Providers.Oracle
 
         private async Task GiveUpLaterAsync()
         {
-            await WaitAsync(GiveUpAfter);
+            await WaitAsync(_giveUpAfter);
             if (!_over.IsCancellationRequested)
             {
                 _giveUp.TrySetResult();

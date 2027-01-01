@@ -16,6 +16,15 @@ namespace MDBNavigator.Providers.Oracle.Tests
             => Assert.Equal(expected, OracleCellValue.Moment(year, 3, 15, 1, 2, 3, nanosecond, digits));
 
         [Theory]
+        [InlineData("-001 02:03:04.50", -50_000_000, "-001 02:03:04.05")]
+        [InlineData("+001 02:03:04.50", 500_000_000, "+001 02:03:04.50")]
+        [InlineData("+05 04:03:02.123456789", 123_456_789, "+05 04:03:02.123456789")]
+        [InlineData("+05 04:03:02.000000", 0, "+05 04:03:02.000000")]
+        [InlineData("+05 04:03:02", 0, "+05 04:03:02")]
+        public void The_fraction_of_an_interval_keeps_its_zeros(string drivers, int nanoseconds, string expected)
+            => Assert.Equal(expected, OracleCellValue.DaySpan(drivers, nanoseconds));
+
+        [Theory]
         [InlineData(null, -1)]
         [InlineData(100, 1025)]
         [InlineData(65536, 65537)]

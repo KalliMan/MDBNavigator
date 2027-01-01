@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21i are built.
+Status: written 2026-12-31. 2.21a to 2.21j are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -287,16 +287,23 @@ Tried on Free 23.26 and XE 21 on 2027-01-01, except where a point says otherwise
 
 ### Edit data (2.21j)
 
-- **Read-only tables:** without a primary key, external and temporary tables, materialized views.
-- **Read-only columns:** virtual ones, identities that Oracle always fills, `LONG`, `RAW`, `BLOB`, `BFILE`, `XMLTYPE`, `VECTOR`, object types.
-- **An empty text is saved as NULL,** and the grid shows that before Apply. In a column that takes no NULL it is refused.
-- **A value the server would change without an error is refused** before anything runs: Oracle rounds decimals that a `NUMBER(p,s)` or a timestamp doesn't keep, and a character that the server's character set doesn't have becomes another one.
+Tried on Free 23.26 and XE 21 on 2027-01-01, except where a point says otherwise.
+
+- **Read-only tables:** without a primary key, or with a disabled one; external and temporary tables, materialized views, tables set to `READ ONLY`. Also when two of the loaded rows show the same key, or when a row's real key isn't the shown one, as with data redaction: a change would go to another row (*tried*). The server is asked about each loaded row by its `ROWID`, because a `WHERE` works with the real keys.
+- **Read-only columns:** virtual ones, identities that Oracle always fills, `LONG`, `RAW`, `BLOB`, `BFILE`, `ROWID`, `UROWID`, `XMLTYPE`, `VECTOR`, object types.
+- **An empty text is saved as NULL,** and the grid shows that before Apply. In a column that takes no NULL it is refused. An empty `CLOB` isn't NULL (*tried*), and stays as it is until it is changed.
+- **A value the server would change without an error is refused** before anything runs (*each tried*): decimals that a `NUMBER(p,s)`, a `FLOAT` or a timestamp doesn't keep, more than about 38 digits, what a `BINARY_FLOAT` rounds or makes infinite, the days left out in October 1582, a time that comes twice in its region (the server is asked, because its table of the regions differs from that of other machines), a character that the server's character set doesn't have, and numbers that Oracle's JSON doesn't keep. Also a moment with a time zone that the driver couldn't read again.
+- **A moment is always sent with a fraction of a second:** without one, Oracle reads the minus sign of `10:00:00 -05:00` as a separator and saves `+05:00`, without an error (*tried*).
 - **Apply** is one transaction of at most 45 seconds.
-  - A lock could make it wait where the app can't stop it. So the rows to change or delete are first locked with a time limit (`SELECT … FOR UPDATE WAIT`), and a row that somebody else holds gives a message instead of a wait.
-  - An insert can still wait, for another session's row with the same key. If it doesn't end in time, the connection is given up as in 2.21b, and never committed.
-- **The concurrency check** compares numbers and dates by their value and texts exactly, whatever the session's sorting rules are.
-- **The filter** runs in a read-only transaction with a time limit.
-- **The review script** has the same statements with literals and a `COMMIT` at its end.
+  - A lock could make it wait where the app can't stop it. So the rows to change or delete are first locked with a time limit (`SELECT … FOR UPDATE WAIT 5`), and a row that somebody else holds gives a message instead of a wait. That limit doesn't count for a lock of the whole table (*tried*), so before the rows comes `LOCK TABLE … IN ROW EXCLUSIVE MODE WAIT 5`, the lock that every change takes anyway.
+  - A change can still wait: an insert or a new key for another session's row with the same key, a delete for a child row when the foreign key has no index, and whatever a trigger does. If it doesn't end in time, the connection is given up as in 2.21b, after 5 seconds instead of 10, and never committed (*tried*).
+- **The concurrency check** compares numbers and dates by their value and texts exactly, whatever the session's sorting rules are. To `=`, 12:00 +02:00 and 10:00 +00:00 are the same moment (*tried*), so a value with a time zone is compared by its text.
+- **JSON** is compared by the text it was loaded as. Oracle's JSON can hold dates, binary data and floating-point numbers, which that text shows as plain texts and numbers; such a value isn't overwritten.
+- **The filter** runs in a read-only transaction with a time limit of 45 seconds. For about a second after a table was made Oracle refuses that (`ORA-01466`, *tried*), so the app tries again. A function in the filter can leave something behind in its session, such as a package's variables, so the connection isn't used again. Without a filter there is no such transaction.
+- **The review script** has the same statements with literals and a `COMMIT` at its end. An `UPDATE` of JSON also has the condition that the stored JSON holds nothing its text doesn't show, because a script has no lock that looks first.
+- **The app's own statements name the table with its schema:** a trigger can change the session's schema, and the next change would go to another table of that name (*tried*). The script doesn't.
+- **In the script a long text is a chain of `CLOB`s,** each of up to 1,300 characters: Oracle can't join hundreds of pieces to one `CLOB` (`ORA-01489`, *tried* with 200 ordinary lines).
+- **Limits:** what a trigger saves in a transaction of its own stays after a failed apply. Each change is two round trips, one for the lock.
 
 ### Copy tables and import files (2.21k)
 
@@ -360,6 +367,7 @@ All are additive.
 | Plan column's `dataTypeName` | New `oracle-json` | 2.21h |
 | `ServerSessions.Instance`, `ServerLocks.Instance`, `instance` in the answers | New: the instance's name when the server is a cluster, else null | 2.21i |
 | `TableSizes.IsEstimate`, `TableSizes.UnknownTables`, `isEstimate` and `unknownTables` in the answer | New: the sizes come from the last statistics, and how many tables have none. False and 0 for the other servers | 2.21i |
+| `emptyTextIsNull` in `sqlDialect.ts` | New: an empty text is NULL there. Kept in sync with `EmptyAsNull` in `OracleTableEdits.cs` | 2.21j |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for Oracle, counted in bytes by the provider | 2.21k |
 
 `DatabaseScripts` is never declared for Oracle ([non-goals](#non-goals)).

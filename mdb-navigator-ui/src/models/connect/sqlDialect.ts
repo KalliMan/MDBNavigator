@@ -66,6 +66,9 @@ export interface SqlDialect {
   // Oracle: right after the server's start the definition of a table or view can take most of a minute. Missing: it comes at once. Ask
   // hasSlowDefinitions, not this.
   slowDefinitions?: true;
+  // Oracle: an empty text is NULL there, so Edit Data makes NULL of one that is typed (the server's side is EmptyAsNull in OracleTableEdits.cs).
+  // Missing: the two are different. Ask emptyTextIsNull, not this.
+  emptyTextIsNull?: true;
   // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL, MariaDB and Oracle:
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
@@ -239,6 +242,7 @@ const ORACLE: SqlDialect = {
   hasPackages: true,
   convertsObjects: false,
   slowDefinitions: true,
+  emptyTextIsNull: true,
   analyzeReadOnly: true,
   slowRollback: true,
   defaultSchema: '',
@@ -303,6 +307,10 @@ export function convertsObjects(dialect: SqlDialect): boolean {
 
 export function hasSlowDefinitions(dialect: SqlDialect): boolean {
   return dialect.slowDefinitions === true;
+}
+
+export function emptyTextIsNull(dialect: SqlDialect): boolean {
+  return dialect.emptyTextIsNull === true;
 }
 
 export function hasAnalyze(dialect: SqlDialect): boolean {

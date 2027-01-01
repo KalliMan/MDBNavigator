@@ -37,5 +37,10 @@ namespace MDBNavigator.Providers.Oracle
         public int CharLength { get; init; }
         public string? CharUsed { get; init; }
         public string Nullable { get; init; } = "";
+        // Only for Edit Data. IdentityType: ALWAYS or BY DEFAULT, null for a column that is none. IsVirtual: YES, NO.
+        public string? IdentityType { get; init; }
+        public string? IsVirtual { get; init; }
+        public int? DefaultLength { get; init; }
+        public string? Collation { get; init; }
     }
 }

@@ -99,7 +99,7 @@ namespace MDBNavigator.Providers.Oracle
         }
 
         // left: how many bytes this value may have; a longer one is cut.
-        private static (object? Value, long Bytes) Read(OracleDataReader reader, int i, Column column, long left)
+        internal static (object? Value, long Bytes) Read(OracleDataReader reader, int i, Column column, long left)
         {
             if (column.Type == OracleDbType.RefCursor)
             {
@@ -159,7 +159,8 @@ namespace MDBNavigator.Providers.Oracle
                     var zoned = reader.GetOracleTimeStampTZ(i);
                     return ($"{Moment(zoned.Year, zoned.Month, zoned.Day, zoned.Hour, zoned.Minute, zoned.Second, zoned.Nanosecond, column.Scale)} {zoned.TimeZone}", FixedValueBytes);
                 case OracleDbType.IntervalDS:
-                    return (reader.GetOracleIntervalDS(i).ToString(), FixedValueBytes);
+                    var span = reader.GetOracleIntervalDS(i);
+                    return (DaySpan(span.ToString(), span.Nanoseconds), FixedValueBytes);
                 case OracleDbType.IntervalYM:
                     return (reader.GetOracleIntervalYM(i).ToString(), FixedValueBytes);
                 case OracleDbType.BinaryFloat:
@@ -207,6 +208,13 @@ namespace MDBNavigator.Providers.Oracle
             var text = string.Create(CultureInfo.InvariantCulture,
                 $"{(year < 0 ? "-" : "")}{Math.Abs(year):0000}-{month:00}-{day:00} {hour:00}:{minute:00}:{second:00}");
             return digits is > 0 and <= 9 ? $"{text}.{nanosecond.ToString("000000000", CultureInfo.InvariantCulture)[..digits]}" : text;
+        }
+
+        // The driver writes a fraction of fewer than nine digits without the zeros in front of it: .05 as .50 (tried). text: the driver's.
+        internal static string DaySpan(string text, int nanoseconds)
+        {
+            var point = text.IndexOf('.');
+            return point < 0 ? text : text[..(point + 1)] + Math.Abs(nanoseconds).ToString("000000000", CultureInfo.InvariantCulture)[..(text.Length - point - 1)];
         }
 
         private static (object Value, long Bytes) Text(string text, long left)

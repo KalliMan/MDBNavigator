@@ -5,26 +5,13 @@ using System.Net.Http.Json;
 namespace MDBNavigator.API.Tests
 {
     // Oracle declares only what its steps have built so far: connecting and browsing, running queries (2.21b), the scripts from the
-    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g), plans (2.21h), the server's activity (2.21i).
+    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g), plans (2.21h), the server's activity (2.21i), editing a
+    // table's rows (2.21j).
     public abstract class OracleProviderFeatureTests
     {
-        private const string NotAvailable = "Not available for Oracle.";
-
         private readonly OracleServerFixture _fixture;
 
         protected OracleProviderFeatureTests(OracleServerFixture fixture) => _fixture = fixture;
-
-        [Fact]
-        public async Task Reading_rows_for_editing_is_refused()
-        {
-            var (session, _, _) = await _fixture.App.NewUserAsync();
-            using var signedIn = session;
-            var connectionId = await _fixture.ConnectAsync(session);
-
-            var rows = await session.Client.PostAsJsonAsync($"/api/tableData/rows/{connectionId}", new { database = "SMOKE", schema = "SMOKE", table = "SMOKE_ITEMS" })
-                .ShouldBeAsync(HttpStatusCode.BadRequest);
-            Assert.Equal(NotAvailable, await rows.ErrorMessageAsync());
-        }
 
         // Within Oracle the copy itself refuses; from another type, the app does before it gets there.
         [Theory]
@@ -72,7 +59,7 @@ namespace MDBNavigator.API.Tests
                 .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
 
             Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
-            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData"], oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
 
             var pgTables = await (await session.Client
                 .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")

@@ -128,8 +128,8 @@ namespace MDBNavigator.Providers.Oracle
                         i++;
                     }
                     var word = text[start..i].ToUpperInvariant();
-                    // q'[it's]': the character after the quote says where it ends; a blank can't be one.
-                    if (word is "Q" or "NQ" && i + 1 < text.Length && text[i] == '\'' && !char.IsWhiteSpace(text[i + 1]))
+                    // q'[it's]': the character after the quote says where it ends; only a blank, a tab and a line break can't be one.
+                    if (word is "Q" or "NQ" && i + 1 < text.Length && text[i] == '\'' && text[i + 1] is not (' ' or '\t' or '\r' or '\n'))
                     {
                         var close = text[i + 1] switch { '[' => ']', '(' => ')', '{' => '}', '<' => '>', var same => same };
                         i = After(text, $"{close}'", i + 2);

@@ -4,7 +4,7 @@ import {
 } from '../../features/connect/savedConnectionForm'
 import { offeredServerTypes, ServerType, serverTypeText } from '../../types/serverTypeOptions'
 import { ConnectedResult, openDatabaseOf } from './connectedResult'
-import { convertsObjects, databaseIsService, hasAnalyze, hasPackages, hasRoutines, hasSchemas, hasSlowDefinitions, isSignInOptional, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
+import { convertsObjects, databaseIsService, emptyTextIsNull, hasAnalyze, hasPackages, hasRoutines, hasSchemas, hasSlowDefinitions, isSignInOptional, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
   return {
@@ -28,7 +28,7 @@ describe('the Oracle dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.Oracle)).toEqual({
       defaultPort: 1521, databaseIsService: true, databaseHint: 'For example FREEPDB1', hasSchemas: false, hasPackages: true,
-      convertsObjects: false, slowDefinitions: true, analyzeReadOnly: true, slowRollback: true, defaultSchema: '',
+      convertsObjects: false, slowDefinitions: true, emptyTextIsNull: true, analyzeReadOnly: true, slowRollback: true, defaultSchema: '',
       tableNameMaxLength: 128, editorLanguage: 'oracle', encryption: expect.any(Object) as unknown,
     })
     const dialect = sqlDialect(ServerType.Oracle)
@@ -59,6 +59,11 @@ describe('the Oracle dialect', () => {
     for (const type of OTHERS) {
       expect([hasPackages(sqlDialect(type)), convertsObjects(sqlDialect(type)), hasSlowDefinitions(sqlDialect(type))]).toEqual([false, true, false])
     }
+  })
+
+  it('is the only one to which an empty text is NULL', () => {
+    expect(emptyTextIsNull(sqlDialect(ServerType.Oracle))).toBe(true)
+    expect(OTHERS.some(type => emptyTextIsNull(sqlDialect(type)))).toBe(false)
   })
 
   it('is offered only with its driver, and stays when shown already', () => {
