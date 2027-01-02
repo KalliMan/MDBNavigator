@@ -124,6 +124,11 @@ describe('cutText', () => {
     expect(cutText('abcdef', 1)).toBe('…')
     expect(cutText('abcdef', 0)).toBe('')
   })
+
+  it("doesn't cut an emoji in half", () => {
+    expect(cutText('ab😀cd', 4)).toBe('ab…')
+    expect(cutText('ab😀cd', 5)).toBe('ab😀…')
+  })
 })
 
 describe('fitRowText', () => {

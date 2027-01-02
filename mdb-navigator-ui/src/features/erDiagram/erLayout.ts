@@ -39,7 +39,14 @@ export function cutText(text: string, n: number): string {
   if (text.length <= n) {
     return text;
   }
-  return n <= 1 ? '…'.slice(0, Math.max(0, n)) : text.slice(0, n - 1) + '…';
+  if (n <= 1) {
+    return '…'.slice(0, Math.max(0, n));
+  }
+  // An emoji and other characters outside the basic plane are two units of a string. Half of one shows as a broken
+  // character, and saving the diagram as PNG would fail on it (encodeURIComponent throws).
+  const last = text.charCodeAt(n - 2);
+  const end = last >= 0xd800 && last <= 0xdbff ? n - 2 : n - 1;
+  return text.slice(0, end) + '…';
 }
 
 // A row's name and type in a budget of characters (two are the gap between them). When both do not fit, the shorter one
