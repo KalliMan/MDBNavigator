@@ -4,6 +4,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { LuArrowDown, LuArrowUp, LuArrowUpDown } from "react-icons/lu";
 import CellViewer from "./CellViewer";
 import RecordDialog from "./RecordDialog";
+import RecordPanel from "./RecordPanel";
+import { storedRecordView, storeRecordView } from "./recordView";
 import { CELL_PADDING, computeColumnWidths, fitColumnWidth, headerWidths, MAX_RESIZE_WIDTH, MIN_RESIZE_WIDTH } from "./columnWidths";
 import { formatCell } from "./formatCell";
 import { selectionToText } from "./clipboardText";
@@ -52,6 +54,9 @@ interface Props {
   onCopyText: (text: string) => void;
   // The selected rectangle, or null when nothing is selected.
   onSelectionChange?: (range: SelectionRange | null) => void;
+  // The record panel beside the grid. The caller keeps this, so that a new run doesn't close it.
+  recordPanelOpen: boolean;
+  onRecordPanelOpenChange: (open: boolean) => void;
 }
 
 const OVERSCAN = 20;
@@ -70,7 +75,10 @@ function cellFromTarget(target: EventTarget): { row: number; column: number | nu
 
 // Virtualized result grid: only the visible rows (plus overscan) are rendered. Cells can be selected (one rectangle)
 // and copied; the selection logic lives in selection.ts, the clipboard text in clipboardText.ts.
-export default function DataGrid({ columns, rows, view, sort, onSortChange, canSort, highlight, onCopyText, onSelectionChange }: Props) {
+export default function DataGrid({
+  columns, rows, view, sort, onSortChange, canSort, highlight, onCopyText, onSelectionChange,
+  recordPanelOpen, onRecordPanelOpenChange,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [columnWidths, setColumnWidths] = useState<number[] | null>(null);
   const [selection, setSelection] = useState<GridSelection | null>(null);
@@ -212,12 +220,35 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
     scrollRef.current?.focus({ preventScroll: true });
   }
 
+  // "View record" opens the form used last.
   function viewRecord() {
-    setRecordDialog(true);
+    if (storedRecordView() === 'panel') {
+      onRecordPanelOpenChange(true);
+    } else {
+      setRecordDialog(true);
+    }
   }
 
   function closeRecordDialog() {
     setRecordDialog(false);
+    scrollRef.current?.focus({ preventScroll: true });
+  }
+
+  function showRecordBeside() {
+    storeRecordView('panel');
+    onRecordPanelOpenChange(true);
+    closeRecordDialog();
+  }
+
+  // The dialog takes the focus by itself.
+  function showRecordAsDialog() {
+    storeRecordView('dialog');
+    onRecordPanelOpenChange(false);
+    setRecordDialog(true);
+  }
+
+  function closeRecordPanel() {
+    onRecordPanelOpenChange(false);
     scrollRef.current?.focus({ preventScroll: true });
   }
 
@@ -448,6 +479,14 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
     }
   }
 
+  // The record view, in either form, shows the selected cell's row.
+  const record = selection ? {
+    row: getRow(selection.anchor.row) ?? [],
+    // The number in the original result, as the grid shows it.
+    rowNumber: (view ? view[selection.anchor.row] : selection.anchor.row) + 1,
+    totalRows: rows.length,
+  } : null;
+
   return (
     <div className="flex h-full">
       {/* isolate: the sticky header/row-number z-indexes stay inside the grid and never cover menus or popups.
@@ -663,16 +702,27 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
         )}
       </div>
 
-      {recordDialog && selection && (
+      {/* A result without columns has nothing to select, and so no record. */}
+      {recordPanelOpen && columns.length > 0 && (
+        <RecordPanel
+          columns={columns}
+          record={record}
+          onMove={moveRecordRow}
+          onCopyText={onCopyText}
+          onShowDialog={showRecordAsDialog}
+          onClose={closeRecordPanel}
+        />
+      )}
+
+      {recordDialog && selection && record && (
         <RecordDialog
           columns={columns}
-          row={getRow(selection.anchor.row) ?? []}
-          rowNumber={(view ? view[selection.anchor.row] : selection.anchor.row) + 1}
-          totalRows={rows.length}
+          {...record}
           isFirst={selection.anchor.row === 0}
           isLast={selection.anchor.row >= rowCount - 1}
           onMove={moveRecordRow}
           onCopyText={onCopyText}
+          onShowBeside={showRecordBeside}
           onClose={closeRecordDialog}
         />
       )}

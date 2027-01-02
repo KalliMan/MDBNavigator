@@ -22,7 +22,7 @@ interface Props {
   scrollClassName: string;
 }
 
-// The columns shown in full, for the row on screen.
+// No column shown in full.
 const NONE: ReadonlySet<number> = new Set();
 
 interface RowProps {
@@ -38,6 +38,7 @@ interface RowProps {
 
 // Memoised: a result can have 1,600 columns, and going to another row must stay quick.
 const RecordRow = memo(function RecordRow({ index, name, typeName, value, showTypes, expanded, onExpand, onCopy }: RowProps) {
+  const valueRef = useRef<HTMLDivElement>(null);
   const cell = formatCell(value);
   // formatCell cuts a long value for display; the text is then not the whole one.
   const cut = !cell.isNull && cellToText(value) !== cell.text;
@@ -48,13 +49,23 @@ const RecordRow = memo(function RecordRow({ index, name, typeName, value, showTy
       </th>
       {showTypes && <td className="border-r border-line bg-surface px-3 py-1.5 text-fg-muted [overflow-wrap:anywhere]">{typeName}</td>}
       <td className="px-3 py-1.5 font-mono">
-        <div className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${cell.isNull ? 'italic text-fg-faint' : ''}`}>
+        {/* NULL is italic as in the grid, but muted rather than faint: faint text is below 4.5:1 here, as in the cell viewer. */}
+        <div
+          ref={valueRef}
+          tabIndex={cut ? -1 : undefined}
+          className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${cell.isNull ? 'italic text-fg-muted' : ''}`}
+        >
           {cut && expanded ? cellToText(value) : cell.text}
         </div>
         {cut && !expanded && (
           <button
             type="button"
-            onClick={() => onExpand(index)}
+            // The button goes away: the focus moves to the value first, or it would drop to the page, where Alt+arrows
+            // aren't heard.
+            onClick={() => {
+              valueRef.current?.focus({ preventScroll: true });
+              onExpand(index);
+            }}
             className="mt-1 rounded-[3px] font-sans text-xs text-accent-strong hover:underline cursor-pointer"
           >
             Show all<span className="sr-only"> of {name}</span>
@@ -104,7 +115,7 @@ export default function RecordFields({ columns, row, rowNumber, showTypes, onCop
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a shortcut for the controls inside; Previous and Next, or the grid's arrows, do the same
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={e => handleRowKeys(e, onMove)}>
       <div className="flex flex-none items-center gap-3 border-b border-line px-3 py-2">
-        <label className="flex h-7 min-w-0 max-w-60 flex-1 items-center gap-1.5 rounded-[3px] border border-line bg-canvas px-2 focus-within:border-accent">
+        <label className={`flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-[3px] border border-line bg-canvas px-2 focus-within:border-accent ${actions ? 'max-w-60' : ''}`}>
           <LuSearch size={13} className="flex-none text-fg-faint" aria-hidden="true" />
           <span className="sr-only">Find a column</span>
           <input
@@ -124,8 +135,8 @@ export default function RecordFields({ columns, row, rowNumber, showTypes, onCop
         ) : (
           <table aria-label={`Row ${rowNumber.toLocaleString('en-US')}`} className="w-full table-fixed border-collapse">
             <colgroup>
-              <col className={showTypes ? 'w-52' : 'w-[45%]'} />
-              {showTypes && <col className="w-32" />}
+              <col className={showTypes ? 'w-48' : 'w-[45%]'} />
+              {showTypes && <col className="w-40" />}
               <col />
               <col className="w-9" />
             </colgroup>

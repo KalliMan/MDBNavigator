@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { LuChevronLeft, LuChevronRight } from "react-icons/lu";
+import { LuChevronLeft, LuChevronRight, LuPanelRight } from "react-icons/lu";
 import ModalWindow from "../modalWindow/ModalWindow";
 import Button from "../common/Button";
 import { ButtonType } from "../common/ButtonType.enum";
@@ -18,12 +18,13 @@ interface BodyProps {
   isLast: boolean;
   onMove: (delta: 1 | -1) => void;
   onCopyText: (text: string) => void;
+  onShowBeside: () => void;
   onClose: () => void;
 }
 
 // ModalWindow hands onCloseModal to its child, which must therefore be a component; the dialog closes through
 // its own onClose and doesn't need it.
-function RecordDialogBody({ columns, row, rowNumber, isFirst, isLast, onMove, onCopyText, onClose }: BodyProps & { onCloseModal?: () => void }) {
+function RecordDialogBody({ columns, row, rowNumber, isFirst, isLast, onMove, onCopyText, onShowBeside, onClose }: BodyProps & { onCloseModal?: () => void }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const shownRow = useRef(rowNumber);
 
@@ -73,6 +74,11 @@ function RecordDialogBody({ columns, row, rowNumber, isFirst, isLast, onMove, on
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-4 py-3">
         <span className="text-xs text-fg-muted">Alt+↑ and Alt+↓ go to another row</span>
         <div className="ml-auto flex flex-none gap-2">
+          {/* In the footer, not the title bar as in the mock-up: ModalWindow's title bar takes no buttons. */}
+          <Button type={ButtonType.secondary} onClick={onShowBeside}>
+            <LuPanelRight size={14} aria-hidden="true" />
+            Show beside the grid
+          </Button>
           <Button type={ButtonType.primary} onClick={onClose}>
             Close
           </Button>

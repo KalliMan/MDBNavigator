@@ -29,6 +29,9 @@ interface Props {
   // The database the run went to, for the export's file name.
   databaseName: string;
   onSelectionChange: (resultSetId: string, selection: SelectionInfo | null) => void;
+  // The record panel beside the grid, one setting for all of the query tab's results.
+  recordPanelOpen: boolean;
+  onRecordPanelOpenChange: (open: boolean) => void;
 }
 
 // How long after the last keystroke the filter is applied.
@@ -38,6 +41,7 @@ const TOTALS_DELAY_MS = 150;
 
 export function DatabaseCommandSingleResultView({
   resultSet, isExecuting, isActive, resultNumber, tabs, mode, onModeChange, databaseName, onSelectionChange,
+  recordPanelOpen, onRecordPanelOpenChange,
 }: Props) {
   // Rows stop arriving when the result set's last batch came, or when the run is over (a cancelled or failed run
   // never sends a last batch). Only then can the rows be sorted and filtered: sorting a growing list makes rows jump.
@@ -213,6 +217,8 @@ export function DatabaseCommandSingleResultView({
               highlight={canArrange ? filter : ''}
               onCopyText={handleCopyText}
               onSelectionChange={handleSelectionChange}
+              recordPanelOpen={recordPanelOpen}
+              onRecordPanelOpenChange={onRecordPanelOpenChange}
             />
           )}
         </div>
