@@ -8,9 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using System.Net;
 using System.Runtime.CompilerServices;
-using Testcontainers.MariaDb;
-using Testcontainers.MsSql;
-using Testcontainers.MySql;
 
 namespace MDBNavigator.API.Tests
 {
@@ -131,27 +128,14 @@ namespace MDBNavigator.API.Tests
 
     // ---- SQL Server ----
 
-    // Only while its one class runs: with the Oracle server it takes about 4 GB.
-    public sealed class OracleNeighbourSqlServer : IAsyncLifetime
-    {
-        private readonly MsSqlContainer _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").WithPassword(SqlServerAppFixture.SaPassword).WithEnvironment("MSSQL_MEMORY_LIMIT_MB", "1024").Build();
-
-        public string Host => _container.Hostname;
-        public int Port => _container.GetMappedPublicPort(MsSqlBuilder.MsSqlPort);
-
-        public Task InitializeAsync() => _container.StartAsync();
-
-        public Task DisposeAsync() => _container.DisposeAsync().AsTask();
-    }
-
     // Once: what differs between the two Oracle servers is in the tests with PostgreSQL and SQLite.
     [Collection(OracleFreeCollection.Name)]
-    public sealed class OracleAcrossTypesTestsWithSqlServer : OracleAcrossTypesTests, IClassFixture<OracleNeighbourSqlServer>
+    public sealed class OracleAcrossTypesTestsWithSqlServer : OracleAcrossTypesTests, IClassFixture<NeighbourSqlServer>
     {
-        private readonly OracleNeighbourSqlServer _server;
+        private readonly NeighbourSqlServer _server;
         private readonly string _database = $"cross_{Guid.NewGuid():N}";
 
-        public OracleAcrossTypesTestsWithSqlServer(OracleFreeAppFixture fixture, OracleNeighbourSqlServer server) : base(fixture) => _server = server;
+        public OracleAcrossTypesTestsWithSqlServer(OracleFreeAppFixture fixture, NeighbourSqlServer server) : base(fixture) => _server = server;
 
         protected override string Product => "Microsoft SQL Server";
         protected override (string Whole, string Text20) Names => ("int", "nvarchar(20)");
@@ -212,30 +196,6 @@ namespace MDBNavigator.API.Tests
 
     // ---- MySQL and MariaDB ----
 
-    public sealed class OracleNeighbourMySql : IAsyncLifetime
-    {
-        private readonly MySqlContainer _container = new MySqlBuilder("mysql:8.4").WithUsername(MySqlServerFixture.RootUser).WithPassword(MySqlServerFixture.RootPassword)
-            .WithCommand("--innodb-buffer-pool-size=32M", "--mysqlx=OFF", "--skip-log-bin").Build();
-
-        internal MySqlCopyServer Server => new(_container.Hostname, _container.GetMappedPublicPort(MySqlBuilder.MySqlPort), false);
-
-        public Task InitializeAsync() => _container.StartAsync();
-
-        public Task DisposeAsync() => _container.DisposeAsync().AsTask();
-    }
-
-    public sealed class OracleNeighbourMariaDb : IAsyncLifetime
-    {
-        private readonly MariaDbContainer _container = new MariaDbBuilder("mariadb:11.8").WithUsername(MySqlServerFixture.RootUser).WithPassword(MySqlServerFixture.RootPassword)
-            .WithCommand("--innodb-buffer-pool-size=32M").Build();
-
-        internal MySqlCopyServer Server => new(_container.Hostname, _container.GetMappedPublicPort(MariaDbBuilder.MariaDbPort), true);
-
-        public Task InitializeAsync() => _container.StartAsync();
-
-        public Task DisposeAsync() => _container.DisposeAsync().AsTask();
-    }
-
     public abstract class OracleAcrossTypesTestsWithMySql : OracleAcrossTypesTests
     {
         private readonly string _database = $"cross_{Guid.NewGuid():N}";
@@ -283,8 +243,8 @@ namespace MDBNavigator.API.Tests
 
     // Not named after MySQL in full: the part of the tests with "MySql" in their names would start an Oracle server too.
     [Collection(OracleFreeCollection.Name)]
-    public sealed class OracleAcrossTypesTestsWithMy84OnFree(OracleFreeAppFixture fixture, OracleNeighbourMySql server) : OracleAcrossTypesTestsWithMySql(fixture, server.Server), IClassFixture<OracleNeighbourMySql>;
+    public sealed class OracleAcrossTypesTestsWithMy84OnFree(OracleFreeAppFixture fixture, NeighbourMySql server) : OracleAcrossTypesTestsWithMySql(fixture, server.Server), IClassFixture<NeighbourMySql>;
 
     [Collection(OracleXeCollection.Name)]
-    public sealed class OracleAcrossTypesTestsWithMariaDbOnXe(OracleXeAppFixture fixture, OracleNeighbourMariaDb server) : OracleAcrossTypesTestsWithMySql(fixture, server.Server), IClassFixture<OracleNeighbourMariaDb>;
+    public sealed class OracleAcrossTypesTestsWithMariaDbOnXe(OracleXeAppFixture fixture, NeighbourMariaDb server) : OracleAcrossTypesTestsWithMySql(fixture, server.Server), IClassFixture<NeighbourMariaDb>;
 }

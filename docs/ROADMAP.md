@@ -40,6 +40,7 @@ Design: [specs/authentication.md](specs/authentication.md).
 | **0.3a** UI unit tests (Vitest) | Reducers, `batchBuffer`, `formatCell` and the grid's other pure functions (Vitest, in Node). The auth context has no unit tests: it is glue around the API, whose sign-in flows the API tests cover, and testing it would need a DOM. Plan: [plans/0.3-test-gaps.md](plans/0.3-test-gaps.md). | S–M |
 | **0.3b** Provider tests (xUnit) | PostgreSQL identifier quoting, the scripts built in C#, `JsonCellValue`, the script splitter. Plan: [plans/0.3-test-gaps.md](plans/0.3-test-gaps.md). | M |
 | **0.3c** API tests (xUnit) | The API against a real PostgreSQL: sign-in, accounts, connections, schema, scripts with names that need quoting, queries, limits, saved connections, the demo, plus email confirmation, password reset, closed sign-up and lockout. Plan: [plans/0.3-test-gaps.md](plans/0.3-test-gaps.md). | M |
+| **0.3d** Tests of Convert to… with real AI answers | Twelve conversions between all database types: the original and the converted object have to return the same. The AI service's answers are recorded by a workflow that is started by hand, so an ordinary test run makes no calls. Then the rest of the dialog in the browser (not built yet). Plan: [plans/0.3d-recorded-conversions.md](plans/0.3d-recorded-conversions.md). | M |
 
 ### 0.7 Modular structure
 

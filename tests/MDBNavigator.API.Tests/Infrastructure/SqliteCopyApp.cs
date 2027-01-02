@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -26,11 +27,17 @@ namespace MDBNavigator.API.Tests.Infrastructure
         // The file shop.db, which is empty.
         internal CopyEnd Sqlite { get; private set; } = null!;
 
-        internal static async Task<SqliteCopyApp> StartAsync(bool allowWrites = true, string setup = "")
+        // settings and configureServices: a test's own, as ApiFactory takes them.
+        internal static async Task<SqliteCopyApp> StartAsync(bool allowWrites = true, string setup = "", IReadOnlyDictionary<string, string>? settings = null,
+            Action<IServiceCollection>? configureServices = null)
         {
             var app = new SqliteCopyApp();
             app.Exec($"pragma user_version = 1; {setup}");
-            app.Factory = new ApiFactory(new Dictionary<string, string> { ["Sqlite:Folder"] = app._folder.FullName, ["Sqlite:AllowWrites"] = allowWrites ? "true" : "false" });
+            var all = new Dictionary<string, string>(settings ?? new Dictionary<string, string>())
+            {
+                ["Sqlite:Folder"] = app._folder.FullName, ["Sqlite:AllowWrites"] = allowWrites ? "true" : "false"
+            };
+            app.Factory = new ApiFactory(all, configureServices);
             app.Client = await SqliteAppFixture.NewUserAsync(app.Factory);
             app.Hub = await SqliteAppFixture.ListenAsync(app.Factory, app.Client);
             app.Sqlite = new CopyEnd(await SqliteAppFixture.ConnectAsync(app.Client), Database, "main");

@@ -25,6 +25,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- The recorded answers of the AI service, for the tests of Convert to…. The folder may be missing: the workflow makes them. -->
+  <ItemGroup>
+    <None Update="Recordings\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\MDBNavigator.API\MDBNavigator.API.csproj" />
   </ItemGroup>

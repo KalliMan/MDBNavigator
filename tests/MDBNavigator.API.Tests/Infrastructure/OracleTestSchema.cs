@@ -13,13 +13,18 @@ namespace MDBNavigator.API.Tests.Infrastructure
 
         private readonly OracleServerFixture _fixture;
 
-        private OracleTestSchema(OracleServerFixture fixture) => _fixture = fixture;
-
-        public string User { get; } = $"COPY_{Guid.NewGuid():N}"[..16].ToUpperInvariant();
-
-        public static async Task<OracleTestSchema> CreateAsync(OracleServerFixture fixture, string rights = Rights)
+        private OracleTestSchema(OracleServerFixture fixture, string? user)
         {
-            var schema = new OracleTestSchema(fixture);
+            _fixture = fixture;
+            User = user ?? $"COPY_{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        }
+
+        public string User { get; }
+
+        // user: a fixed name, for the tests whose AI prompt names it; otherwise a new one.
+        public static async Task<OracleTestSchema> CreateAsync(OracleServerFixture fixture, string rights = Rights, string? user = null)
+        {
+            var schema = new OracleTestSchema(fixture, user);
             await schema.AsSystemAsync($"CREATE USER {schema.User} IDENTIFIED BY \"{Password}\" QUOTA UNLIMITED ON users", $"GRANT {rights} TO {schema.User}");
             return schema;
         }
