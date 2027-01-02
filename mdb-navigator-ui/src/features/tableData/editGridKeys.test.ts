@@ -20,7 +20,18 @@ describe('gridKeyAction', () => {
     expect(gridKeyAction('F2', true, false)).toEqual({ type: 'editInDialog' });
   });
 
-  it('ignores other keys, and any key held with Ctrl', () => {
+  it('copies with Ctrl+C, also with Caps Lock on', () => {
+    expect(gridKeyAction('c', false, true)).toEqual({ type: 'copy' });
+    expect(gridKeyAction('C', false, true)).toEqual({ type: 'copy' });
+    expect(gridKeyAction('c', false, false)).toEqual({ type: 'none' });
+  });
+
+  it('leaves Ctrl+Shift+C to the browser', () => {
+    expect(gridKeyAction('C', true, true)).toEqual({ type: 'none' });
+    expect(gridKeyAction('c', true, true)).toEqual({ type: 'none' });
+  });
+
+  it('ignores other keys, and any other key held with Ctrl', () => {
     expect(gridKeyAction('a', false, false)).toEqual({ type: 'none' });
     expect(gridKeyAction('Escape', false, false)).toEqual({ type: 'none' });
     expect(gridKeyAction('ArrowDown', false, true)).toEqual({ type: 'none' });

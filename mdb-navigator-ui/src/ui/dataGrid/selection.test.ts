@@ -12,6 +12,7 @@ import {
   selectColumns,
   selectRows,
   sizeOf,
+  sizeOfRange,
 } from './selection'
 
 const at = (row: number, column: number) => ({ row, column })
@@ -32,6 +33,10 @@ describe('rangeOf and sizeOf', () => {
   it('counts both corners in the size', () => {
     expect(sizeOf({ anchor: at(5, 4), focus: at(2, 1) })).toEqual({ rows: 4, columns: 4 })
     expect(sizeOf(cell(3, 3))).toEqual({ rows: 1, columns: 1 })
+  })
+
+  it('gives the same size for a range', () => {
+    expect(sizeOfRange({ top: 2, bottom: 5, left: 1, right: 2 })).toEqual({ rows: 4, columns: 2 })
   })
 })
 

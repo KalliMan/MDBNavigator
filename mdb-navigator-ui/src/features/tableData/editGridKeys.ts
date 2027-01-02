@@ -7,15 +7,19 @@ export type GridKeyAction =
   | { type: 'edit' }
   // Shift+F2: edit the active cell in the dialog, whatever its value.
   | { type: 'editInDialog' }
+  // Ctrl+C: the active cell's value to the clipboard.
+  | { type: 'copy' }
   | { type: 'none' };
 
 const NONE: GridKeyAction = { type: 'none' };
 
 // ctrlKey: with Ctrl (or Cmd, which the caller passes the same way) the browser's and the grid's own shortcuts apply, so
-// the key means nothing here.
+// the key means nothing here, except Ctrl+C: the grid has no text selection for the browser to copy. With Shift it stays
+// the browser's, as one cell has no headers to copy along.
 export function gridKeyAction(key: string, shiftKey: boolean, ctrlKey: boolean): GridKeyAction {
   if (ctrlKey) {
-    return NONE;
+    // 'C' too: Caps Lock gives the capital.
+    return !shiftKey && (key === 'c' || key === 'C') ? { type: 'copy' } : NONE;
   }
   switch (key) {
     case 'ArrowUp': return { type: 'move', rowDelta: -1, columnDelta: 0 };

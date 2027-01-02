@@ -4,8 +4,9 @@ import agent from '../../services/apiAgent';
 import { getErrorMessage } from '../../utils/errorMessage';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import useWorkspaceViews from '../../contexts/workspaceViews/useWorkspaceViews';
+import { copyText } from '../../utils/clipboard';
 import type { ApplyResult, TableChange, TableData } from '../../models/tableData/tableData';
-import { MAX_ROWS } from '../../models/tableData/tableDataLimits';
+import { MAX_ROWS, MAX_VALUE_CHARS } from '../../models/tableData/tableDataLimits';
 import { emptyTextIsNull, sqlDialect } from '../../models/connect/sqlDialect';
 import type { CellPosition } from '../../ui/dataGrid/selection';
 import Button from '../../ui/common/Button';
@@ -135,6 +136,30 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
+
+  // ---- copy ----
+
+  // The cell's value as the grid shows it now, a pending change included.
+  function handleCopy(position: CellPosition) {
+    if (!data) {
+      return;
+    }
+    const origin = rowOrigin(data, edits, position.row);
+    const { value, kind } = cellView(data, edits, origin, position.column);
+    if (kind === 'default') {
+      toast.info('The cell gets its DEFAULT, so there is no value to copy.');
+      return;
+    }
+    // Only the loaded part of a value that the server cut is here, and whoever pastes it must know.
+    const cut = kind === 'loaded' && origin.kind === 'row' && (data.rows[origin.rowIndex].cut?.includes(position.column) ?? false);
+    void copyText(value ?? '')
+      .then(() => {
+        if (cut) {
+          toast.warn(`Only the first ${MAX_VALUE_CHARS.toLocaleString('en-US')} characters were copied: the rest of this value isn't loaded here.`);
+        }
+      })
+      .catch(() => toast.error("Couldn't copy to the clipboard. It needs HTTPS or localhost."));
+  }
 
   // ---- changes ----
 
@@ -313,6 +338,7 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
         onActiveChange={setActive}
         onCommit={commitText}
         onEditInDialog={setDialogCell}
+        onCopy={handleCopy}
         onSetNull={handleSetNull}
         onRevert={handleRevert}
         onToggleDelete={handleToggleDelete}

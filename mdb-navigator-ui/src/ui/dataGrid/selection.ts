@@ -41,7 +41,10 @@ export function rangeOf(selection: GridSelection): SelectionRange {
 }
 
 export function sizeOf(selection: GridSelection): SelectionSize {
-  const range = rangeOf(selection);
+  return sizeOfRange(rangeOf(selection));
+}
+
+export function sizeOfRange(range: SelectionRange): SelectionSize {
   return { rows: range.bottom - range.top + 1, columns: range.right - range.left + 1 };
 }
 
