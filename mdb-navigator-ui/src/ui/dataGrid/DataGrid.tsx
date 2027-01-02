@@ -8,6 +8,7 @@ import RecordPanel from "./RecordPanel";
 import { storedRecordView, storeRecordView } from "./recordView";
 import { CELL_PADDING, computeColumnWidths, fitColumnWidth, headerWidths, MAX_RESIZE_WIDTH, MIN_RESIZE_WIDTH } from "./columnWidths";
 import { formatCell } from "./formatCell";
+import { RowColoring, rowColor, rowMarkColor } from "./rowColors";
 import { selectionToText } from "./clipboardText";
 import GridContextMenu from "./GridContextMenu";
 import { clampMenuPosition, columnOffsets, GRID_MENU_SIZE, HEADER_HEIGHT, ROW_HEIGHT, scrollToReveal } from "./gridGeometry";
@@ -57,6 +58,12 @@ interface Props {
   // The record panel beside the grid. The caller keeps this, so that a new run doesn't close it.
   recordPanelOpen: boolean;
   onRecordPanelOpenChange: (open: boolean) => void;
+  // Which rows are colored, and how; null: none. The caller keeps the choice and works this out.
+  coloring: RowColoring | null;
+  // The menu's choice of the column that colors the rows; null stops coloring.
+  onColorRows: (column: number | null) => void;
+  // False while rows are still arriving.
+  canColor: boolean;
 }
 
 const OVERSCAN = 20;
@@ -77,7 +84,7 @@ function cellFromTarget(target: EventTarget): { row: number; column: number | nu
 // and copied; the selection logic lives in selection.ts, the clipboard text in clipboardText.ts.
 export default function DataGrid({
   columns, rows, view, sort, onSortChange, canSort, highlight, onCopyText, onSelectionChange,
-  recordPanelOpen, onRecordPanelOpenChange,
+  recordPanelOpen, onRecordPanelOpenChange, coloring, onColorRows, canColor,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [columnWidths, setColumnWidths] = useState<number[] | null>(null);
@@ -266,6 +273,10 @@ export default function DataGrid({
     select(next);
     revealCell(next.anchor);
   }
+
+  // The menu's "Color rows by" and "Stop coloring rows" act on the active cell's column.
+  const menuColumn = selection?.anchor.column ?? 0;
+  const menuColumnColors = coloring?.column === menuColumn;
 
   // Opens the menu just under a cell, the way a right-click opens it under the pointer.
   function openMenuAtCell(cell: CellPosition) {
@@ -593,6 +604,7 @@ export default function DataGrid({
             {virtualizer.getVirtualItems().map(item => {
               const row = getRow(item.index);
               const rowSelected = range !== null && item.index >= range.top && item.index <= range.bottom;
+              const color = coloring ? coloring.colorOf(row[coloring.column]) : null;
               return (
                 <div
                   key={item.key}
@@ -602,12 +614,14 @@ export default function DataGrid({
                   // top, not transform: a transform would make each row its own stacking context, and the sticky
                   // row number's z-index could then no longer lift it above the selection outline.
                   // The width is the content width, so the sticky row number has room to stick while scrolling.
-                  style={{ width: totalWidth, height: ROW_HEIGHT, top: item.start }}
+                  // A colored row is colored as a whole, and an inline style, so hovering doesn't take the color away.
+                  style={{ width: totalWidth, height: ROW_HEIGHT, top: item.start, backgroundColor: color === null ? undefined : rowColor(color) }}
                 >
                   <div
                     data-row={item.index}
                     className={`sticky left-0 z-[1] h-full truncate border-r border-line px-2 text-right leading-6 ${rowSelected ? 'bg-selected text-on-selected' : 'bg-surface text-fg-muted'}`}
-                    style={{ width: rowNumberWidth }}
+                    // The number keeps its own background; a bar at its left edge shows the row's color.
+                    style={{ width: rowNumberWidth, boxShadow: color === null ? undefined : `inset 4px 0 0 ${rowMarkColor(color)}` }}
                   >
                     {/* The number in the original result, so it stays the same after sorting or filtering. */}
                     {(view ? view[item.index] : item.index) + 1}
@@ -616,8 +630,12 @@ export default function DataGrid({
                     const cell = formatCell(row[c]);
                     const numeric = columns[c].category === 'Number';
                     const selected = range !== null && isInRange(range, item.index, c);
-                    // The anchor (the active cell) stays on the canvas color, as in a spreadsheet.
+                    // The anchor (the active cell) stays on the canvas color, as in a spreadsheet. In a colored row it
+                    // has to paint that color itself, over the row's.
                     const isAnchor = selection?.anchor.row === item.index && selection.anchor.column === c;
+                    const background = !selected ? '' : !isAnchor ? 'bg-selected' : color === null ? '' : 'bg-canvas';
+                    // The faint gray of NULL is too pale on the row colors.
+                    const nullStyle = color === null ? 'italic text-fg-faint' : 'italic text-fg-muted';
                     return (
                       <div
                         key={c}
@@ -626,7 +644,7 @@ export default function DataGrid({
                         data-row={item.index}
                         data-col={c}
                         aria-selected={selected}
-                        className={`absolute top-0 h-full truncate border-r border-line-subtle px-2 leading-6 ${numeric ? 'text-right' : ''} ${selected && !isAnchor ? 'bg-selected' : ''} ${cell.isNull ? 'italic text-fg-faint' : ''}`}
+                        className={`absolute top-0 h-full truncate border-r border-line-subtle px-2 leading-6 ${numeric ? 'text-right' : ''} ${background} ${cell.isNull ? nullStyle : ''}`}
                         style={{ left: offsets[c], width: widths[c] }}
                         title={cell.isNull ? undefined : cell.text}
                       >
@@ -686,6 +704,10 @@ export default function DataGrid({
             }}
             onViewRecord={viewRecord}
             onSelectAll={handleSelectAll}
+            columnName={columns[menuColumn].name}
+            colored={menuColumnColors}
+            canColor={canColor}
+            onToggleColors={() => onColorRows(menuColumnColors ? null : menuColumn)}
           />
         )}
 
