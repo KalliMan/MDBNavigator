@@ -10,6 +10,8 @@ interface Props {
   // A color from 0 to 7, or null for none.
   onColorChange: (value: string, color: number | null) => void;
   onStop: () => void;
+  // Called when the button just used is about to go away, and the keyboard focus with it.
+  onFocusLost: () => void;
 }
 
 // A longer value is cut on its legend button; the tooltip has all of it.
@@ -99,15 +101,28 @@ function ValueButton({ value, onColorChange }: { value: ColoredValue; onColorCha
 
 // What the row colors stand for, in the result's toolbar: a button per value that has a color (or was set to None),
 // the other values behind "+ N more", and a button that stops the coloring.
-export default function RowColorLegend({ columnName, coloring, onColorChange, onStop }: Props) {
+export default function RowColorLegend({ columnName, coloring, onColorChange, onStop, onFocusLost }: Props) {
   const { legend, others } = coloring;
+
+  function addValue(text: string) {
+    onColorChange(text, leastUsedColor(legend));
+    // The last of the others: "+ 1 more" goes.
+    if (others.length === 1) {
+      onFocusLost();
+    }
+  }
+
+  function stop() {
+    onStop();
+    onFocusLost();
+  }
 
   return (
     <div
       role="group"
       aria-label={`Row colors by ${columnName}`}
       // py-px: with the 28px "+ N more" button a line still fits the toolbar's own height.
-      className="flex min-h-[31px] min-w-0 flex-wrap content-center items-center gap-1 py-px"
+      className="flex min-h-[31px] min-w-0 flex-wrap pl-1 content-center items-center gap-1 py-px"
     >
       <span className="max-w-40 truncate text-fg-muted" title={columnName}>{columnName}:</span>
       {legend.map(value => <ValueButton key={value.text} value={value} onColorChange={onColorChange} />)}
@@ -118,7 +133,7 @@ export default function RowColorLegend({ columnName, coloring, onColorChange, on
           label={`+ ${formatCount(others.length)} more`}
           filterPlaceholder="Filter values"
           minWidth={220}
-          onSelect={text => onColorChange(text, leastUsedColor(legend))}
+          onSelect={addValue}
           options={others.slice(0, MAX_OTHERS).map(({ text, count }) => ({
             key: text,
             filterText: named(text),
@@ -138,7 +153,7 @@ export default function RowColorLegend({ columnName, coloring, onColorChange, on
         type="button"
         aria-label="Stop coloring rows"
         title="Stop coloring rows"
-        onClick={onStop}
+        onClick={stop}
         className="flex size-6 flex-none items-center justify-center rounded-[3px] text-fg-muted cursor-pointer hover:bg-hover hover:text-fg"
       >
         <LuX size={13} aria-hidden="true" />

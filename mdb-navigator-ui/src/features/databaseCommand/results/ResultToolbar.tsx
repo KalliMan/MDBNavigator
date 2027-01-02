@@ -52,11 +52,9 @@ export default function ResultToolbar({
     <div className={`flex flex-none items-center gap-x-2 border-b border-line bg-chrome pr-3 text-xs ${legend ? 'h-auto min-h-8 flex-wrap' : 'h-8'}`}>
       {/* The wrappers are always there, and make no box of their own without a legend ("contents"). Adding and removing
           them instead would remount what is inside: a click on CSV, which hides the legend, would lose the focus. */}
-      <div className={legend ? 'flex min-w-0 items-start gap-2' : 'contents'}>
-        {/* The tabs keep one line's height at the top while the legend beside them wraps. */}
-        <div className={legend ? 'flex h-[31px] max-w-sm flex-none' : 'contents'}>{tabs}</div>
-        {legend}
-      </div>
+      <div className={legend ? 'flex h-[31px] max-w-full flex-none' : 'contents'}>{tabs}</div>
+      {/* Beside the tabs when it fits there in one line, else under them over the whole width. */}
+      {legend}
       {!legend && <span className="flex-1" />}
       {/* With a legend these stay together, at the right, and move to a line of their own when there is no room. */}
       <div className={legend ? 'ml-auto flex h-[31px] flex-none items-center gap-2' : 'contents'}>

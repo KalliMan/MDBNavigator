@@ -60,6 +60,7 @@ export function DatabaseCommandSingleResultView({
 
   useEffect(() => () => window.clearTimeout(filterTimer.current), []);
 
+  const gridRef = useRef<HTMLDivElement>(null);
   const totalsTimer = useRef<number | undefined>(undefined);
   // The latest callback, for the cleanup below, which must run when the result goes and not on every render.
   const reportSelection = useRef(onSelectionChange);
@@ -227,6 +228,7 @@ export function DatabaseCommandSingleResultView({
             coloring={coloring}
             onColorChange={handleColorChange}
             onStop={() => handleColorRows(null)}
+            onFocusLost={() => gridRef.current?.querySelector<HTMLElement>('[role="grid"]')?.focus({ preventScroll: true })}
           />
         ) : undefined}
         rowCount={resultSet.rows.length}
@@ -242,7 +244,7 @@ export function DatabaseCommandSingleResultView({
       />
       <div className="min-h-0 flex-1">
         {/* Hidden, not unmounted, in CSV mode: column widths, selection and scroll position survive the switch. */}
-        <div className={mode === 'table' ? 'h-full' : 'hidden'}>
+        <div ref={gridRef} className={mode === 'table' ? 'h-full' : 'hidden'}>
           {isNothing ? (
             <EmptyState icon={<LuTable2 size={32} strokeWidth={1.5} aria-hidden="true" />} title="No rows">
               The statement ran and found nothing.
