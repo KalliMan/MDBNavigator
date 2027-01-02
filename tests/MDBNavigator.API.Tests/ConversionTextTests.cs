@@ -132,6 +132,7 @@ namespace MDBNavigator.API.Tests
             => Assert.Equal(240, new AssistantOptions().ConvertTimeoutSeconds);
 
         private const string PgRaise = "A WITH belongs to one statement only: the next statement can't use it. The message of RAISE EXCEPTION is one text in quotes, never CONCAT(...), || or a variable, which is a syntax error: write % where a value goes and %% for a percent sign, as in RAISE EXCEPTION 'No films in %.', p_category;";
+        private const string PgStrict = "SELECT INTO raises no error here when it finds no row: it sets the variables to NULL. If the source relies on NO_DATA_FOUND or TOO_MANY_ROWS, write INTO STRICT.";
         private const string OracleRaise = "Raise an error with RAISE_APPLICATION_ERROR(-20001, 'No films in ' || p_category), with a number from -20999 to -20000. Join texts with ||, because CONCAT takes only two here.";
         private const string PgWith = "In a function that RETURNS TABLE, the result's column names are variables, so a bare column name is an error: write every column in every query as alias.column (i.inventory_id, never inventory_id), also in WHERE, in ORDER BY, as an argument and from temporary tables.";
         private const string PgCast = "Cast each value that it returns to the declared type: COUNT(*)::integer, because COUNT and SUM give wider types. Declare and cast a SUM of a decimal column as numeric without a precision, never with the precision of the column, because the sum can be larger. Comparing texts, also with LIKE, is case-sensitive here, but usually not in SQL Server and MySQL: when a parameter from there is compared with a text column, ignore the case here too (ILIKE, or lower() on both sides) and say so in a line.";
@@ -145,8 +146,8 @@ namespace MDBNavigator.API.Tests
         private const string MySqlUnsigned = "A subtraction with an UNSIGNED column fails when its result is below zero, also inside GREATEST and IF: write x - CAST(t.a AS SIGNED), never x - t.a. DATEDIFF(b, a) counts calendar days, as DATEDIFF(day, a, b) of SQL Server does; TIMESTAMPDIFF(DAY, a, b) counts full days of 24 hours.";
 
         [Theory]
-        [InlineData(ServerType.PostgreSQL, ObjectKind.Function, new[] { PgRaise, PgWith, PgCast, PgColumns })]
-        [InlineData(ServerType.PostgreSQL, ObjectKind.Procedure, new[] { PgRaise, PgWith, PgCast, PgColumns })]
+        [InlineData(ServerType.PostgreSQL, ObjectKind.Function, new[] { PgRaise, PgStrict, PgWith, PgCast, PgColumns })]
+        [InlineData(ServerType.PostgreSQL, ObjectKind.Procedure, new[] { PgRaise, PgStrict, PgWith, PgCast, PgColumns })]
         [InlineData(ServerType.PostgreSQL, ObjectKind.View, new[] { PgColumns })]
         [InlineData(ServerType.MSSQLServer, ObjectKind.Procedure, new[] { SqlServerAgg, SqlServerThrow })]
         [InlineData(ServerType.MSSQLServer, ObjectKind.View, new[] { SqlServerAgg })]
@@ -161,7 +162,7 @@ namespace MDBNavigator.API.Tests
             var system = ConversionPrompts.For(new ConversionPromptInput(kind, ServerType.MySQL, "MySQL 8.4", target, "Target",
                 "v", [], "the definition", "source schema", "target schema", null)).System;
 
-            foreach (var sentence in new[] { PgRaise, PgWith, PgCast, PgColumns, SqlServerAgg, SqlServerThrow, OracleInto, OracleRaise, OracleEmpty, MySqlDeclare, MySqlSignal, MySqlUnsigned })
+            foreach (var sentence in new[] { PgRaise, PgStrict, PgWith, PgCast, PgColumns, SqlServerAgg, SqlServerThrow, OracleInto, OracleRaise, OracleEmpty, MySqlDeclare, MySqlSignal, MySqlUnsigned })
             {
                 Assert.Equal(expected.Contains(sentence), system.Contains(sentence));
             }
