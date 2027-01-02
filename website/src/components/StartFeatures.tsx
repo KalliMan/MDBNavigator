@@ -56,8 +56,8 @@ export default function StartFeatures() {
           <div className={textColumn}>
             <h2 className={`${sectionHeading} mb-3.5`}>Change database, keep your tables</h2>
             <p className="mb-3.5 text-fg-muted">
-              Copy one table or many between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite. Before anything is
-              written, a review shows each column's new type and names what would be lost.
+              Copy one table or many between PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle and SQLite. Before
+              anything is written, a review shows each column's new type and names what would be lost.
             </p>
             <p className="mb-3.5 text-fg-muted">
               Procedures, functions and views can move too. The AI assistant rewrites them for the new database, and

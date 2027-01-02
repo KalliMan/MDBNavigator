@@ -14,7 +14,7 @@ export interface SitePage {
   element: ReactElement;
 }
 
-const HOME_DESCRIPTION = 'Open-source database navigator in your browser for PostgreSQL, MS SQL Server, MySQL, MariaDB, SQLite and MongoDB: run queries, copy tables, AI assistant.';
+const HOME_DESCRIPTION = 'Open-source database navigator in your browser for PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite and MongoDB: run queries, copy tables, AI assistant.';
 
 // Tells search engines plainly what MDB Navigator is, so its name isn't taken for a typo of a similar one.
 // featureList names each feature by itself: search engines' AI answers said the app had no MongoDB support and no AI
@@ -24,19 +24,20 @@ const APPLICATION = {
   '@type': 'WebApplication',
   name: 'MDB Navigator',
   alternateName: 'MDBNavigator',
-  description: 'Open-source database navigator and SQL client that runs in the web browser: connect to PostgreSQL, MS SQL Server, MySQL, MariaDB, SQLite or MongoDB, browse databases, run queries with results that stream in while the query runs, let the AI assistant write, explain and fix queries, and copy tables from one SQL database type to another. Nothing to install.',
+  description: 'Open-source database navigator and SQL client that runs in the web browser: connect to PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle, SQLite or MongoDB, browse databases, run queries with results that stream in while the query runs, let the AI assistant write, explain and fix queries, and copy tables from one SQL database type to another. Nothing to install.',
   featureList: [
     'Query results that stream in while the query runs, with cancel',
     'AI assistant that writes, explains and fixes SQL queries and MongoDB commands',
     "Autocomplete with the connected database's own tables and columns",
     'ER diagram built from the foreign keys',
     'Query plan viewer for Explain and Explain Analyze',
-    'Copy tables between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite, with a review first',
+    'Copy tables between PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle and SQLite, with a review first',
     'Convert procedures, functions and views to another database type with AI, with a review first',
     'Edit table data, with a review of the changes',
     'Import CSV and Excel files',
     'Export results as CSV, JSON or Excel',
     'MongoDB and FerretDB: mongosh commands, with the documents in a grid',
+    'Oracle Database: SQL and PL/SQL, packages in the tree, and the output of DBMS_OUTPUT',
     'Server activity: sessions, locks and table sizes',
     'Saved connections, saved queries and query history',
   ],
@@ -70,7 +71,7 @@ const FEATURES: SitePage = {
 const COPY_TABLES: SitePage = {
   path: '/copy-tables/',
   title: 'Copy tables between databases: MDB Navigator',
-  description: 'How to copy tables between PostgreSQL, SQL Server, MySQL, MariaDB and SQLite in the browser: the steps, what a new table gets, and what doesn\'t come along.',
+  description: 'How to copy tables between PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite: the steps, what a new table gets, and what doesn\'t come along.',
   listed: true,
   element: <PageFrame><CopyTablesPage /></PageFrame>,
 };

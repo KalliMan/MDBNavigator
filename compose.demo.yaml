@@ -17,6 +17,10 @@ x-logging: &logging
 
 services:
   app:
+    # No Oracle in the demo: the app is built without its driver, so nobody can connect to one (docs/specs/oracle.md, decision 2).
+    build:
+      args:
+        INCLUDE_ORACLE: "false"
     # No SQLite in the demo: its sample, the folder and the setting of docker-compose.yml are taken out again.
     volumes: !override
       - app-data:/app/data
@@ -150,6 +154,9 @@ services:
     logging: *logging
 
   sample-db-sqlite: !reset null
+
+  # No Oracle either: oracle in COMPOSE_PROFILES starts no server.
+  sample-db-oracle: !reset null
 
   sample-db-mssql:
     # MS SQL Server, only with mssql in COMPOSE_PROFILES in .env. Express: free for production use.
@@ -335,5 +342,6 @@ networks:
 
 volumes:
   sample-db-sqlite-data: !reset null
+  sample-db-oracle-data: !reset null
   caddy-data:
   caddy-config:

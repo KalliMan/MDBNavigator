@@ -5,6 +5,7 @@ using MDBNavigator.Workbench.Application.Schema.GetCompletionSchema;
 using MDBNavigator.Workbench.Application.Schema.GetDatabases;
 using MDBNavigator.Workbench.Application.Schema.GetDiagram;
 using MDBNavigator.Workbench.Application.Schema.GetFunctions;
+using MDBNavigator.Workbench.Application.Schema.GetPackages;
 using MDBNavigator.Workbench.Application.Schema.GetStoredProcedures;
 using MDBNavigator.Workbench.Application.Schema.GetTableDefinition;
 using MDBNavigator.Workbench.Application.Schema.GetTables;
@@ -45,6 +46,12 @@ namespace MDBNavigator.API.Controllers
         public async Task<IActionResult> Functions(string connectionId, [FromQuery] string database,
             [FromServices] IQueryHandler<GetFunctionsQuery, ProceduresDetailsDto> handler, CancellationToken cancellationToken)
             => Ok(await handler.Handle(new GetFunctionsQuery(SessionId, connectionId, database), cancellationToken));
+
+        // Empty for every server type but Oracle.
+        [HttpGet("packages/{connectionId}")]
+        public async Task<IActionResult> Packages(string connectionId, [FromQuery] string database,
+            [FromServices] IQueryHandler<GetPackagesQuery, PackagesDetailsDto> handler, CancellationToken cancellationToken)
+            => Ok(await handler.Handle(new GetPackagesQuery(SessionId, connectionId, database), cancellationToken));
 
         [HttpGet("views/{connectionId}")]
         public async Task<IActionResult> Views(string connectionId, [FromQuery] string database,

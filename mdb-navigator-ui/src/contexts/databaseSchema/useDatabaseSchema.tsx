@@ -70,6 +70,12 @@ export default function useDatabaseSchemaContext() {
       payload: await agent.databaseSchemaApi.fetchFunctions(connectionId, databaseName),
     })), [dispatch]);
 
+  const fetchPackages = useCallback((connectionId: string, databaseName: string) =>
+    loadObjects(dispatch, { connectionId, databaseName, scope: DatabaseSchemaErrorScope.Packages }, async () => ({
+      type: DatabaseSchemaActionTypes.FetchedPackages,
+      payload: await agent.databaseSchemaApi.fetchPackages(connectionId, databaseName),
+    })), [dispatch]);
+
   const fetchViews = useCallback((connectionId: string, databaseName: string) =>
     loadObjects(dispatch, { connectionId, databaseName, scope: DatabaseSchemaErrorScope.Views }, async () => ({
       type: DatabaseSchemaActionTypes.FetchedViews,
@@ -97,6 +103,13 @@ export default function useDatabaseSchemaContext() {
     });
   }, [dispatch]);
 
+  const resetPackages = useCallback((connectionId: string, databaseName: string) => {
+    dispatch({
+      type: DatabaseSchemaActionTypes.ResetPackages,
+      payload: { connectionId, databaseName }
+    });
+  }, [dispatch]);
+
   const resetViews = useCallback((connectionId: string, databaseName: string) => {
     dispatch({
       type: DatabaseSchemaActionTypes.ResetViews,
@@ -117,10 +130,12 @@ export default function useDatabaseSchemaContext() {
 
     fetchStoredProcedures,
     fetchFunctions,
+    fetchPackages,
     fetchViews,
     resetTables,
     resetStoredProcedures,
     resetFunctions,
+    resetPackages,
     resetViews,
   };
 };

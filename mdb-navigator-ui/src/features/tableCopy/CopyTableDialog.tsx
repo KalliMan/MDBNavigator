@@ -30,6 +30,7 @@ import {
 import { failureText, formatElapsed, progressFraction, progressText, shownView, type CopyPhase, type ReviewedCopy } from './tableCopyState';
 import useTableCopy from './useTableCopy';
 import useViewSettle from './useViewSettle';
+import { openDatabaseOf } from '../../models/connect/connectedResult';
 
 interface Props {
   source: TableRef;
@@ -154,7 +155,7 @@ function CopyTableBody({ source, destination, onClose, phase, onReview, onEdited
   const targetEntry = connected.find(e => e.result.connectionId === form.connectionId);
   const dbList = databaseList(databaseSchemas?.find(s => s.connectionId === form.connectionId));
   const databaseName = dbList.state === 'loaded' && !dbList.names.includes(form.databaseName)
-    ? databaseForServer(source.databaseName, targetEntry?.connection.name ?? '', dbList, targetEntry?.result.databaseName).databaseName
+    ? databaseForServer(source.databaseName, targetEntry?.connection.name ?? '', dbList, openDatabaseOf(targetEntry?.result)).databaseName
     : form.databaseName;
 
   // The schemas and tables of the picked database. An answer for an older choice is dropped.
@@ -202,7 +203,7 @@ function CopyTableBody({ source, destination, onClose, phase, onReview, onEdited
       return f;
     }
     const list = databaseList(databaseSchemas?.find(s => s.connectionId === connectionId));
-    const choice = databaseForServer(source.databaseName, entry.connection.name, list, entry.result.databaseName);
+    const choice = databaseForServer(source.databaseName, entry.connection.name, list, openDatabaseOf(entry.result));
     return {
       ...f, connectionId, databaseName: choice.databaseName, schema: '',
       newTable: nameForServer(f.newTable, source.table, nameMaxLengthOf(f.connectionId), nameMaxLengthOf(connectionId)),

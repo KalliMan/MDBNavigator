@@ -189,6 +189,25 @@ namespace MDBNavigator.API.Tests
             Assert.Contains("table public.film(id integer)", text.Text);
         }
 
+        // Oracle's names can end in $ or #. A \b after one of them would want another letter right behind it.
+        [Theory]
+        [InlineData("EMP$", "select * from emp$ where id = 1", true)]
+        [InlineData("EMP$", "select * from scott.emp$", true)]
+        [InlineData("LOG#", "select id from \"LOG#\"", true)]
+        [InlineData("EMP$", "select * from emp$x", false)]
+        [InlineData("LOG#", "select * from log##", false)]
+        [InlineData("EMP$", "select * from temp$", false)]
+        [InlineData("#T", "select * from #t", true)]
+        [InlineData("#T", "select * from a#t", false)]
+        [InlineData("film", "select * from Film", true)]
+        [InlineData("film", "films of 2006", false)]
+        public void A_name_is_found_as_a_whole_word_whatever_it_ends_in(string name, string text, bool isNamed)
+        {
+            var lines = Lines(AssistantSchemaText.Build(Schema([Relation("a", "aaa"), Relation("z", name)], searchPath: ["a"]), text, 5000));
+
+            Assert.StartsWith(isNamed ? $"table z.{name}(" : "table a.aaa(", lines[1], StringComparison.Ordinal);
+        }
+
         [Fact]
         public void Names_are_written_as_they_are_without_quoting()
         {

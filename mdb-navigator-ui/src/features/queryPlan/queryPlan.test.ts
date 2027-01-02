@@ -484,4 +484,8 @@ describe('asksBeforeAnalyze', () => {
     expect(asks('insert into t values (1)', ServerType.MySQL)).toBe(false)
     expect(asks('select * from t for update', ServerType.MySQL)).toBe(false)
   })
+
+  it('never asks on Oracle either', () => {
+    expect(asks('merge into t using u on (t.a = u.a) when matched then update set b = 1', ServerType.Oracle)).toBe(false)
+  })
 })

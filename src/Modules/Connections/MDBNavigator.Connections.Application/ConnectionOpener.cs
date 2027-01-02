@@ -54,9 +54,12 @@ namespace MDBNavigator.Connections.Application
             // Kept with the connection: the runs, and everything else that uses it, happen without the request that opened it.
             settings = settings with { IsReadOnly = settings.IsReadOnly || _access.MayOnlyRead };
 
+            // Declared here, because the opened client lives only inside the try.
+            string? openDatabaseName;
             try
             {
                 await using var database = await _connector.OpenAsync(settings, ct: ct);
+                openDatabaseName = database.OpenDatabaseName;
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
@@ -78,6 +81,7 @@ namespace MDBNavigator.Connections.Application
                 ServerType = ServerTypes.NameOf(settings.ServerType),
                 UserName = settings.UserName,
                 DatabaseName = settings.DatabaseName,
+                OpenDatabaseName = openDatabaseName,
                 Features = DatabaseFeatures.NamesOf(_connector.ProviderFor(settings.ServerType).Features),
                 Encryption = usesNetwork ? EncryptionModes.NameOf(encryption.Mode) : null,
                 TrustServerCertificate = encryption.TrustServerCertificate,

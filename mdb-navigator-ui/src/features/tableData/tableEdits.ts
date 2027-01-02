@@ -107,6 +107,12 @@ export function canEditDisplayCell(data: TableData, state: EditState, origin: Ch
   return !state.deleted.has(origin.rowIndex) && canEditCell(data, origin.rowIndex, columnIndex);
 }
 
+// The value a typed text stands for. emptyIsNull: on Oracle an empty text is NULL, and the grid shows it before it is applied. Only a loaded empty value
+// stays one: an empty CLOB isn't NULL.
+export function typedValue(data: TableData, origin: ChangeOrigin, columnIndex: number, text: string | null, emptyIsNull: boolean): string | null {
+  return emptyIsNull && text === '' && !(origin.kind === 'row' && loadedValue(data, origin.rowIndex, columnIndex) === '') ? null : text;
+}
+
 export function setCell(state: EditState, data: TableData, rowIndex: number, columnIndex: number, value: string | null): EditState {
   // A deleted row has no edits (toggleDeleted dropped them); it must not get new ones.
   if (state.deleted.has(rowIndex)) {

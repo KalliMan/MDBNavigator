@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { ConnectionSettings } from '../../models/connect/connectionSettings';
-import { hasSchemas, isSignInOptional, sqlDialect } from '../../models/connect/sqlDialect';
+import { databaseIsService, hasSchemas, isSignInOptional, sqlDialect } from '../../models/connect/sqlDialect';
 import { offeredServerTypes, ServerType } from '../../types/serverTypeOptions';
 import Select from '../../ui/common/Select';
 import TextField from '../../ui/common/TextField';
@@ -277,7 +277,7 @@ export default function ConnectToServer({
           <Select
             id={typeId}
             // Not for demo guests: the API refuses them too.
-            values={offeredServerTypes(!!settings?.sqliteEnabled && !user?.guest, form.serverType)}
+            values={offeredServerTypes(!!settings?.sqliteEnabled && !user?.guest, form.serverType, !!settings?.oracleEnabled && !user?.guest)}
             value={form.serverType}
             onChange={(val: string) => update(serverTypeChanges(form, val as ServerType))}
           />
@@ -319,10 +319,11 @@ export default function ConnectToServer({
 
             <TextField
               layout="side"
-              label="Database"
+              label={databaseIsService(dialect) ? 'Service name' : 'Database'}
               type="text"
               placeholder={dialect.databaseHint ?? (hasSchemas(dialect) ? "Optional: the user's default" : 'Optional')}
               maxLength={128}
+              error={errors.databaseName}
               value={form.databaseName}
               onChange={val => update({ databaseName: val })}
             />

@@ -31,6 +31,8 @@ describe('withoutForeignValues', () => {
     ['a hexadecimal number', '[b]=0xFF', '', '[b]=?'],
     ['decimals, exponents and a minus', '(1.50) (5.0000000000000000e-001) (-4) 1.5e30', '', '(?) (?) (-?) ?'],
     ["SQL Server's number with a bare point, and its money", '[n]*(3.)>(9.) AND [m]=($5.0000)', '', '[n]*(?)>(?) AND [m]=(?)'],
+    ["Oracle's numbers", '"F"<99.25f AND "N">.375 AND "X">12.5d AND "Y"=3f AND "Z"=1.25e-8d AND "A"*.1234=7', '', '"F"<? AND "N">? AND "X">? AND "Y"=? AND "Z"=? AND "A"*?=?'],
+    ["Oracle's short form of a number of the SQL", '"N">.375 AND "M">.5', 'where n > 0.375', '"N">.375 AND "M">?'],
     ["a list of PostgreSQL, which isn't a [name]", "(name = ANY (ARRAY[b, 'SECRET2'::text])) OR (tags[7] = ARRAY[5])", '', "(name = ANY (ARRAY[b, '?'::text])) OR (tags[?] = ARRAY[?])"],
     ['a text in double quotes of the SQL', "(f.rating = 'PG')", 'where rating = "PG"', "(f.rating = 'PG')"],
   ])('%s', (_, text, sql, expected) => {
@@ -209,6 +211,43 @@ describe('planText: the other servers', () => {
       'Select #1 | loops 1 | own 0 ms (0 %)',
       `  Index lookup on payment using idx_1 | rows 1 -> 24.5 | loops 599 | own 15 ms (100 %) | off by 25x | ${details} | r_filtered: 12.5`,
     ]);
+  });
+
+  it("Oracle, estimated and measured: conditions without foreign values, names with digits as they are", () => {
+    const scan = {
+      id: 1, parent: 0, operation: 'TABLE ACCESS', options: 'FULL', owner: 'SAKILA', object: 'Film 2', alias: '"F"@"SEL$1"', cost: 176, rows: 20,
+      filter: `("F"."RATING"='PG' AND "F"."NOTE"='O''Brien, SECRET' AND "F"."MADE">TO_DATE(' 2020-01-02 00:00:00', 'syyyy-mm-dd hh24:mi:ss'))`,
+    };
+    const estimated = read('oracle-json', { notes: { dynamic_sampling: '2' }, steps: [{ id: 0, operation: 'SELECT STATEMENT', cost: 176, rows: 20 }, scan] });
+    const measured = read('oracle-json', { elapsedMs: 700, steps: [
+      { id: 0, operation: 'SELECT STATEMENT', starts: 1, actualRows: 600, elapsedMs: 8, buffers: 629 },
+      { ...scan, filter: undefined, starts: 1, actualRows: 600, elapsedMs: 8, buffers: 629, reads: 12 },
+    ] });
+
+    expect(linesOf(estimated, "where rating = 'PG'")).toEqual([
+      'Oracle, estimated, not run, total cost 176',
+      'SELECT STATEMENT | rows 20 | own cost 0 (0 %) | Dynamic sampling: 2',
+      `  TABLE ACCESS FULL on Film 2 F | rows 20 | own cost 176 (100 %) | Filter: ("F"."RATING"='PG' AND "F"."NOTE"='?' AND "F"."MADE">TO_DATE('?', '?'))`,
+    ]);
+    expect(linesOf(measured)).toEqual([
+      'Oracle, measured, execution 700 ms',
+      'SELECT STATEMENT [692 ms in no step] | actual rows 600 | loops 1 | own 0 ms (0 %)',
+      '  TABLE ACCESS FULL on Film 2 F | rows 20 -> 600 | loops 1 | own 8 ms (100 %) | off by 30x | Disk reads: 12',
+    ]);
+  });
+
+  // As Oracle 23 writes a view's JSON conditions: the path again in a comment, its texts in double quotes, which name things elsewhere.
+  it("Oracle: no value out of the comment of a JSON condition", () => {
+    const filter = `"N"='/* kept' AND JSON_EXISTS2("J" /*+ LOB_BY_VALUE */  FORMAT OSON , '$.p?(@.a == "Jane SECRET")' /* json_path_str\t$.p?(@.a.string() == "Jane SECRET *\\/ MORE")  */  FALSE ON ERROR)=1`;
+    const result = parsePlanCell('oracle-json', JSON.stringify({ steps: [{ id: 0, operation: 'SELECT STATEMENT', cost: 3, filter }] }));
+    if ('error' in result) {
+      throw new Error(result.error);
+    }
+
+    const sent = planText(result.plan, "select * from v where n = '/* kept'");
+
+    expect(sent).not.toContain('SECRET');
+    expect(sent).toContain(`Filter: "N"='/* kept' AND JSON_EXISTS2("J" FORMAT OSON , '?' FALSE ON ERROR)=?`);
   });
 
   it("SQLite: steps and marks only, and no value out of a column's name", () => {

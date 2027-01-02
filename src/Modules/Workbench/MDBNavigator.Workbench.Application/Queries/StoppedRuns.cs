@@ -4,7 +4,7 @@ namespace MDBNavigator.Workbench.Application.Queries
     // "Stopped", not "you stopped": a run limit leaves a command behind too, for a second or so.
     public static class StoppedRuns
     {
-        public const string StillEnding = "A stopped command of yours is still running on its server: FerretDB can't end one early. "
+        public const string StillEnding = "A stopped command of yours is still running on its server, which didn't end it at once. "
             + "It counts as running until it is over there. Try again in a moment.";
     }
 }

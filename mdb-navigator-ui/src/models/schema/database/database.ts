@@ -1,3 +1,4 @@
+import { PackagesDetails } from "../package/packagesDetails"
 import { ProceduresDetails } from "../procedure/proceduresDetails"
 import { TableDefinitionDetails } from "../table/tableDefinitionDetails"
 import { TablesDetails } from "../table/tablesDetails"
@@ -13,9 +14,12 @@ export interface Database {
   storedProceduresDetails: ProceduresDetails | null,
   functionsDetails: ProceduresDetails | null
   viewsDetails: ViewDetails | null
+  // Only of a server type that has packages (hasPackages of the dialect).
+  packagesDetails?: PackagesDetails | null
 
   tablesError?: string | null,
   storedProceduresError?: string | null,
   functionsError?: string | null,
-  viewsError?: string | null
+  viewsError?: string | null,
+  packagesError?: string | null
 }

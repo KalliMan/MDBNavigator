@@ -31,6 +31,7 @@ import TablePlace from './TablePlace';
 import useCopyTables from './useCopyTables';
 import ReplaceConfirm from './ReplaceConfirm';
 import useViewSettle from './useViewSettle';
+import { openDatabaseOf } from '../../models/connect/connectedResult';
 
 interface Props {
   source: CopyTablesSource;
@@ -117,7 +118,7 @@ function CopyTablesBody({ source, onClose, phase, onReview, onCheck, onEdited, o
   const targetEntry = connected.find(e => e.result.connectionId === form.connectionId);
   const dbList = databaseList(databaseSchemas?.find(s => s.connectionId === form.connectionId));
   const databaseName = dbList.state === 'loaded' && !dbList.names.includes(form.databaseName)
-    ? databaseForServer(source.databaseName, targetEntry?.connection.name ?? '', dbList, targetEntry?.result.databaseName).databaseName
+    ? databaseForServer(source.databaseName, targetEntry?.connection.name ?? '', dbList, openDatabaseOf(targetEntry?.result)).databaseName
     : form.databaseName;
 
   // The schemas and names of the picked database. An answer for an older choice is dropped.
@@ -177,7 +178,7 @@ function CopyTablesBody({ source, onClose, phase, onReview, onCheck, onEdited, o
       return f;
     }
     const list = databaseList(databaseSchemas?.find(s => s.connectionId === connectionId));
-    const choice = databaseForServer(source.databaseName, entry.connection.name, list, entry.result.databaseName);
+    const choice = databaseForServer(source.databaseName, entry.connection.name, list, openDatabaseOf(entry.result));
     return { ...f, connectionId, databaseName: choice.databaseName, schema: '' };
   }
 

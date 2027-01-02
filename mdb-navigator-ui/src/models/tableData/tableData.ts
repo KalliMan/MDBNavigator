@@ -1,12 +1,12 @@
 // What POST /api/tableData/... takes and returns (camelCase JSON of the Workbench DTOs). Every value is a text: PostgreSQL's
-// own for it, or the one the result grid shows for MS SQL Server, MySQL and MariaDB (there a float has all its digits and a
+// own for it, or the one the result grid shows for MS SQL Server, MySQL, MariaDB and Oracle (there a float has all its digits and a
 // timestamp is in UTC). For SQLite it also tells a value's own type where the column doesn't (valueHint.ts). So bigints,
 // numerics, timestamps and JSON never pass through a JavaScript number or date.
 import type { DbTypeCategory } from '../databaseCommand/result/dbTypeCategory';
 
 // Why a column can't be edited: the server computes it (Generated), numbers it (Identity: GENERATED ALWAYS, or any
 // identity column of MS SQL Server), or it is binary data (Binary). The type can't be written back from its text
-// (Unsupported: MS SQL Server and MySQL). Only MS SQL Server's: what is shown isn't the value, because it is encrypted or
+// (Unsupported: MS SQL Server, MySQL and Oracle). Only MS SQL Server's: what is shown isn't the value, because it is encrypted or
 // masked for this login (Hidden).
 export type ColumnReadOnlyReason = 'Generated' | 'Identity' | 'Binary' | 'Hidden' | 'Unsupported';
 

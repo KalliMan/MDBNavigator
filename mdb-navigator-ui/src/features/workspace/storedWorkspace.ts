@@ -56,6 +56,7 @@ function copyResult(r: ConnectedResult): ConnectedResult {
     port: r.port,
     userName: r.userName,
     databaseName: r.databaseName,
+    openDatabaseName: r.openDatabaseName,
     encryption: r.encryption,
     trustServerCertificate: r.trustServerCertificate,
     hostNameInCertificate: r.hostNameInCertificate,
@@ -157,20 +158,20 @@ function parseResult(value: unknown): ConnectedResult | null {
   }
   const {
     connectionId, connectionName, serverType, serverName, port, userName, databaseName, encryption,
-    trustServerCertificate, hostNameInCertificate, savedConnectionId, features,
+    trustServerCertificate, hostNameInCertificate, savedConnectionId, features, openDatabaseName,
   } = value;
   if (!isString(connectionId) || !isString(connectionName) || !isString(serverType) || !SERVER_TYPES.includes(serverType)
     || !isString(serverName) || !isString(userName)
     // null for SQLite, which has no network (see ConnectedResult).
     || !(encryption === null || (isString(encryption) && ENCRYPTION_MODES.includes(encryption)))
     || !isBoolean(trustServerCertificate) || !(hostNameInCertificate === null || isString(hostNameInCertificate))
-    || !(port === undefined || isNumber(port)) || !isOptional(databaseName, isString)
+    || !(port === undefined || isNumber(port)) || !isOptional(databaseName, isString) || !isOptional(openDatabaseName, isString)
     || !isOptional(savedConnectionId, isString) || !Array.isArray(features) || !features.every(isString)) {
     return null;
   }
   return copyResult({
     connectionId, connectionName, serverType: serverType as ServerType, serverName, port, userName, databaseName,
-    encryption: encryption as EncryptionMode, trustServerCertificate, hostNameInCertificate, savedConnectionId,
+    encryption: encryption as EncryptionMode, trustServerCertificate, hostNameInCertificate, savedConnectionId, openDatabaseName,
     features: features as DatabaseFeature[],
   });
 }

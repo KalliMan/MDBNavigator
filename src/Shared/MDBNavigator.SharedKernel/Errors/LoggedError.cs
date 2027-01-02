@@ -30,6 +30,10 @@ namespace MDBNavigator.SharedKernel.Errors
         // And the MongoDB provider here (MongoDatabaseException).
         private const string MongoNumber = "MongoDB Error Code";
 
+        // And the Oracle provider here: for a failed connect (OracleDatabaseException) and on the driver's own exception that it
+        // passes on, which has no SQLSTATE.
+        private const string OracleNumber = "Oracle Error Code";
+
         // "InvalidScriptException < SqlException 2627"; an AggregateException with several inner ones names them all:
         // "AggregateException < (SocketException ConnectionRefused, TimeoutException)".
         public static string Summary(Exception exception)
@@ -52,7 +56,7 @@ namespace MDBNavigator.SharedKernel.Errors
 
         private static object? Number(DbException exception)
             => exception.Data[MySqlNumber] is int number and not 0 ? number : exception.SqlState ?? exception.Data[SqlServerNumber] ?? exception.Data[SqliteNumber]
-                ?? exception.Data[MongoNumber];
+                ?? exception.Data[MongoNumber] ?? exception.Data[OracleNumber];
 
         // With where it happened, for an error nobody expected.
         public static string Details(Exception exception)

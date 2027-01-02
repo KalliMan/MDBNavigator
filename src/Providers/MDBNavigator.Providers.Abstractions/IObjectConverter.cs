@@ -10,8 +10,8 @@ namespace MDBNavigator.Providers.Abstractions
 
         Task<ObjectTarget> ReadTarget(ObjectKind kind, string schema, string name, CancellationToken ct = default);
 
-        // Runs nothing. Throws the server's own error when the text isn't one statement. Only MySQL and MariaDB need it: elsewhere
-        // INewObjectScripts.Read is enough.
+        // Runs none of the object's own code, and leaves nothing, or says what it couldn't remove (Oracle). Throws the server's own error when the text isn't one statement
+        // (MySQL, MariaDB), or when Oracle would create the object all the same, with mistakes. Elsewhere INewObjectScripts.Read is enough.
         Task CheckStatement(NewObject created, CancellationToken ct = default) => Task.CompletedTask;
     }
 

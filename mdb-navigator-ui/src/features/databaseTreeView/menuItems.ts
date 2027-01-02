@@ -12,7 +12,7 @@ export type TreeMenuItem =
   | 'CreateNewTable' | 'ImportCsv' | 'ImportExcel' | 'Refresh'
   | 'SelectTop100' | 'SelectAll' | 'EditData' | 'CopyTable' | 'CopyTableToServer'
   | 'CreateTableScript' | 'DropTableScript' | 'InsertRowsScript'
-  | 'CreateNewProcedure' | 'CreateNewFunction' | 'CreateNewView'
+  | 'CreateNewProcedure' | 'CreateNewFunction' | 'CreateNewPackage' | 'CreateNewView'
   | 'QueryDefinition' | 'ConvertObject' | 'DropScript'
   // Only of collections and their indexes.
   | 'CountDocuments' | 'RenameScript' | 'CreateNewIndex' | 'CreateIndexScript' | 'DropIndexScript';
@@ -105,6 +105,13 @@ export function treeMenuItems(
       break;
     case NodeType.Functions:
       groups = [[['CreateNewFunction', has('Scripts')], ['Refresh', true]]];
+      break;
+    case NodeType.Packages:
+      groups = [[['CreateNewPackage', has('Scripts')], ['Refresh', true]]];
+      break;
+    case NodeType.Package:
+      // Without Convert to…, which has no packages.
+      groups = [[['QueryDefinition', has('Scripts')], ['DropScript', has('Scripts')]]];
       break;
     case NodeType.Views:
       groups = [[['CreateNewView', has('Scripts')], ['Refresh', true]]];

@@ -91,6 +91,7 @@ export function databaseSchemaReducer(state: DatabaseSchemaState, action: Databa
       case DatabaseSchemaActionTypes.FetchedTables:
       case DatabaseSchemaActionTypes.FetchedStoredProcedures:
       case DatabaseSchemaActionTypes.FetchedFunctions:
+      case DatabaseSchemaActionTypes.FetchedPackages:
       case DatabaseSchemaActionTypes.FetchedViews: {
         draft.isLoading = false;
         const database = findDatabase(draft, action.payload.connectionId, action.payload.databaseName);
@@ -102,6 +103,7 @@ export function databaseSchemaReducer(state: DatabaseSchemaState, action: Databa
           case DatabaseSchemaActionTypes.FetchedTables: database.tablesDetails = action.payload; break;
           case DatabaseSchemaActionTypes.FetchedStoredProcedures: database.storedProceduresDetails = action.payload; break;
           case DatabaseSchemaActionTypes.FetchedFunctions: database.functionsDetails = action.payload; break;
+          case DatabaseSchemaActionTypes.FetchedPackages: database.packagesDetails = action.payload; break;
           case DatabaseSchemaActionTypes.FetchedViews: database.viewsDetails = action.payload; break;
         }
 
@@ -184,6 +186,10 @@ export function databaseSchemaReducer(state: DatabaseSchemaState, action: Databa
             database.functionsDetails = null;
             database.functionsError = message;
             break;
+          case DatabaseSchemaErrorScope.Packages:
+            database.packagesDetails = null;
+            database.packagesError = message;
+            break;
           case DatabaseSchemaErrorScope.Views:
             database.viewsDetails = null;
             database.viewsError = message;
@@ -195,6 +201,7 @@ export function databaseSchemaReducer(state: DatabaseSchemaState, action: Databa
       case DatabaseSchemaActionTypes.ResetTables:
       case DatabaseSchemaActionTypes.ResetStoredProcedures:
       case DatabaseSchemaActionTypes.ResetFunctions:
+      case DatabaseSchemaActionTypes.ResetPackages:
       case DatabaseSchemaActionTypes.ResetViews: {
         const database = findDatabase(draft, action.payload.connectionId, action.payload.databaseName);
         if (!database) {
@@ -205,6 +212,7 @@ export function databaseSchemaReducer(state: DatabaseSchemaState, action: Databa
           case DatabaseSchemaActionTypes.ResetTables: database.tablesDetails = null; break;
           case DatabaseSchemaActionTypes.ResetStoredProcedures: database.storedProceduresDetails = null; break;
           case DatabaseSchemaActionTypes.ResetFunctions: database.functionsDetails = null; break;
+          case DatabaseSchemaActionTypes.ResetPackages: database.packagesDetails = null; break;
           case DatabaseSchemaActionTypes.ResetViews: database.viewsDetails = null; break;
         }
         break;

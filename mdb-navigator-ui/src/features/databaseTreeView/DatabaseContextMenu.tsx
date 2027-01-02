@@ -7,7 +7,7 @@ import { BsFiletypeSql } from "react-icons/bs";
 import { GrNewWindow, GrRefresh, GrTableAdd } from "react-icons/gr";
 import { TbPlugConnected, TbPlugConnectedX, TbRowInsertBottom, TbTableExport, TbTablePlus, TbTrash } from "react-icons/tb";
 import { RiFunctionAddFill, RiFunctionAddLine } from "react-icons/ri";
-import { LuActivity, LuArrowRightLeft, LuCopy, LuDatabase, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPencil, LuTableProperties } from "react-icons/lu";
+import { LuActivity, LuArrowRightLeft, LuCopy, LuDatabase, LuFileCode, LuFileSpreadsheet, LuFileUp, LuHash, LuListPlus, LuListX, LuNetwork, LuPackagePlus, LuPencil, LuTableProperties } from "react-icons/lu";
 import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
@@ -50,6 +50,10 @@ interface DatabaseContextMenuProps {
     handleQueryProcedureDefinition: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleQueryViewDefinition: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleRefreshViews: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleRefreshPackages: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleQueryPackageDefinition: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleQueryCreatePackageScript: (node: TreeViewNodeData | undefined) => Promise<void>;
+    handleQueryDropPackageScript: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleQueryCreateFunctionScript: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleQueryCreateViewScript: (node: TreeViewNodeData | undefined) => Promise<void>;
     handleQueryDropProcedureScript: (node: TreeViewNodeData | undefined) => Promise<void>;
@@ -67,6 +71,14 @@ interface DatabaseContextMenuProps {
   };
 }
 
+// The types that have the entry DropScript.
+const DROP_WORDS: Partial<Record<NodeType, string>> = {
+  [NodeType.StoredProcedure]: 'Procedure',
+  [NodeType.Function]: 'Function',
+  [NodeType.Package]: 'Package',
+  [NodeType.View]: 'View',
+};
+
 export default function DatabaseContextMenu({ targetPosition, currentNode, isLoading, handlers }: DatabaseContextMenuProps) {
   const currentNodeType = currentNode?.type as NodeType;
   // Off for demo guests: they share one database role, so each would see the others' queries (the API refuses too).
@@ -76,7 +88,8 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   // The server node's id is the connection's id.
   const connectionId = currentNode ? findFirstParentOfType(currentNode, NodeType.Server)?.id ?? '' : '';
   // Only what the connection's server type can do (features in the connect result) and the user may do.
-  const hasDocuments = changesDocuments(dialectOf(databaseServerConnections, connectionId));
+  const dialect = dialectOf(databaseServerConnections, connectionId);
+  const hasDocuments = changesDocuments(dialect);
   const queryIcon = hasDocuments ? <LuFileCode /> : <BsFiletypeSql />;
   const hasOtherServer = copyTargetsFor('OtherServer', databaseServerConnections, connectionId, isGuest).length > 0;
   // Not for demo guests (the API answers 403), and only where the server has an AI assistant.
@@ -189,6 +202,7 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
                 case NodeType.Table: return handlers.handleRefreshTable(currentNode);
                 case NodeType.StoredProcedures: return handlers.handleRefreshProcedures(currentNode);
                 case NodeType.Functions: return handlers.handleRefreshFunctions(currentNode);
+                case NodeType.Packages: return handlers.handleRefreshPackages(currentNode);
                 default: return handlers.handleRefreshViews(currentNode);
               }
             }}>
@@ -255,6 +269,12 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
             Create New Function
           </Menus.MenuItem>
         );
+      case 'CreateNewPackage':
+        return (
+          <Menus.MenuItem key={item} disabled={isLoading} icon={<LuPackagePlus />} onClick={() => handlers.handleQueryCreatePackageScript(currentNode)}>
+            Create New Package
+          </Menus.MenuItem>
+        );
       case 'CreateNewView':
         return (
           <Menus.MenuItem key={item} disabled={isLoading} icon={<GrNewWindow />} onClick={() => handlers.handleQueryCreateViewScript(currentNode)}>
@@ -267,9 +287,13 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
             key={item}
             disabled={isLoading}
             icon={queryIcon}
-            onClick={() => currentNodeType === NodeType.View
-              ? handlers.handleQueryViewDefinition(currentNode)
-              : handlers.handleQueryProcedureDefinition(currentNode)}>
+            onClick={() => {
+              switch (currentNodeType) {
+                case NodeType.View: return handlers.handleQueryViewDefinition(currentNode);
+                case NodeType.Package: return handlers.handleQueryPackageDefinition(currentNode);
+                default: return handlers.handleQueryProcedureDefinition(currentNode);
+              }
+            }}>
             Query Definition
           </Menus.MenuItem>
         );
@@ -289,10 +313,14 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
             key={item}
             disabled={isLoading}
             icon={<TbTrash />}
-            onClick={() => currentNodeType === NodeType.View
-              ? handlers.handleQueryDropViewScript(currentNode)
-              : handlers.handleQueryDropProcedureScript(currentNode)}>
-            Drop {currentNodeType === NodeType.View ? 'View' : currentNodeType === NodeType.StoredProcedure ? 'Procedure' : 'Function'} Script
+            onClick={() => {
+              switch (currentNodeType) {
+                case NodeType.View: return handlers.handleQueryDropViewScript(currentNode);
+                case NodeType.Package: return handlers.handleQueryDropPackageScript(currentNode);
+                default: return handlers.handleQueryDropProcedureScript(currentNode);
+              }
+            }}>
+            Drop {DROP_WORDS[currentNodeType]} Script
           </Menus.MenuItem>
         );
       case 'CountDocuments':

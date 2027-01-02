@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getResponseErrorMessage } from '../utils/errorMessage';
 import { ProceduresDetails } from '../models/schema/procedure/proceduresDetails';
 import { ConnectedResult } from '../models/connect/connectedResult';
+import type { PackagesDetails } from '../models/schema/package/packagesDetails';
 import { ViewDetails } from '../models/schema/view/viewsDetails';
 import { TableDefinitionDetails } from '../models/schema/table/tableDefinitionDetails';
 import { DatabaseDiagram } from '../models/schema/diagram/databaseDiagram';
@@ -31,6 +32,10 @@ import type { CsvImportRequest, CsvImportResult, CsvImportScript, CsvPreview, Cs
 axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 // Regular API calls are short (queries stream via SignalR after a 202), so a hanging request is an error.
 axios.defaults.timeout = 60_000;
+
+// For the definitions of Oracle's tables and views: right after its start the server can take most of a minute for the first one
+// (DdlTimeoutSeconds in OracleScriptGenerator.cs, which must be shorter).
+const SLOW_SCRIPT_TIMEOUT = 180_000;
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -128,7 +133,7 @@ const responseBody = <T,>(resp: AxiosResponse<T>): T => resp.data;
 type QueryParams = Record<string, string | number>;
 
 const requests = {
-  get: <T> (url: string, params?: QueryParams) => axios.get<T>(url, { params }).then(responseBody),
+  get: <T> (url: string, params?: QueryParams, timeout?: number) => axios.get<T>(url, { params, ...(timeout && { timeout }) }).then(responseBody),
   post: <T> (url: string, body: object, headers?: Record<string, string>) => axios.post<T>(url, body, { headers }).then(responseBody),
   put: <T> (url: string, body: object) => axios.put<T>(url, body).then(responseBody),
   del: (url: string) => axios.delete(url).then(() => undefined)
@@ -184,6 +189,9 @@ const databaseSchemaApi = {
     requests.get<ProceduresDetails>(`/databaseSchema/storedProcedures/${id(connectionId)}`, { database }),
   fetchFunctions: (connectionId: string, database: string): Promise<ProceduresDetails> =>
     requests.get<ProceduresDetails>(`/databaseSchema/functions/${id(connectionId)}`, { database }),
+  // Only Oracle has them; the others answer with an empty list.
+  fetchPackages: (connectionId: string, database: string): Promise<PackagesDetails> =>
+    requests.get<PackagesDetails>(`/databaseSchema/packages/${id(connectionId)}`, { database }),
   fetchViews: (connectionId: string, database: string): Promise<ViewDetails> =>
     requests.get<ViewDetails>(`/databaseSchema/views/${id(connectionId)}`, { database }),
 
@@ -207,8 +215,14 @@ const databaseCommandApi = {
   getDropProcedureScript: (connectionId: string, database: string, schema: string, name: string): Promise<string> =>
     requests.get<string>(`/databaseCommand/dropProcedureScript/${id(connectionId)}`, { database, schema, name }),
 
-  getViewDefinition: (connectionId: string, database: string, schema: string, name: string): Promise<string> =>
-    requests.get<string>(`/databaseCommand/viewDefinition/${id(connectionId)}`, { database, schema, name }),
+  getPackageDefinition: (connectionId: string, database: string, schema: string, name: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/packageDefinition/${id(connectionId)}`, { database, schema, name }),
+  getCreatePackageScript: (connectionId: string, database: string, schema: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/createPackageScript/${id(connectionId)}`, { database, schema }),
+  getDropPackageScript: (connectionId: string, database: string, schema: string, name: string): Promise<string> =>
+    requests.get<string>(`/databaseCommand/dropPackageScript/${id(connectionId)}`, { database, schema, name }),
+  getViewDefinition: (connectionId: string, database: string, schema: string, name: string, isSlow: boolean): Promise<string> =>
+    requests.get<string>(`/databaseCommand/viewDefinition/${id(connectionId)}`, { database, schema, name }, isSlow ? SLOW_SCRIPT_TIMEOUT : undefined),
   getCreateViewScript: (connectionId: string, database: string, schema: string): Promise<string> =>
     requests.get<string>(`/databaseCommand/createViewScript/${id(connectionId)}`, { database, schema }),
   getDropViewScript: (connectionId: string, database: string, schema: string, name: string): Promise<string> =>
@@ -227,8 +241,8 @@ const databaseCommandApi = {
 
   getCreateNewTableScript: (connectionId: string, database: string, schema: string): Promise<string> =>
     requests.get<string>(`/databaseCommand/createNewTableScript/${id(connectionId)}`, { database, schema }),
-  getCreateTableScript: (connectionId: string, database: string, schema: string, table: string): Promise<string> =>
-    requests.get<string>(`/databaseCommand/createTableScript/${id(connectionId)}`, { database, schema, table }),
+  getCreateTableScript: (connectionId: string, database: string, schema: string, table: string, isSlow: boolean): Promise<string> =>
+    requests.get<string>(`/databaseCommand/createTableScript/${id(connectionId)}`, { database, schema, table }, isSlow ? SLOW_SCRIPT_TIMEOUT : undefined),
   getDropTableScript: (connectionId: string, database: string, schema: string, table: string): Promise<string> =>
     requests.get<string>(`/databaseCommand/dropTableScript/${id(connectionId)}`, { database, schema, table }),
   getInsertTableScript: (connectionId: string, database: string, schema: string, table: string): Promise<string> =>

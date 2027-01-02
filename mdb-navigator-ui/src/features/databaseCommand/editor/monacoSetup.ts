@@ -20,6 +20,7 @@ import { completionService } from '../completion/completionService';
 import { registerMongoCompletion } from '../completion/mongodb/mongoCompletionProvider';
 import { mysqlCompletionService } from '../completion/mysql/mysqlCompletionService';
 import { parserText } from '../completion/mysql/mysqlText';
+import { registerOracleCompletion } from '../completion/oracle/oracleCompletionProvider';
 import { registerSqliteCompletion } from '../completion/sqlite/sqliteCompletionProvider';
 import { registerTsqlCompletion } from '../completion/tsql/tsqlCompletionProvider';
 import { textToColour, type ColouredPart } from './highlightedLines';
@@ -143,6 +144,15 @@ monaco.languages.onLanguage('sqlite', () => {
   void import('./sqliteLanguage').then(({ sqliteConfiguration }) => monaco.languages.setLanguageConfiguration('sqlite', sqliteConfiguration));
 });
 
+// Oracle: a language of our own too (oracleLanguage.ts), for the same things. Its completion is ours as well (oracleCompletionProvider.ts).
+monaco.languages.register({ id: 'oracle', aliases: ['Oracle'] });
+monaco.languages.registerTokensProviderFactory('oracle', {
+  create: async () => (await import('./oracleLanguage')).oracleLanguage,
+});
+monaco.languages.onLanguage('oracle', () => {
+  void import('./oracleLanguage').then(({ oracleConfiguration }) => monaco.languages.setLanguageConfiguration('oracle', oracleConfiguration));
+});
+
 // MongoDB: a language of our own too (mongoLanguage.ts), for the same things. Its completion is ours as
 // well (mongoCompletionProvider.ts).
 monaco.languages.register({ id: 'mongodb', aliases: ['MongoDB'] });
@@ -155,6 +165,7 @@ monaco.languages.onLanguage('mongodb', () => {
 
 registerTsqlCompletion();
 registerSqliteCompletion();
+registerOracleCompletion();
 registerMongoCompletion();
 
 loader.config({ monaco });

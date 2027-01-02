@@ -85,11 +85,12 @@ describe('treeMenuItems', () => {
     expect(treeMenuItems(NodeType.Tables, NONE, false)).toEqual(['Refresh'])
     // No separator is left over.
     expect(treeMenuItems(NodeType.Table, NONE, false)).toEqual([])
-    for (const type of [NodeType.StoredProcedures, NodeType.Functions, NodeType.Views]) {
+    for (const type of [NodeType.StoredProcedures, NodeType.Functions, NodeType.Packages, NodeType.Views]) {
       expect(treeMenuItems(type, NONE, false)).toEqual(['Refresh'])
     }
     expect(treeMenuItems(NodeType.StoredProcedure, NONE, false)).toEqual([])
     expect(treeMenuItems(NodeType.View, NONE, false)).toEqual([])
+    expect(treeMenuItems(NodeType.Package, NONE, false)).toEqual([])
   })
 
   it('offers a new query where queries run', () => {
@@ -116,8 +117,8 @@ describe('treeMenuItems', () => {
   it('hides nothing for an unknown connection', () => {
     const types = [
       NodeType.Servers, NodeType.Server, NodeType.Database, NodeType.Tables, NodeType.Table,
-      NodeType.StoredProcedures, NodeType.Functions, NodeType.Views,
-      NodeType.StoredProcedure, NodeType.Function, NodeType.View,
+      NodeType.StoredProcedures, NodeType.Functions, NodeType.Packages, NodeType.Views,
+      NodeType.StoredProcedure, NodeType.Function, NodeType.Package, NodeType.View,
     ]
     for (const type of types) {
       expect(treeMenuItems(type, null, false)).toEqual(treeMenuItems(type, ALL, false))
@@ -133,6 +134,12 @@ describe('treeMenuItems', () => {
     // Nothing else gets it.
     expect(treeMenuItems(NodeType.Table, ALL, false, false, false, true)).not.toContain('ConvertObject')
     expect(treeMenuItems(NodeType.Views, ALL, false, false, false, true)).not.toContain('ConvertObject')
+  })
+
+  it('offers a package its scripts, and never Convert to…', () => {
+    const oracle = new Set<DatabaseFeature>(['RunQueries', 'Scripts'])
+    expect(treeMenuItems(NodeType.Packages, oracle, false)).toEqual(['CreateNewPackage', 'Refresh'])
+    expect(treeMenuItems(NodeType.Package, oracle, false, false, false, true)).toEqual(['QueryDefinition', 'DropScript'])
   })
 
   it('offers the scripts about databases only where the server type has them, and never to a guest', () => {

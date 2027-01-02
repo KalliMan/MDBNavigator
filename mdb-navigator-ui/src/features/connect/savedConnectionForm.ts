@@ -6,7 +6,7 @@ import {
 } from '../../models/connect/encryption';
 import { SavedConnection, SavedConnectionInput } from '../../models/connect/savedConnection';
 import { SAVED_CONNECTION_NAME_MAX_LENGTH, SAVED_CONNECTIONS_MAX } from '../../models/connect/savedConnectionLimits';
-import { isSignInOptional, sqlDialect, usesNetwork } from '../../models/connect/sqlDialect';
+import { databaseIsService, isSignInOptional, sqlDialect, usesNetwork } from '../../models/connect/sqlDialect';
 import { ServerType, serverTypeText } from '../../types/serverTypeOptions';
 import { ConnectionDisplay } from '../../contexts/databaseServerConnect/DatabaseServerConnectActionTypes';
 
@@ -154,7 +154,9 @@ export function encryptionOf(form: ConnectForm): ConnectionEncryption {
 export function serverTypeChanges(form: ConnectForm, serverType: ServerType): Partial<ConnectForm> {
   const followsDefault = form.port === 0 || form.port === sqlDialect(form.serverType).defaultPort;
   const encryption = { encryption: sqlDialect(serverType).encryption.defaultMode, trustServerCertificate: true, hostNameInCertificate: '' };
-  return followsDefault ? { serverType, port: sqlDialect(serverType).defaultPort, ...encryption } : { serverType, ...encryption };
+  // A database's name is no service's, nor the other way round.
+  const database = databaseIsService(sqlDialect(form.serverType)) === databaseIsService(sqlDialect(serverType)) ? {} : { databaseName: '' };
+  return followsDefault ? { serverType, port: sqlDialect(serverType).defaultPort, ...database, ...encryption } : { serverType, ...database, ...encryption };
 }
 
 // The saved connection whose remembered password a connect with an empty password field would use, or null when the
@@ -231,7 +233,10 @@ export function toDisplay(form: ConnectForm): ConnectionDisplay {
 
 // What is wrong with the form, by field, so the dialog can show each message next to its field. Empty: fine.
 // `save` is a problem with saving that no field owns (a full list). The name is checked only when saving.
-export type FormErrors = Partial<Record<'name' | 'serverName' | 'port' | 'userName' | 'password' | 'hostNameInCertificate' | 'save', string>>;
+export type FormErrors = Partial<Record<'name' | 'serverName' | 'port' | 'databaseName' | 'userName' | 'password' | 'hostNameInCertificate' | 'save', string>>;
+
+// What a service name may hold. Keep the characters and both messages in sync with ServiceName.cs on the server.
+const SERVICE_NAME = /^[A-Za-z0-9._$#-]+$/;
 
 // selectedId: the entry being changed (it may keep its own name), null for a new one.
 // passwordOptional: a remembered password will be used when the field is left empty (see rememberedPasswordId).
@@ -248,6 +253,14 @@ export function formErrors(form: ConnectForm, saved: SavedConnection[], selected
   }
   if (!Number.isInteger(form.port) || form.port < 1 || form.port > 65535) {
     errors.port = 'Port must be between 1 and 65535.';
+  }
+  if (databaseIsService(sqlDialect(form.serverType))) {
+    const service = form.databaseName.trim();
+    if (!service) {
+      errors.databaseName = 'Service name is required.';
+    } else if (!SERVICE_NAME.test(service)) {
+      errors.databaseName = "The service name may contain only letters, digits, '.', '_', '-', '$' and '#'.";
+    }
   }
   if (isWithoutSignIn(form)) {
     if (form.password) {

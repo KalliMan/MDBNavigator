@@ -44,7 +44,7 @@ MDB Navigator is an open-source SQL client that runs in your browser. This tour 
 Website and demo: https://mdbnavigator.com/
 Source code (Apache 2.0): https://github.com/KalliMan/MDBNavigator
 
-It also works with MySQL, SQLite and MongoDB. No sound in this video.
+It also works with MySQL, Oracle, SQLite and MongoDB. No sound in this video.
 ```
 
 For later videos: one topic each, with a title that says what people search for; 30 to 60 seconds showing the whole task.

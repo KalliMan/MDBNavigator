@@ -25,3 +25,11 @@ The Docker Compose setup also downloads the SQLite port of the same Sakila sampl
 builds its SQLite sample image. It is distributed under the BSD License (Copyright (c) 2021, jOOQ
 Object Oriented Querying; the port Copyright DB Software Laboratory), whose text is in that image.
 It is not part of this repository or of MDBNavigator's image.
+
+The Docker Compose profile oracle downloads the Oracle port of the same Sakila sample database when
+it builds its sample database image. It is distributed under the BSD License (Copyright (c) 2021,
+jOOQ Object Oriented Querying; the port Copyright DB Software Laboratory). It is not part of this
+repository.
+That image is built on gvenzl/oracle-free, whose scripts are under the Apache License 2.0 and whose
+Oracle Database Free is under Oracle's own licence (Oracle Free Use Terms and Conditions). It is not
+part of this repository or of MDBNavigator's image.

@@ -34,6 +34,8 @@ namespace MDBNavigator.Workbench.Application.ObjectConversion
             return new AssistantPrompt(system, user);
         }
 
+        private const string OracleSql = "No schema in front of names, and no AS before the alias of a table. An empty text is NULL here: x = '' is never true, so write x IS NULL, and || takes a NULL for an empty text. Write FETCH FIRST n ROWS ONLY, never LIMIT or TOP, LISTAGG to join texts, and DATE '2026-01-31' for a date. One date minus another gives days, with a fraction. A DATE has a time of day: to compare days write TRUNC(x). Before version 23 every SELECT needs a FROM (FROM DUAL), and SQL has no BOOLEAN: use 1 and 0. A name with small letters in the target's tables stays in double quotes.";
+
         private static string RulesOf(ConversionPromptInput input)
         {
             var isView = input.Kind == ObjectKind.View;
@@ -49,6 +51,9 @@ namespace MDBNavigator.Workbench.Application.ObjectConversion
                     ? "Write CREATE VIEW, without DEFINER, without DELIMITER lines and without a database in front of names. A subtraction with an UNSIGNED column fails when its result is below zero, also inside GREATEST and IF: write x - CAST(t.a AS SIGNED), never x - t.a. DATEDIFF(b, a) counts calendar days, as DATEDIFF(day, a, b) of SQL Server does; TIMESTAMPDIFF(DAY, a, b) counts full days of 24 hours."
                     : "Write CREATE PROCEDURE, CREATE FUNCTION or CREATE VIEW, without DEFINER, without DELIMITER lines and without a database in front of names. A function can't return rows here: if the source does, write a procedure that ends with a SELECT. Give a function DETERMINISTIC, NO SQL or READS SQL DATA, whichever is true. In every BEGIN block all DECLARE lines come first, before any other statement. A subtraction with an UNSIGNED column fails when its result is below zero, also inside GREATEST and IF: write x - CAST(t.a AS SIGNED), never x - t.a. DATEDIFF(b, a) counts calendar days, as DATEDIFF(day, a, b) of SQL Server does; TIMESTAMPDIFF(DAY, a, b) counts full days of 24 hours.",
                 ServerType.SQLite => "Write CREATE VIEW. SQLite has no date, time or boolean types: such columns hold text or numbers, so use date(), datetime(), strftime() and unixepoch() on them. Quote names with double quotes and texts with single quotes only.",
+                ServerType.Oracle => (isView
+                    ? "Write a CREATE VIEW statement, without FORCE. "
+                    : "Write a CREATE PROCEDURE, CREATE FUNCTION or CREATE VIEW statement, with PL/SQL in the body and no line with a slash behind it. Parameters and what a function returns have types without a length: VARCHAR2, never VARCHAR2(50). All declarations stand between IS and BEGIN. A SELECT in the body needs INTO, and raises NO_DATA_FOUND without a row. A procedure returns rows through an OUT parameter of type SYS_REFCURSOR, with OPEN p_rows FOR SELECT. In a query a name that is a column and a parameter means the column: write the routine's name in front for the parameter (film_count.p_id). Write COMMIT only where the source has one. ") + OracleSql,
                 ServerType.MongoDB => "Write one command: db.createView(\"name\", \"source collection\", [stages]). Joins are $lookup stages.\n" + input.Rules,
                 _ => throw new ArgumentOutOfRangeException(nameof(input), input.TargetType, "No conversion prompt for this server type.")
             };

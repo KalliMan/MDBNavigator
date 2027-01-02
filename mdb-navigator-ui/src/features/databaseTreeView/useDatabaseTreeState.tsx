@@ -5,6 +5,7 @@ import {
   createDatabaseNode,
   createDatabasesFolderNode,
   createFunctionNode,
+  createPackageNode,
   createServerNode,
   createServersNode,
   createStoredProcedureNode,
@@ -12,6 +13,7 @@ import {
   createViewNode,
   createErrorNode,
   getFunctionsNode,
+  getPackagesFolderNode,
   getStoredProceduresNode,
   getTablesFolderNode,
   getViewsFolderNode,
@@ -26,6 +28,7 @@ import {
 import { DatabaseServerConnection } from "../../contexts/databaseServerConnect/DatabaseServerConnectReducer";
 import TableDefinition from "../../models/schema/table/tableDefinitionDetails";
 import { hasSchemas, objectNames, ObjectNames, sqlDialect } from "../../models/connect/sqlDialect";
+import { openDatabaseOf } from "../../models/connect/connectedResult";
 
 export default function useDatabaseTreeState(
   databaseSchemas: DatabaseSchema[] | null,
@@ -69,7 +72,7 @@ export default function useDatabaseTreeState(
 
     schema.databasesDetails.databases?.forEach((db) => {
       // The connection's default database starts expanded; mergeTreeState keeps the user's choice after that.
-      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === connectedResult.databaseName, dialect);
+      const dbNode = createDatabaseNode(db.name, databasesFolder, db.name === openDatabaseOf(connectedResult), dialect);
       databasesFolder.nodes!.push(dbNode);
 
       // Tables --> TODDO Add the definition loading state
@@ -130,6 +133,20 @@ export default function useDatabaseTreeState(
               functionsFolder,
               `Error loading functions: ${db.functionsError}`
             ),
+          ];
+        }
+      }
+
+      // Packages (Oracle)
+      const packagesFolder = getPackagesFolderNode(dbNode);
+      if (packagesFolder) {
+        if (db.packagesDetails?.packages) {
+          packagesFolder.nodes = db.packagesDetails.packages.map((p) =>
+            createPackageNode(p.databaseSchema, p.name, packagesFolder, showSchema)
+          );
+        } else if (db.packagesError) {
+          packagesFolder.nodes = [
+            createErrorNode(packagesFolder, `Error loading packages: ${db.packagesError}`),
           ];
         }
       }

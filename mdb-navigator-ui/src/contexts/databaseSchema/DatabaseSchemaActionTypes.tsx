@@ -1,4 +1,5 @@
 import { DatabasesDetails } from "../../models/schema/database/databasesDetails";
+import { PackagesDetails } from "../../models/schema/package/packagesDetails";
 import { ProceduresDetails } from "../../models/schema/procedure/proceduresDetails";
 import TableDefinitionDetails from "../../models/schema/table/tableDefinitionDetails";
 import { TablesDetails } from "../../models/schema/table/tablesDetails";
@@ -11,6 +12,7 @@ export enum DatabaseSchemaErrorScope {
   TableDefinition = "tableDefinition",
   Procedures = "procedures",
   Functions = "functions",
+  Packages = "packages",
   Views = "views",
 }
 
@@ -26,10 +28,12 @@ export enum DatabaseSchemaActionTypes {
 
   FetchedStoredProcedures = 'schema/fetchedStoredProcedures',
   FetchedFunctions = 'schema/fetchedFunctions',
+  FetchedPackages = 'schema/fetchedPackages',
   FetchedViews = 'schema/fetchedViews',
   ResetTables = 'schema/resetTables',
   ResetStoredProcedures = 'schema/resetStoredProcedures',
   ResetFunctions = 'schema/resetFunctions',
+  ResetPackages = 'schema/resetPackages',
   ResetViews = 'schema/resetViews',
   Error = 'schema/error'
 }
@@ -80,6 +84,11 @@ export type FetchedFunctionsAction = {
   payload: ProceduresDetails;
 };
 
+export type FetchedPackagesAction = {
+  type: DatabaseSchemaActionTypes.FetchedPackages;
+  payload: PackagesDetails;
+};
+
 export type FetchedViewsAction = {
   type: DatabaseSchemaActionTypes.FetchedViews;
   payload: ViewDetails;
@@ -103,6 +112,14 @@ export type ResetStoredProceduresAction = {
 
 export type ResetFunctionsAction = {
   type: DatabaseSchemaActionTypes.ResetFunctions;
+  payload: {
+    connectionId: string;
+    databaseName: string;
+  };
+};
+
+export type ResetPackagesAction = {
+  type: DatabaseSchemaActionTypes.ResetPackages;
   payload: {
     connectionId: string;
     databaseName: string;
@@ -140,9 +157,11 @@ export type DatabaseSchemaActions = LoadingAction
 
   | FetchedStoredProceduresAction
   | FetchedFunctionsAction
+  | FetchedPackagesAction
   | FetchedViewsAction
   | ResetTablesAction
   | ResetStoredProceduresAction
   | ResetFunctionsAction
+  | ResetPackagesAction
   | ResetViewsAction
   | ErrorDatabaseSchemaActionAction;

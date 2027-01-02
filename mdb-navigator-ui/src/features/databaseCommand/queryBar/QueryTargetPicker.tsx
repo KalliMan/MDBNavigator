@@ -5,6 +5,7 @@ import useDatabaseSchemaContext from '../../../contexts/databaseSchema/useDataba
 import { QueryTarget } from '../../../models/databaseCommand/query/queryTarget';
 import { connectionAddress } from '../../../utils/connectionColor';
 import { databaseForServer, databaseList, queryTargetFor } from './queryTargets';
+import { openDatabaseOf } from '../../../models/connect/connectedResult';
 
 interface Props {
   target: QueryTarget;
@@ -74,12 +75,12 @@ export default function QueryTargetPicker({ target, locked, onChange, onMenuOpen
       return;
     }
     const schema = databaseSchemas?.find(s => s.connectionId === key);
-    const choice = databaseForServer(target.databaseName, entry.connection.name, databaseList(schema), entry.result.databaseName);
+    const choice = databaseForServer(target.databaseName, entry.connection.name, databaseList(schema), openDatabaseOf(entry.result));
     onChange(queryTargetFor(key, choice.databaseName, databaseServerConnections), choice.note);
   }
 
   const list = databaseList(databaseSchemas?.find(s => s.connectionId === target.connectionId));
-  const defaultDatabase = targetEntry?.result.databaseName;
+  const defaultDatabase = openDatabaseOf(targetEntry?.result);
 
   const databaseOptions: DropdownOption[] = list.state === 'loaded'
     ? list.names.map(name => ({

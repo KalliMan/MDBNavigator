@@ -14,6 +14,9 @@ namespace MDBNavigator.Providers.Abstractions
         Task<IEnumerable<DbProcedure>> GetStoredProcedures(CancellationToken ct = default);
         Task<IEnumerable<DbProcedure>> GetFunctions(CancellationToken ct = default);
 
+        // Only Oracle has them.
+        Task<IEnumerable<DbPackage>> GetPackages(CancellationToken ct = default) => Task.FromResult<IEnumerable<DbPackage>>([]);
+
         Task<IEnumerable<DbView>> GetViews(CancellationToken ct = default);
 
         // Every table, view, column and function name of the database in one answer, for the editor's completion.

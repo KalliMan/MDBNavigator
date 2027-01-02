@@ -1,0 +1,58 @@
+using MDBNavigator.API.Tests.Infrastructure;
+using System.Net;
+using System.Net.Http.Json;
+
+namespace MDBNavigator.API.Tests
+{
+    // Oracle declares only what its steps have built so far: connecting and browsing, running queries (2.21b), the scripts from the
+    // tree (2.21e), autocomplete and the assistant (2.21f), the diagram (2.21g), plans (2.21h), the server's activity (2.21i), editing a
+    // table's rows (2.21j), copies between Oracle's schemas and imports (2.21k), copies between database types (2.21l).
+    public abstract class OracleProviderFeatureTests
+    {
+        private readonly OracleServerFixture _fixture;
+
+        protected OracleProviderFeatureTests(OracleServerFixture fixture) => _fixture = fixture;
+
+        [Fact]
+        public async Task PostgreSQL_and_Oracle_side_by_side()
+        {
+            var (session, _, _) = await _fixture.App.NewUserAsync();
+            using var signedIn = session;
+
+            var pg = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.App.ConnectBody())
+                .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            var oracle = await (await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody())
+                .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.Equal(ProviderFeatureNames.All, pg.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(["RunQueries", "Scripts", "Autocomplete", "Assistant", "Diagram", "Plan", "ServerActivity", "CancelQuery", "EditData", "CopyTable", "ImportCsv", "CopyToOtherTypes", "CopyFromOtherTypes"],
+                oracle.GetProperty("features").EnumerateArray().Select(f => f.GetString()));
+
+            var pgTables = await (await session.Client
+                .GetAsync($"/api/databaseSchema/tables/{pg.GetProperty("connectionId").GetString()}?database=postgres")
+                .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+            var oracleTables = await (await session.Client
+                .GetAsync($"/api/databaseSchema/tables/{oracle.GetProperty("connectionId").GetString()}?database=SMOKE")
+                .ShouldBeAsync(HttpStatusCode.OK)).JsonAsync();
+
+            Assert.Contains("smoke_items", pgTables.GetProperty("tables").Strings("name"));
+            Assert.Contains("SMOKE_ITEMS", oracleTables.GetProperty("tables").Strings("name"));
+        }
+    }
+
+    [Collection(OracleFreeCollection.Name)]
+    public sealed class OracleProviderFeatureTestsOnFree : OracleProviderFeatureTests
+    {
+        public OracleProviderFeatureTestsOnFree(OracleFreeAppFixture fixture) : base(fixture)
+        {
+        }
+    }
+
+    [Collection(OracleXeCollection.Name)]
+    public sealed class OracleProviderFeatureTestsOnXe : OracleProviderFeatureTests
+    {
+        public OracleProviderFeatureTestsOnXe(OracleXeAppFixture fixture) : base(fixture)
+        {
+        }
+    }
+}

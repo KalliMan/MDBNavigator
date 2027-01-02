@@ -25,8 +25,16 @@ namespace MDBNavigator.Connections.Application.SavedConnections
 
             RuleFor(x => x.Port).InclusiveBetween(1, 65535).WithMessage("Port must be between 1 and 65535.");
 
+            // Oracle's service name is needed; nothing for the other server types.
+            RuleFor(x => x.DatabaseName).Custom((databaseName, context) =>
+            {
+                if (ServiceName.ProblemFor(context.InstanceToValidate.ServerType, databaseName) is { } problem)
+                {
+                    context.AddFailure(nameof(SavedConnectionInput.DatabaseName), problem);
+                }
+            });
             RuleFor(x => x.DatabaseName).Must(n => n!.Trim().Length <= SavedConnectionLimits.DatabaseNameMaxLength)
-                .When(x => !string.IsNullOrWhiteSpace(x.DatabaseName))
+                .When(x => !string.IsNullOrWhiteSpace(x.DatabaseName) && ServiceName.ProblemFor(x.ServerType, x.DatabaseName) is null)
                 .WithMessage($"DatabaseName must be at most {SavedConnectionLimits.DatabaseNameMaxLength} characters.");
 
             RuleFor(x => x.UserName).Must(n => !string.IsNullOrWhiteSpace(n)).When(x => !ServerTypes.SignInIsOptional(x.ServerType))

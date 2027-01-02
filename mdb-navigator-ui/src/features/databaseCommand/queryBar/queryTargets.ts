@@ -2,6 +2,7 @@ import { DatabaseServerConnection } from '../../../contexts/databaseServerConnec
 import { DatabaseSchema } from '../../../contexts/databaseSchema/DatabaseSchemaReducer';
 import { QueryTarget } from '../../../models/databaseCommand/query/queryTarget';
 import { connectionAddress, UNKNOWN_CONNECTION_COLOR } from '../../../utils/connectionColor';
+import { openDatabaseOf } from '../../../models/connect/connectedResult';
 
 // Helpers for a query tab's target (1.2d). Pure, so they can get unit tests in 0.3a.
 
@@ -124,8 +125,9 @@ export function newQueryTarget(
   }
   const target = (databaseName: string): NewQueryTarget =>
     ({ connectionId: connected.connectionId, databaseName, serverName: first.name, color: first.color });
-  if (connected.databaseName) {
-    return target(connected.databaseName);
+  const opened = openDatabaseOf(connected);
+  if (opened) {
+    return target(opened);
   }
   const list = databaseList(schemas?.find(s => s.connectionId === connected.connectionId));
   if (list.state === 'loaded' && list.names.length > 0) {

@@ -16,6 +16,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
         private int _piecesLeft = int.MaxValue;
         private bool _deliver;
         private volatile bool _isStalled;
+        private int _piecesToStall = int.MaxValue;
 
         public TcpProxy(string host, int port)
         {
@@ -37,6 +38,9 @@ namespace MDBNavigator.API.Tests.Infrastructure
         }
 
         public void Stall() => _isStalled = true;
+
+        // Stalls only after the app has sent this many more pieces, which still get through and are answered.
+        public void StallAfter(int pieces) => Volatile.Write(ref _piecesToStall, pieces);
 
         // How long a new connection waits before it gets through.
         public TimeSpan WaitBeforeConnecting { get; set; }
@@ -95,7 +99,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
             var buffer = new byte[64 * 1024];
             while (await app.ReadAsync(buffer, broken.Token) is > 0 and var count)
             {
-                if (_isStalled)
+                if (_isStalled || Interlocked.Decrement(ref _piecesToStall) < 0)
                 {
                     await Task.Delay(Timeout.Infinite, broken.Token);
                 }

@@ -14,5 +14,7 @@ namespace MDBNavigator.Workbench.Application.Schema
         // Left out unless it is true.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool ColumnsMissingForNow { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<string>? NamesInQuotes { get; set; }
     }
 }
