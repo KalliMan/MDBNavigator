@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { RefObject, useEffect, useMemo, useRef } from 'react';
 import ErRelation from './ErRelation';
 import ErTable from './ErTable';
 import { Point, Transform, zoomAt } from './erGeometry';
@@ -18,6 +18,8 @@ interface Props {
   onOpenTable: (table: ErTableModel) => void;
   // The schema's name isn't shown, not even in a table's hover text.
   hideSchema: boolean;
+  // The drawing's SVG, which the caller saves as a picture.
+  svgRef: RefObject<SVGSVGElement | null>;
 }
 
 interface Drag {
@@ -46,9 +48,8 @@ const ZOOM_PER_NOTCH = 1.1;
 // It is not left to the browser's click and dblclick events, because the pointer is captured and those would
 // then land on the SVG instead of the table.
 export default function ErCanvas({
-  tables, relations, boxes, transform, onTransformChange, onMoveTable, selectedKey, onSelect, onOpenTable, hideSchema,
+  tables, relations, boxes, transform, onTransformChange, onMoveTable, selectedKey, onSelect, onOpenTable, hideSchema, svgRef,
 }: Props) {
-  const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const lastClickRef = useRef<{ key: string; time: number } | null>(null);
   // The wheel listener lives as long as the SVG, so it reads these instead of closing over each render's values.
@@ -74,7 +75,7 @@ export default function ErCanvas({
     }
     svg.addEventListener('wheel', handleWheel, { passive: false });
     return () => svg.removeEventListener('wheel', handleWheel);
-  }, []);
+  }, [svgRef]);
 
   function handlePointerDown(e: React.PointerEvent<SVGSVGElement>) {
     if (e.button !== 0) {
