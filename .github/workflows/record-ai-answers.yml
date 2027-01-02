@@ -1,0 +1,77 @@
+name: Record AI answers
+
+# Asks the AI service for the conversions of the tests and hands the answers over as an artifact (docs/plans/0.3d-recorded-conversions.md).
+# By hand only: the service's daily allowance is also the public demo's. Ordinary CI uses the saved answers and never calls it.
+on:
+  workflow_dispatch:
+    inputs:
+      which:
+        description: Which answers to ask for
+        type: choice
+        options: [changed, all]
+        default: changed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: record-ai-answers
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MDBNAV_AI_RECORD: ${{ inputs.which }}
+      MDBNAV_AI_RECORD_DIR: ${{ github.workspace }}/ai
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build tests/MDBNavigator.API.Tests -c Release
+      - name: Pull the Oracle image
+        run: docker pull gvenzl/oracle-free:23-slim-faststart
+      # The keys only where they are used, so no other step and no action sees them.
+      - name: Record, without Oracle
+        env:
+          MDBNAV_AI_CLOUDFLARE_URL: ${{ secrets.MDBNAV_AI_CLOUDFLARE_URL }}
+          MDBNAV_AI_CLOUDFLARE_TOKEN: ${{ secrets.MDBNAV_AI_CLOUDFLARE_TOKEN }}
+        run: >-
+          dotnet test tests/MDBNavigator.API.Tests -c Release --no-build
+          --filter "FullyQualifiedName~RecordedConversionTests&FullyQualifiedName!~Tests.Oracle" --blame-hang-timeout 10m --blame-hang-dump-type none
+      # By itself, as in ci.yml: its server needs 2.6 GB. Also when a conversion above failed.
+      - name: Record, with Oracle
+        if: ${{ !cancelled() }}
+        env:
+          MDBNAV_AI_CLOUDFLARE_URL: ${{ secrets.MDBNAV_AI_CLOUDFLARE_URL }}
+          MDBNAV_AI_CLOUDFLARE_TOKEN: ${{ secrets.MDBNAV_AI_CLOUDFLARE_TOKEN }}
+        run: >-
+          dotnet test tests/MDBNavigator.API.Tests -c Release --no-build
+          --filter "FullyQualifiedName~Tests.OracleRecordedConversionTests" --blame-hang-timeout 10m --blame-hang-dump-type none
+      - name: Say what was asked
+        if: always()
+        run: |
+          names() { ls "ai/$1" 2>/dev/null | grep '\.json$' | sed 's/\.json$//' | paste -sd ' ' -; }
+          {
+            echo "- Calls: $(cat ai/calls.txt 2>/dev/null | wc -l) of at most 15"
+            echo "- Recorded: $(names recordings)"
+            echo "- Failed, not recorded: $(names failed)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the recordings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-recordings
+          path: ai/recordings
+          if-no-files-found: ignore
+      - name: Keep the answers that failed
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-failed
+          path: ai/failed
+          if-no-files-found: ignore
