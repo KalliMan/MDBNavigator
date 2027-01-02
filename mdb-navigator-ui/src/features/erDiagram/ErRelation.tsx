@@ -43,8 +43,9 @@ function ErRelation({ relation, from, to, highlighted, dimmed }: Props) {
       <path d={path} fill="none" strokeWidth={strokeWidth} strokeDasharray={relation.nullable ? '4 3' : undefined} className={stroke} />
       <path d={bar} fill="none" strokeWidth={strokeWidth} className={stroke} />
       <path d={foot} fill="none" strokeWidth={strokeWidth} className={stroke} />
-      {/* A wide invisible stroke on top, so the line is easy to hover and carries the tooltip. */}
-      <path d={path} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke"
+      {/* A wide invisible stroke on top, so the line is easy to hover and carries the tooltip. A saved picture leaves it
+          out (data-er-hit, erImage.ts). */}
+      <path d={path} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" data-er-hit=""
         onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
         <title>{relation.tooltip}</title>
       </path>
