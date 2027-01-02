@@ -10,7 +10,7 @@ I started MDB Navigator in February 2025 and built its first versions myself. Si
 | A written plan for each step: options, a recommendation, every design decision | Claude Opus, the stronger model |
 | Building the step from the plan | Claude Sonnet, the cheaper model, usually in a fresh session |
 | Checking the result: builds, tests, a real browser | Opus, then me |
-| Reviewing and committing | me: the AI never commits or pushes on its own |
+| Reviewing, and deciding what is merged and published | me: the AI commits only on feature branches, merges only when I say so, and never pushes |
 
 Planning with the stronger model and building with the cheaper one keeps the cost down without lowering quality: the plan makes every decision, so the builder only has to follow it. When a plan is missing something or would force a decision, the builder stops and asks instead of improvising.
 
@@ -26,7 +26,7 @@ UI work starts with [mock-ups on a design canvas](mockups), agreed with me befor
 
 [`CLAUDE.md`](../CLAUDE.md), which Claude Code reads at the start of every session, sets the ground rules. Among them:
 
-- Never commit or push. Bigger changes, and anything about how the app is deployed, are discussed first: options, a recommendation, a short plan.
+- Every feature gets its own branch. Commit only there, and never push. Bigger changes, and anything about how the app is deployed, are discussed first: options, a recommendation, a short plan.
 - Explain the *why* of non-obvious changes, in code comments and in the summary.
 - Keep the README, the API and security docs in step with every behaviour change, in the same change.
 - My own PostgreSQL is read-only for checks. Tests use their own throwaway databases.
@@ -47,7 +47,7 @@ The checks catch real problems. While building the public demo, testing showed t
 
 ## Working in parallel
 
-For independent features, several agents work at the same time, each on its own branch in its own git worktree, each from its own plan. I review each branch and merge it on its own: query history, saved queries, autocomplete, the messages panel, auto-reconnect, the ER diagram and the server activity view were built this way.
+For independent features, several agents work at the same time, each on its own branch in its own git worktree, each from its own plan. I review each branch, and it is merged on its own when I say so: query history, saved queries, autocomplete, the messages panel, auto-reconnect, the ER diagram and the server activity view were built this way.
 
 ## What stays with me
 
