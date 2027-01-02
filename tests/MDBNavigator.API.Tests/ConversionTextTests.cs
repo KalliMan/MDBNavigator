@@ -131,25 +131,29 @@ namespace MDBNavigator.API.Tests
         public void A_conversion_has_four_minutes_by_default()
             => Assert.Equal(240, new AssistantOptions().ConvertTimeoutSeconds);
 
-        private const string PgWith = "A WITH belongs to one statement only: the next statement can't use it. In a function that RETURNS TABLE, the result's column names are variables, so a bare column name is an error: write every column in every query as alias.column (i.inventory_id, never inventory_id), also in WHERE, in ORDER BY, as an argument and from temporary tables.";
+        private const string PgRaise = "A WITH belongs to one statement only: the next statement can't use it. The message of RAISE EXCEPTION is one text in quotes, never CONCAT(...), || or a variable, which is a syntax error: write % where a value goes and %% for a percent sign, as in RAISE EXCEPTION 'No films in %.', p_category;";
+        private const string OracleRaise = "Raise an error with RAISE_APPLICATION_ERROR(-20001, 'No films in ' || p_category), with a number from -20999 to -20000. Join texts with ||, because CONCAT takes only two here.";
+        private const string PgWith = "In a function that RETURNS TABLE, the result's column names are variables, so a bare column name is an error: write every column in every query as alias.column (i.inventory_id, never inventory_id), also in WHERE, in ORDER BY, as an argument and from temporary tables.";
         private const string PgCast = "Cast each value that it returns to the declared type: COUNT(*)::integer, because COUNT and SUM give wider types. Declare and cast a SUM of a decimal column as numeric without a precision, never with the precision of the column, because the sum can be larger. Comparing texts, also with LIKE, is case-sensitive here, but usually not in SQL Server and MySQL: when a parameter from there is compared with a text column, ignore the case here too (ILIKE, or lower() on both sides) and say so in a line.";
         private const string PgColumns = "A list of columns behind the name of a view has names only, never types.";
         private const string SqlServerAgg = "STRING_AGG(DISTINCT x, ',') is a syntax error here: use STRING_AGG(d.x, ',') over a subquery d with SELECT DISTINCT.";
         private const string OracleInto = "A SELECT in the body needs INTO, and raises NO_DATA_FOUND without a row.";
         private const string OracleEmpty = "An empty text is NULL here: x = '' is never true, so write x IS NULL";
         private const string MySqlDeclare = "In every BEGIN block all DECLARE lines come first, before any other statement.";
+        private const string MySqlSignal = "SIGNAL takes only a text or a variable as MESSAGE_TEXT, never CONCAT(...) or another expression, which is a syntax error, and at most 128 characters: declare v_message VARCHAR(128), write SET v_message = LEFT(CONCAT(...), 128); and then SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_message;";
+        private const string SqlServerThrow = "THROW and RAISERROR take only a text or a variable as the message, never CONCAT(...) or another expression, which is a syntax error: write DECLARE @message nvarchar(2048) = CONCAT(...); and then THROW 50000, @message, 1; THROW needs a number of 50000 or more, and a semicolon behind the statement before it. A function can't use THROW or RAISERROR: if the source function raises errors, write a procedure.";
         private const string MySqlUnsigned = "A subtraction with an UNSIGNED column fails when its result is below zero, also inside GREATEST and IF: write x - CAST(t.a AS SIGNED), never x - t.a. DATEDIFF(b, a) counts calendar days, as DATEDIFF(day, a, b) of SQL Server does; TIMESTAMPDIFF(DAY, a, b) counts full days of 24 hours.";
 
         [Theory]
-        [InlineData(ServerType.PostgreSQL, ObjectKind.Function, new[] { PgWith, PgCast, PgColumns })]
-        [InlineData(ServerType.PostgreSQL, ObjectKind.Procedure, new[] { PgWith, PgCast, PgColumns })]
+        [InlineData(ServerType.PostgreSQL, ObjectKind.Function, new[] { PgRaise, PgWith, PgCast, PgColumns })]
+        [InlineData(ServerType.PostgreSQL, ObjectKind.Procedure, new[] { PgRaise, PgWith, PgCast, PgColumns })]
         [InlineData(ServerType.PostgreSQL, ObjectKind.View, new[] { PgColumns })]
-        [InlineData(ServerType.MSSQLServer, ObjectKind.Procedure, new[] { SqlServerAgg })]
+        [InlineData(ServerType.MSSQLServer, ObjectKind.Procedure, new[] { SqlServerAgg, SqlServerThrow })]
         [InlineData(ServerType.MSSQLServer, ObjectKind.View, new[] { SqlServerAgg })]
-        [InlineData(ServerType.MySQL, ObjectKind.Function, new[] { MySqlDeclare, MySqlUnsigned })]
+        [InlineData(ServerType.MySQL, ObjectKind.Function, new[] { MySqlDeclare, MySqlSignal, MySqlUnsigned })]
         [InlineData(ServerType.MySQL, ObjectKind.View, new[] { MySqlUnsigned })]
         [InlineData(ServerType.SQLite, ObjectKind.View, new string[0])]
-        [InlineData(ServerType.Oracle, ObjectKind.Function, new[] { OracleInto, OracleEmpty })]
+        [InlineData(ServerType.Oracle, ObjectKind.Function, new[] { OracleInto, OracleRaise, OracleEmpty })]
         [InlineData(ServerType.Oracle, ObjectKind.View, new[] { OracleEmpty })]
         [InlineData(ServerType.MongoDB, ObjectKind.View, new string[0])]
         public void The_prompt_has_the_warnings_of_its_target_only(ServerType target, ObjectKind kind, string[] expected)
@@ -157,7 +161,7 @@ namespace MDBNavigator.API.Tests
             var system = ConversionPrompts.For(new ConversionPromptInput(kind, ServerType.MySQL, "MySQL 8.4", target, "Target",
                 "v", [], "the definition", "source schema", "target schema", null)).System;
 
-            foreach (var sentence in new[] { PgWith, PgCast, PgColumns, SqlServerAgg, OracleInto, OracleEmpty, MySqlDeclare, MySqlUnsigned })
+            foreach (var sentence in new[] { PgRaise, PgWith, PgCast, PgColumns, SqlServerAgg, SqlServerThrow, OracleInto, OracleRaise, OracleEmpty, MySqlDeclare, MySqlSignal, MySqlUnsigned })
             {
                 Assert.Equal(expected.Contains(sentence), system.Contains(sentence));
             }
