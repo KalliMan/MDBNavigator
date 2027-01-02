@@ -55,6 +55,8 @@ function ValueButton({ value, onColorChange }: { value: ColoredValue; onColorCha
         <>
           <Square color={color} />
           <span className="whitespace-nowrap text-fg">{shortText}</span>
+          {/* The space isn't drawn in a flex row. Without it the visible text reads "R9", which isn't in the button's name. */}
+          {' '}
           <span className="text-fg-muted">{formatCount(count)}</span>
         </>
       }
