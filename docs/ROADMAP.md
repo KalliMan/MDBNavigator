@@ -167,7 +167,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **2.20** Create, rename and drop databases | S–M | In the tree's menus, as scripts that open in a new tab, for PostgreSQL, MS SQL Server, MySQL and MariaDB. MySQL and MariaDB can't rename a database, so there the script moves the tables into a new one. Refresh for the list of databases. Plan: [plans/2.20-database-scripts.md](plans/2.20-database-scripts.md). |
 | **2.21** Oracle | L | Connect to Oracle Database 19c and later, with everything the other SQL servers have but the scripts of 2.20, and packages in the tree. Not in the public demo: guests are refused, and the demo's image is built without the driver. Its .NET driver is free to pass on but not open source, so it is an exception to the licence rule, and a build switch leaves it out. Steps 2.21a–2.21m, each with its own plan, built by agents and committed on the branch `2.21-oracle`; after 2.21f (autocomplete and the assistant) the owner reviewed it before the rest was built. Spec: [specs/oracle.md](specs/oracle.md). All of it is built. |
 
-Next: the result grid extras (1.14, phase 1). After that: not decided. The rest of copying several tables (2.14c), copying between SQL and MongoDB (2.16) and comparing the rows of two tables (2.18) wait in "Later ideas".
+Next: not decided. The rest of copying several tables (2.14c), copying between SQL and MongoDB (2.16) and comparing the rows of two tables (2.18) wait in "Later ideas".
 
 The website's video is not retaken for one feature: its next take waits until there are many new ones to show. It then demonstrates something with Excel, and shows SQLite and MySQL shortly (MariaDB is in it already).
 
