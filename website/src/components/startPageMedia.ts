@@ -8,3 +8,9 @@ export const START_PAGE_VIDEO: { src: string; poster?: string; width: number; he
   width: 1536,
   height: 864,
 };
+
+// Oracle at work, on the features page and on its own page: a block of PL/SQL that uses a package, and its output.
+export const ORACLE_PICTURE = {
+  src: '/start/oracle.png', width: 2080, height: 1170,
+  alt: 'An Oracle schema in the tree with its packages, a PL/SQL block in the editor, and the five lines it printed in the Messages tab',
+};

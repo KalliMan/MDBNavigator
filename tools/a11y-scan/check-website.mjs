@@ -17,7 +17,7 @@ const DEMO_LINK = 'https://demo.mdbnavigator.com/demo';
 const DATABASE_PAGES = ['postgresql', 'sql-server', 'mysql', 'oracle', 'sqlite', 'mongodb'].map(id => `databases/${id}/`);
 const SUBPAGES = ['features/', 'copy-tables/', 'copy-tables-step-by-step/', 'databases/', ...DATABASE_PAGES];
 // These have pictures; a page that should have some but has none fails.
-const PICTURE_PAGES = ['features/', 'copy-tables/', 'copy-tables-step-by-step/'];
+const PICTURE_PAGES = ['features/', 'copy-tables/', 'copy-tables-step-by-step/', 'databases/oracle/'];
 // How many pages are checked at the same time: one after the other, the many pages take too long.
 const PAGES_AT_ONCE = 4;
 // The README's lines, which the "Copy the commands" button must give.

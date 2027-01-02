@@ -3,6 +3,8 @@
 // it here too. "Still to come" is from the "Later" lists of docs/specs/ and from docs/ROADMAP.md.
 // `text between backticks` is shown as code.
 
+import { ORACLE_PICTURE } from './components/startPageMedia';
+
 export type DatabaseId = 'postgresql' | 'sql-server' | 'mysql' | 'oracle' | 'sqlite' | 'mongodb';
 
 export interface DatabaseFeature {
@@ -26,6 +28,7 @@ export interface DatabaseInfo {
   know: string[];
   move: { title: string; text: string };
   inDemo: boolean;           // the second button is then "Try the demo", otherwise "Move tables to or from it"
+  picture?: typeof ORACLE_PICTURE;   // below the facts
 }
 
 export const databasePath = (id: DatabaseId) => `/databases/${id}/`;
@@ -276,6 +279,7 @@ export const DATABASES: readonly DatabaseInfo[] = [
     ],
     move: { title: 'Move tables to or from Oracle', text: 'The copy works in both directions with the other SQL databases, and a review shows every column first.' },
     inDemo: false,
+    picture: ORACLE_PICTURE,
   },
   {
     id: 'sqlite',

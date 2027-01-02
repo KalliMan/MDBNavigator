@@ -11,7 +11,7 @@ const columnSpace = 'py-[clamp(20px,2.5vw,30px)]';
 
 // The page of one database. All its text is data in databases.ts.
 export default function DatabasePage({ database }: { database: DatabaseInfo }) {
-  const { heading, lead, facts, works, later, know, move, inDemo } = database;
+  const { heading, lead, facts, works, later, know, move, inDemo, picture } = database;
   return (
     <>
       <div className={`${container} pt-[clamp(12px,2vw,24px)] pb-[clamp(44px,5vw,76px)]`}>
@@ -35,6 +35,8 @@ export default function DatabasePage({ database }: { database: DatabaseInfo }) {
             </div>
           ))}
         </dl>
+
+        {picture && <img src={picture.src} width={picture.width} height={picture.height} alt={picture.alt} loading="lazy" className="mt-8 block h-auto w-full rounded-md border border-line" />}
 
         <h2 className={`${sectionHeading} mt-14 mb-5`}>What works today</h2>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-x-10 gap-y-8">
