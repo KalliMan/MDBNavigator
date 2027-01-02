@@ -544,6 +544,46 @@ try {
   await sleep(500);
   await scan(page, 'result-grid');
 
+  // The grid extras, on that result. A range of cells in the column `length`: its sum and average are in the status bar,
+  // and a click on them opens all the totals.
+  step = 'totals';
+  const grid = page.locator('[role=grid]').filter({ visible: true }).first();
+  const cell = (row, column) => grid.locator(`[role=gridcell][data-row="${row}"][data-col="${column}"]`);
+  await cell(0, 3).click();
+  await cell(4, 3).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: '5 rows × 1 column' }).filter({ hasText: 'Sum' }).click();
+  const totals = page.getByRole('dialog', { name: 'Totals of the selection' });
+  await totals.getByText('Median', { exact: true }).waitFor({ timeout: 10000 });
+  await scan(page, 'totals');
+  await page.keyboard.press('Escape');
+  await totals.waitFor({ state: 'detached' });
+
+  // One row as a record: first in the dialog, which a new browser opens, then beside the grid.
+  step = 'record-dialog';
+  await cell(0, 1).click();                 // the grid has the focus again
+  await page.keyboard.press('Shift+Enter');
+  const recordDialog = page.getByRole('dialog', { name: 'Row 1 of 40' });
+  await recordDialog.getByRole('table', { name: 'Row 1', exact: true }).waitFor({ timeout: 10000 });
+  await scan(page, 'record-dialog');
+  step = 'record-panel';
+  await recordDialog.getByRole('button', { name: 'Show beside the grid' }).click();
+  const recordPanel = page.getByRole('region', { name: 'Record', exact: true });
+  await recordPanel.getByRole('table', { name: 'Row 1', exact: true }).waitFor({ timeout: 10000 });
+  await scan(page, 'record-panel');
+  await recordPanel.getByRole('button', { name: 'Close the record panel' }).click();
+  await recordPanel.waitFor({ state: 'detached' });
+
+  // Rows colored by their rating, with the legend, and selected cells among them. The colors stay on: the dark theme's
+  // scan of them is at the end of the walk.
+  step = 'row-colors';
+  await cell(0, 2).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Color rows by rating' }).click();
+  const colorLegend = page.getByRole('group', { name: 'Row colors by rating' }).filter({ visible: true });
+  await colorLegend.waitFor({ timeout: 10000 });
+  await cell(2, 3).click({ modifiers: ['Shift'] });
+  await sleep(500);
+  await scan(page, 'row-colors');
+
   // 6. A dialog: the history.
   step = 'history';
   const historyButton = page.getByRole('button', { name: 'History', exact: true });
@@ -728,6 +768,16 @@ try {
   await scan(page, 'convert-form-dark');
   await openConvertReview(page, dialog);
   await scan(page, 'convert-review-dark');
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+  // The plan took the place of the result, so the query runs again. The query tab has kept the colors.
+  step = 'row-colors-dark';
+  await editor.click();
+  await page.keyboard.press('Control+Enter');
+  await colorLegend.waitFor({ timeout: 30000 });
+  await sleep(500);
+  await scan(page, 'row-colors-dark');
 } catch (error) {
   // A step that can't go on (an element never showed up) fails the run; the screenshot shows where it stood.
   failed = true;
