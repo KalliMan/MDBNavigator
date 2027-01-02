@@ -357,7 +357,7 @@ Oracle gets the two halves that [copy-across-types.md](copy-across-types.md) des
 ### Docs and website (2.21m)
 
 - README, `docs/api.md`, `docs/security.md`, `docs/hosting.md`, `docs/releasing.md`: whatever the steps before haven't already changed.
-- The website lists Oracle as supported, with the versions it was tested on, and says that it isn't in the live demo. It shows a plain database in place of Oracle's logo: the set of icons dropped that logo in a later version, and Oracle's rules for it couldn't be read.
+- The website lists Oracle as supported, with the versions it was tested on, and says that it isn't in the live demo. It shows a tile with the letters ORA in place of Oracle's logo (since 0.5l): the set of icons dropped that logo in a later version, and Oracle's rules for it couldn't be read. The page `/databases/oracle/` came with 0.5l.
 - **Not said to be tested anywhere,** because nobody tried it: Oracle 19c, and a cluster. Copies, imports and Convert to… on a server whose character set isn't Unicode have unit tests only. Nothing says how good a real AI model is at converting from and to Oracle.
 
 ## Contract changes

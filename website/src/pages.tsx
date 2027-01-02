@@ -1,6 +1,9 @@
 import type { ReactElement } from 'react';
 import PageFrame from './components/PageFrame';
+import { DATABASES, databasePath } from './databases';
 import CopyTablesPage from './pages/CopyTablesPage';
+import DatabasePage from './pages/DatabasePage';
+import DatabasesPage from './pages/DatabasesPage';
 import FeaturesPage from './pages/FeaturesPage';
 import HomePage from './pages/HomePage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -68,12 +71,28 @@ const FEATURES: SitePage = {
   element: <PageFrame><FeaturesPage /></PageFrame>,
 };
 
+const DATABASES_OVERVIEW: SitePage = {
+  path: '/databases/',
+  title: 'Databases it works with: MDB Navigator',
+  description: 'Compare what MDB Navigator does with PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite and MongoDB today, and what is still to come.',
+  listed: true,
+  element: <PageFrame current="databases"><DatabasesPage /></PageFrame>,
+};
+
+const DATABASE_PAGES: SitePage[] = DATABASES.map(database => ({
+  path: databasePath(database.id),
+  title: database.title,
+  description: database.description,
+  listed: true,
+  element: <PageFrame current="databases"><DatabasePage database={database} /></PageFrame>,
+}));
+
 const COPY_TABLES: SitePage = {
   path: '/copy-tables/',
   title: 'Copy tables between databases: MDB Navigator',
   description: 'How to copy tables between PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite: the steps, what a new table gets, and what doesn\'t come along.',
   listed: true,
-  element: <PageFrame><CopyTablesPage /></PageFrame>,
+  element: <PageFrame current="move"><CopyTablesPage /></PageFrame>,
 };
 
 export const NOT_FOUND: SitePage = {
@@ -84,4 +103,4 @@ export const NOT_FOUND: SitePage = {
   element: <PageFrame><NotFoundPage /></PageFrame>,
 };
 
-export const PAGES: readonly SitePage[] = [HOME, FEATURES, COPY_TABLES, NOT_FOUND];
+export const PAGES: readonly SitePage[] = [HOME, FEATURES, DATABASES_OVERVIEW, ...DATABASE_PAGES, COPY_TABLES, NOT_FOUND];
