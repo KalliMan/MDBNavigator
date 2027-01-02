@@ -247,7 +247,7 @@ export const DATABASES: readonly DatabaseInfo[] = [
           { name: 'Tree', text: 'Schemas with tables, views, procedures, functions and packages' },
           { name: 'ER diagram', text: "A schema's tables and the foreign keys between them" },
           { name: 'Query plan', text: 'Explain for queries and changes. Explain Analyze runs a query read-only and shows real times' },
-          { name: 'Server activity', text: 'Sessions, locks and table sizes' },
+          { name: 'Server activity', text: 'Sessions, locks and table sizes. Cancel a query or end a session' },
         ],
       },
       {
@@ -268,7 +268,6 @@ export const DATABASES: readonly DatabaseInfo[] = [
       'Connecting by SID',
       'Output that appears while a block is still running',
       'Sessions of every instance of a cluster',
-      'A test on a real 19c server',
     ],
     know: [
       'Each statement is saved at once, unless your script has a `COMMIT` or `ROLLBACK` of its own.',
@@ -328,7 +327,6 @@ export const DATABASES: readonly DatabaseInfo[] = [
       'Creating a new database file',
       'Several folders, each with its own setting for changes',
       'Making a file smaller with `VACUUM`',
-      'Queries in a process of their own, so that the live demo can have SQLite too',
       'Opening an Excel file and querying it with SQL',
     ],
     know: [

@@ -31,7 +31,8 @@ export default function SupportedDatabases() {
         <li className="flex items-center gap-2.5">
           {/* As wide as a logo, so that this link stands in line with the names. */}
           <span className="w-8 flex-none" />
-          <a href="/databases/" className={`whitespace-nowrap text-accent-strong underline ${focusOutline}`}>Compare them all</a>
+          {/* It may wrap: on a narrow screen, with a font as wide as Linux's, one line is wider than its column. */}
+          <a href="/databases/" className={`text-accent-strong underline ${focusOutline}`}>Compare them all</a>
         </li>
       </ul>
     </section>
