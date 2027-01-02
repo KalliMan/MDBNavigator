@@ -1,8 +1,12 @@
 import type { ReactElement } from 'react';
 import PageFrame from './components/PageFrame';
-import CopyTablesPage from './pages/CopyTablesPage';
+import { DATABASES, databasePath } from './databases';
+import CopyTablesGuidePage from './pages/CopyTablesGuidePage';
+import DatabasePage from './pages/DatabasePage';
+import DatabasesPage from './pages/DatabasesPage';
 import FeaturesPage from './pages/FeaturesPage';
 import HomePage from './pages/HomePage';
+import MovingDataPage from './pages/MovingDataPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 export interface SitePage {
@@ -68,12 +72,36 @@ const FEATURES: SitePage = {
   element: <PageFrame><FeaturesPage /></PageFrame>,
 };
 
-const COPY_TABLES: SitePage = {
+const DATABASES_OVERVIEW: SitePage = {
+  path: '/databases/',
+  title: 'Databases it works with: MDB Navigator',
+  description: 'Compare what MDB Navigator does with PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite and MongoDB today, and what is still to come.',
+  listed: true,
+  element: <PageFrame current="databases"><DatabasesPage /></PageFrame>,
+};
+
+const DATABASE_PAGES: SitePage[] = DATABASES.map(database => ({
+  path: databasePath(database.id),
+  title: database.title,
+  description: database.description,
+  listed: true,
+  element: <PageFrame current="databases"><DatabasePage database={database} /></PageFrame>,
+}));
+
+const MOVING_DATA: SitePage = {
   path: '/copy-tables/',
-  title: 'Copy tables between databases: MDB Navigator',
+  title: 'Move data between databases: MDB Navigator',
+  description: 'How MDB Navigator moves tables, views and procedures between PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite, what works today and what is missing.',
+  listed: true,
+  element: <PageFrame current="move"><MovingDataPage /></PageFrame>,
+};
+
+const COPY_TABLES_GUIDE: SitePage = {
+  path: '/copy-tables-step-by-step/',
+  title: 'Copy tables between databases, step by step',
   description: 'How to copy tables between PostgreSQL, SQL Server, MySQL, MariaDB, Oracle and SQLite: the steps, what a new table gets, and what doesn\'t come along.',
   listed: true,
-  element: <PageFrame><CopyTablesPage /></PageFrame>,
+  element: <PageFrame current="move"><CopyTablesGuidePage /></PageFrame>,
 };
 
 export const NOT_FOUND: SitePage = {
@@ -84,4 +112,4 @@ export const NOT_FOUND: SitePage = {
   element: <PageFrame><NotFoundPage /></PageFrame>,
 };
 
-export const PAGES: readonly SitePage[] = [HOME, FEATURES, COPY_TABLES, NOT_FOUND];
+export const PAGES: readonly SitePage[] = [HOME, FEATURES, DATABASES_OVERVIEW, ...DATABASE_PAGES, MOVING_DATA, COPY_TABLES_GUIDE, NOT_FOUND];

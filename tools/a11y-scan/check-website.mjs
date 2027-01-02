@@ -1,8 +1,9 @@
 // Checks the built website (website/, "npm run preview" there, so the security policy of its pages applies): on the front
-// page, /features/ and /copy-tables/ no accessibility violations, the movie and the tour play, the demo links (none in
-// the header) and the copy button work, nothing is wider than the window, the pictures load, the links to a part of a
-// page find it, the pages of the sitemap are linked and answer, the text is there without JavaScript, and the browser
-// reports no errors. One line per check; exit code 1 when one fails. It never calls the demo's server.
+// page, /features/, /copy-tables/, /copy-tables-step-by-step/, /databases/ and the page of each database no accessibility
+// violations, the movie and the tour play, the demo links (none in the header) and the copy button work, nothing is wider than the window (except
+// what is in a table that scrolls by itself), the pictures load, the links to a part of a page find it, the pages of the
+// sitemap are linked and answer, the text is there without JavaScript, and the browser reports no errors. One line per
+// check; exit code 1 when one fails. It never calls the demo's server.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,12 @@ const SITE = process.env.WEBSITE_URL || 'http://localhost:4173/';
 const BROWSER_CHANNEL = process.env.A11Y_BROWSER_CHANNEL || 'msedge';
 const DEMO_LINK = 'https://demo.mdbnavigator.com/demo';
 // The pages besides the front page, which has checks of its own.
-const SUBPAGES = ['features/', 'copy-tables/'];
+const DATABASE_PAGES = ['postgresql', 'sql-server', 'mysql', 'oracle', 'sqlite', 'mongodb'].map(id => `databases/${id}/`);
+const SUBPAGES = ['features/', 'copy-tables/', 'copy-tables-step-by-step/', 'databases/', ...DATABASE_PAGES];
+// These have pictures; a page that should have some but has none fails.
+const PICTURE_PAGES = ['features/', 'copy-tables/', 'copy-tables-step-by-step/', 'databases/oracle/'];
+// How many pages are checked at the same time: one after the other, the many pages take too long.
+const PAGES_AT_ONCE = 4;
 // The README's lines, which the "Copy the commands" button must give.
 const COMMANDS = 'git clone https://github.com/KalliMan/MDBNavigator.git\ncd MDBNavigator\ndocker compose up --build';
 
@@ -37,6 +43,15 @@ async function open(address = '', options = {}) {
   await page.goto(new URL(address, SITE).href);
   await page.locator('h1').waitFor();
   return page;
+}
+
+// Runs `check` for each item, at most PAGES_AT_ONCE at a time. Each check opens a page with a context of its own, so they
+// don't get in each other's way.
+async function forEachAtOnce(items, check) {
+  const waiting = [...items];
+  await Promise.all(Array.from({ length: PAGES_AT_ONCE }, async () => {
+    while (waiting.length > 0) await check(waiting.shift());
+  }));
 }
 
 const movieOf = page => page.getByRole('region', { name: 'MDB Navigator at work' }).locator('video');
@@ -71,8 +86,9 @@ async function widths(page, name) {
     await page.waitForTimeout(300);
     const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
     // The page's own clip hides what sticks out from scrollWidth, so each part is measured too.
+    // What is inside a table that scrolls by itself is meant to stick out of it; the box around it is not.
     const outside = await page.evaluate(limit => [...document.querySelectorAll('body *')]
-      .filter(e => e.getBoundingClientRect().right > limit + 0.5)
+      .filter(e => e.getBoundingClientRect().right > limit + 0.5 && !e.parentElement.closest('[data-scroll-table]'))
       .map(e => `${e.tagName.toLowerCase()} "${(e.textContent ?? '').trim().slice(0, 30)}"`)
       .slice(0, 5), width);
     report(`nothing is wider than ${width} px: ${name}`, scroll <= width && outside.length === 0,
@@ -102,11 +118,11 @@ for (const colorScheme of ['light', 'dark']) {
   await page.getByRole('button', { name: 'Pause the movie' }).click();
   await axe(page, `front page, ${colorScheme}`);
   await page.context().close();
-  for (const address of SUBPAGES) {
+  await forEachAtOnce(SUBPAGES, async address => {
     const subpage = await open(address, { colorScheme });
     await axe(subpage, `/${address}, ${colorScheme}`);
     await subpage.context().close();
-  }
+  });
 }
 const notFound = await open('404.html');
 await axe(notFound, '404 page');
@@ -164,7 +180,7 @@ report('"Copy the commands" copies the three lines', copied === COMMANDS, copied
 // 6. The widths, and on the other pages the demo links and the pictures too.
 await widths(page, 'front page');
 await page.context().close();
-for (const address of SUBPAGES) {
+await forEachAtOnce(SUBPAGES, async address => {
   const subpage = await open(address);
   await demoLinks(subpage, `/${address}`);
   await collectAnchors(subpage);
@@ -179,10 +195,12 @@ for (const address of SUBPAGES) {
     });
     if (!loaded) missing.push(await picture.getAttribute('src'));
   }
-  report(`the pictures load: /${address}`, pictures.length > 0 && missing.length === 0, missing.join(', '));
+  if (PICTURE_PAGES.includes(address) || pictures.length > 0) {
+    report(`the pictures load: /${address}`, pictures.length > 0 && missing.length === 0, missing.join(', '));
+  }
   await widths(subpage, `/${address}`);
   await subpage.context().close();
-}
+});
 
 const lost = [];
 for (const anchor of anchors) {
@@ -203,8 +221,21 @@ report('without JavaScript the text is there: /features/',
 await plainFeatures.context().close();
 const plainCopy = await open('copy-tables/', { javaScriptEnabled: false });
 report('without JavaScript the text is there: /copy-tables/',
-  await plainCopy.locator('h1').isVisible() && await plainCopy.locator('ol').isVisible());
+  await plainCopy.locator('h1').isVisible() && await plainCopy.locator('ol').isVisible()
+  && await plainCopy.getByRole('heading', { name: 'What works today, and what is still to come' }).isVisible());
 await plainCopy.context().close();
+const plainGuide = await open('copy-tables-step-by-step/', { javaScriptEnabled: false });
+report('without JavaScript the text is there: /copy-tables-step-by-step/',
+  await plainGuide.locator('h1').isVisible() && await plainGuide.locator('ol').isVisible());
+await plainGuide.context().close();
+const plainDatabases = await open('databases/', { javaScriptEnabled: false });
+report('without JavaScript the text is there: /databases/',
+  await plainDatabases.locator('h1').isVisible() && await plainDatabases.locator('table').isVisible());
+await plainDatabases.context().close();
+const plainOracle = await open('databases/oracle/', { javaScriptEnabled: false });
+report('without JavaScript the text is there: /databases/oracle/',
+  await plainOracle.getByRole('heading', { name: 'Still to come' }).isVisible());
+await plainOracle.context().close();
 
 // 8.
 await browser.close();

@@ -1,7 +1,9 @@
+import { ORACLE_PICTURE } from './startPageMedia';
 import { container, focusOutline, sectionHeading } from './startPageStyles';
 
 // The pictures were taken as a demo guest on the sample database, so they show what a visitor gets (and no one's own
-// servers or email). width/height are the files' pixel sizes (2x screenshots); they reserve the space before the image
+// servers or email). The demo has no Oracle: its picture (ORACLE_PICTURE) is from a sample database on one PC, with a
+// made-up account. width/height are the files' pixel sizes (2x screenshots); they reserve the space before the image
 // loads.
 const PLAN = {
   src: '/start/plan.png', width: 2492, height: 620,
@@ -129,6 +131,25 @@ export default function StartFeatures() {
           </div>
           <div className={`${pictureColumn} bg-panel-blue ${picturePadding}`}>
             <Picture {...AUTOCOMPLETE} />
+          </div>
+        </section>
+
+        <section id="oracle" className={`${sideBySide} scroll-mt-4 flex-wrap-reverse border-t border-line`}>
+          <div className={`${pictureColumn} bg-panel-teal ${picturePadding}`}>
+            <Picture {...ORACLE_PICTURE} />
+          </div>
+          <div className={textColumn}>
+            <h2 className={`${sectionHeading} mb-3.5`}>PL/SQL with its packages and output</h2>
+            <p className="mb-3.5 text-fg-muted">
+              Connect to Oracle 19c or later. Packages have their place in the tree, autocomplete knows what is in them,
+              and the Messages tab shows what DBMS_OUTPUT prints.
+            </p>
+            <p className="mb-3.5">
+              <a href="/databases/oracle/" className={`font-medium text-accent-strong underline ${focusOutline}`}>What works with Oracle</a>
+            </p>
+            <p className="text-[15px] text-fg-muted">
+              The demo has no Oracle. Run your own copy to try it.
+            </p>
           </div>
         </section>
       </div>
