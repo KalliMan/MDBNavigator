@@ -2,8 +2,6 @@ import { SyntheticEvent, cloneElement, useContext, useEffect, useId, useRef, use
 import { createPortal } from 'react-dom';
 import { LuX } from 'react-icons/lu';
 
-import useOutsideClick from '../../common/sharedHooks/useOutsideClick';
-
 import CloseButton from '../common/CloseButton';
 import { focusableIn } from './focusable';
 import { WorkspaceVisibleContext } from './workspaceVisible';
@@ -12,7 +10,7 @@ interface Props {
   name: string;
   title: string;
   canClose?: boolean;
-  // When set, closing (X / outside click) is reported to the parent, which decides whether to unmount the modal.
+  // When set, closing (X / Esc) is reported to the parent, which decides whether to unmount the modal.
   onClose?: () => void;
 }
 
@@ -22,7 +20,9 @@ const openDialogs: symbol[] = [];
  /* eslint-disable @typescript-eslint/no-explicit-any */
 export default function ModalWindow({ children, name, title, canClose = true, onClose }: React.PropsWithChildren<Props>) {
   const [openName, setOpenName] = useState(name);
-  const ref = useOutsideClick(canClose ? () => close(null) : () => {});
+  // A click beside the dialog does nothing: it is easily made by accident, and would throw away what was typed or a
+  // result that took a while (a conversion). The X, Esc and the dialog's own buttons close it.
+  const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // Hidden with the workspace, and shown again when it comes back (see workspaceVisible.ts).
   const visible = useContext(WorkspaceVisibleContext);

@@ -7,7 +7,7 @@ const VIEW_SETTLE_MS = 500;
 // guard. Used by the Copy Table, the Copy Tables and the Convert to… dialogs.
 // A click meant for the view that was on screen must not act on the one that replaced it: the next view often arrives
 // between the two clicks of a double click (on Review, say), and the second would land on a button of it (Copy, Open as
-// script) or outside the dialog, before anything was read. So for a moment after the views change places, clicks do
+// script), before anything was read. So for a moment after the views change places, clicks do
 // nothing. Keyboard "clicks" (Enter or Space on a button) have detail 0 and are let through: the dialogs' focus rules
 // cover those.
 export default function useViewSettle(view: string | null): void {
@@ -29,7 +29,7 @@ export default function useViewSettle(view: string | null): void {
         e.preventDefault();
       }
     };
-    // On the window and capturing, so it comes before ModalWindow's outside click, which listens on the document.
+    // On the window and capturing, so it comes before every other click handler, React's included.
     window.addEventListener('click', swallow, true);
     return () => window.removeEventListener('click', swallow, true);
   }, []);
