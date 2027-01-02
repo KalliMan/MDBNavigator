@@ -32,6 +32,25 @@
   --danger-soft: #fef2f2;
   --danger-solid: #b91c1c;
   --warning: #b45309;
+  /* Row colors of the result grid (ui/dataGrid/rowColors.ts): blue, orange, pink, teal, purple, olive, gray, red.
+     --row-N is a colored row, --row-N-mark the bar at its row number and the square in the legend. --fg and --fg-muted
+     are read on every row color: rowColors.test.ts checks their contrast. */
+  --row-1: #dbe8ff;
+  --row-1-mark: #2563eb;
+  --row-2: #ffe3c9;
+  --row-2-mark: #c2410c;
+  --row-3: #fbdbe8;
+  --row-3-mark: #be185d;
+  --row-4: #d3f1ea;
+  --row-4-mark: #0f766e;
+  --row-5: #e7defc;
+  --row-5-mark: #6d28d9;
+  --row-6: #e6f0cf;
+  --row-6-mark: #4d7c0f;
+  --row-7: #e2e5ea;
+  --row-7-mark: #57606a;
+  --row-8: #fbdbdb;
+  --row-8-mark: #b91c1c;
 
   /* react-toastify's colored toasts: white text needs darker fills than the library's (4.5:1 at least).
      The library (v11) injects its own `:root { --toastify-... }` rules as a <style> at the very start of <head> when
@@ -71,6 +90,22 @@
   --danger-soft: #3a2224;
   --danger-solid: #dc2626;
   --warning: #e8a96b;
+  --row-1: #22344f;
+  --row-1-mark: #6ea8fe;
+  --row-2: #46301d;
+  --row-2-mark: #f0a060;
+  --row-3: #45253a;
+  --row-3-mark: #f08ab8;
+  --row-4: #173b37;
+  --row-4-mark: #4fd1bd;
+  --row-5: #35294f;
+  --row-5-mark: #b59cf7;
+  --row-6: #303b1b;
+  --row-6-mark: #a9cc55;
+  --row-7: #33373d;
+  --row-7-mark: #a6aeba;
+  --row-8: #4a2526;
+  --row-8-mark: #f58a8a;
 }
 
 @theme inline {
@@ -96,6 +131,22 @@
   --color-danger-soft: var(--danger-soft);
   --color-danger-solid: var(--danger-solid);
   --color-warning: var(--warning);
+  --color-row-1: var(--row-1);
+  --color-row-1-mark: var(--row-1-mark);
+  --color-row-2: var(--row-2);
+  --color-row-2-mark: var(--row-2-mark);
+  --color-row-3: var(--row-3);
+  --color-row-3-mark: var(--row-3-mark);
+  --color-row-4: var(--row-4);
+  --color-row-4-mark: var(--row-4-mark);
+  --color-row-5: var(--row-5);
+  --color-row-5-mark: var(--row-5-mark);
+  --color-row-6: var(--row-6);
+  --color-row-6-mark: var(--row-6-mark);
+  --color-row-7: var(--row-7);
+  --color-row-7-mark: var(--row-7-mark);
+  --color-row-8: var(--row-8);
+  --color-row-8-mark: var(--row-8-mark);
 }
 
 /* System fonts: no font files to ship. Keep in sync with src/utils/fonts.ts (the result grid measures with them). */

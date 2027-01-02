@@ -1,6 +1,7 @@
 import { CellValue } from "../../../models/databaseCommand/result/cellValue";
 import { DbTypeCategory } from "../../../models/databaseCommand/result/dbTypeCategory";
 import { cellToText } from "../../../ui/dataGrid/formatCell";
+import { exportName } from "../../../utils/exportName";
 
 export type ExportFormat = 'csv' | 'json' | 'xlsx';
 
@@ -94,13 +95,7 @@ export function toJson(columns: ExportColumn[], rows: CellValue[][], view: Int32
   return lines.length === 0 ? '[]' : `[\n${lines.join(',\n')}\n]`;
 }
 
-const pad = (n: number) => n.toString().padStart(2, '0');
-
-// {database}_result{N}_{yyyyMMdd}_{HHmmss}.{format}, in local time. Anything but letters, digits, _ and - in the
-// database name becomes _, so the name is safe on every file system.
+// {database}_result{N}_{yyyyMMdd}_{HHmmss}.{format}, in local time.
 export function exportFileName(databaseName: string, resultNumber: number, at: Date, format: ExportFormat): string {
-  const safe = databaseName.replace(/[^A-Za-z0-9_-]+/g, '_') || 'query';
-  const date = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}`;
-  const time = `${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`;
-  return `${safe}_result${resultNumber}_${date}_${time}.${format}`;
+  return exportName(databaseName, `result${resultNumber}`, at, format);
 }

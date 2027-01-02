@@ -4,6 +4,7 @@ import { toast } from "react-toastify";
 import { ResultSet } from "../../../models/databaseCommand/result/resultSet";
 import EmptyState from "../../../ui/common/EmptyState";
 import DataGrid, { DataGridColumn } from "../../../ui/dataGrid/DataGrid";
+import { assignColors, changeColor, colorRows, countValues, findColoredColumn, RowColorChoice } from "../../../ui/dataGrid/rowColors";
 import { buildSearchText, buildView, SortState } from "../../../ui/dataGrid/rowView";
 import { SelectionRange, sizeOfRange } from "../../../ui/dataGrid/selection";
 import { AUTO_TOTALS_MAX_CELLS, fullTotals, quickTotals, SelectionInfo, TotalsInput } from "../../../ui/dataGrid/selectionTotals";
@@ -12,6 +13,7 @@ import { downloadBlob, downloadText } from "../../../utils/download";
 import ResultCsvView from "./ResultCsvView";
 import { exportFileName, ExportFormat, toCsv, toJson } from "./resultExport";
 import ResultToolbar, { ResultMode } from "./ResultToolbar";
+import RowColorLegend from "./RowColorLegend";
 import { cutWarning, toXlsx } from "./resultXlsx";
 
 interface Props {
@@ -29,6 +31,12 @@ interface Props {
   // The database the run went to, for the export's file name.
   databaseName: string;
   onSelectionChange: (resultSetId: string, selection: SelectionInfo | null) => void;
+  // The record panel beside the grid, one setting for all of the query tab's results.
+  recordPanelOpen: boolean;
+  onRecordPanelOpenChange: (open: boolean) => void;
+  // Which column colors this result's rows and with which colors; the caller keeps it, so that a new run finds it.
+  colorChoice: RowColorChoice | undefined;
+  onColorChoiceChange: (choice: RowColorChoice | undefined) => void;
 }
 
 // How long after the last keystroke the filter is applied.
@@ -38,6 +46,7 @@ const TOTALS_DELAY_MS = 150;
 
 export function DatabaseCommandSingleResultView({
   resultSet, isExecuting, isActive, resultNumber, tabs, mode, onModeChange, databaseName, onSelectionChange,
+  recordPanelOpen, onRecordPanelOpenChange, colorChoice, onColorChoiceChange,
 }: Props) {
   // Rows stop arriving when the result set's last batch came, or when the run is over (a cancelled or failed run
   // never sends a last batch). Only then can the rows be sorted and filtered: sorting a growing list makes rows jump.
@@ -51,6 +60,7 @@ export function DatabaseCommandSingleResultView({
 
   useEffect(() => () => window.clearTimeout(filterTimer.current), []);
 
+  const gridRef = useRef<HTMLDivElement>(null);
   const totalsTimer = useRef<number | undefined>(undefined);
   // The latest callback, for the cleanup below, which must run when the result goes and not on every render.
   const reportSelection = useRef(onSelectionChange);
@@ -84,6 +94,17 @@ export function DatabaseCommandSingleResultView({
   const view = useMemo(
     () => (canArrange ? buildView(resultSet.rows, categories, searchText, filter, sort) : null),
     [canArrange, resultSet.rows, categories, searchText, filter, sort]
+  );
+
+  // The colored column in this result; -1 when none is chosen or this run doesn't have it (the choice then stays, for
+  // the run after it).
+  const coloredColumn = colorChoice ? findColoredColumn(columns, colorChoice) : -1;
+  // Counted over all rows, so filtering never changes a color; not while rows arrive, as the counts would keep changing.
+  const coloring = useMemo(
+    () => (canArrange && colorChoice && coloredColumn >= 0
+      ? colorRows(resultSet.rows, coloredColumn, colorChoice.colors)
+      : null),
+    [canArrange, colorChoice, coloredColumn, resultSet.rows]
   );
 
   // The CSV view shows the rows in view as text. Not built for a hidden result or while rows arrive: rebuilding
@@ -137,6 +158,22 @@ export function DatabaseCommandSingleResultView({
     handleSelectionChange(null);
   }
 
+  function handleColorRows(column: number | null) {
+    if (column === null) {
+      onColorChoiceChange(undefined);
+      return;
+    }
+    // The colors are stored as they are given out now, so that the next run starts from them.
+    const colors = assignColors(countValues(resultSet.rows, column), new Map());
+    onColorChoiceChange({ columnName: columns[column].name, columnIndex: column, colors });
+  }
+
+  function handleColorChange(value: string, color: number | null) {
+    if (colorChoice && coloring) {
+      onColorChoiceChange({ ...colorChoice, colors: changeColor(colorChoice.colors, coloring.legend, value, color) });
+    }
+  }
+
   // The grid produces the text; the clipboard (and the explanation when it is unavailable) belongs here.
   function handleCopyText(text: string) {
     void copyText(text).catch(() => toast.error("Couldn't copy to the clipboard. It needs HTTPS or localhost."));
@@ -184,6 +221,16 @@ export function DatabaseCommandSingleResultView({
     <div className="flex h-full flex-col">
       <ResultToolbar
         tabs={tabs}
+        // In Table view only: the CSV text has no colors to explain.
+        legend={mode === 'table' && coloring ? (
+          <RowColorLegend
+            columnName={columns[coloring.column].name}
+            coloring={coloring}
+            onColorChange={handleColorChange}
+            onStop={() => handleColorRows(null)}
+            onFocusLost={() => gridRef.current?.querySelector<HTMLElement>('[role="grid"]')?.focus({ preventScroll: true })}
+          />
+        ) : undefined}
         rowCount={resultSet.rows.length}
         shownCount={shown}
         enabled={canArrange}
@@ -197,7 +244,7 @@ export function DatabaseCommandSingleResultView({
       />
       <div className="min-h-0 flex-1">
         {/* Hidden, not unmounted, in CSV mode: column widths, selection and scroll position survive the switch. */}
-        <div className={mode === 'table' ? 'h-full' : 'hidden'}>
+        <div ref={gridRef} className={mode === 'table' ? 'h-full' : 'hidden'}>
           {isNothing ? (
             <EmptyState icon={<LuTable2 size={32} strokeWidth={1.5} aria-hidden="true" />} title="No rows">
               The statement ran and found nothing.
@@ -213,6 +260,11 @@ export function DatabaseCommandSingleResultView({
               highlight={canArrange ? filter : ''}
               onCopyText={handleCopyText}
               onSelectionChange={handleSelectionChange}
+              recordPanelOpen={recordPanelOpen}
+              onRecordPanelOpenChange={onRecordPanelOpenChange}
+              coloring={coloring}
+              onColorRows={handleColorRows}
+              canColor={canArrange}
             />
           )}
         </div>

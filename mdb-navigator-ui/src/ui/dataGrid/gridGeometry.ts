@@ -48,10 +48,10 @@ export function scrollToReveal(
 
 const MENU_MARGIN = 8;
 
-// The grid's context menu is rendered in a portal and nothing keeps it inside the window, so the grid clamps its
-// position with this size before opening it. Raise the height when an item is added to GridContextMenu.
+// The size of the grid's context menu, for the position the grid first opens it at. Menus keeps the menu in the window
+// by itself now (it measures it), so this only has to be near: raise the height when an item is added to GridContextMenu.
 // (It lives here, not in GridContextMenu.tsx: the lint rule for fast refresh wants component files to export components only.)
-export const GRID_MENU_SIZE = { width: 250, height: 150 };
+export const GRID_MENU_SIZE = { width: 280, height: 216 };
 
 // Keeps a menu of the given size inside the window, 8px from its edges.
 export function clampMenuPosition(

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { LuNetwork } from 'react-icons/lu';
+import { toast } from 'react-toastify';
 import useCommandQueryContext from '../../contexts/commandQuery/useCommandQueryContext';
 import useDatabaseServerConnectContext from '../../contexts/databaseServerConnect/useDatabaseServerConnect';
 import { DatabaseDiagram } from '../../models/schema/diagram/databaseDiagram';
@@ -7,10 +9,14 @@ import agent from '../../services/apiAgent';
 import EmptyState from '../../ui/common/EmptyState';
 import Notice from '../../ui/common/Notice';
 import Select from '../../ui/common/Select';
+import Dropdown from '../../ui/dropdown/Dropdown';
+import { downloadBlob, downloadText } from '../../utils/download';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { exportName } from '../../utils/exportName';
 import { serverTypeOf } from '../connect/connectionFeatures';
 import ErCanvas from './ErCanvas';
 import { fitTransform, Point, Transform, zoomAt } from './erGeometry';
+import { DiagramImageFormat, diagramSvg, svgToPng } from './erImage';
 import { Box, layoutDiagram } from './erLayout';
 import { buildErModel, diagramSchemas, ErTableModel, hidesSchema } from './erModel';
 
@@ -44,6 +50,7 @@ export default function ErDiagramView({ connectionId, databaseName }: Props) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const areaRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   // Only the latest request may set the state: Refresh or a remount can overtake a slow one.
   const requestRef = useRef(0);
   // The next fit waits until the area has a size: a tab opened in the background is hidden (display: none) and has none.
@@ -154,6 +161,40 @@ export default function ErDiagramView({ connectionId, databaseName }: Props) {
     void queryCommandGetTopNTableRecords(connectionId, databaseName, table.schema, table.name, 100);
   }
 
+  // The picture shows the diagram as it stands, dragged tables included, but no selection.
+  async function handleSave(format: DiagramImageFormat) {
+    const svg = svgRef.current;
+    if (!svg) {
+      return;
+    }
+    try {
+      // The picture is a copy of what is on screen, so the selection (and the dimming that goes with it) is taken off
+      // the screen first, at once (flushSync), and put back right after: no frame is painted in between.
+      const selected = selectedKey;
+      flushSync(() => setSelectedKey(null));
+      let image: ReturnType<typeof diagramSvg>;
+      try {
+        image = diagramSvg(svg);
+      } finally {
+        setSelectedKey(selected);
+      }
+
+      const what = schemaFilter ? `${schemaFilter}_diagram` : 'diagram';
+      const fileName = exportName(databaseName, what, new Date(), format);
+      if (format === 'svg') {
+        downloadText(fileName, image.text, 'image/svg+xml');
+        return;
+      }
+      const { blob, scale } = await svgToPng(image.text, image.width, image.height);
+      downloadBlob(fileName, blob);
+      if (scale < 1) {
+        toast.info('The diagram is very large, so the PNG is smaller than the drawing. An SVG stays sharp at any size.');
+      }
+    } catch {
+      toast.error("Couldn't make the image.");
+    }
+  }
+
   const hasTables = !!model && model.tables.length > 0;
 
   return (
@@ -177,6 +218,19 @@ export default function ErDiagramView({ connectionId, databaseName }: Props) {
         <button type="button" className={BUTTON} aria-label="Zoom out" title="Zoom out" onClick={() => handleZoom(1 / ZOOM_STEP)} disabled={!hasTables}>−</button>
         <span className="w-10 flex-none text-center tabular-nums text-fg-muted">{Math.round(transform.k * 100)}%</span>
         <button type="button" className={BUTTON} aria-label="Zoom in" title="Zoom in" onClick={() => handleZoom(ZOOM_STEP)} disabled={!hasTables}>+</button>
+        <Dropdown
+          ariaLabel="Save diagram"
+          heading="Save as image"
+          label={<span className="whitespace-nowrap">Save as image</span>}
+          disabled={!hasTables}
+          minWidth={200}
+          // The keys are the DiagramImageFormat literals below.
+          onSelect={key => void handleSave(key as DiagramImageFormat)}
+          options={[
+            { key: 'png', content: <span className="flex items-center justify-between gap-6">PNG picture<span className="text-xs text-fg-muted">.png</span></span> },
+            { key: 'svg', content: <span className="flex items-center justify-between gap-6">SVG drawing<span className="text-xs text-fg-muted">.svg</span></span> },
+          ]}
+        />
         <button type="button" className={BUTTON} onClick={() => void load()} disabled={loading}>Refresh</button>
       </div>
       {/* Always mounted, so the resize observer sees the area when its tab is shown. */}
@@ -194,7 +248,8 @@ export default function ErDiagramView({ connectionId, databaseName }: Props) {
         {model && layout && hasTables && (
           <ErCanvas tables={model.tables} relations={model.relations} boxes={boxes}
             transform={transform} onTransformChange={setTransform} onMoveTable={handleMoveTable}
-            selectedKey={selectedKey} onSelect={setSelectedKey} onOpenTable={handleOpenTable} hideSchema={hideSchema} />
+            selectedKey={selectedKey} onSelect={setSelectedKey} onOpenTable={handleOpenTable} hideSchema={hideSchema}
+            svgRef={svgRef} />
         )}
       </div>
     </div>

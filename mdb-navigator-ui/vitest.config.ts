@@ -5,5 +5,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // Vitest gives an empty text for an imported stylesheet. rowColors.test.ts reads the color tokens from index.css,
+    // so that one file comes through as it is.
+    css: { include: [/src\/index\.css/] },
   },
 })

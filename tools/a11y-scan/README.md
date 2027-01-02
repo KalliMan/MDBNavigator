@@ -17,6 +17,9 @@ The walk, in order (A = axe scan, K = keyboard check):
 | The page top | K3 the first Tab focuses the skip link "Skip to the query area"; K4 the tree has the focus within 15 Tabs |
 | The tree | K5 ArrowDown/ArrowRight reach the database `pagila`; Enter opens its menu on the first item; Escape closes it and the focus is on the tree again. A `workspace` |
 | New Query for this database (Enter), a query, Ctrl+Enter | A `result-grid` |
+| On that result, a range of cells: its sum and average in the status bar, and the click on them | A `totals` |
+| View record (Shift+Enter), in the dialog, then Show beside the grid; the panel is closed again | A `record-dialog`, A `record-panel` |
+| Color rows by rating (the grid's menu), with cells selected; the colors stay on | A `row-colors` |
 | History | K6 the focus is inside the dialog; A `history-dialog`; Escape; K7 the focus is on the History button again |
 | Explain | A `plan` |
 | Ask AI in the plan, by keyboard | K16 the focus is on the plan's text; A `plan-assistant`; Explain the plan; A `plan-assistant-answer`; K17 Escape closes it and the focus is on the button again |
@@ -27,7 +30,7 @@ The walk, in order (A = axe scan, K = keyboard check):
 | Copy Tables… into existing tables of a server of the same type, two tables ticked, Replace the rows | A `copy-tables-replace`; the foreign key check refuses it, A `copy-tables-refused`; it allows it, K20 the focus is on the question's heading; A `copy-tables-confirm`; K21 Escape closes it, without confirming, and the focus is on the tree again |
 | Copy Tables… again, Add the rows, up to the report | A `copy-tables-report` (both parts, Not done and Done) |
 | Convert to… (from a view's menu), up to its review | A `convert-form` (a taken name, the warning of a long definition); K14 the focus is on the review's heading; A `convert-review`; K15 Escape closes it and the focus is on the tree again |
-| Dark theme | A `diagram-dark`, A `workspace-dark`, A `plan-assistant-dark`, A `copy-review-dark`, A `copy-tables-dark`, A `copy-tables-review-dark`, A `convert-form-dark`, A `convert-review-dark` |
+| Dark theme | A `diagram-dark`, A `workspace-dark`, A `plan-assistant-dark`, A `copy-review-dark`, A `copy-tables-dark`, A `copy-tables-review-dark`, A `convert-form-dark`, A `convert-review-dark`; then the query again, colored as before, A `row-colors-dark` |
 
 Each scan and check prints one line (`ok`, or the rule ids with their counts). `out/results.json` has every violation with up to 6 elements each and every check; a screenshot `out/<name>.png` is saved for each failed step. `out/` is git-ignored.
 
@@ -53,6 +56,8 @@ npm run scan
 ```
 
 Afterwards: Ctrl+C the API, and `npm run db:down` in `../start-video`. The scan saves a connection named "Accessibility scan" in that throwaway account; a repeated run adds another, which does no harm.
+
+If the walk stops on Windows with `Could not reach public.actor by keyboard`, set `A11Y_DB_HOST=127.0.0.1`: the sample database listens on that address only, and through `localhost` the tree can load too slowly for the walk.
 
 All settings come from environment variables:
 

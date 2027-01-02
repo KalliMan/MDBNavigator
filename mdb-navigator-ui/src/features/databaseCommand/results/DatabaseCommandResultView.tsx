@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import useDatabaseCommandSelector from '../../../contexts/databaseCommand/useDatabaseCommandSelector';
 import { DatabaseCommandSingleResultView } from './DatabaseCommandSingleResultView';
 import type { SelectionInfo } from '../../../ui/dataGrid/selectionTotals';
+import type { RowColorChoice } from '../../../ui/dataGrid/rowColors';
 import ResultTabs from './ResultTabs';
 import { ResultMode } from './ResultToolbar';
 import ResultError from './ResultError';
@@ -38,6 +39,23 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
   const { command, isExecuting, error, status, stats, resultSets } = useDatabaseCommandSelector(databaseCommandQueryId);
   // Table or CSV, for all of this query tab's results. It stays when a new run replaces them.
   const [mode, setMode] = useState<ResultMode>('table');
+  // The record panel beside the grid: open or not for this query tab, as Table or CSV is.
+  const [recordPanelOpen, setRecordPanelOpen] = useState(false);
+  // Row colors, by the result's place in the run (0 for Result 1), so that a new run keeps them. Only here, in memory:
+  // they hold values from a table, and are gone when the query tab is closed or the page reloaded.
+  const [colorChoices, setColorChoices] = useState<Record<number, RowColorChoice>>({});
+
+  function changeColorChoice(index: number, choice: RowColorChoice | undefined) {
+    setColorChoices(previous => {
+      const next = { ...previous };
+      if (choice) {
+        next[index] = choice;
+      } else {
+        delete next[index];
+      }
+      return next;
+    });
+  }
 
   // Where the database says the failed run's error is. Above the early return below: hooks can't follow a return.
   const source = command?.source ?? null;
@@ -119,6 +137,10 @@ export function DatabaseCommandResultView({ databaseCommandQueryId, activeTabId,
               onModeChange={setMode}
               databaseName={command?.ranOn?.databaseName ?? ''}
               onSelectionChange={onSelectionChange}
+              recordPanelOpen={recordPanelOpen}
+              onRecordPanelOpenChange={setRecordPanelOpen}
+              colorChoice={colorChoices[index]}
+              onColorChoiceChange={choice => changeColorChoice(index, choice)}
             />
           </div>
         );
