@@ -1,6 +1,6 @@
 // The first step of reading a text from its tokens (tokens.ts), the same for every database type that does so: the name that is being typed
 // at the cursor, what a suggestion replaces, and the tokens before and after it. What those tokens mean is the type's own
-// (tsql/tsqlContext.ts, sqlite/sqliteContext.ts).
+// (tsql/tsqlContext.ts, sqlite/sqliteContext.ts, oracle/oracleContext.ts).
 import { lengthAt, type Token, type Tokens } from './tokens';
 
 // How much text around the cursor is read, so a script of many megabytes doesn't hold up typing (300,000 characters take about 20 ms).
@@ -26,6 +26,8 @@ export interface TextAtCursor<Other extends string, Quote extends string> {
 
 export interface CursorRules<Other extends string, Quote extends string> {
   tokenize: (text: string, from: number) => Tokens<Other>;
+  // Reads what follows the cursor, where that makes a difference (Oracle: SET there isn't a line of SQL*Plus). Left out: tokenize.
+  tokenizeAfter?: (text: string, from: number) => Tokens<Other>;
   // Whether nothing is offered directly after the token: a number, for example.
   endsWithoutList: (token: Token<Other>) => boolean;
   // Sticky: the rest of a word the cursor is in, and of a quoted name, up to its closing quote.
@@ -53,7 +55,7 @@ export function readAtCursor<Other extends string, Quote extends string>(
   const restOfName = quote !== null ? lengthAt(rules.restOfQuoted[quote], text, offset) : typed === '' ? 0 : lengthAt(rules.restOfWord, text, offset);
   return {
     before: isTyping ? tokens.slice(0, -1) : tokens,
-    after: rules.tokenize(text.slice(0, offset + TEXT_AFTER_CURSOR), offset + restOfName).tokens,
+    after: (rules.tokenizeAfter ?? rules.tokenize)(text.slice(0, offset + TEXT_AFTER_CURSOR), offset + restOfName).tokens,
     name: { typed, quote, typedLength: isTyping ? offset - last.start : 0, restLength: quote === null ? 0 : restOfName },
   };
 }

@@ -1,11 +1,12 @@
 #!/bin/bash
 # Checks the encryption options (plan 2.9) with real certificates and the real app image: the side the unit and API tests
 # can't reach, because they would need a certificate authority in the machine's trust store. A made-up authority signs a
-# PostgreSQL, a SQL Server, a MySQL, a MariaDB and a MongoDB certificate; one app container has that authority in /app/ca-certificates, the other has not.
+# PostgreSQL, a SQL Server, a MySQL, a MariaDB, a MongoDB and an Oracle certificate; one app container has that authority in /app/ca-certificates, the other has not.
+# Oracle's is held by nginx in front of it: a listener needs its certificate in an Oracle wallet, which the image can't make.
 #   bash tools/tls-check/check.sh <app image>        e.g.  bash tools/tls-check/check.sh mdbnavigator:local
 # Prints one line per check ("ok" or "FAIL") and exits 1 if any failed. Needs Docker, openssl and curl; works in Git Bash.
-# Everything it makes is named tls-check-<pid> and removed at the end. It needs about 2 GB of memory: SQL Server's, and
-# PostgreSQL and SQL Server are removed before MySQL and MariaDB start, and those before MongoDB.
+# Everything it makes is named tls-check-<pid> and removed at the end. It needs about 2.6 GB of memory: Oracle's. PostgreSQL
+# and SQL Server are removed before MySQL and MariaDB start, those before MongoDB, and MongoDB before Oracle.
 set -eu
 
 # Git Bash would turn the container paths below (/certs, /app/...) into Windows paths.
@@ -19,8 +20,9 @@ failed=0
 
 cleanup() {
     docker rm -f "$run-pg" "$run-mssql" "$run-app-ca" "$run-app-plain" >/dev/null 2>&1 || true
-    # -v: the MySQL, MariaDB and MongoDB images make unnamed volumes.
+    # -v: the MySQL, MariaDB, MongoDB and Oracle images make unnamed volumes.
     docker rm -fv "$run-mysql" "$run-mysql-plain" "$run-mariadb" "$run-mongo" "$run-mongo-strict" >/dev/null 2>&1 || true
+    docker rm -fv "$run-oracle" "$run-oracle-tls" >/dev/null 2>&1 || true
     docker network rm "$run" >/dev/null 2>&1 || true
     cd "$start_dir"
     rm -rf "$work"
@@ -38,7 +40,7 @@ say "Making the certificates"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3 -subj "/CN=tls-check authority" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj "/CN=db.example.test" 2>/dev/null
-printf 'subjectAltName=DNS:db.example.test,DNS:mysql.example.test,DNS:mariadb.example.test,DNS:mongo.example.test\nextendedKeyUsage=serverAuth\n' > srv.ext
+printf 'subjectAltName=DNS:db.example.test,DNS:mysql.example.test,DNS:mariadb.example.test,DNS:mongo.example.test,DNS:oracle.example.test,DNS:plain-oracle.example.test\nextendedKeyUsage=serverAuth\n' > srv.ext
 openssl x509 -req -in srv.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out srv.crt -days 3 -extfile srv.ext 2>/dev/null
 # What goes into the servers: not the authority's key.
 mkdir server
@@ -78,7 +80,7 @@ docker start "$run-mssql" >/dev/null
 say "Starting the two apps"
 for app in ca plain; do
     # Sign-up closed: the connection guard then allows private hosts such as these containers.
-    # The rate limits are off: one app now makes 18 connects, more than the 10 a minute allowed by default.
+    # The rate limits are off: one app now makes 21 connects, more than the 10 a minute allowed by default.
     docker create --name "$run-app-$app" --network "$run" -p 127.0.0.1::8080 \
         -e RateLimiting__ConnectsPerMinute=0 -e RateLimiting__FailedConnectsBeforeWait=0 \
         -e Auth__SignUp=Closed -e Auth__Admin__Email="$admin_email" -e Auth__Admin__Password="$admin_password" "$image" >/dev/null
@@ -259,5 +261,49 @@ check "with CA: MongoDB other-mongo.example.test, require" ca 200 "" "$(mongo ot
 check "without CA: MongoDB mongo.example.test, prefer" plain 200 "" "$(mongo mongo.example.test prefer)"
 check "without CA: MongoDB mongo.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(mongo mongo.example.test verify-full)"
 check "with CA: MongoDB strict-mongo.example.test, require (asks for a client certificate)" ca 400 "asks for a client certificate" "$(mongo strict-mongo.example.test require)"
+
+# --- 6. Oracle ---
+say "Removing MongoDB, starting Oracle and nginx in front of it"
+docker rm -fv "$run-mongo" "$run-mongo-strict" >/dev/null
+oracle_password=Tls-check-ora-1
+# Its own port 1521 speaks no TLS. plain-oracle.example.test is that one.
+docker run -d --name "$run-oracle" --network "$run" --network-alias plain-oracle.example.test \
+    -e ORACLE_PASSWORD="$oracle_password" -e APP_USER=tlscheck -e APP_USER_PASSWORD="$oracle_password" \
+    gvenzl/oracle-free:23-slim-faststart >/dev/null
+# nginx ends TLS and passes the bytes on. It looks the Oracle container up when it starts, so that one comes first.
+# The certificate is for oracle.example.test, not for other-oracle.example.test.
+printf 'events {}\nstream { server { listen 2484 ssl; ssl_certificate /certs/srv.crt; ssl_certificate_key /certs/srv.key; proxy_pass %s:1521; } }\n' \
+    "$run-oracle" > nginx.conf
+docker create --name "$run-oracle-tls" --network "$run" --network-alias oracle.example.test --network-alias other-oracle.example.test \
+    nginx:stable-alpine >/dev/null
+docker cp server "$run-oracle-tls:/certs"
+docker cp nginx.conf "$run-oracle-tls:/etc/nginx/nginx.conf"
+docker start "$run-oracle-tls" >/dev/null
+
+ready=
+for _ in $(seq 1 150); do
+    if docker logs "$run-oracle" 2>&1 | grep -q "DATABASE IS READY TO USE!" \
+        && docker exec "$run-oracle-tls" sh -c 'nc -z 127.0.0.1 2484' >/dev/null 2>&1; then
+        ready=yes
+        break
+    fi
+    sleep 2
+done
+if [ -z "$ready" ]; then
+    echo "Oracle or nginx was not ready in time." >&2
+    for server in oracle oracle-tls; do docker logs "$run-$server" 2>&1 | tail -n 20 >&2; done
+    exit 1
+fi
+
+oracle() { # <host> <port> <mode>
+    printf '{"serverType":"Oracle","serverName":"%s","port":%s,"userName":"tlscheck","password":"%s","databaseName":"FREEPDB1","encryption":"%s"}' "$1" "$2" "$oracle_password" "$3"
+}
+
+check "with CA: Oracle oracle.example.test, verify-full" ca 200 "" "$(oracle oracle.example.test 2484 verify-full)"
+# Right after the line above, as for PostgreSQL: the pool must not hand its checked connection over for another name.
+check "with CA: Oracle other-oracle.example.test, verify-full (wrong name)" ca 400 'isn'"'"'t for "other-oracle.example.test"' "$(oracle other-oracle.example.test 2484 verify-full)"
+check "without CA: Oracle oracle.example.test, verify-full (unknown authority)" plain 400 "isn't from an authority" "$(oracle oracle.example.test 2484 verify-full)"
+check "with CA: Oracle without TLS plain-oracle.example.test, verify-full" ca 400 "doesn't answer with TLS" "$(oracle plain-oracle.example.test 1521 verify-full)"
+check "with CA: Oracle without TLS plain-oracle.example.test, require" ca 200 "" "$(oracle plain-oracle.example.test 1521 require)"
 
 exit "$failed"

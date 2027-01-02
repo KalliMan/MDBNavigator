@@ -43,7 +43,7 @@ export interface PlanNode {
   level: ShareLevel;             // share >= HIGH_SHARE: 'high', >= MEDIUM_SHARE: 'medium'
   // The server expected far fewer ('under') or far more ('over') rows than it got. ANALYZE only, not for steps never run.
   misestimate: { factor: number; direction: 'under' | 'over' } | null;
-  // SQL Server's warnings and missing indexes, and SQLite's scans and sorts; PostgreSQL's plans have none.
+  // SQL Server's warnings and missing indexes, SQLite's scans and sorts, and what Oracle's numbers leave out; PostgreSQL's plans have none.
   marks?: PlanMark[];
   // The step's own properties as EXPLAIN gave them, in its order, without "Plans", formatted (formatPlanValue).
   details: [string, string][];
@@ -53,7 +53,7 @@ export interface PlanNode {
 export interface PlanTrigger { name: string; relation: string | null; ms: number; calls: number }
 
 export interface ParsedPlan {
-  server: 'PostgreSQL' | 'SQL Server' | 'MySQL' | 'MariaDB' | 'SQLite';
+  server: 'PostgreSQL' | 'SQL Server' | 'MySQL' | 'MariaDB' | 'SQLite' | 'Oracle';
   // What the server sent, and the name of the raw view and of its Copy button. SQLite: the text its own program prints.
   format: 'JSON' | 'XML' | 'Text';
   // SQLite: the plan has steps and nothing else, no rows, costs, times or shares, so the viewer leaves those columns out.
@@ -353,8 +353,8 @@ export function mayChangeData(sql: string, tsql = false): boolean {
 }
 
 // Whether the UI asks before Explain Analyze runs the SQL: Analyze runs it (rolled back), so the user is asked first when it
-// may change data. Not where the server runs it read-only and refuses any change itself (SqlDialect.analyzeReadOnly: MySQL
-// and MariaDB, which take only a query).
+// may change data. Not where the server runs it read-only and refuses any change itself (SqlDialect.analyzeReadOnly: MySQL,
+// MariaDB and Oracle, which take only a query).
 export function asksBeforeAnalyze(sql: string, tsql: boolean, analyzeReadOnly: boolean): boolean {
   return !analyzeReadOnly && mayChangeData(sql, tsql);
 }

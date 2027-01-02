@@ -5,7 +5,8 @@ import type { EncryptionMode } from './encryption';
 // What the UI needs to know about a server type's SQL. Everything that depends on the server type asks here, by the
 // connection's serverType (see features/connect/connectionFeatures.ts, dialectOf); nothing else compares server types.
 // How names are quoted is not here: only completion needs it, and that is registered per editor language (completion/sqlIdentifiers.ts
-// for pgsql, completion/tsql/tsqlWords.ts for sql, completion/mysql/mysqlWords.ts for mysql, completion/sqlite/sqliteWords.ts for sqlite).
+// for pgsql, completion/tsql/tsqlWords.ts for sql, completion/mysql/mysqlWords.ts for mysql, completion/sqlite/sqliteWords.ts for sqlite; for oracle the server
+// says which names need quotes).
 export interface SqlDialect {
   // SQLite: its databases are files on the app's own server, so there is no host, port, user, password or encryption: the
   // connect dialog asks for nothing and the connection can't be saved. defaultPort and encryption then mean nothing. Missing:
@@ -17,6 +18,9 @@ export interface SqlDialect {
   // MongoDB: a user belongs to a database, so the connect dialog's Database is also where the server looks the user up. Missing:
   // it is only the database opened first.
   databaseHint?: string;
+  // Oracle: the connect dialog's Database is the name of a service, and needed; the databases of the tree are the schemas in it.
+  // Missing: it is a database, and optional. Keep in sync with ServerTypes.DatabaseIsService. Ask databaseIsService, not this.
+  databaseIsService?: true;
   // The port a connection uses when none is typed; also the connect dialog's placeholder.
   defaultPort: number;
   // Where the tree's "Create New Table/Procedure/Function/View" scripts put the new object. Ask newObjectSchema, not this.
@@ -39,7 +43,7 @@ export interface SqlDialect {
   // dialog). Missing: only the columns and the primary key do.
   copyKeepsChecks?: true;
   // Ending a session undoes its open transaction change by change, which can take as long as the changes took
-  // (PostgreSQL's takes no time, and has no value here): SQL Server, and InnoDB on MySQL and MariaDB. The activity view then
+  // (PostgreSQL's takes no time, and has no value here): SQL Server, InnoDB on MySQL and MariaDB, and Oracle. The activity view then
   // says so before and after.
   slowRollback?: true;
   // MySQL and MariaDB: a table can have a storage engine that can't undo changes, so what a trigger wrote to one stays after a
@@ -53,7 +57,16 @@ export interface SqlDialect {
   changesDocuments?: true;
   // SQLite and MongoDB: no procedures and no functions of the user's, so the tree has no folders for them. Missing: it has them.
   hasRoutines?: false;
-  // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL and MariaDB:
+  // Oracle: procedures and functions can be grouped in packages, which have a folder of their own in the tree. Missing: there are none. Ask
+  // hasPackages, not this.
+  hasPackages?: true;
+  // Oracle: right after the server's start the definition of a table or view can take most of a minute. Missing: it comes at once. Ask
+  // hasSlowDefinitions, not this.
+  slowDefinitions?: true;
+  // Oracle: an empty text is NULL there, so Edit Data makes NULL of one that is typed (the server's side is EmptyAsNull in OracleTableEdits.cs).
+  // Missing: the two are different. Ask emptyTextIsNull, not this.
+  emptyTextIsNull?: true;
+  // Explain Analyze runs only a query, in a read-only transaction in which the server refuses any change (MySQL, MariaDB and Oracle:
   // docs/api.md, "plan"), so the user isn't asked first. Missing: it runs the statement and rolls it back, and asks first
   // when the statement may change data (AnalyzeConfirm).
   analyzeReadOnly?: true;
@@ -217,6 +230,40 @@ const MONGODB: SqlDialect = {
   },
 };
 
+const ORACLE: SqlDialect = {
+  defaultPort: 1521,
+  databaseIsService: true,
+  databaseHint: 'For example FREEPDB1',
+  // The API gives the schema's name as the database's, as MySQL's does.
+  hasSchemas: false,
+  hasPackages: true,
+  slowDefinitions: true,
+  emptyTextIsNull: true,
+  analyzeReadOnly: true,
+  slowRollback: true,
+  defaultSchema: '',
+  // Oracle counts bytes; the provider does too when a table is made.
+  tableNameMaxLength: 128,
+  // OracleImportColumn.cs makes them. Without Jsonb: only newer servers have a JSON type, and a CLOB keeps the text as it is.
+  importColumnTypes: [
+    { value: 'Text', text: 'CLOB' }, { value: 'Integer', text: 'NUMBER(10)' }, { value: 'BigInt', text: 'NUMBER(19)' },
+    { value: 'Numeric', text: 'NUMBER' }, { value: 'Boolean', text: 'BOOLEAN or NUMBER(1)' }, { value: 'Date', text: 'DATE' },
+    { value: 'Timestamp', text: 'TIMESTAMP' }, { value: 'TimestampTz', text: 'TIMESTAMP WITH TIME ZONE' }, { value: 'Uuid', text: 'VARCHAR2(36)' },
+  ],
+  // Ours: neither Monaco nor monaco-sql-languages has one (editor/oracleLanguage.ts).
+  editorLanguage: 'oracle',
+  // Oracle has two kinds of encryption: its own on the normal port, and TLS on another. Named by what they do.
+  encryption: {
+    label: 'Encryption',
+    defaultMode: 'prefer',
+    options: [
+      { value: 'prefer', text: 'Preferred', hint: "Oracle's own encryption, unless the server refuses it. The server is not checked." },
+      { value: 'require', text: 'Required', hint: "Always encrypted with Oracle's own encryption. The server is not checked." },
+      { value: 'verify-full', text: 'TLS, certificate checked', hint: 'For a TLS port, usually 2484. The certificate and its host name are checked.' },
+    ],
+  },
+};
+
 // Whether a connection goes to a server on a network. Hides the undefined of the optional field, as the next three do.
 export function usesNetwork(dialect: SqlDialect): boolean {
   return dialect.usesNetwork !== false;
@@ -224,6 +271,11 @@ export function usesNetwork(dialect: SqlDialect): boolean {
 
 export function isSignInOptional(dialect: SqlDialect): boolean {
   return dialect.signInOptional === true;
+}
+
+// Whether the connection's database is a service name, which is needed (Oracle).
+export function databaseIsService(dialect: SqlDialect): boolean {
+  return dialect.databaseIsService === true;
 }
 
 export function objectNames(dialect: SqlDialect): ObjectNames {
@@ -245,6 +297,18 @@ export function writesSql(dialect: SqlDialect): boolean {
 
 export function hasRoutines(dialect: SqlDialect): boolean {
   return dialect.hasRoutines !== false;
+}
+
+export function hasPackages(dialect: SqlDialect): boolean {
+  return dialect.hasPackages === true;
+}
+
+export function hasSlowDefinitions(dialect: SqlDialect): boolean {
+  return dialect.slowDefinitions === true;
+}
+
+export function emptyTextIsNull(dialect: SqlDialect): boolean {
+  return dialect.emptyTextIsNull === true;
 }
 
 export function hasAnalyze(dialect: SqlDialect): boolean {
@@ -272,6 +336,8 @@ export function sqlDialect(serverType: ServerType | null | undefined): SqlDialec
       return SQLITE;
     case ServerType.MongoDB:
       return MONGODB;
+    case ServerType.Oracle:
+      return ORACLE;
     case ServerType.MSSQLServer:
       return MSSQLSERVER;
     case ServerType.PostgreSQL:

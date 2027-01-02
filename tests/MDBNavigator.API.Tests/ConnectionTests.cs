@@ -45,7 +45,7 @@ namespace MDBNavigator.API.Tests
             var (session, _, _) = await _fixture.NewUserAsync();
             using var signedIn = session;
 
-            await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody(serverType: "Oracle"))
+            await session.Client.PostAsJsonAsync("/api/databaseConnection/connect", _fixture.ConnectBody(serverType: "Firebird"))
                 .ShouldBeAsync(HttpStatusCode.BadRequest);
         }
 

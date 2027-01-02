@@ -20,6 +20,7 @@ import type { TableRef } from "../../models/tableCopy/tableCopy";
 import type { CopyTablesSource } from "../../models/tableCopy/tableCopyBatch";
 import type { ConvertSource } from "../../models/objectConversion/objectConversion";
 import type { ImportCsvTarget, ImportFileKind } from "../../models/csvImport/csvImport";
+import { openDatabaseOf } from "../../models/connect/connectedResult";
 
 interface UseContextMenuHandlersProps {
   root: TreeViewNodeData | null;
@@ -59,10 +60,12 @@ export default function useContextMenuHandlers({
     fetchTableDefinition,
     fetchStoredProcedures,
     fetchFunctions,
+    fetchPackages,
     fetchViews,
     resetTables,
     resetStoredProcedures,
     resetFunctions,
+    resetPackages,
     resetViews,
   } = useDatabaseSchemaContext();
 
@@ -72,6 +75,9 @@ export default function useContextMenuHandlers({
     queryForDatabase,
     queryCommandProcedureDefinition,
     queryCommandCreateStoredProcedureScript,
+    queryCommandPackageDefinition,
+    queryCommandCreatePackageScript,
+    queryCommandDropPackageScript,
     queryCommandViewDefinition,
     queryCommandCreateNewTableScript,
     queryCommandCreateTableScript,
@@ -141,6 +147,9 @@ export default function useContextMenuHandlers({
             break;
           case NodeType.Functions:
             await fetchFunctions(serverNode.id, databaseNode.nodeName);
+            break;
+          case NodeType.Packages:
+            await fetchPackages(serverNode.id, databaseNode.nodeName);
             break;
           case NodeType.Views:
             await fetchViews(serverNode.id, databaseNode.nodeName);
@@ -565,6 +574,41 @@ export default function useContextMenuHandlers({
     }
   }
 
+  async function handleQueryPackageDefinition(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes && targetNode) {
+      await queryCommandPackageDefinition(nodes.serverNode.id, nodes.databaseNode.nodeName, targetNode.metaData || "", targetNode.nodeName);
+    }
+  }
+
+  async function handleQueryCreatePackageScript(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      const { id } = nodes.serverNode;
+      await queryCommandCreatePackageScript(id, nodes.databaseNode.nodeName, newObjectSchema(dialectOf(databaseServerConnections, id), nodes.databaseNode.nodeName));
+    }
+  }
+
+  async function handleQueryDropPackageScript(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes && targetNode) {
+      await queryCommandDropPackageScript(nodes.serverNode.id, nodes.databaseNode.nodeName, targetNode.metaData || "", targetNode.nodeName);
+    }
+  }
+
+  async function handleRefreshPackages(targetNode: TreeViewNodeData | undefined) {
+    setContextMenuTarget(EmptyPosition);
+    const nodes = getNodeHierarchy(targetNode);
+    if (nodes) {
+      resetPackages(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      invalidateCompletionSchema(nodes.serverNode.id, nodes.databaseNode.nodeName);
+      await fetchPackages(nodes.serverNode.id, nodes.databaseNode.nodeName);
+    }
+  }
+
   async function handleRefreshViews(targetNode: TreeViewNodeData | undefined) {
     setContextMenuTarget(EmptyPosition);
     const nodes = getNodeHierarchy(targetNode);
@@ -618,7 +662,7 @@ export default function useContextMenuHandlers({
   function databaseToOpen(connectionId: string, target: string | null): string {
     const databases = databaseSchemas?.find(s => s.connectionId === connectionId)?.databasesDetails?.databases.map(db => db.name) ?? [];
     const connected = databaseServerConnections.find(c => c.connectedResult?.connectionId === connectionId)?.connectedResult;
-    return databaseForScript(target, databases, connected?.databaseName, dialectOf(databaseServerConnections, connectionId).serverDatabase);
+    return databaseForScript(target, databases, openDatabaseOf(connected), dialectOf(databaseServerConnections, connectionId).serverDatabase);
   }
 
   // Reads the list again; what is loaded and open stays (the reducer).
@@ -663,6 +707,10 @@ export default function useContextMenuHandlers({
     handleInsertTableScript,
     handleRefreshTables,
     handleDropTable,
+    handleRefreshPackages,
+    handleQueryPackageDefinition,
+    handleQueryCreatePackageScript,
+    handleQueryDropPackageScript,
     handleRefreshViews,
     handleQueryDropProcedureScript,
     handleQueryDropViewScript,

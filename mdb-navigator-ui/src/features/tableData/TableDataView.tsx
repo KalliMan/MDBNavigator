@@ -6,6 +6,7 @@ import useDatabaseServerConnectContext from '../../contexts/databaseServerConnec
 import useWorkspaceViews from '../../contexts/workspaceViews/useWorkspaceViews';
 import type { ApplyResult, TableChange, TableData } from '../../models/tableData/tableData';
 import { MAX_ROWS } from '../../models/tableData/tableDataLimits';
+import { emptyTextIsNull, sqlDialect } from '../../models/connect/sqlDialect';
 import type { CellPosition } from '../../ui/dataGrid/selection';
 import Button from '../../ui/common/Button';
 import { ButtonType } from '../../ui/common/ButtonType.enum';
@@ -20,7 +21,7 @@ import TableDataToolbar from './TableDataToolbar';
 import { tableDataViewKey } from './tableDataViewKey';
 import {
   addRow, buildChanges, canEditDisplayCell, canEditRow, cellView, changeCount, clearAddedCell, deleteActionLabel,
-  emptyEdits, isCellInGrid, removeAddedRow, revertCell, rowOrigin, setAddedCell, setCell, toggleDeleted,
+  emptyEdits, isCellInGrid, removeAddedRow, revertCell, rowOrigin, setAddedCell, setCell, toggleDeleted, typedValue,
 } from './tableEdits';
 import type { ChangeOrigin, EditState } from './tableEdits';
 import { valueHint } from './valueHint';
@@ -51,7 +52,8 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
   const { setViewDirty } = useWorkspaceViews();
   const { databaseServerConnections } = useDatabaseServerConnectContext();
   // Asked once, when the tab opens: after a disconnect the server type isn't known any more, and the rows stay on the screen.
-  const [hint] = useState(() => valueHint(serverTypeOf(databaseServerConnections, connectionId)));
+  const [serverType] = useState(() => serverTypeOf(databaseServerConnections, connectionId));
+  const hint = valueHint(serverType);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [data, setData] = useState<TableData | null>(null);
@@ -141,9 +143,10 @@ export default function TableDataView({ connectionId, databaseName, schema, tabl
       return;
     }
     const origin = rowOrigin(data, edits, position.row);
+    const value = typedValue(data, origin, position.column, text, emptyTextIsNull(sqlDialect(serverType)));
     setEdits(prev => origin.kind === 'row'
-      ? setCell(prev, data, origin.rowIndex, position.column, text)
-      : setAddedCell(prev, origin.addedId, position.column, text));
+      ? setCell(prev, data, origin.rowIndex, position.column, value)
+      : setAddedCell(prev, origin.addedId, position.column, value));
   }
 
   function handleSetNull(position: CellPosition | null) {

@@ -5,7 +5,7 @@ const OVERVIEW = [
   {
     title: 'Change database, keep your tables',
     address: '/copy-tables/',
-    text: 'Copy tables between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite, with a review before anything is written.',
+    text: 'Copy tables between PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle and SQLite, with a review before anything is written.',
   },
   {
     title: 'Find the step that makes a query slow',

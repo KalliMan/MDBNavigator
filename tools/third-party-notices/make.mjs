@@ -19,6 +19,14 @@ const STANDARD_TEXTS = {
   'PostgreSQL': join(HERE, 'PostgreSQL.txt'),
   'BSD-3-Clause': join(HERE, 'BSD-3-Clause.txt'),
 };
+// Not open source. Allowed by name, not by licence, so that no other package slips through: the owner's exception
+// (docs/specs/oracle.md, decision 3). files: what has to go with it.
+const BY_NAME = {
+  'Oracle.ManagedDataAccess.Core': {
+    licence: 'Oracle Free Distribution, Hosting, and Use Terms and Conditions 1.0 (not open source)',
+    files: ['LICENSE.txt', 'info.txt'],
+  },
+};
 // In the built CSS (its base styles), but never a module of its own that Vite could name.
 const ALSO_IN_UI = ['tailwindcss'];
 // A package can bring the notices of others inside it too (Monaco, Microsoft's packages).
@@ -32,7 +40,7 @@ if (!publishFolder || !existsSync(join(publishFolder, 'MDBNavigator.API.deps.jso
 }
 
 const packages = [...dotnetPackages(), ...await uiPackages()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-const refused = packages.filter(p => !isAllowed(p.licence));
+const refused = packages.filter(p => !(p.name in BY_NAME) && !isAllowed(p.licence));
 if (refused.length > 0) {
   fail(`Not under an allowed licence: ${refused.map(p => `${p.name} (${p.licence ?? 'none found'})`).join(', ')}`);
 }
@@ -72,6 +80,14 @@ function noticeFiles(folder) {
     .map(name => unixLines(readFileSync(join(folder, name), 'utf8')).trim());
 }
 
+function requiredFiles(folder, name, files) {
+  return files.map(file => {
+    const path = join(folder, file);
+    if (!existsSync(path)) fail(`${name} has no ${file}, which has to go with it (BY_NAME).`);
+    return unixLines(readFileSync(path, 'utf8')).trim();
+  });
+}
+
 // What the API ships: the packages of its deps.json, looked up in the NuGet folder of this machine.
 function dotnetPackages() {
   const { libraries } = JSON.parse(readFileSync(join(publishFolder, 'MDBNavigator.API.deps.json'), 'utf8'));
@@ -81,11 +97,12 @@ function dotnetPackages() {
     const folder = join(nuget, name.toLowerCase(), version.toLowerCase());
     const nuspec = readFileSync(join(folder, `${name.toLowerCase()}.nuspec`), 'utf8');
     const element = tag => nuspec.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([^<]*)</${tag}>`))?.[1].trim();
+    const byName = BY_NAME[name];
     return {
       name,
-      licence: nuspec.match(/<license type="expression">([^<]+)</)?.[1].trim(),
+      licence: byName?.licence ?? nuspec.match(/<license type="expression">([^<]+)</)?.[1].trim(),
       copyright: unescapeXml(element('copyright') || element('authors') || ''),
-      texts: noticeFiles(folder),
+      texts: byName ? requiredFiles(folder, name, byName.files) : noticeFiles(folder),
     };
   });
 }
@@ -153,7 +170,7 @@ function render(all) {
   const line = '='.repeat(80);
   return [
     'MDBNavigator contains the packages below. Each is under its own licence; the numbers name the texts after the list.',
-    'Made by tools/third-party-notices; don\'t edit it by hand.',
+    'Made by tools/third-party-notices; don\'t edit it by hand. An image built without Oracle support doesn\'t contain Oracle.ManagedDataAccess.Core.',
     '', blocks.join('\n\n'), '',
     ...texts.flatMap((value, i) => [line, `Text ${i + 1}`, line, '', value, '']),
   ].join('\n');

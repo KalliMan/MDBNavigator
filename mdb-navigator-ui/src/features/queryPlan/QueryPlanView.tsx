@@ -11,7 +11,7 @@ import { formatPlanValue, planKeyAction, visiblePlanRows } from './queryPlan';
 import type { ParsedPlan } from './queryPlan';
 
 interface Props {
-  // The plan run's only result set: one row, one cell with EXPLAIN's JSON (PostgreSQL's, MySQL's or MariaDB's), SQL
+  // The plan run's only result set: one row, one cell with EXPLAIN's JSON (PostgreSQL's, MySQL's or MariaDB's), Oracle's steps, SQL
   // Server's showplan XML or the list of SQLite's steps.
   resultSet: ResultSet;
   tabs: ReactNode;

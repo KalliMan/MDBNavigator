@@ -20,6 +20,7 @@
     <Project Path="src/Providers/MDBNavigator.Providers.MongoDb/MDBNavigator.Providers.MongoDb.csproj" />
     <Project Path="src/Providers/MDBNavigator.Providers.PostgreSQL/MDBNavigator.Providers.PostgreSQL.csproj" />
     <Project Path="src/Providers/MDBNavigator.Providers.MySql/MDBNavigator.Providers.MySql.csproj" />
+    <Project Path="src/Providers/MDBNavigator.Providers.Oracle/MDBNavigator.Providers.Oracle.csproj" />
     <Project Path="src/Providers/MDBNavigator.Providers.Sqlite/MDBNavigator.Providers.Sqlite.csproj" />
     <Project Path="src/Providers/MDBNavigator.Providers.SqlServer/MDBNavigator.Providers.SqlServer.csproj" />
   </Folder>
@@ -45,6 +46,7 @@
     <Project Path="tests/MDBNavigator.Providers.Abstractions.Tests/MDBNavigator.Providers.Abstractions.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.MongoDb.Tests/MDBNavigator.Providers.MongoDb.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.MySql.Tests/MDBNavigator.Providers.MySql.Tests.csproj" />
+    <Project Path="tests/MDBNavigator.Providers.Oracle.Tests/MDBNavigator.Providers.Oracle.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.PostgreSQL.Tests/MDBNavigator.Providers.PostgreSQL.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.Sqlite.Tests/MDBNavigator.Providers.Sqlite.Tests.csproj" />
     <Project Path="tests/MDBNavigator.Providers.SqlServer.Tests/MDBNavigator.Providers.SqlServer.Tests.csproj" />

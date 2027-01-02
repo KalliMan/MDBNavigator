@@ -54,7 +54,7 @@ export default function SessionsPanel({ connectionId, sessions, canCancelQuery, 
         : await agent.serverActivityApi.terminate(connectionId, session.pid, session.sessionKey ?? null);
       if (!result.done) {
         // With a key the pid may still be there: for another session, or (SQL Server) a pooled connection that was taken
-        // out again. Only MySQL and MariaDB cancel with a key, and there a pooled connection keeps its key.
+        // out again. Only MySQL, MariaDB and Oracle cancel with a key, and there a pooled connection keeps its key.
         toast.info(!session.sessionKey ? 'That session had already ended.'
           : kind === 'cancel' ? 'That session has ended since the list was read. Nothing was cancelled.'
           : 'That session has ended or started new work since the list was read. Nothing was ended.');

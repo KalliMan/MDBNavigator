@@ -78,6 +78,10 @@ namespace MDBNavigator.Connections.Infrastructure
         private const string UncheckedServerRefused = "MongoDB connections aren't allowed on this server: "
             + "a hostile MongoDB server could bring this app down, because its answers can't be checked before the app reads them.";
 
+        // Oracle's listener can do the same, and its driver has no switch against it (docs/specs/oracle.md, decision 9).
+        private const string RedirectingOracleRefused = "Oracle connections aren't allowed on this server: "
+            + "an Oracle server can send a connection on to another address, which this server's address check can't follow.";
+
         private readonly ConnectionGuardMode _mode;
         private readonly HashSet<string> _allowedNames = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<IPNetwork> _allowedNetworks = [];
@@ -172,6 +176,7 @@ namespace MDBNavigator.Connections.Infrastructure
         {
             ServerType.MSSQLServer => RedirectingServerRefused,
             ServerType.MongoDB => UncheckedServerRefused,
+            ServerType.Oracle => RedirectingOracleRefused,
             _ => null
         };
 

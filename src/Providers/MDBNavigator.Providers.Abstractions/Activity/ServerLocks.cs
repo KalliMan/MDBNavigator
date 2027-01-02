@@ -6,7 +6,9 @@ namespace MDBNavigator.Providers.Abstractions.Activity
         public required IReadOnlyList<ServerLock> Locks { get; init; }
         // True when the server lists a lock only while some session waits for it: then the list holds the locks that are
         // waited for and the waits, and an empty list doesn't mean that nothing is locked. MariaDB (INNODB_LOCKS) does so;
-        // PostgreSQL, SQL Server and MySQL list every lock.
+        // PostgreSQL, SQL Server, MySQL and Oracle list every lock.
         public bool OnlyWaitedFor { get; init; }
+        // As ServerSessions.Instance.
+        public string? Instance { get; init; }
     }
 }

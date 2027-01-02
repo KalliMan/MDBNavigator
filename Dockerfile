@@ -20,7 +20,9 @@ WORKDIR /repo
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
 # The NuGet cache is kept between builds; it is not part of any layer.
-RUN --mount=type=cache,target=/root/.nuget/packages     dotnet publish src/MDBNavigator.API/MDBNavigator.API.csproj -c Release -o /app/publish /p:UseAppHost=false
+# INCLUDE_ORACLE=false builds without Oracle support, so without its driver, which is not open source (compose.demo.yaml).
+ARG INCLUDE_ORACLE=true
+RUN --mount=type=cache,target=/root/.nuget/packages     dotnet publish src/MDBNavigator.API/MDBNavigator.API.csproj -c Release -o /app/publish /p:UseAppHost=false /p:IncludeOracle=$INCLUDE_ORACLE
 COPY --from=ui /ui/dist/ /app/publish/wwwroot/
 
 # 3. What runs

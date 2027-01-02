@@ -1,11 +1,11 @@
 import { TreeViewNodeData } from "../../ui/treeView/TreeViewNodeData";
 import { NodeType } from "./NodeType";
-import { LuBraces, LuCircleAlert, LuColumns2, LuDatabase, LuEye, LuFilter, LuFolder, LuFolderOpen, LuList, LuServer, LuShieldCheck, LuSquareFunction, LuTable } from "react-icons/lu";
+import { LuBraces, LuCircleAlert, LuColumns2, LuDatabase, LuEye, LuFilter, LuFolder, LuFolderOpen, LuList, LuPackage, LuServer, LuShieldCheck, LuSquareFunction, LuTable } from "react-icons/lu";
 import { findFirstParentOfType, findNodeOfType } from "../../ui/treeView/treeViewUtils";
 import { fullTypeName, shortTypeName } from "./columnTypeText";
 import { objectText } from "./objectText";
 import { columnsFolderText, columnsFolderTitle, fieldShareText, fieldTitle } from "./collectionText";
-import { hasRoutines, objectNames, SqlDialect } from "../../models/connect/sqlDialect";
+import { hasPackages, hasRoutines, objectNames, SqlDialect } from "../../models/connect/sqlDialect";
 import { TableColumn } from "../../models/schema/table/tableDefinitionDetails";
 import { View } from "../../models/schema/view/view";
 
@@ -89,7 +89,7 @@ export function createDatabaseNode(name: string, parentNode: TreeViewNodeData, i
   };
 
   const tableFoldersNode = createTableFoldersNode(dbNode, objectNames(dialect).tables);
-  dbNode.nodes!.push(tableFoldersNode, hasRoutines(dialect) ? createProgrammabilityFoldersNode(dbNode) : createViewsNode(dbNode));
+  dbNode.nodes!.push(tableFoldersNode, hasRoutines(dialect) ? createProgrammabilityFoldersNode(dbNode, hasPackages(dialect)) : createViewsNode(dbNode));
 
   return dbNode;
 }
@@ -280,7 +280,7 @@ export function createTableConstraintNode(constraintName: string, constraintType
   };
 }
 
-export function createProgrammabilityFoldersNode(parentNode: TreeViewNodeData): TreeViewNodeData {
+export function createProgrammabilityFoldersNode(parentNode: TreeViewNodeData, withPackages: boolean): TreeViewNodeData {
   const result: TreeViewNodeData = {
     id: `${parentNode.id}::programmability`,
     nodeName: 'Programmability',
@@ -294,6 +294,9 @@ export function createProgrammabilityFoldersNode(parentNode: TreeViewNodeData): 
 
   result.nodes!.push(createStoredProceduresFoldersNode(result));
   result.nodes!.push(createFunctionsFoldersNode(result));
+  if (withPackages) {
+    result.nodes!.push(createPackagesFolderNode(result));
+  }
   result.nodes!.push(createViewsNode(result));
   return result;
 }
@@ -353,6 +356,37 @@ export function createFunctionNode(databaseSchema: string, name: string, parentN
     Icon: <LuSquareFunction size={14} />,
     nodes: [],
     type: NodeType.Function,
+    metaData: databaseSchema,
+    parentNode
+  };
+}
+
+function createPackagesFolderNode(parentNode: TreeViewNodeData): TreeViewNodeData {
+  const result: TreeViewNodeData = {
+    id: `${parentNode.id}::packages`,
+    nodeName: 'Packages',
+    isExpanded: false,
+    Icon: <LuFolder size={14} />,
+    IconExpanded: <LuFolderOpen size={14} />,
+    nodes: [],
+    type: NodeType.Packages,
+    parentNode
+  };
+
+  result.nodes!.push(createLoaderNode(result));
+  return result;
+}
+
+// Oracle's packages have no schema in front: showSchema is false there.
+export function createPackageNode(databaseSchema: string, name: string, parentNode: TreeViewNodeData, showSchema: boolean): TreeViewNodeData {
+  return {
+    id: `${parentNode.id}::package::${databaseSchema}::${name}`,
+    nodeName: name,
+    nodeText: objectText(databaseSchema, name, showSchema),
+    isExpanded: true,
+    Icon: <LuPackage size={14} />,
+    nodes: [],
+    type: NodeType.Package,
     metaData: databaseSchema,
     parentNode
   };
@@ -433,6 +467,10 @@ export function getStoredProceduresNode(databaseNode: TreeViewNodeData): TreeVie
 
 export function getFunctionsNode(databaseNode: TreeViewNodeData): TreeViewNodeData | undefined {
   return findNodeOfType(databaseNode, NodeType.Functions);
+}
+
+export function getPackagesFolderNode(databaseNode: TreeViewNodeData): TreeViewNodeData | undefined {
+  return findNodeOfType(databaseNode, NodeType.Packages);
 }
 
 export function getViewsFolderNode(databaseNode: TreeViewNodeData): TreeViewNodeData | undefined {

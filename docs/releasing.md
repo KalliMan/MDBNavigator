@@ -17,6 +17,8 @@ A release publishes the app's Docker image, `ghcr.io/kalliman/mdbnavigator`, for
 
 A tag such as `v1.1.0-beta.1` publishes a version to try: only under its own name, never as `latest`.
 
+The image contains Oracle's .NET driver, whose licence asks whoever passes it on to keep to Oracle's export rules. Publishing the image passes the driver on, so read its licence again before a release with another version of it ([why and on what conditions](specs/oracle.md#the-owners), decision 3). `docker build --build-arg INCLUDE_ORACLE=false` makes an image without it.
+
 ## What the workflow does
 
 `.github/workflows/release.yml`, one job after the other:

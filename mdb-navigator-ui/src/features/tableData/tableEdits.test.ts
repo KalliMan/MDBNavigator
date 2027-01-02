@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TableData, TableDataColumn } from '../../models/tableData/tableData';
 import {
   addRow, buildChanges, canEditCell, canEditRow, cellView, changeCount, clearAddedCell, displayIndexOf, emptyEdits,
-  isCellInGrid, removeAddedRow, revertCell, rowOrigin, setAddedCell, setCell, toggleDeleted,
+  isCellInGrid, removeAddedRow, revertCell, rowOrigin, setAddedCell, setCell, toggleDeleted, typedValue,
 } from './tableEdits';
 
 function column(name: string, extra: Partial<TableDataColumn> = {}): TableDataColumn {
@@ -72,6 +72,22 @@ describe('setCell', () => {
     const data = table();
     const state = setCell(toggleDeleted(emptyEdits, 0), data, 0, 1, 'uno');
     expect(state.edits.size).toBe(0);
+  });
+});
+
+describe('typedValue', () => {
+  const row = (rowIndex: number) => ({ kind: 'row' as const, rowIndex });
+
+  it('makes NULL of an empty text on Oracle only', () => {
+    expect(typedValue(table(), row(0), 1, '', true)).toBeNull();
+    expect(typedValue(table(), { kind: 'added', addedId: 1 }, 1, '', true)).toBeNull();
+    expect(typedValue(table(), row(0), 1, '', false)).toBe('');
+    expect(typedValue(table(), row(0), 1, ' ', true)).toBe(' ');
+    expect(typedValue(table(), row(0), 1, null, true)).toBeNull();
+  });
+
+  it('keeps an empty text that was loaded, such as an empty CLOB', () => {
+    expect(typedValue(table(), row(1), 2, '', true)).toBe('');
   });
 });
 

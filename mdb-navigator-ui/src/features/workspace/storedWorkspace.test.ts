@@ -172,9 +172,9 @@ describe('parseStoredWorkspace', () => {
 
   it('drops a connection with a wrong field, and the view of that connection', () => {
     const wrong: [string, unknown][] = [
-      ['connectionId', 1], ['connectionName', null], ['serverType', 'Oracle'], ['serverName', 1], ['port', '5432'],
+      ['connectionId', 1], ['connectionName', null], ['serverType', 'Firebird'], ['serverName', 1], ['port', '5432'],
       ['userName', 1], ['databaseName', 1], ['encryption', 'none'], ['trustServerCertificate', 'yes'],
-      ['hostNameInCertificate', 1], ['savedConnectionId', 1], ['features', [1]],
+      ['hostNameInCertificate', 1], ['savedConnectionId', 1], ['features', [1]], ['openDatabaseName', 1],
     ]
     for (const [field, value] of wrong) {
       const workspace = changed(w => { w.connections[0].result[field] = value })
@@ -186,6 +186,15 @@ describe('parseStoredWorkspace', () => {
     for (const [field, value] of [['name', 1], ['demo', 'no'], ['color', 'red'], ['color', '#12345'], ['color', 'url(x)']]) {
       expect(changed(w => { w.connections[0][field as string] = value })?.connections, `${field} ${value}`).toEqual([])
     }
+  })
+
+  it("keeps the schema that an Oracle connection opened, which isn't its database name", () => {
+    const oracle = connection()
+    oracle.connectedResult = { ...oracle.connectedResult!, serverType: ServerType.Oracle, databaseName: 'FREEPDB1', openDatabaseName: 'SCOTT' }
+
+    const read = parseStoredWorkspace(JSON.stringify(toStoredWorkspace(input({ connections: [oracle] }))))
+
+    expect(read?.connections[0].result).toMatchObject({ databaseName: 'FREEPDB1', openDatabaseName: 'SCOTT' })
   })
 
   it('accepts the optional fields of a connect result missing or null', () => {

@@ -25,12 +25,17 @@ const DETAILS: Record<Server, string[]> = {
     'possible_keys', 'key', 'used_key_parts', 'index_condition', 'attached_condition', 'having_condition', 'r_filtered', 'sort_key', 'join_type',
   ],
   SQLite: [],
+  Oracle: [
+    'Access', 'Filter', 'Partitions', 'Distribution', 'Disk reads', 'Expected temp bytes', 'Temp bytes', 'Adaptive plan', 'Dynamic sampling',
+    'Cardinality feedback', 'Calls PL/SQL',
+  ],
 };
 
 // The server's own numbers: nothing in them to replace.
 const NUMBERS = new Set([
   'Rows Removed by Index Recheck', 'Rows Removed by Join Filter', 'Rows Removed by Filter', 'Sort Space Used', 'Hash Batches', 'Heap Fetches',
   'Workers Launched', 'Shared Read Blocks', 'Temp Read Blocks', 'Temp Written Blocks', 'ActualRowsRead', 'EstimatedRowsRead', 'Lookup', 'r_filtered',
+  'Partitions', 'Disk reads', 'Expected temp bytes', 'Temp bytes', 'Dynamic sampling',
 ]);
 
 // "Missing index (impact 69 %)": the key goes on after its name.
@@ -43,8 +48,8 @@ const ONLY_EXPENSIVE = 'Only the expensive steps are shown.';
 const CUT = 'The plan is cut here.';
 
 // Quoted names first, so nothing inside them counts as a value. A [ behind a word or a bracket begins no name: it is PostgreSQL's ARRAY['x'] or
-// tags[1]. A quote that begins no string stands alone (see withoutForeignValues). $5.0000 is SQL Server's money, and 9. its number without decimals.
-const TOKENS = /"(?:[^"]|"")*"|`(?:[^`]|``)*`|(?<![\w\])"])\[(?:[^\]]|\]\])*\]|'(?:[^'\\]|\\[^']|'')*'|'|(?<![\w$])\$\d+\.\d+|(?<![\w.#$@])(?:0x[0-9a-f]+|\d+(?:\.\d*)?(?:e[+-]?\d+)?)(?![\w.])/gi;
+// tags[1]. A quote that begins no string stands alone (see withoutForeignValues). $5.0000 is SQL Server's money, and 9. its number without decimals. Oracle writes .5, 12.5d and 3f.
+const TOKENS = /"(?:[^"]|"")*"|`(?:[^`]|``)*`|(?<![\w\])"])\[(?:[^\]]|\]\])*\]|'(?:[^'\\]|\\[^']|'')*'|'|(?<![\w$])\$\d+\.\d+|(?<![\w.#$@])(?:0x[0-9a-f]+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?[fd]?)(?![\w.])/gi;
 
 const unquoted = (token: string) => (token.length > 1 && /^['"]/.test(token) ? token.slice(1, -1) : token);
 
@@ -96,6 +101,10 @@ export function planText(plan: ParsedPlan, sql: string): string {
   return [...shown, CUT].join('\n');
 }
 
+// Oracle 23 adds to a JSON condition a comment with the path once more, and in it the path's texts stand in double quotes, as names do (XE 21
+// doesn't). So Oracle's comments go, wherever one stands outside a string and a name. A */ in the path Oracle writes as *\/.
+const withoutComments = (text: string) => text.replace(/'(?:[^']|'')*'|"[^"]*"|\/\*.*?(?:\*\/|$)/gs, token => (token.startsWith('/*') ? '' : token));
+
 // Exported for the tests. The text with every value that the SQL doesn't have as a ?.
 // Where a string ends isn't always certain: PostgreSQL and SQL Server write 'C:\' for a value that ends with a backslash, MariaDB writes \\, and
 // a text that was cut or a comment can have a quote without its partner. One wrong pair of quotes and all strings behind it would stand in the open.
@@ -109,7 +118,8 @@ export function withoutForeignValues(text: string, sql: string, rawQuotes = fals
 // The values in the user's SQL, without their quotes, so 150 there lets '150'::numeric in the plan stay. "x" is a text in MySQL, and the user's own
 // everywhere.
 function valuesIn(sql: string): ReadonlySet<string> {
-  return new Set([...sql.matchAll(TOKENS)].map(([token]) => unquoted(token)));
+  // Oracle writes the user's 0.5 as .5.
+  return new Set([...sql.matchAll(TOKENS)].flatMap(([token]) => (/^0\.\d/.test(token) ? [token, token.slice(1)] : [unquoted(token)])));
 }
 
 function masked(text: string, own: ReadonlySet<string>, rawQuotes: boolean): string {
@@ -126,7 +136,7 @@ function masked(text: string, own: ReadonlySet<string>, rawQuotes: boolean): str
 
 function replaceValues(text: string, own: ReadonlySet<string>): string {
   return text.replace(TOKENS, token => {
-    if (!/^['$\d]/.test(token) || own.has(unquoted(token))) {
+    if (!/^['$\d.]/.test(token) || own.has(unquoted(token))) {
       return token;
     }
     return token.startsWith("'") ? "'?'" : '?';
@@ -180,6 +190,9 @@ function labelOf(server: Server, node: PlanNode, own: ReadonlySet<string>): stri
     case 'PostgreSQL':
       // Only names.
       return part(node.label);
+    case 'Oracle':
+      // Oracle's words and names, never a value.
+      return part(node.label) + (node.marks ?? []).map(mark => ` [${mark.text}]`).join('');
     case 'SQLite': {
       // Only a search names columns, and a view's or a CREATE TABLE … AS SELECT's can be called by its expression: coalesce(name,'nobody').
       const label = /^(SEARCH|BLOOM FILTER) /.test(node.label) ? masked(node.label, own, false) : node.label;
@@ -227,7 +240,10 @@ function detailsOf(server: Server, node: PlanNode, own: ReadonlySet<string>): st
     // MySQL's labels have the alias, so the table's name is news unless the two are the same.
     .filter(([key, value]) => !(server === 'MySQL' && key === 'table_name' && hasWord(node.label, value)))
     // Replaced before it is cut: a string that was cut has no closing quote.
-    .map(([key, value]) => `${key}: ${part(NUMBERS.has(key) ? value : masked(value, own, server === 'MySQL'))}`));
+    .map(([key, value]) => {
+      const text = server === 'Oracle' ? withoutComments(value) : value;
+      return `${key}: ${part(NUMBERS.has(key) ? value : masked(text, own, server === 'MySQL'))}`;
+    }));
 }
 
 function hasWord(text: string, word: string): boolean {

@@ -1,4 +1,5 @@
 using MDBNavigator.Providers.Abstractions;
+using MDBNavigator.Providers.Oracle;
 using MDBNavigator.Providers.MongoDb;
 using MDBNavigator.SharedKernel.Errors;
 using Npgsql;
@@ -49,6 +50,13 @@ namespace MDBNavigator.API.Tests
 
             Assert.Contains("db.secret.example", error.Message);
             Assert.Equal("ServerCertificateException < AuthenticationException", LoggedError.Summary(error));
+        }
+
+        [Fact]
+        public void A_failed_Oracle_connect_is_its_number_without_the_host()
+        {
+            Assert.Equal("OracleDatabaseException 12170", LoggedError.Summary(new OracleDatabaseException("No answer from db.secret.example:1521.", 12170)));
+            Assert.Equal("OracleDatabaseException", LoggedError.Summary(new OracleDatabaseException("db.secret.example:2484 doesn't answer with TLS.", 0)));
         }
 
         [Fact]

@@ -8,6 +8,9 @@ import { START_PAGE_VIDEO } from '../components/startPageMedia';
 import { primaryLink, secondaryLink } from '../components/startPageStyles';
 import { DEMO_MINUTES, DEMO_SERVERS, TRY_DEMO_URL } from '../site';
 
+// What the app connects to and the demo doesn't have (docs/specs/oracle.md, decision 2; docs/specs/sqlite.md).
+const NOT_IN_DEMO = 'Oracle and SQLite are not in the demo.';
+
 // The same words as ferretDbNote in the app (mdb-navigator-ui/src/features/demo/demoSamples.ts). Many know MongoDB and
 // not FerretDB.
 const FERRETDB_NOTE = "FerretDB is an open-source database that understands MongoDB's commands.";
@@ -43,7 +46,7 @@ export default function HomePage() {
             ))}
             . You get a sign-in link by email.
             <br />
-            {FERRETDB_NOTE}
+            {FERRETDB_NOTE} {NOT_IN_DEMO}
           </p>
           <SupportedDatabases />
         </section>
