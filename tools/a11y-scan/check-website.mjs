@@ -1,6 +1,6 @@
 // Checks the built website (website/, "npm run preview" there, so the security policy of its pages applies): on the front
-// page, /features/, /copy-tables/, /databases/ and the page of each database no accessibility violations, the movie and
-// the tour play, the demo links (none in the header) and the copy button work, nothing is wider than the window (except
+// page, /features/, /copy-tables/, /copy-tables-step-by-step/, /databases/ and the page of each database no accessibility
+// violations, the movie and the tour play, the demo links (none in the header) and the copy button work, nothing is wider than the window (except
 // what is in a table that scrolls by itself), the pictures load, the links to a part of a page find it, the pages of the
 // sitemap are linked and answer, the text is there without JavaScript, and the browser reports no errors. One line per
 // check; exit code 1 when one fails. It never calls the demo's server.
@@ -15,9 +15,9 @@ const BROWSER_CHANNEL = process.env.A11Y_BROWSER_CHANNEL || 'msedge';
 const DEMO_LINK = 'https://demo.mdbnavigator.com/demo';
 // The pages besides the front page, which has checks of its own.
 const DATABASE_PAGES = ['postgresql', 'sql-server', 'mysql', 'oracle', 'sqlite', 'mongodb'].map(id => `databases/${id}/`);
-const SUBPAGES = ['features/', 'copy-tables/', 'databases/', ...DATABASE_PAGES];
+const SUBPAGES = ['features/', 'copy-tables/', 'copy-tables-step-by-step/', 'databases/', ...DATABASE_PAGES];
 // These have pictures; a page that should have some but has none fails.
-const PICTURE_PAGES = ['features/', 'copy-tables/'];
+const PICTURE_PAGES = ['features/', 'copy-tables/', 'copy-tables-step-by-step/'];
 // How many pages are checked at the same time: one after the other, the many pages take too long.
 const PAGES_AT_ONCE = 4;
 // The README's lines, which the "Copy the commands" button must give.
@@ -221,8 +221,13 @@ report('without JavaScript the text is there: /features/',
 await plainFeatures.context().close();
 const plainCopy = await open('copy-tables/', { javaScriptEnabled: false });
 report('without JavaScript the text is there: /copy-tables/',
-  await plainCopy.locator('h1').isVisible() && await plainCopy.locator('ol').isVisible());
+  await plainCopy.locator('h1').isVisible() && await plainCopy.locator('ol').isVisible()
+  && await plainCopy.getByRole('heading', { name: 'What works today, and what is still to come' }).isVisible());
 await plainCopy.context().close();
+const plainGuide = await open('copy-tables-step-by-step/', { javaScriptEnabled: false });
+report('without JavaScript the text is there: /copy-tables-step-by-step/',
+  await plainGuide.locator('h1').isVisible() && await plainGuide.locator('ol').isVisible());
+await plainGuide.context().close();
 const plainDatabases = await open('databases/', { javaScriptEnabled: false });
 report('without JavaScript the text is there: /databases/',
   await plainDatabases.locator('h1').isVisible() && await plainDatabases.locator('table').isVisible());

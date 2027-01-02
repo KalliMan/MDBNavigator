@@ -468,3 +468,5 @@ Faults that the steps found in the copy within one type, in Import CSV and in Ed
 - Plain indexes, unique constraints and foreign keys to tables that are already on the target.
 - Defaults that are plain constants.
 - MongoDB (2.16) as new halves. SQLite's came with 2.13k.
+
+The website shows this list and the main types (`website/src/movingData.ts`): change both.

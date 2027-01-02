@@ -12,7 +12,7 @@ The basics are already in place: redirect, canonical address, sitemap, robots.tx
 ## After the merge, in this order
 
 - [ ] Update the server and look at the live page on a computer and a phone.
-- [ ] In Search Console, submit `https://mdbnavigator.com/sitemap.xml`, and request indexing of `https://mdbnavigator.com/`, `/features/`, `/copy-tables/`, `/databases/` with its six pages, and the four topic pages.
+- [ ] In Search Console, submit `https://mdbnavigator.com/sitemap.xml`, and request indexing of `https://mdbnavigator.com/`, `/features/`, `/copy-tables/`, `/copy-tables-step-by-step/`, `/databases/` with its six pages, and the four topic pages.
 - [x] Link the topic pages from the README.
 - [ ] Release v1.0.0 with the public Docker image ([releasing.md](releasing.md)). This is likely to help most: directories and reviewers want something that runs with one command.
 - [ ] Get listed: AlternativeTo (as an [alternative to DBeaver](https://alternativeto.net/software/dbeaver/?license=opensource)), Unraid, FerretDB's list of tools if there is one, and awesome-selfhosted (check its rules: it may want a first release that is some months old).
