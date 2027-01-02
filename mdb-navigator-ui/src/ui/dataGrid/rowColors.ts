@@ -107,6 +107,22 @@ export function leastUsedColor(legend: { color: number | null }[]): number {
   return uses.indexOf(Math.min(...uses));
 }
 
+// What to remember after a color was changed in the legend: what was stored before (values missing from this run
+// included), then the legend's colors (a run can have given some that weren't stored yet), then the change.
+export function changeColor(
+  stored: ReadonlyMap<string, number | null>,
+  legend: ColoredValue[],
+  text: string,
+  color: number | null,
+): Map<string, number | null> {
+  const colors = new Map(stored);
+  for (const value of legend) {
+    colors.set(value.text, value.color);
+  }
+  colors.set(text, color);
+  return colors;
+}
+
 export function colorRows(
   rows: CellValue[][],
   column: number,

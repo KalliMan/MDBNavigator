@@ -4,7 +4,7 @@ import { toast } from "react-toastify";
 import { ResultSet } from "../../../models/databaseCommand/result/resultSet";
 import EmptyState from "../../../ui/common/EmptyState";
 import DataGrid, { DataGridColumn } from "../../../ui/dataGrid/DataGrid";
-import { assignColors, colorRows, countValues, findColoredColumn, RowColorChoice } from "../../../ui/dataGrid/rowColors";
+import { assignColors, changeColor, colorRows, countValues, findColoredColumn, RowColorChoice } from "../../../ui/dataGrid/rowColors";
 import { buildSearchText, buildView, SortState } from "../../../ui/dataGrid/rowView";
 import { SelectionRange, sizeOfRange } from "../../../ui/dataGrid/selection";
 import { AUTO_TOTALS_MAX_CELLS, fullTotals, quickTotals, SelectionInfo, TotalsInput } from "../../../ui/dataGrid/selectionTotals";
@@ -13,6 +13,7 @@ import { downloadBlob, downloadText } from "../../../utils/download";
 import ResultCsvView from "./ResultCsvView";
 import { exportFileName, ExportFormat, toCsv, toJson } from "./resultExport";
 import ResultToolbar, { ResultMode } from "./ResultToolbar";
+import RowColorLegend from "./RowColorLegend";
 import { cutWarning, toXlsx } from "./resultXlsx";
 
 interface Props {
@@ -166,6 +167,12 @@ export function DatabaseCommandSingleResultView({
     onColorChoiceChange({ columnName: columns[column].name, columnIndex: column, colors });
   }
 
+  function handleColorChange(value: string, color: number | null) {
+    if (colorChoice && coloring) {
+      onColorChoiceChange({ ...colorChoice, colors: changeColor(colorChoice.colors, coloring.legend, value, color) });
+    }
+  }
+
   // The grid produces the text; the clipboard (and the explanation when it is unavailable) belongs here.
   function handleCopyText(text: string) {
     void copyText(text).catch(() => toast.error("Couldn't copy to the clipboard. It needs HTTPS or localhost."));
@@ -213,6 +220,15 @@ export function DatabaseCommandSingleResultView({
     <div className="flex h-full flex-col">
       <ResultToolbar
         tabs={tabs}
+        // In Table view only: the CSV text has no colors to explain.
+        legend={mode === 'table' && coloring ? (
+          <RowColorLegend
+            columnName={columns[coloring.column].name}
+            coloring={coloring}
+            onColorChange={handleColorChange}
+            onStop={() => handleColorRows(null)}
+          />
+        ) : undefined}
         rowCount={resultSet.rows.length}
         shownCount={shown}
         enabled={canArrange}

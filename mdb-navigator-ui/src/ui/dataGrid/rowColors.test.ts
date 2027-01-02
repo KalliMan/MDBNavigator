@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import stylesheet from '../../index.css?raw'
-import { assignColors, colorRows, countValues, findColoredColumn, leastUsedColor, ROW_COLOR_NAMES } from './rowColors'
+import { assignColors, changeColor, colorRows, countValues, findColoredColumn, leastUsedColor, ROW_COLOR_NAMES } from './rowColors'
 
 // One column of values, each repeated as often as said.
 const rowsOf = (...values: [string | null, number][]) =>
@@ -118,6 +118,30 @@ describe('colorRows', () => {
     const coloring = colorRows([[''], [null]], 0, new Map())
     expect(coloring.colorOf('')).toBe(0)
     expect(coloring.colorOf(null)).toBeNull()
+  })
+})
+
+describe('changeColor', () => {
+  const rows = rowsOf(...Array.from({ length: 10 }, (_, i): [string, number] => [`v${i}`, 10 - i]))
+
+  it('changes no other row when a value is set to None', () => {
+    const before = colorRows(rows, 0, new Map())
+    const after = colorRows(rows, 0, changeColor(new Map(), before.legend, 'v3', null))
+    expect(after.legend).toEqual(before.legend.map(v => (v.text === 'v3' ? { ...v, color: null } : v)))
+    expect(after.others).toEqual(before.others)
+  })
+
+  it('keeps what was stored, the colors the legend shows and the change, in that order', () => {
+    const stored = new Map([['gone', 5], ['v0', 7]])
+    const colors = changeColor(stored, [{ text: 'v0', count: 2, color: 1 }, { text: 'v1', count: 1, color: 2 }], 'v1', 3)
+    expect([...colors]).toEqual([['gone', 5], ['v0', 1], ['v1', 3]])
+  })
+
+  it('adds a value from outside the legend', () => {
+    const before = colorRows(rows, 0, new Map())
+    const after = colorRows(rows, 0, changeColor(new Map(), before.legend, 'v9', leastUsedColor(before.legend)))
+    expect(after.legend.map(v => v.text)).toEqual([...before.legend.map(v => v.text), 'v9'])
+    expect(after.colorOf('v9')).toBe(0)
   })
 })
 
