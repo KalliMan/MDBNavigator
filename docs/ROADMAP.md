@@ -142,6 +142,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **1.11** Accessibility basics | The tree, its menus, the workspace tabs and the dialogs work with the keyboard (arrow keys in the tree, Enter or the menu key for a node's menu, focus held in dialogs, Delete closes a tab); landmarks, a skip link, ARIA fixes and contrast. jsx-a11y lint rules, and an axe-core scan with keyboard checks in CI. The ER diagram stays mouse-only. Plan: [plans/1.11-accessibility.md](plans/1.11-accessibility.md). | M |
 | **1.12** Workspace tabs | Pin a tab, move it by dragging or with Ctrl+Shift+arrow, rename and duplicate a query, close others, to the right or all, middle-click closes, and a + button for a new query. Closing several asks once when edited texts would be lost. Order and pins are kept over a reload since 1.13. Plan: [plans/1.12-workspace-tabs.md](plans/1.12-workspace-tabs.md). | M |
 | **1.13** Restore the workspace | After a reload or a restart of the browser the workspace comes back: connections (without passwords), query tabs with their text, diagram, activity and Edit Data tabs, order, pins and the active tab. Kept in the browser (sessionStorage per browser tab, localStorage per user, written by one tab at a time); Log out forgets it. Results are not kept. Plan: [plans/1.13-restore-tabs.md](plans/1.13-restore-tabs.md). | M |
+| **1.14** Result grid extras | Ctrl+C in Edit Data; totals of the selected cells in the status bar; one row as a record, in a dialog or beside the grid; rows colored by a column's value; the ER diagram saved as PNG or SVG. 1.14a copy and totals, 1.14b record view, 1.14c row colors, 1.14d diagram image. Plan: [plans/1.14-grid-extras.md](plans/1.14-grid-extras.md). | M |
 
 ## Phase 2: Standing out
 
@@ -166,7 +167,7 @@ What users expect from any SQL tool. The UI refresh comes first, so the grid wor
 | **2.20** Create, rename and drop databases | S–M | In the tree's menus, as scripts that open in a new tab, for PostgreSQL, MS SQL Server, MySQL and MariaDB. MySQL and MariaDB can't rename a database, so there the script moves the tables into a new one. Refresh for the list of databases. Plan: [plans/2.20-database-scripts.md](plans/2.20-database-scripts.md). |
 | **2.21** Oracle | L | Connect to Oracle Database 19c and later, with everything the other SQL servers have but the scripts of 2.20, and packages in the tree. Not in the public demo: guests are refused, and the demo's image is built without the driver. Its .NET driver is free to pass on but not open source, so it is an exception to the licence rule, and a build switch leaves it out. Steps 2.21a–2.21m, each with its own plan, built by agents and committed on the branch `2.21-oracle`; after 2.21f (autocomplete and the assistant) the owner reviewed it before the rest was built. Spec: [specs/oracle.md](specs/oracle.md). All of it is built. |
 
-Next: not decided. The rest of copying several tables (2.14c), copying between SQL and MongoDB (2.16) and comparing the rows of two tables (2.18) wait in "Later ideas".
+Next: the result grid extras (1.14, phase 1). After that: not decided. The rest of copying several tables (2.14c), copying between SQL and MongoDB (2.16) and comparing the rows of two tables (2.18) wait in "Later ideas".
 
 The website's video is not retaken for one feature: its next take waits until there are many new ones to show. It then demonstrates something with Excel, and shows SQLite and MySQL shortly (MariaDB is in it already).
 
@@ -206,11 +207,8 @@ Noted, not planned: no date, and most of them not discussed in detail yet. Those
 | Redis | L | Browse keys and their values, and run its commands. A key-value store has no tables, so little of the grid, diagram and copy features fits. Valkey, its fork under the BSD licence, could be the sample. |
 | Desktop app | M–L | The app as a normal program for Windows, macOS and Linux, for people without Docker. Needs installers, updates and signed files for each system. |
 | Related rows | M | Follow a foreign key from a row, as in DBeaver's References panel: a panel beside the grid shows the row it points to, and the rows of other tables that point to it. The ER diagram already reads the foreign keys. To settle: which table a query's column comes from, so perhaps first only for a table's own rows. |
-| Totals of the selected cells | S | Count, distinct values, NULLs, sum, average, minimum, maximum and median of the cells selected in the result grid, updated with the selection. Worked out in the browser, on the loaded rows only. |
-| Record view | S | One row of a result shown vertically, a line per column with its value, for tables with many columns. |
 | Group a result | M | Pick columns of a result and see its groups with their counts, sums or averages. It runs a `GROUP BY` query on the server, so it covers all rows, not only the loaded ones, and shows its SQL. |
 | Charts | M | A bar, line or pie chart from a result, saved as an image. To settle: drawn by our own code or by a library. |
-| Color the rows of a result | S | Color rows by a column's value, for example a status, to see them at a glance. |
 | SQL formatter | S–M | Lays out the selected SQL, or the whole editor, with line breaks and indents, in the server's own SQL. Undo brings the old text back. To settle: which library, if any. |
 | Query variables | M | Names in a query whose values are typed in a panel, to run it again with other values. Values go to the database as parameters where it can take them, not pasted into the SQL. To settle: how a variable is written, since each database has its own use for `:`, `@` and `$`. |
 | SQL templates | S–M | Type a short name and press Tab to insert a common statement, with the cursor at the place to fill in. Some come with the app, and users add their own. |
@@ -218,4 +216,3 @@ Noted, not planned: no date, and most of them not discussed in detail yet. Those
 | Search for database objects | M | Finds tables, columns, views, functions and procedures by name, in one database or in all connected ones, and if wanted also in the text of their definitions. A result opens its place in the tree. |
 | Virtual keys | M | Keys that only the app knows, not the database: a unique key makes a table without a primary key editable in Edit Data, and a foreign key adds a line to the ER diagram. To settle: a "unique" key that isn't must never change more than one row, and where the keys are kept. |
 | Generate test data | L | Fills a table with made-up rows that fit its column types, unique columns and foreign keys, for development databases. Not for the public demo's guests. |
-| Save the ER diagram as an image | S | Download the diagram as SVG or PNG, or print it. |

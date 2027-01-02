@@ -21,8 +21,7 @@ import {
   selectCell,
   selectColumns,
   selectRows,
-  SelectionSize,
-  sizeOf,
+  SelectionRange,
 } from "./selection";
 import { CellValue } from "../../models/databaseCommand/result/cellValue";
 import { DbTypeCategory } from "../../models/databaseCommand/result/dbTypeCategory";
@@ -50,8 +49,8 @@ interface Props {
   highlight: string;
   // The grid produces the text; the caller owns the clipboard and its error message.
   onCopyText: (text: string) => void;
-  // The size of the selection, or null when nothing is selected.
-  onSelectionChange?: (size: SelectionSize | null) => void;
+  // The selected rectangle, or null when nothing is selected.
+  onSelectionChange?: (range: SelectionRange | null) => void;
 }
 
 const OVERSCAN = 20;
@@ -160,7 +159,7 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
   // Every selection change goes through here, from event handlers, so the caller hears about it without an effect.
   function select(next: GridSelection | null) {
     setSelection(next);
-    onSelectionChange?.(next ? sizeOf(next) : null);
+    onSelectionChange?.(next ? rangeOf(next) : null);
   }
 
   function copySelection(withHeaders: boolean) {

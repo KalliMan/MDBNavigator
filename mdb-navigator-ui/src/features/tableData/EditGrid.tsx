@@ -26,6 +26,7 @@ interface Props {
   // A cell edited in place was finished with this text.
   onCommit: (position: CellPosition, text: string) => void;
   onEditInDialog: (position: CellPosition) => void;
+  onCopy: (position: CellPosition) => void;
   onSetNull: (position: CellPosition) => void;
   onRevert: (position: CellPosition) => void;
   onToggleDelete: (position: CellPosition) => void;
@@ -34,8 +35,8 @@ interface Props {
 }
 
 const OVERSCAN = 20;
-// The context menu's size, for keeping it inside the window (five items and two separators).
-const MENU_SIZE = { width: 250, height: 190 };
+// The context menu's size, for keeping it inside the window (six items and two separators).
+const MENU_SIZE = { width: 250, height: 228 };
 
 const READ_ONLY_TEXT: Record<ColumnReadOnlyReason, string> = {
   Generated: 'A generated column: the database computes it.',
@@ -124,7 +125,7 @@ function CellInput({ initial, label, numeric, onFinish }: CellInputProps) {
 // keys, and a cell edited in place. It only shows state and reports what the user did; the tab owns the changes
 // (tableEdits.ts). A separate component from the result grid on purpose: that one is read-only and shared.
 export default function EditGrid({
-  data, edits, active, onActiveChange, onCommit, onEditInDialog, onSetNull, onRevert, onToggleDelete, failedRow,
+  data, edits, active, onActiveChange, onCommit, onEditInDialog, onCopy, onSetNull, onRevert, onToggleDelete, failedRow,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Set while a click focuses the grid. The grid's focus handler runs inside the click's own handler, before React has
@@ -293,6 +294,14 @@ export default function EditGrid({
     if (action.type === 'none') {
       return;
     }
+    // Before the branch below: with no active cell there is nothing to copy, and the key stays the browser's.
+    if (action.type === 'copy') {
+      if (active) {
+        e.preventDefault();
+        onCopy(active);
+      }
+      return;
+    }
     // The first key with nothing active only picks the first visible cell (as in the result grid).
     if (!active) {
       e.preventDefault();
@@ -386,6 +395,10 @@ export default function EditGrid({
     };
     return (
       <Menus id="editGridContextMenu" label="Cell actions" targetPosition={menu} clickedOutside={closeMenu}>
+        <Menus.MenuItem onClick={run(() => onCopy(active))}>
+          Copy<span className="ml-auto pl-8 text-xs opacity-70">Ctrl+C</span>
+        </Menus.MenuItem>
+        <Menus.MenuItemSeparator />
         <Menus.MenuItem disabled={!writable} onClick={run(() => startEdit(active, false))}>
           Edit<span className="ml-auto pl-8 text-xs opacity-70">Enter</span>
         </Menus.MenuItem>

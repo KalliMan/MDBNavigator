@@ -4,16 +4,28 @@ What the project is, its layout and settings: [README.md](README.md). Endpoints 
 
 ## Working rules
 
-- **Never commit or push.** The owner commits. After each step, give a short summary, what was verified, and a commit message.
-  One exception, decided 2026-12-14: the steps of 2.8 (MS SQL Server) are committed by the agents that build them, one commit per step, on the branch `2.8-sql-server` only (see the spec's "How the steps are built"). Never on `master`, never pushed; the owner reviews and merges.
-  A second one, decided 2026-12-19: the steps of 2.10 (MySQL and MariaDB), in the same way, on the branch `2.10-mysql` only.
-  A third one, decided 2026-12-23: the steps of 2.11 (copying a table across database types), in the same way, on the branch `2.11-copy-across-types` only.
-  A fourth one, decided 2026-12-23: the steps of 2.13 (SQLite), in the same way, on the branch `2.13-sqlite` only.
-  A fifth one, decided 2026-12-26: the steps of 2.17 (Excel import and export), of 1.13 (restoring the workspace tabs) and of 2.15 (MongoDB), in the same way, on the branches `2.17-excel`, `1.13-restore-tabs` and `2.15-mongodb` only.
-  A sixth one, decided 2026-12-31: the steps of 2.21 (Oracle), in the same way, on the branch `2.21-oracle` only. There agents may also merge `master` into the branch. Every session does one part, and ends with the prompt for the next one ([how](docs/specs/oracle.md#how-the-steps-are-built)).
+- **Every feature gets its own branch in its own folder**, without being asked: see "Working in parallel" below.
+- **Commit only on your own feature branch:** one commit per finished and checked step. Never commit on `master`, and never push; merging needs the owner's word (decided 2027-01-02). After each step, give a short summary and what was verified. For work done in the main folder, also give a commit message: the owner commits that.
 - **Discuss bigger changes first:** options, a recommendation, a short plan. That includes anything that changes how the app is deployed or configured. Small fixes can go straight in.
 - Explain the *why* of non-obvious changes, in code comments and in the summary.
 - Keep README.md, `docs/api.md`, `docs/security.md` and the spec in step with behavior changes, in the same change.
+
+## Working in parallel
+
+Several sessions work at the same time, so the main folder (`MDBNavigator`, on `master`) is the owner's: Visual Studio runs there.
+
+- **Start:** before the first change to a file, plans, mock-ups and the roadmap row included, run `git worktree list`. If the feature already has a branch, go on in its folder. If not, make one from `master`: `git worktree add ../MDBNavigator-<topic> -b <step>-<topic> master` (e.g. `../MDBNavigator-compare`, branch `2.18-compare-rows`). Uncommitted changes in the main folder don't come along: if the feature needs them, say so first.
+- **Only a small fix** that the owner asks for outside a feature goes straight into the main folder, uncommitted.
+- **Stay in your folder.** Read, edit, build and test there, with full paths, and give that path to every agent you start. Never change another session's folder or branch, and never switch the branch of a folder.
+- **A new folder has no git-ignored files.** Run `npm ci` in the UI or website folder you need; never link `node_modules` to another folder's. Copy `mdb-navigator-ui/.env.development.local` from the main folder when a check needs it.
+- **Shared by all sessions:** ports, Docker and memory. 3000 to 3002 are the owner's. Before using 5199 or another port, check that it is free, or take another one. Give containers and Compose projects names with the topic in them, and stop only your own. Look at `docker ps` before the API smoke tests: only one session at a time runs them.
+- **Ready:** when all steps are committed, say that the branch is ready, what was verified and what is still open. Then stop.
+- **Merge, only when the owner says so for this branch**, and one branch at a time:
+  1. In the feature's folder, merge `master` into the branch and solve the conflicts there, keeping both sides. If both added an EF Core migration to the same context, remove the branch's own and generate it again.
+  2. Run the full checks again on the result.
+  3. In the main folder, `git merge --no-ff <branch>`. If the owner's uncommitted changes are in the way, or `master` has moved on since step 1, stop: say so, or start again at step 1. Never stash or discard the owner's changes.
+  4. Don't push: the owner does. A push to `master` publishes the website, and cancels a CI run in progress there.
+  5. Offer to remove the folder and the branch. After a yes: `git worktree remove` and `git branch -d`, without force.
 
 ## Plans (Opus plans, Sonnet implements)
 
@@ -29,7 +41,7 @@ To keep cost down without lowering quality, bigger steps are planned by a strong
   6. **Edge cases & don'ts**: error cases, and things that look tempting but break the rules here.
   7. **Steps**: small numbered steps, each ending in a buildable state.
   8. **Verification**: exact commands and what output proves it works, following "Building and checking" below.
-- Implementer: follow the plan. If something is missing, wrong, or would force a design decision, **stop and ask** instead of improvising. Finish with the usual summary, what was verified, and a commit message; never commit.
+- Implementer: follow the plan. If something is missing, wrong, or would force a design decision, **stop and ask** instead of improvising. Finish with the commit on the feature branch, the usual summary and what was verified.
 
 ## Building and checking
 

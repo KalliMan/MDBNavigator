@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { CommandExecutionStatus } from '../../models/databaseCommand/result/commandFinishedResult';
 import { DatabaseCommandStats } from '../../contexts/databaseCommand/DatabaseCommandReducer';
 import { HubStatus } from '../../services/commandResultHub';
-import { SelectionSize } from '../../ui/dataGrid/selection';
+import type { SelectionInfo } from '../../ui/dataGrid/selectionTotals';
 import { rowLimitText, runResultText } from './results/runStatus';
+import SelectionTotalsButton from './SelectionTotalsButton';
 
 interface Props {
   isExecuting: boolean;
@@ -15,8 +16,8 @@ interface Props {
   target: { label: string; color: string };
   // Set when the results on screen came from somewhere else than the tab's target (1.2d): its "server · database".
   staleResultsFrom: string | null;
-  // The size of the grid selection; null when nothing is selected.
-  selection: SelectionSize | null;
+  // The grid selection; null when nothing is selected.
+  selection: SelectionInfo | null;
   // How many result sets the run has; more than one is said next to the row count.
   resultSetCount: number;
   // What to say while the run is going.
@@ -138,11 +139,7 @@ export function DatabaseCommandStatusBar({ isExecuting, error, status, stats, hu
       </div>
 
       <div className="flex min-w-0 flex-none items-center gap-4">
-        {selection && selection.rows * selection.columns > 1 && (
-          <span className="flex-none text-fg">
-            {selection.rows} {selection.rows === 1 ? 'row' : 'rows'} × {selection.columns} {selection.columns === 1 ? 'column' : 'columns'} selected
-          </span>
-        )}
+        {selection && selection.size.rows * selection.size.columns > 1 && <SelectionTotalsButton selection={selection} />}
         {staleResultsFrom && <span className="truncate text-warning">Results are from {staleResultsFrom}. Run to refresh.</span>}
         <div className="flex flex-none items-center gap-1.5" title="Result stream connection">
           <div className={`size-2 rounded-full ${hub.dotClass}`}></div>

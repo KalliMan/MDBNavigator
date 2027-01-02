@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import useDatabaseCommandSelector from '../../../contexts/databaseCommand/useDatabaseCommandSelector';
 import { DatabaseCommandSingleResultView } from './DatabaseCommandSingleResultView';
-import { SelectionSize } from '../../../ui/dataGrid/selection';
+import type { SelectionInfo } from '../../../ui/dataGrid/selectionTotals';
 import ResultTabs from './ResultTabs';
 import { ResultMode } from './ResultToolbar';
 import ResultError from './ResultError';
@@ -22,7 +22,7 @@ interface Props {
   // because the status bar shows that result's selection.
   activeTabId: string | null;
   onActiveTabChange: (tabId: string) => void;
-  onSelectionChange: (resultSetId: string, size: SelectionSize | null) => void;
+  onSelectionChange: (resultSetId: string, selection: SelectionInfo | null) => void;
   executingLabel: string;
   // What the run changed is counted in documents (MongoDB), not in records.
   documents: boolean;

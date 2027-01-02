@@ -5,7 +5,8 @@ import { ResultSet } from "../../../models/databaseCommand/result/resultSet";
 import EmptyState from "../../../ui/common/EmptyState";
 import DataGrid, { DataGridColumn } from "../../../ui/dataGrid/DataGrid";
 import { buildSearchText, buildView, SortState } from "../../../ui/dataGrid/rowView";
-import { SelectionSize } from "../../../ui/dataGrid/selection";
+import { SelectionRange, sizeOfRange } from "../../../ui/dataGrid/selection";
+import { AUTO_TOTALS_MAX_CELLS, fullTotals, quickTotals, SelectionInfo, TotalsInput } from "../../../ui/dataGrid/selectionTotals";
 import { copyText } from "../../../utils/clipboard";
 import { downloadBlob, downloadText } from "../../../utils/download";
 import ResultCsvView from "./ResultCsvView";
@@ -27,11 +28,13 @@ interface Props {
   onModeChange: (mode: ResultMode) => void;
   // The database the run went to, for the export's file name.
   databaseName: string;
-  onSelectionChange: (resultSetId: string, size: SelectionSize | null) => void;
+  onSelectionChange: (resultSetId: string, selection: SelectionInfo | null) => void;
 }
 
 // How long after the last keystroke the filter is applied.
 const FILTER_DELAY_MS = 200;
+// How long the selection rests before its sum and average are worked out, so a drag stays smooth.
+const TOTALS_DELAY_MS = 150;
 
 export function DatabaseCommandSingleResultView({
   resultSet, isExecuting, isActive, resultNumber, tabs, mode, onModeChange, databaseName, onSelectionChange,
@@ -47,6 +50,19 @@ export function DatabaseCommandSingleResultView({
   const filterTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(filterTimer.current), []);
+
+  const totalsTimer = useRef<number | undefined>(undefined);
+  // The latest callback, for the cleanup below, which must run when the result goes and not on every render.
+  const reportSelection = useRef(onSelectionChange);
+  useEffect(() => {
+    reportSelection.current = onSelectionChange;
+  });
+  // What was reported holds the rows (to work out totals on a click), so it is taken back when the result goes, as a
+  // new run does: the status bar's owner would otherwise keep the rows of every old run.
+  useEffect(() => () => {
+    window.clearTimeout(totalsTimer.current);
+    reportSelection.current(resultSet.id, null);
+  }, [resultSet.id]);
 
   const columns = useMemo<DataGridColumn[]>(
     () => resultSet.fields.map(f => ({ name: f.fieldName, typeName: f.dataTypeName, category: f.category })),
@@ -77,10 +93,32 @@ export function DatabaseCommandSingleResultView({
     [isActive, mode, canArrange, columnNames, resultSet.rows, view]
   );
 
+  // The selection goes up to the status bar at once, and again with its sum and average once it has rested.
+  function handleSelectionChange(range: SelectionRange | null) {
+    window.clearTimeout(totalsTimer.current);
+    if (!range) {
+      onSelectionChange(resultSet.id, null);
+      return;
+    }
+    const size = sizeOfRange(range);
+    const rows = resultSet.rows;
+    const input: TotalsInput = { range, columns, getRow: index => rows[view ? view[index] : index] };
+    const full = () => fullTotals(input);
+    onSelectionChange(resultSet.id, { size, quick: null, full });
+
+    const cells = size.rows * size.columns;
+    if (cells > 1 && cells <= AUTO_TOTALS_MAX_CELLS) {
+      totalsTimer.current = window.setTimeout(
+        () => onSelectionChange(resultSet.id, { size, quick: quickTotals(input), full }),
+        TOTALS_DELAY_MS,
+      );
+    }
+  }
+
   function applyFilter(text: string) {
     setFilter(text);
-    // The rows under the grid's selection move, so the selection (and its size in the status bar) is dropped.
-    onSelectionChange(resultSet.id, null);
+    // The rows under the grid's selection move, so the selection (and its totals in the status bar) is dropped.
+    handleSelectionChange(null);
   }
 
   // The timer starts here, in the handler, rather than in an effect that watches the text.
@@ -96,7 +134,7 @@ export function DatabaseCommandSingleResultView({
 
   function handleSortChange(next: SortState | null) {
     setSort(next);
-    onSelectionChange(resultSet.id, null);
+    handleSelectionChange(null);
   }
 
   // The grid produces the text; the clipboard (and the explanation when it is unavailable) belongs here.
@@ -174,7 +212,7 @@ export function DatabaseCommandSingleResultView({
               canSort={canArrange}
               highlight={canArrange ? filter : ''}
               onCopyText={handleCopyText}
-              onSelectionChange={size => onSelectionChange(resultSet.id, size)}
+              onSelectionChange={handleSelectionChange}
             />
           )}
         </div>

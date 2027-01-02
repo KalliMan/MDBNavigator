@@ -10,7 +10,7 @@ import useDatabaseServerConnectContext from '../../contexts/databaseServerConnec
 import { findConnection } from './queryBar/queryTargets';
 import { dialectOf, featuresOf, offersFeature } from '../connect/connectionFeatures';
 import { changesDocuments } from '../../models/connect/sqlDialect';
-import { SelectionSize } from '../../ui/dataGrid/selection';
+import type { SelectionInfo } from '../../ui/dataGrid/selectionTotals';
 import { activeResultTabId, executingLabel } from './results/runStatus';
 import useRecordRun from '../queryHistory/useRecordRun';
 import { NOT_CONNECTED_CODE, reportNotConnected } from '../../services/connectionExpiry';
@@ -43,15 +43,20 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
   const [picked, setPicked] = useState<{ tabId: string; executionId: string | null } | null>(null);
   const pickedTabId = picked && picked.executionId === (command?.executionId ?? null) ? picked.tabId : null;
 
-  // The size of the grid selection of each result set, so each tab shows its own in the status bar. Entries of
-  // result sets from earlier runs are never read again (their ids are gone); they are a few numbers each.
-  const [selections, setSelections] = useState<Record<string, SelectionSize>>({});
+  // The grid selection of each result set, so each tab shows its own in the status bar. An entry holds its result's
+  // rows (through full), so a result's view takes it back when it goes, as on a new run: the map must not keep the rows
+  // of old runs.
+  const [selections, setSelections] = useState<Record<string, SelectionInfo>>({});
 
-  function handleSelectionChange(resultSetId: string, size: SelectionSize | null) {
+  function handleSelectionChange(resultSetId: string, selection: SelectionInfo | null) {
     setSelections(previous => {
+      // Nothing to take away: the same map, so nothing renders again.
+      if (!selection && !(resultSetId in previous)) {
+        return previous;
+      }
       const next = { ...previous };
-      if (size) {
-        next[resultSetId] = size;
+      if (selection) {
+        next[resultSetId] = selection;
       } else {
         delete next[resultSetId];
       }
@@ -64,7 +69,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
   const activeTabId = activeResultTabId(resultSets.map(rs => rs.id), pickedTabId, !!error, (command?.messages.length ?? 0) > 0);
   // No fallback: the Error and Messages tabs have no selection.
   const activeResult = resultSets.find(rs => rs.id === activeTabId);
-  const selectionSize = (activeResult && selections[activeResult.id]) || null;
+  const selection = (activeResult && selections[activeResult.id]) || null;
 
   // Only when the results on screen came from somewhere else than the tab now points (1.2d). A failed run shows its error instead.
   const ranOn = command?.ranOn;
@@ -125,7 +130,7 @@ export default function DatabaseCommandAndResult({ databaseCommandQuery, target,
         hubStatus={hubStatus}
         target={{ label: `${target.serverName} · ${target.databaseName}`, color: target.color }}
         staleResultsFrom={staleResultsFrom}
-        selection={selectionSize}
+        selection={selection}
         resultSetCount={resultSets.length}
         executingLabel={runningLabel}
         truncatedResultCount={resultSets.filter(rs => rs.truncated).length}
