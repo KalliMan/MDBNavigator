@@ -57,6 +57,8 @@ npm run scan
 
 Afterwards: Ctrl+C the API, and `npm run db:down` in `../start-video`. The scan saves a connection named "Accessibility scan" in that throwaway account; a repeated run adds another, which does no harm.
 
+If the walk stops on Windows with `Could not reach public.actor by keyboard`, set `A11Y_DB_HOST=127.0.0.1`: the sample database listens on that address only, and through `localhost` the tree can load too slowly for the walk.
+
 All settings come from environment variables:
 
 | Variable | Default |
