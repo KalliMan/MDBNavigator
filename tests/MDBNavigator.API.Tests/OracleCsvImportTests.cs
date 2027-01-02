@@ -205,6 +205,18 @@ namespace MDBNavigator.API.Tests
                 """));
         }
 
+        // The server gives the first large value to the JSON column (OracleWrite.Place). Both are JSON here, and nothing would refuse them.
+        [Fact]
+        public async Task Large_values_in_front_of_a_JSON_column_stay_in_their_columns()
+        {
+            await _schema.ExecAsync("CREATE TABLE t (id NUMBER, c CLOB, j JSON)");
+            var (text, json) = ($"{{\"c\":\"{new string('c', 40_000)}\"}}", $"{{\"j\":\"{new string('j', 40_000)}\"}}");
+
+            Assert.Equal(1, (await ImportAsync("Append", "T", Existing("ID", "C", "J"), Csv(["1", text, json]))).Completed);
+
+            Assert.Equal("1|{\"c\":\"c|40008|{\"j\":\"j|40008", await _schema.LineAsync("SELECT id, SUBSTR(c, 1, 7), LENGTH(c), SUBSTR(JSON_SERIALIZE(j RETURNING CLOB), 1, 7), LENGTH(JSON_SERIALIZE(j RETURNING CLOB)) FROM t"));
+        }
+
         [Theory]
         [InlineData("V VARCHAR2(3)", "ü漢", "ORA-12899: ")]
         [InlineData("V NUMBER(4,2)", "123.5", "it has more digits than NUMBER(4,2) keeps")]

@@ -24,6 +24,9 @@ namespace MDBNavigator.Providers.Oracle
         // Every server takes names of this many bytes.
         private const int ShortName = 30;
 
+        // All of these have one list of names.
+        internal const string KindsWithSharedNames = "'TABLE', 'VIEW', 'MATERIALIZED VIEW', 'SEQUENCE', 'SYNONYM', 'PROCEDURE', 'FUNCTION', 'PACKAGE', 'TYPE', 'OPERATOR', 'INDEXTYPE', 'ANALYTIC VIEW', 'DOMAIN'";
+
         private readonly OracleClient _client;
         private readonly OracleGuardedTransaction _transaction;
         private readonly string _schema;
@@ -51,7 +54,7 @@ namespace MDBNavigator.Providers.Oracle
         internal async Task CheckAsync(IEnumerable<string> columns, bool hasKey, bool hasIdentity, CancellationToken ct)
         {
             await CheckNamesAsync(_client, _transaction, _name, columns, ct);
-            var rights = await RightsAsync(ct);
+            var rights = await RightsAsync(_client, _transaction, ct);
             var isOwn = rights.Contains("own");
             string[][] needed = isOwn
                 ? [["CREATE TABLE", "CREATE ANY TABLE"], .. hasIdentity ? new[] { new[] { "CREATE SEQUENCE", "CREATE ANY SEQUENCE" } } : []]
@@ -68,8 +71,18 @@ namespace MDBNavigator.Providers.Oracle
         // Without a look at the user's rights: a script is also shown to someone who can't run it.
         internal static async Task CheckNamesAsync(OracleClient client, OracleGuardedTransaction transaction, string name, IEnumerable<string> columns, CancellationToken ct)
         {
-            // How long a name may be depends on the server's version, its COMPATIBLE setting and its character set, so the server is asked.
-            foreach (var wanted in columns.Prepend(name).Where(wanted => Encoding.UTF8.GetByteCount(wanted) > ShortName))
+            await CheckLengthAsync(transaction, columns.Prepend(name), ct);
+            var taken = transaction.Command($"SELECT COUNT(*) FROM sys.all_objects WHERE owner = :owner_name AND object_name = :object_name AND object_type IN ({KindsWithSharedNames})", [OracleCopyCatalog.Name("owner_name", client.OpenSchema), OracleCopyCatalog.Name("object_name", name)]);
+            if (await transaction.QueryAsync(taken, (_, reader) => reader.Read() ? reader.GetInt32(0) : 0, TimeoutSeconds, ct) > 0)
+            {
+                throw new InvalidScriptException($"Something named {name} already exists in {client.OpenSchema}. Choose another name, or add the rows to it if it is a table.");
+            }
+        }
+
+        // How long a name may be depends on the server's version, its COMPATIBLE setting and its character set, so the server is asked.
+        internal static async Task CheckLengthAsync(OracleGuardedTransaction transaction, IEnumerable<string> names, CancellationToken ct)
+        {
+            foreach (var wanted in names.Where(wanted => Encoding.UTF8.GetByteCount(wanted) > ShortName))
             {
                 try
                 {
@@ -80,23 +93,14 @@ namespace MDBNavigator.Providers.Oracle
                     throw new InvalidScriptException($"The name \"{wanted}\" is too long: Oracle takes 128 bytes, and older servers only 30. A letter such as é has two bytes, and others have more.", ex);
                 }
             }
-            // The kinds of object that share their names with tables.
-            var taken = transaction.Command("""
-                SELECT COUNT(*) FROM sys.all_objects WHERE owner = :owner_name AND object_name = :object_name
-                  AND object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW', 'SEQUENCE', 'SYNONYM', 'PROCEDURE', 'FUNCTION', 'PACKAGE', 'TYPE', 'OPERATOR', 'INDEXTYPE', 'ANALYTIC VIEW', 'DOMAIN')
-                """, [OracleCopyCatalog.Name("owner_name", client.OpenSchema), OracleCopyCatalog.Name("object_name", name)]);
-            if (await transaction.QueryAsync(taken, (_, reader) => reader.Read() ? reader.GetInt32(0) : 0, TimeoutSeconds, ct) > 0)
-            {
-                throw new InvalidScriptException($"Something named {name} already exists in {client.OpenSchema}. Choose another name, or add the rows to it if it is a table.");
-            }
         }
 
         // What the session may do, by its own rights and its roles', and since 23 by rights on this schema. "own": the schema is the user's.
-        private Task<HashSet<string>> RightsAsync(CancellationToken ct)
+        internal static Task<HashSet<string>> RightsAsync(OracleClient client, OracleGuardedTransaction transaction, CancellationToken ct)
         {
             var sql = "SELECT privilege FROM sys.session_privs UNION ALL SELECT 'own' FROM sys.dual WHERE user = :owner_name"
-                + (_client.Server.Major >= 23 ? " UNION ALL SELECT privilege FROM sys.session_schema_privs WHERE schema = :owner_name" : "");
-            return _transaction.QueryAsync(_transaction.Command(sql, [OracleCopyCatalog.Name("owner_name", _schema)]), (_, reader) =>
+                + (client.Server.Major >= 23 ? " UNION ALL SELECT privilege FROM sys.session_schema_privs WHERE schema = :owner_name" : "");
+            return transaction.QueryAsync(transaction.Command(sql, [OracleCopyCatalog.Name("owner_name", client.OpenSchema)]), (_, reader) =>
             {
                 var rights = new HashSet<string>(StringComparer.Ordinal);
                 while (reader.Read())
@@ -181,7 +185,7 @@ namespace MDBNavigator.Providers.Oracle
             if (_transaction.StillBusy is { } busy)
             {
                 // The connection that was given up still holds the table.
-                _client.DisposeAfter(DropLaterAsync(busy));
+                _client.DisposeAfter(DropLaterAsync(_client, busy, DropSql, NoSuchTable));
                 return Dropped.Later;
             }
             // Twice, because a Cancel that came too late for its statement can hit the first one. It can also hit it when the table is gone already.
@@ -203,12 +207,13 @@ namespace MDBNavigator.Providers.Oracle
                     mayBeDone = true;
                 }
             }
-            return await DropElsewhereAsync() is var dropped && dropped == Dropped.WasGone && mayBeDone ? Dropped.Gone : dropped;
+            return await DropElsewhereAsync(_client, DropSql, NoSuchTable) is var dropped && dropped == Dropped.WasGone && mayBeDone ? Dropped.Gone : dropped;
         }
 
         private string DropSql => $"DROP TABLE {Temporary} PURGE";
 
-        private async Task DropLaterAsync(Task busy)
+        // When a connection that was given up has ended. sql: a DROP with the schema. missing: the number of the error for something that isn't there.
+        internal static async Task DropLaterAsync(OracleClient client, Task busy, string sql, int missing)
         {
             try
             {
@@ -218,29 +223,29 @@ namespace MDBNavigator.Providers.Oracle
             {
                 // It is over.
             }
-            await DropElsewhereAsync();
+            await DropElsewhereAsync(client, sql, missing);
         }
 
-        private async Task<Dropped> DropElsewhereAsync()
+        internal static async Task<Dropped> DropElsewhereAsync(OracleClient client, string sql, int missing)
         {
             try
             {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(TimeoutSeconds));
                 // Not from the pool: its lock timeout would stay.
-                var other = await ReconnectAsync(limit.Token);
+                var other = await ReconnectAsync(client, limit.Token);
                 await using var connection = other.Connection;
                 // Behind one address there can be several servers. On another one the table is missing whatever became of it.
-                if (!other.Session.IsSameDatabase(_client.Session))
+                if (!other.Session.IsSameDatabase(client.Session))
                 {
                     return Dropped.Unknown;
                 }
                 await ExecuteAsync(connection, string.Create(CultureInfo.InvariantCulture, $"ALTER SESSION SET DDL_LOCK_TIMEOUT = {LockWaitSeconds}"), limit.Token);
                 try
                 {
-                    await ExecuteAsync(connection, DropSql, limit.Token);
+                    await ExecuteAsync(connection, sql, limit.Token);
                     return Dropped.Yes;
                 }
-                catch (OracleException ex) when (ex.Number == NoSuchTable)
+                catch (OracleException ex) when (ex.Number == missing)
                 {
                     return Dropped.WasGone;
                 }
@@ -252,17 +257,17 @@ namespace MDBNavigator.Providers.Oracle
         }
 
         // Once more after a second, because what broke the connection is often over by then.
-        private async Task<OracleConnections.Opened> ReconnectAsync(CancellationToken ct)
+        private static async Task<OracleConnections.Opened> ReconnectAsync(OracleClient client, CancellationToken ct)
         {
             try
             {
-                return await _client.Connections.OpenAsync(null, pooled: false, ct);
+                return await client.Connections.OpenAsync(null, pooled: false, ct);
             }
             // Never a second time with a password that was refused: that could lock the account.
             catch (Exception ex) when (ex is not OperationCanceledException && (ex.Data[OracleDatabaseException.NumberKey] as int? ?? OracleConnectErrors.NumberOf(ex)) is not (WrongSignIn or AccountLocked))
             {
                 await Task.Delay(TimeSpan.FromSeconds(1), ct);
-                return await _client.Connections.OpenAsync(null, pooled: false, ct);
+                return await client.Connections.OpenAsync(null, pooled: false, ct);
             }
         }
 

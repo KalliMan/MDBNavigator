@@ -13,7 +13,8 @@ namespace MDBNavigator.Providers.Oracle
         internal const string SessionSettings = "alter session set nls_language='AMERICAN' nls_territory='AMERICA' "
             + "nls_date_format='YYYY-MM-DD HH24:MI:SS' nls_timestamp_format='YYYY-MM-DD HH24:MI:SS.FF9' "
             + "nls_timestamp_tz_format='YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM' nls_numeric_characters='.,' nls_sort='BINARY' nls_comp='BINARY' "
-            + "time_zone='+00:00'";
+            // The territory doesn't reset it, and under another one TO_CHAR and TO_DATE mean other years: 2026 would arrive as 2569.
+            + "nls_calendar='GREGORIAN' time_zone='+00:00'";
         private const string StartSession = "begin execute immediate :settings; "
             + "execute immediate 'alter session set current_schema=' || nvl(:schema_name, '\"' || user || '\"'); "
             + ":opened := sys_context('USERENV', 'CURRENT_SCHEMA'); "

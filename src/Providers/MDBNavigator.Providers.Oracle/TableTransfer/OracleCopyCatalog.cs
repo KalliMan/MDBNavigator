@@ -65,12 +65,12 @@ FROM sys.all_cons_columns k
 WHERE k.owner = :owner_name AND k.table_name = :object_name
   AND k.constraint_name IN (SELECT f.r_constraint_name FROM sys.all_constraints f WHERE f.r_owner = :owner_name AND f.constraint_type = 'R')";
 
-        internal static async Task<OracleCopyTable> ReadSourceAsync(OracleGuardedTransaction transaction, OracleSession session, string schema, string table, bool withExtras, CancellationToken ct)
+        internal static async Task<OracleCopyTable> ReadSourceAsync(OracleGuardedTransaction transaction, OracleSession session, string schema, string table, bool withKey, bool withExtras, CancellationToken ct)
         {
             var read = await ReadAsync(transaction, session, schema, table, ct);
             return read with
             {
-                Key = withExtras ? await ListAsync(transaction, KeyQuery, schema, table, reader => reader.GetString(0), ct) : [],
+                Key = withKey ? await ListAsync(transaction, KeyQuery, schema, table, reader => reader.GetString(0), ct) : [],
                 Extras = withExtras ? await ListAsync(transaction, ExtrasQuery, schema, table, reader => new OracleCopyExtraRow { Kind = reader.GetString(0), Name = reader.GetString(1) }, ct) : []
             };
         }

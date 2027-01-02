@@ -135,6 +135,8 @@ namespace MDBNavigator.API.Tests
         private const string PgCast = "Cast each value that it returns to the declared type: COUNT(*)::integer, because COUNT and SUM give wider types. Declare and cast a SUM of a decimal column as numeric without a precision, never with the precision of the column, because the sum can be larger. Comparing texts, also with LIKE, is case-sensitive here, but usually not in SQL Server and MySQL: when a parameter from there is compared with a text column, ignore the case here too (ILIKE, or lower() on both sides) and say so in a line.";
         private const string PgColumns = "A list of columns behind the name of a view has names only, never types.";
         private const string SqlServerAgg = "STRING_AGG(DISTINCT x, ',') is a syntax error here: use STRING_AGG(d.x, ',') over a subquery d with SELECT DISTINCT.";
+        private const string OracleInto = "A SELECT in the body needs INTO, and raises NO_DATA_FOUND without a row.";
+        private const string OracleEmpty = "An empty text is NULL here: x = '' is never true, so write x IS NULL";
         private const string MySqlDeclare = "In every BEGIN block all DECLARE lines come first, before any other statement.";
         private const string MySqlUnsigned = "A subtraction with an UNSIGNED column fails when its result is below zero, also inside GREATEST and IF: write x - CAST(t.a AS SIGNED), never x - t.a. DATEDIFF(b, a) counts calendar days, as DATEDIFF(day, a, b) of SQL Server does; TIMESTAMPDIFF(DAY, a, b) counts full days of 24 hours.";
 
@@ -147,13 +149,15 @@ namespace MDBNavigator.API.Tests
         [InlineData(ServerType.MySQL, ObjectKind.Function, new[] { MySqlDeclare, MySqlUnsigned })]
         [InlineData(ServerType.MySQL, ObjectKind.View, new[] { MySqlUnsigned })]
         [InlineData(ServerType.SQLite, ObjectKind.View, new string[0])]
+        [InlineData(ServerType.Oracle, ObjectKind.Function, new[] { OracleInto, OracleEmpty })]
+        [InlineData(ServerType.Oracle, ObjectKind.View, new[] { OracleEmpty })]
         [InlineData(ServerType.MongoDB, ObjectKind.View, new string[0])]
         public void The_prompt_has_the_warnings_of_its_target_only(ServerType target, ObjectKind kind, string[] expected)
         {
             var system = ConversionPrompts.For(new ConversionPromptInput(kind, ServerType.MySQL, "MySQL 8.4", target, "Target",
                 "v", [], "the definition", "source schema", "target schema", null)).System;
 
-            foreach (var sentence in new[] { PgWith, PgCast, PgColumns, SqlServerAgg, MySqlDeclare, MySqlUnsigned })
+            foreach (var sentence in new[] { PgWith, PgCast, PgColumns, SqlServerAgg, OracleInto, OracleEmpty, MySqlDeclare, MySqlUnsigned })
             {
                 Assert.Equal(expected.Contains(sentence), system.Contains(sentence));
             }

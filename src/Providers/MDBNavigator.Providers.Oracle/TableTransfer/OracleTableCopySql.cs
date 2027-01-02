@@ -254,6 +254,12 @@ namespace MDBNavigator.Providers.Oracle
         // before the new numbers a second time, and every later insert would fail (tried).
         private static bool IsScaled(OracleCopyColumn column) => Options(column.IdentityOptions).GetValueOrDefault("SCALE_FLAG") == "Y";
 
+        // Its numbers come from a sequence of its own, or are put together by the server (IsScaled): then a copy leaves the next one where it is.
+        internal static bool CantMoveItsNumber(OracleCopyColumn column) => column.Identity is not null ? IsScaled(column) : column.Definition is { } value && Sequence().IsMatch(Texts().Replace(value, ""));
+
+        // "10", or null when the catalog doesn't say.
+        internal static string? StepOf(OracleCopyColumn identity) => Options(identity.IdentityOptions).GetValueOrDefault("INCREMENT BY");
+
         // Of an existing table, when its identity column is written and its next number can be moved.
         internal static OracleIdentity? WrittenIdentity(OracleCopyTable target, IReadOnlyList<string> written)
             => target.Columns.FirstOrDefault(column => column.Identity is not null && !IsScaled(column) && written.Contains(column.Written)) is { } column
@@ -364,8 +370,7 @@ namespace MDBNavigator.Providers.Oracle
 
         // ---- The values ----
 
-        // Large ones last: a server refuses other long parameters after one (ORA-24816).
-        private static List<OracleCopyWrite> InOrder(List<OracleCopyWrite> writes) => writes.OrderBy(write => write.Target.IsLarge).ToList();
+        private static List<OracleCopyWrite> InOrder(List<OracleCopyWrite> writes) => OracleWrite.InOrder(writes.Select(write => write.Target).ToList()).Select(i => writes[i]).ToList();
 
         private static OracleWrite WriteInto(OracleCopyForm source, OracleCopyColumn target, OracleSession session)
         {
@@ -401,7 +406,8 @@ namespace MDBNavigator.Providers.Oracle
                 OracleCopyForm.LargeText => new(column, written, isNational ? OracleDbType.NVarchar2 : OracleDbType.Long, IsLarge: true, EmptyValue: "EMPTY_CLOB()", InServerSet: inServerSet),
                 OracleCopyForm.Long => new(column, written, OracleDbType.Long, IsLarge: true, InServerSet: inServerSet),
                 OracleCopyForm.LargeBinary => new(column, written, OracleDbType.LongRaw, IsLarge: true, EmptyValue: "EMPTY_BLOB()"),
-                OracleCopyForm.LongRaw or OracleCopyForm.Json => new(column, written, OracleDbType.LongRaw, IsLarge: true),
+                OracleCopyForm.LongRaw => new(column, written, OracleDbType.LongRaw, IsLarge: true),
+                OracleCopyForm.Json => new(column, written, OracleDbType.LongRaw, IsLarge: true, IsJson: true),
                 _ => throw new ArgumentOutOfRangeException(nameof(form), form, "Unknown form.")
             };
         }
@@ -416,14 +422,14 @@ namespace MDBNavigator.Providers.Oracle
                 OracleCopyForm.TimestampTz => $"SYS_EXTRACT_UTC({write.Source.Written}), TO_CHAR({write.Source.Written}, 'TZR')",
                 OracleCopyForm.Json => $"JSON_TRANSFORM({write.Source.Written}, REMOVE '$.\"{NoSuchKey}\"' RETURNING BLOB FORMAT OSON)",
                 _ => write.Source.Written
-            }))}{string.Concat(plan.Writes.Where(write => IsHashed(write, source.Session)).Select(write => $", STANDARD_HASH({write.Source.Written}, 'SHA256')"))} FROM {source.WithSchema}";
+            }))}{string.Concat(plan.Writes.Where(write => IsHashed(write.Source, source.Session)).Select(write => $", STANDARD_HASH({write.Source.Written}, 'SHA256')"))} FROM {source.WithSchema}";
 
         // A text can have bytes that are no characters of the server's set, from a client that was set up wrongly. The driver makes U+FFFD of them, or nothing, without
         // an error. So the server hashes what it stores, and the app what it was given. Lengths aren't enough: a changed text can be as long as the stored one (tried).
         // In a set without Unicode the app can't make the server's bytes, so only a national text is hashed there. Such a set can't hold a U+FFFD, so every one is a
         // fault (IsAsStored); bytes that are dropped without one aren't noticed there.
-        internal static bool IsHashed(OracleCopyWrite write, OracleSession source)
-            => write.Source.Form == OracleCopyForm.Text && (write.Source.Edit.IsNational || source.IsUnicode);
+        internal static bool IsHashed(OracleCopyColumn column, OracleSession source)
+            => column.Form == OracleCopyForm.Text && (column.Edit.IsNational || source.IsUnicode);
 
         // hash: the server's; null when it gave none, as 23 does for a text that is hidden from the user. text: null for a NULL, whose hash is that of no bytes.
         internal static bool IsAsStored(string? text, byte[]? hash, bool isNational, OracleSession source)

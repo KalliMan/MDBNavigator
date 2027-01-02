@@ -68,8 +68,7 @@ namespace MDBNavigator.Providers.Oracle
                     identity = OracleTableCopySql.WrittenIdentity(table, columns.Select(column => column.Edit.Written).ToList());
                 }
 
-                // A large value has to come after the others in the statement (OracleTableCopySql.InOrder).
-                var order = Enumerable.Range(0, columns.Count).OrderBy(i => columns[i].Write.IsLarge).ToArray();
+                var order = OracleWrite.InOrder(columns.Select(column => column.Write).ToList());
                 var writer = fill.OpenWriter(order.Select(i => columns[i].Write).ToList());
                 // Only whether numbers were written into the identity column: a table that has one exists, and its highest number is read from it. The driver can't
                 // parse every number that the column takes (40 digits, tried).

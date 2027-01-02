@@ -1,3 +1,4 @@
+using MDBNavigator.Providers.Abstractions;
 using Oracle.ManagedDataAccess.Client;
 using System.Globalization;
 using System.Text;
@@ -27,9 +28,18 @@ namespace MDBNavigator.Providers.Oracle
         private readonly HashSet<Rune> _asked = [];
         private readonly HashSet<Rune> _lost = [];
 
+        // Why no rows go into a column, a table or a schema of this name; null when they do. The driver looks for the parameters of a statement by itself and takes -- for the
+        // start of a comment, also inside a name in quotes. It then finds none of those behind it, whatever line they stand on (ORA-01008, tried).
+        internal static string? NameProblem(string what, string name)
+            => name.Contains("--", StringComparison.Ordinal) ? $"The {what} name has two hyphens in a row (--), and Oracle's driver can't add rows then." : null;
+
         // table: as it is written in SQL, with its schema.
         internal OracleRowWriter(OracleClient client, OracleGuardedTransaction transaction, string table, IReadOnlyList<OracleWrite> writes)
         {
+            if ((NameProblem("schema", client.OpenSchema) ?? NameProblem("table", table) ?? writes.Select(write => NameProblem("column", write.Column) is { } problem ? $"Column {write.Column}: {problem}" : null).FirstOrDefault(problem => problem is not null)) is { } refused)
+            {
+                throw new InvalidScriptException(refused);
+            }
             _transaction = transaction;
             _session = client.Session;
             _table = table;

@@ -140,6 +140,36 @@ namespace MDBNavigator.Providers.Oracle
                 : NotShown($"The server doesn't show this user the text of the {type.ToLowerInvariant()} {written}.");
         }
 
+        // ---- For Convert to… (OracleObjectConverter) ----
+
+        // type: PROCEDURE or FUNCTION. Text: from CREATE on, without OR REPLACE. Both null: there is none.
+        internal async Task<(string? Text, string? WhyNot)> ReadRoutineStatementAsync(string name, string type, CancellationToken ct)
+        {
+            var isThere = await _connection.QuerySingleAsync<int>(OracleCommands.Command(
+                "SELECT COUNT(*) FROM sys.all_objects WHERE owner = :owner_name AND object_name = :object_name AND object_type = :type_name",
+                new { owner_name = _schema, object_name = name, type_name = type }, ct)) > 0;
+            return !isThere ? (null, null)
+                : await ReadSourceAsync(name, type, ct) is { } text ? (Created(text), null)
+                : (null, $"The server doesn't show this user the text of the {type.ToLowerInvariant()} {Write(name)}.");
+        }
+
+        internal async Task<(string? Text, string? WhyNot)> ReadViewStatementAsync(string name, CancellationToken ct)
+        {
+            if (await ReadViewAsync(name, ct) is { } view)
+            {
+                return view.IsSpecial ? (null, $"{Write(name)} is a view of objects or of JSON documents, which the app can't convert.") : (Created((await ViewStatementAsync(view, name, ct)).Statement), null);
+            }
+            return await IsMaterializedAsync(name, ct)
+                ? (null, $"{Write(name)} is a materialized view, which keeps its rows like a table. Open it with Query Definition and convert it by hand.") : (null, null);
+        }
+
+        // "CREATE OR REPLACE NONEDITIONABLE PROCEDURE ..." (Replace). The words in between say nothing to another server.
+        private static string Created(string text)
+        {
+            var words = OracleUnit.Tokens(text).SkipWhile(token => token.Is("CREATE") || token.Is("OR") || token.Is("REPLACE") || token.Is("NONEDITIONABLE") || token.Is("EDITIONING"));
+            return "CREATE " + text[words.First().Index..].Trim();
+        }
+
         public async Task<string> GetDropProcedureScript(string schema, string name, CancellationToken ct = default)
         {
             var written = InSchema(schema, name);
@@ -335,21 +365,14 @@ WHERE v.owner = :owner_name AND v.view_name = :object_name", _connection)
         // The columns' names aren't in the view's text. Replacing a view drops its triggers and comments, so the script makes them again.
         private async Task<string> ViewAsync(View view, string name, string written, CancellationToken ct)
         {
-            var columns = (await _connection.QueryAsync<(string Name, string Hidden, string? Comment)>(OracleCommands.Command(@"
-SELECT c.column_name, c.hidden_column, m.comments
-FROM sys.all_tab_cols c
-LEFT JOIN sys.all_col_comments m ON m.owner = c.owner AND m.table_name = c.table_name AND m.column_name = c.column_name
-WHERE c.owner = :owner_name AND c.table_name = :object_name AND c.user_generated = 'YES'
-ORDER BY c.internal_column_id", Names(name), ct))).AsList();
+            var (statement, columns) = await ViewStatementAsync(view, name, ct);
             var comment = await _connection.QueryFirstOrDefaultAsync<string?>(OracleCommands.Command(
                 "SELECT comments FROM sys.all_tab_comments WHERE owner = :owner_name AND table_name = :object_name", Names(name), ct));
             var constraints = await _connection.QueryAsync<string>(OracleCommands.Command(@"
 SELECT constraint_name FROM sys.all_constraints
 WHERE owner = :owner_name AND table_name = :object_name AND constraint_type IN ('P', 'U', 'R') ORDER BY constraint_name", Names(name), ct));
 
-            // A view that never compiled and has no list of its own has no columns.
-            var list = columns.Count == 0 ? "" : $" ({string.Join(", ", columns.Select(column => Write(column.Name) + (column.Hidden == "YES" ? " INVISIBLE" : "")))})";
-            var statements = new List<string> { $"{view.Kind} {written}{list}{view.Rights} AS\n{view.Text}" };
+            var statements = new List<string> { statement };
             if (comment is not null)
             {
                 statements.Add($"COMMENT ON TABLE {written} IS {Literal(comment)}");
@@ -359,6 +382,19 @@ WHERE owner = :owner_name AND table_name = :object_name AND constraint_type IN (
 
             var notMade = await AddTriggersAsync(statements, name, ct);
             return OracleDefinitionScript.Build(statements, LostBy(Named("triggers", notMade), Named("constraints", constraints)));
+        }
+
+        private async Task<(string Statement, List<(string Name, string Hidden, string? Comment)> Columns)> ViewStatementAsync(View view, string name, CancellationToken ct)
+        {
+            var columns = (await _connection.QueryAsync<(string Name, string Hidden, string? Comment)>(OracleCommands.Command(@"
+SELECT c.column_name, c.hidden_column, m.comments
+FROM sys.all_tab_cols c
+LEFT JOIN sys.all_col_comments m ON m.owner = c.owner AND m.table_name = c.table_name AND m.column_name = c.column_name
+WHERE c.owner = :owner_name AND c.table_name = :object_name AND c.user_generated = 'YES'
+ORDER BY c.internal_column_id", Names(name), ct))).AsList();
+            // A view that never compiled and has no list of its own has no columns.
+            var list = columns.Count == 0 ? "" : $" ({string.Join(", ", columns.Select(column => Write(column.Name) + (column.Hidden == "YES" ? " INVISIBLE" : "")))})";
+            return ($"{view.Kind} {Write(name)}{list}{view.Rights} AS\n{view.Text}", columns);
         }
 
         private async Task<string> SpecialViewAsync(string name, string written, CancellationToken ct)

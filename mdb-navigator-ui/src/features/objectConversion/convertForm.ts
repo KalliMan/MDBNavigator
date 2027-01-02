@@ -1,5 +1,5 @@
 import type { DatabaseServerConnection } from '../../contexts/databaseServerConnect/DatabaseServerConnectReducer';
-import { convertsObjects, hasRoutines, sqlDialect } from '../../models/connect/sqlDialect';
+import { hasRoutines, sqlDialect } from '../../models/connect/sqlDialect';
 import type { ConversionCheckResult, ConversionRequest, ConvertSource, ObjectKind } from '../../models/objectConversion/objectConversion';
 import { ServerType } from '../../types/serverTypeOptions';
 import { featuresOf, serverTypeOf } from '../connect/connectionFeatures';
@@ -26,7 +26,7 @@ export const KIND_WORDS: Record<ObjectKind, string> = { Procedure: 'procedure', 
 
 // The servers an object of this kind can be converted for: connected, able to take a script and to run it, and of another
 // type. MySQL and MariaDB are one type here, so another connection of it counts: the server says when both are the same
-// product. A procedure or function also needs a type that has them, and Oracle isn't one of them yet (convertsObjects).
+// product. A procedure or function also needs a type that has them.
 export function convertTargetsFor(
   connections: DatabaseServerConnection[], sourceConnectionId: string, kind: ObjectKind,
 ): DatabaseServerConnection[] {
@@ -42,7 +42,7 @@ export function convertTargetsFor(
     const features = featuresOf(connections, result.connectionId);
     const isOther = result.serverType !== sourceType
       || (sourceType === ServerType.MySQL && result.connectionId !== sourceConnectionId);
-    return isOther && features?.has('Scripts') === true && features.has('RunQueries') && convertsObjects(sqlDialect(result.serverType))
+    return isOther && features?.has('Scripts') === true && features.has('RunQueries')
       && (kind === 'View' || hasRoutines(sqlDialect(result.serverType)));
   });
 }

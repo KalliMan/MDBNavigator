@@ -99,8 +99,20 @@ namespace MDBNavigator.Providers.Oracle
             return new(Plain(number), null);
         }
 
+        // Of a number that Read gave. The server says it too, but older ones don't say which column it is.
+        internal static string? TooManyDigits(OracleEditColumn column, string number)
+        {
+            if (column.IsFloat || column.Precision is not { } precision)
+            {
+                return null;
+            }
+            var (digits, exponent) = Digits(number);
+            var whole = digits.TrimStart('-').Length + exponent;
+            return digits != "0" && whole > precision - (column.Scale ?? 0) ? $"it has more digits than {column.TypeText} keeps" : null;
+        }
+
         // The decimal digits a FLOAT of so many bits keeps (tried for 1 to 126).
-        private static int FloatDigits(int? bits) => (int)Math.Ceiling((bits ?? 126) * 0.30103);
+        internal static int FloatDigits(int? bits) => (int)Math.Ceiling((bits ?? 126) * 0.30103);
 
         // Shown as the shortest text that gives the same number. A typed number must be exactly that one, or the server would keep another: 0.1 is
         // fine for a BINARY_FLOAT (it is the one nearest to 0.1), 0.123456789 isn't.

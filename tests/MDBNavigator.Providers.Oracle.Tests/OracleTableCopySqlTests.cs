@@ -204,12 +204,12 @@ namespace MDBNavigator.Providers.Oracle.Tests
         }
 
         [Fact]
-        public void Large_values_come_last_and_zones_have_two_columns()
+        public void Large_values_come_last_JSON_first_among_them_and_zones_have_two_columns()
         {
             var source = Table(OtherUnicode, Column("C", "CLOB"), Column("Z", "TIMESTAMP(6) WITH TIME ZONE"), Column("J", "JSON"), Column("N", "NUMBER"));
             var plan = OracleTableCopySql.Append(source, Table(Unicode, Column("N", "NUMBER"), Column("J", "JSON"), Column("Z", "TIMESTAMP(6) WITH TIME ZONE"), Column("C", "CLOB")));
 
-            Assert.Equal("SELECT SYS_EXTRACT_UTC(Z), TO_CHAR(Z, 'TZR'), N, C, JSON_TRANSFORM(J, REMOVE '$.\"mdbnavigator 5b0e7c62-3f0d-4c0a-9f3e-6a1d2c9b8e47\"' RETURNING BLOB FORMAT OSON) FROM SHOP.ITEMS", OracleTableCopySql.Select(plan, source));
+            Assert.Equal("SELECT SYS_EXTRACT_UTC(Z), TO_CHAR(Z, 'TZR'), N, JSON_TRANSFORM(J, REMOVE '$.\"mdbnavigator 5b0e7c62-3f0d-4c0a-9f3e-6a1d2c9b8e47\"' RETURNING BLOB FORMAT OSON), C FROM SHOP.ITEMS", OracleTableCopySql.Select(plan, source));
             Assert.Equal([true, false, false, false], plan.Writes.Select(write => write.Target.HasZone));
         }
 

@@ -4,7 +4,7 @@ import {
 } from '../../features/connect/savedConnectionForm'
 import { offeredServerTypes, ServerType, serverTypeText } from '../../types/serverTypeOptions'
 import { ConnectedResult, openDatabaseOf } from './connectedResult'
-import { convertsObjects, databaseIsService, emptyTextIsNull, hasAnalyze, hasPackages, hasRoutines, hasSchemas, hasSlowDefinitions, isSignInOptional, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
+import { databaseIsService, emptyTextIsNull, hasAnalyze, hasPackages, hasRoutines, hasSchemas, hasSlowDefinitions, isSignInOptional, objectNames, sqlDialect, usesNetwork } from './sqlDialect'
 
 function form(changes: Partial<ConnectForm>): ConnectForm {
   return {
@@ -28,7 +28,7 @@ describe('the Oracle dialect', () => {
   it('has its own values', () => {
     expect(sqlDialect(ServerType.Oracle)).toEqual({
       defaultPort: 1521, databaseIsService: true, databaseHint: 'For example FREEPDB1', hasSchemas: false, hasPackages: true,
-      convertsObjects: false, slowDefinitions: true, emptyTextIsNull: true, analyzeReadOnly: true, slowRollback: true, defaultSchema: '',
+      slowDefinitions: true, emptyTextIsNull: true, analyzeReadOnly: true, slowRollback: true, defaultSchema: '',
       tableNameMaxLength: 128, importColumnTypes: expect.any(Array) as unknown, editorLanguage: 'oracle', encryption: expect.any(Object) as unknown,
     })
     const dialect = sqlDialect(ServerType.Oracle)
@@ -61,10 +61,10 @@ describe('the Oracle dialect', () => {
     }
   })
 
-  it('is the only one with packages, and the only one that Convert to… leaves out', () => {
-    expect([hasPackages(sqlDialect(ServerType.Oracle)), convertsObjects(sqlDialect(ServerType.Oracle)), hasSlowDefinitions(sqlDialect(ServerType.Oracle))]).toEqual([true, false, true])
+  it('is the only one with packages and with definitions that take long to read', () => {
+    expect([hasPackages(sqlDialect(ServerType.Oracle)), hasSlowDefinitions(sqlDialect(ServerType.Oracle))]).toEqual([true, true])
     for (const type of OTHERS) {
-      expect([hasPackages(sqlDialect(type)), convertsObjects(sqlDialect(type)), hasSlowDefinitions(sqlDialect(type))]).toEqual([false, true, false])
+      expect([hasPackages(sqlDialect(type)), hasSlowDefinitions(sqlDialect(type))]).toEqual([false, false])
     }
   })
 

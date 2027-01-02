@@ -11,26 +11,8 @@ namespace MDBNavigator.Providers.Oracle.Tests
 
             Assert.Equal(ServerType.Oracle, provider.ServerType);
             Assert.Equal([DatabaseFeature.RunQueries, DatabaseFeature.Scripts, DatabaseFeature.Autocomplete, DatabaseFeature.Assistant, DatabaseFeature.Diagram, DatabaseFeature.Plan,
-                DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv], provider.Features.Order());
-        }
-
-        // A part that isn't built refuses; it never answers as if there were nothing.
-        [Fact]
-        public void A_part_that_is_not_built_refuses()
-        {
-            (Action Ask, DatabaseFeature Feature)[] parts =
-            [
-                (() => new OracleTransferReader().Describe("SCOTT", "T"), DatabaseFeature.CopyToOtherTypes),
-                (() => new OracleTransferWriter().Review(null!, null!), DatabaseFeature.CopyFromOtherTypes),
-                (() => new OracleObjectConverter().ReadSource(default, "SCOTT", "T"), DatabaseFeature.CopyFromOtherTypes),
-            ];
-
-            foreach (var (ask, feature) in parts)
-            {
-                var refused = Assert.Throws<FeatureNotAvailableException>(ask);
-                Assert.Equal(feature, refused.Feature);
-                Assert.Equal("Not available for Oracle.", refused.Message);
-            }
+                DatabaseFeature.ServerActivity, DatabaseFeature.CancelQuery, DatabaseFeature.EditData, DatabaseFeature.CopyTable, DatabaseFeature.ImportCsv,
+                DatabaseFeature.CopyToOtherTypes, DatabaseFeature.CopyFromOtherTypes], provider.Features.Order());
         }
     }
 }

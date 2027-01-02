@@ -120,19 +120,7 @@ namespace MDBNavigator.Providers.Oracle
                 }
             }
             var result = OracleEditValue.Read(Edit, text);
-            return result.Text is { } number && Edit.Kind == OracleEditKind.Number && TooManyDigits(number) is { } problem ? new(null, problem) : result;
-        }
-
-        // The server says it too, but older ones don't say which column it is.
-        private string? TooManyDigits(string number)
-        {
-            if (Edit.IsFloat || Edit.Precision is not { } precision)
-            {
-                return null;
-            }
-            var (digits, exponent) = OracleEditValue.Digits(number);
-            var whole = digits == "0" ? 0 : digits.TrimStart('-').Length + exponent;
-            return whole > precision - (Edit.Scale ?? 0) ? $"it has more digits than {Edit.TypeText} keeps" : null;
+            return result.Text is { } number && Edit.Kind == OracleEditKind.Number && OracleEditValue.TooManyDigits(Edit, number) is { } problem ? new(null, problem) : result;
         }
 
         // The server says it too, but without the column and the value. Before 1583 its calendar is another one than .NET's, and the answer is left to it.
@@ -187,7 +175,7 @@ namespace MDBNavigator.Providers.Oracle
         // The text of Read goes as a parameter, and the server makes the value of it with the same function and format as in Edit Data.
         internal OracleWrite Write => Edit.Kind switch
         {
-            OracleEditKind.LargeText or OracleEditKind.Json => new(Edit.Name, Edit.Written, Edit.IsNational ? OracleDbType.NVarchar2 : OracleDbType.Long, IsLarge: true, InServerSet: InServerSet),
+            OracleEditKind.LargeText or OracleEditKind.Json => new(Edit.Name, Edit.Written, Edit.IsNational ? OracleDbType.NVarchar2 : OracleDbType.Long, IsLarge: true, InServerSet: InServerSet, IsJson: Edit.Kind == OracleEditKind.Json),
             OracleEditKind.Boolean => new(Edit.Name, Edit.Written, OracleDbType.Boolean),
             _ => new(Edit.Name, Edit.Written, Edit.IsNational ? OracleDbType.NVarchar2 : OracleDbType.Varchar2, OracleEditValue.Converted(Edit, ":p"), InServerSet: InServerSet)
         };

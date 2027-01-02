@@ -60,9 +60,6 @@ export interface SqlDialect {
   // Oracle: procedures and functions can be grouped in packages, which have a folder of their own in the tree. Missing: there are none. Ask
   // hasPackages, not this.
   hasPackages?: true;
-  // Oracle, for now (2.21l): Convert to… can't read its procedures, functions and views yet, and can't make any there. Missing: it can. Ask
-  // convertsObjects, not this.
-  convertsObjects?: false;
   // Oracle: right after the server's start the definition of a table or view can take most of a minute. Missing: it comes at once. Ask
   // hasSlowDefinitions, not this.
   slowDefinitions?: true;
@@ -240,7 +237,6 @@ const ORACLE: SqlDialect = {
   // The API gives the schema's name as the database's, as MySQL's does.
   hasSchemas: false,
   hasPackages: true,
-  convertsObjects: false,
   slowDefinitions: true,
   emptyTextIsNull: true,
   analyzeReadOnly: true,
@@ -305,10 +301,6 @@ export function hasRoutines(dialect: SqlDialect): boolean {
 
 export function hasPackages(dialect: SqlDialect): boolean {
   return dialect.hasPackages === true;
-}
-
-export function convertsObjects(dialect: SqlDialect): boolean {
-  return dialect.convertsObjects !== false;
 }
 
 export function hasSlowDefinitions(dialect: SqlDialect): boolean {

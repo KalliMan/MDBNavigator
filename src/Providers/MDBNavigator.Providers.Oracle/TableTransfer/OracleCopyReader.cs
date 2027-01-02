@@ -90,7 +90,7 @@ namespace MDBNavigator.Providers.Oracle
                     continue;
                 }
                 // Not those of a set without Unicode, which have no hash.
-                var isHashed = OracleTableCopySql.IsHashed(write, _source);
+                var isHashed = OracleTableCopySql.IsHashed(write.Source, _source);
                 var stored = isHashed && !reader.IsDBNull(hash) ? reader.GetOracleBinary(hash).Value : null;
                 hash += isHashed ? 1 : 0;
                 if (!OracleTableCopySql.IsAsStored((string?)values[i], stored, write.Source.Edit.IsNational, _source))

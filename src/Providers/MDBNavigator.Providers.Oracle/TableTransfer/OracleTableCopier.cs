@@ -137,7 +137,7 @@ namespace MDBNavigator.Providers.Oracle
                 for (var attempt = 1; ; attempt++)
                 {
                     await _source.ChangeAsync("SET TRANSACTION READ ONLY", [], OracleCommands.TimeoutSeconds, _ct);
-                    var table = await OracleCopyCatalog.ReadSourceAsync(_source, _sourceClient.Session, _spec.SourceSchema, _spec.SourceTable, _spec.Mode == TableCopyMode.Create, _ct);
+                    var table = await OracleCopyCatalog.ReadSourceAsync(_source, _sourceClient.Session, _spec.SourceSchema, _spec.SourceTable, withKey: _spec.Mode == TableCopyMode.Create, withExtras: _spec.Mode == TableCopyMode.Create, _ct);
                     var planned = plan(table);
                     var command = _source.Command(OracleTableCopySql.Select(planned, table), []);
                     command.InitialLOBFetchSize = OracleCopyReader.LobPrefetch;

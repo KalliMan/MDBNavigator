@@ -239,6 +239,36 @@ namespace MDBNavigator.API.Tests
             Assert.Equal("Row 1 of the source is too long: a copy takes at most 32 MB in a row, counting two bytes for each character.", (await CopyAsync("LONG_ROWS", "OTHER")).Refusal);
         }
 
+        // The server gives the first large value to the JSON column, so that one has to come first: both texts are JSON here, and nothing would refuse them.
+        [Fact]
+        public async Task Large_texts_around_a_JSON_column_stay_in_their_columns()
+        {
+            await _source.ExecAsync("CREATE TABLE t (id NUMBER, a CLOB, b BLOB, j JSON, c CLOB)", """
+                DECLARE one CLOB; two CLOB; some VARCHAR2(32000) := RPAD('x', 30000, 'x');
+                BEGIN
+                  one := '{"first": "' || some || some || '"}';
+                  two := '{"json": "' || some || some || '"}';
+                  INSERT INTO t VALUES (1, one, TO_BLOB(UTL_RAW.CAST_TO_RAW('{"blob": 1}')), JSON(two), one);
+                  INSERT INTO t VALUES (2, '{}', NULL, JSON(two), NULL);
+                  INSERT INTO t VALUES (3, one, NULL, JSON('{}'), two);
+                  COMMIT;
+                END;
+                """);
+
+            Assert.Equal(3, (await CopyAsync("T")).Completed.RowsCopied);
+
+            await AssertSameRowsAsync("T");
+        }
+
+        // The driver finds no parameter behind them (OracleRowWriter.NameProblem).
+        [Fact]
+        public async Task Two_hyphens_in_a_name_are_refused()
+        {
+            await _source.ExecAsync("CREATE TABLE t (id NUMBER, \"a--b\" NUMBER)", "INSERT INTO t VALUES (1, 2)");
+
+            Assert.Equal("Column a--b: The column name has two hyphens in a row (--), and Oracle's driver can't add rows then.", (await CopyAsync("T")).Refusal);
+        }
+
         // ---- A new table ----
 
         [Fact]

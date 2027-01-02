@@ -98,6 +98,18 @@ namespace MDBNavigator.Providers.Oracle.Tests
             Assert.Equal("1,001 more messages not shown.", messages[^1].Text);
         }
 
+        // Convert to… refuses a routine by the errors it gets, so warnings in front must not push them out.
+        [Fact]
+        public void An_error_behind_100_warnings_is_still_shown()
+        {
+            var messages = Describe("create procedure p is begin null; end;", [.. Enumerable.Repeat(Mistake(1, 1, "PLW-07203: a hint", true), 150), Mistake(1, 1, "PLS-00201: the error")]);
+
+            Assert.Equal(102, messages.Count);
+            Assert.Equal("ERROR", messages[^2].Severity);
+            Assert.EndsWith("PLS-00201: the error", messages[^2].Text);
+            Assert.Equal("51 more messages not shown.", messages[^1].Text);
+        }
+
         [Fact]
         public void A_missing_slash_is_explained()
         {

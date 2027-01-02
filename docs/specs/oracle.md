@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21k are built.
+Status: written 2026-12-31. 2.21a to 2.21l are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -133,7 +133,7 @@ Decisions 1–5 are the owner's (2026-12-31). Decisions 6 onwards are the planne
     - *Tried* against a real `TCPS` listener: the whole way works. The owner is .NET's `certificate.Subject`, given as the property `SSLServerCertDN`; inside the descriptor an owner with quotes or brackets is a syntax error (`ORA-00303`), as the property commas, quotes, brackets and umlauts work. When a certificate is renewed with another owner while the app runs, the driver refuses with `ORA-29003`, and the app looks at the certificate again and connects.
     - Known limit, not tried: a service that chooses its server by the host name in the TLS greeting (some cloud databases) doesn't get it from the driver, because the driver is given an address, so `verify-full` may fail there.
 
-12. **Every session starts the same**, whatever the app's machine or the server's defaults are: English messages, `.` as the decimal sign, dates as `YYYY-MM-DD HH24:MI:SS`, timestamps in the same form, and UTC as the session's time zone. Otherwise `TO_CHAR` without a format, and a date typed as text, would mean something else on each installation. `SYSDATE` stays the server's. A script can change all of it for its own run.
+12. **Every session starts the same**, whatever the app's machine or the server's defaults are: English messages, `.` as the decimal sign, dates as `YYYY-MM-DD HH24:MI:SS`, timestamps in the same form, the Gregorian calendar, and UTC as the session's time zone. Otherwise `TO_CHAR` without a format, and a date typed as text, would mean something else on each installation. `SYSDATE` stays the server's. A script can change all of it for its own run.
 
 13. **The app never reads what needs a paid Oracle option or pack.** Reading such a view counts as using the pack, and the customer may have to pay for it. Forbidden are Active Session History (`V$ACTIVE_SESSION_HISTORY`, `X$ASH`), the workload repository (`DBA_HIST_…`, `DBMS_WORKLOAD_REPOSITORY`), SQL Monitor (`V$SQL_MONITOR`, `V$SQL_PLAN_MONITOR`, `DBMS_SQL_MONITOR`), the advisors (`DBMS_SQLTUNE`, `DBMS_AUTO_SQLTUNE`, `DBMS_ADVISOR`, `DBMS_ADDM`, `DBA_ADDM_…`, `DBA_ADVISOR_…`), and what else Oracle's licensing guides for 19c, 21c and 26ai (23's new name) name under the Diagnostics Pack, the Tuning Pack and Real Application Testing (`DBMS_PERF`, `DBMS_UMF` and others). Tables the app makes have no partitions and no compression. The whole list is in `OracleForbiddenViewsTests`, which looks for these names in the provider's source; it was checked against the three guides on 2027-01-01. The assistant is told not to suggest them. What a user types is their own affair.
 
@@ -319,7 +319,7 @@ Tried on Free 23.26 and XE 21 on 2027-01-01, except where a point says otherwise
 
 ### Copy to and from other types, and Convert to… (2.21l)
 
-Oracle gets the two halves that [copy-across-types.md](copy-across-types.md) describes, and can then copy to and from every other SQL server type. That spec's tables get an Oracle column in this step.
+Oracle gets the two halves that [copy-across-types.md](copy-across-types.md) describes, and can then copy to and from every other SQL server type. That spec has the details, with Oracle as the source and as the target, since this step.
 
 | Shared type | From Oracle | A new column in Oracle |
 |---|---|---|
@@ -330,18 +330,28 @@ Oracle gets the two halves that [copy-across-types.md](copy-across-types.md) des
 | `Float32`, `Float64` | `BINARY_FLOAT`, `BINARY_DOUBLE` | the same |
 | `Text(n)` | `VARCHAR2`, `NVARCHAR2`, `CHAR`, `NCHAR`, `CLOB`, `NCLOB`, `LONG` | `VARCHAR2(n CHAR)` up to 4,000, else `CLOB` |
 | `Binary(n)` | `RAW`, `BLOB`, `LONG RAW` | `RAW(n)` up to 2,000, else `BLOB` |
-| `Date` | – (`DATE` has a time) | `DATE` |
+| `Date` | – (`DATE` has a time) | `DATE`, with the time 00:00:00 |
 | `Time(p)` | – | text |
 | `DateTime(p)` | `DATE`, `TIMESTAMP(p)` | `TIMESTAMP(p)` |
 | `Instant(p)` | both types with a time zone | `TIMESTAMP(p) WITH TIME ZONE` |
 | `Uuid` | – | `VARCHAR2(36)` |
 | `Json` | `JSON` (21) | `JSON` from 21; before, a `CLOB` that is checked to be JSON |
-| as text | the interval types, `ROWID`, `XMLTYPE`, `VECTOR` | |
+| as text | the interval types, `ROWID`, `UROWID`, `XMLTYPE`, `VECTOR` | |
 | not copied | `BFILE`, object types, nested tables | |
 
 - **The review names, before anything is written:** an empty text becomes NULL in Oracle (every text column); an eighth and ninth digit of a second is lost; a region's name becomes its offset.
-- **A value stops the copy** when it is an empty text for a column without NULL, more than 4,000 bytes for a `VARCHAR2`, a number with more digits than `NUMBER` keeps, or a date before year 1.
-- **Convert to…** takes views, procedures and functions from Oracle, and to Oracle; not packages. `CREATE` can't be rolled back, and succeeds even with mistakes, so the step's plan decides how an object is checked without leaving a broken one, or replacing one that worked.
+- **A value stops the copy** when it is an empty text for a column without NULL, more than 4,000 bytes for a `VARCHAR2`, a number with more digits than `NUMBER` keeps, a date before year 1, or one of the ten days of October 1582 that Oracle's calendar leaves out.
+- **Convert to…** takes views, procedures and functions from Oracle, and to Oracle; not packages.
+**How an object is checked** (*tried* on both servers). `CREATE` can't be rolled back.
+
+- **A view** with a mistake is refused by the server, also by `CREATE OR REPLACE VIEW`: the old view stays, with its permissions. Only its comments go when it is replaced, which the result says. Replacing is refused when the old view has triggers or constraints, which Oracle would drop.
+- **A procedure or function** is created with mistakes too, and `CREATE OR REPLACE` puts it in the place of one that worked. So the app compiles it first under a name that nobody has (`MDBNAV_CHECK_` and 16 random characters), reads the mistakes, and drops it again. Only when there are none it runs the real `CREATE`, with `OR REPLACE` for an old one of the same kind, which keeps its permissions. Where a procedure becomes a function or the other way round, the old one is dropped first, and made again when the new one fails.
+- **Two objects that need each other** can't work in Oracle outside of a package: a function that calls another one which calls the first, or a view with a function that reads it. Oracle accepts the second one, and then both are invalid. The check's copy doesn't show it, because what it uses still uses the old object. So the app follows what the copy uses through the catalog (`ALL_DEPENDENCIES`), and refuses it when the old one is there. A view that replaces another one is made under the check's name too, for this alone; in another user's schema that needs the right `DROP ANY VIEW`. What the user may not see isn't found.
+- **A routine whose text has another name than the target** gets the target's: in its header, behind its `END`, and where it calls itself as `name(…)`. Where that name also stands alone (a table's alias, a call without brackets) or behind the schema, the app can't tell what it means, and the routine could go on calling the one that has its old name there. Such a text can only be opened as a script. The check's copy has another name too, so a routine that calls itself with its schema or without brackets is refused: with a mistake that isn't one (`PLS-00201`), or because it uses the one that is there.
+- When the server holds the check's compile up, the app answers after 30 seconds and drops the copy on another connection when the server is done. When the check's copy can't be dropped, the message names it. In another user's schema the app creates routines only with the right `DROP ANY PROCEDURE`, so that it can.
+- **A view that declares a SQL macro** (`WITH FUNCTION … SQL_MACRO`) isn't created: Oracle runs the macro while it creates the view, also for the check, and it can drop a table (*tried*). A routine can't declare one in its own SQL. A macro that is in the schema already runs when something that uses it is compiled.
+- **What the check doesn't see:** an index on a function that is replaced keeps the values that the old function computed, and stays valid, so a query by it can give wrong rows until the index is built again (Oracle's own behaviour, *tried*). A routine that uses something with `ACCESSIBLE BY` the old routine is refused, because the check's copy has another name.
+- **From Oracle:** a routine whose text is wrapped isn't converted, because only the server can read it. The prompt says that an empty text is NULL in Oracle.
 
 ### Docs and website (2.21m)
 
@@ -369,6 +379,7 @@ All are additive.
 | Plan column's `dataTypeName` | New `oracle-json` | 2.21h |
 | `ServerSessions.Instance`, `ServerLocks.Instance`, `instance` in the answers | New: the instance's name when the server is a cluster, else null | 2.21i |
 | `TableSizes.IsEstimate`, `TableSizes.UnknownTables`, `isEstimate` and `unknownTables` in the answer | New: the sizes come from the last statistics, and how many tables have none. False and 0 for the other servers | 2.21i |
+| `convertsObjects` in `sqlDialect.ts` | Gone again: Convert to… takes Oracle like the others | 2.21l |
 | `emptyTextIsNull` in `sqlDialect.ts` | New: an empty text is NULL there. Kept in sync with `EmptyAsNull` in `OracleTableEdits.cs` | 2.21j |
 | `TableCopyLimits.NameMaxLengthOf`, `sqlDialect.ts` | 128 for Oracle, counted in bytes by the provider | 2.21k |
 

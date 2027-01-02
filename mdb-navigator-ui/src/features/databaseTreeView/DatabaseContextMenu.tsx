@@ -12,7 +12,7 @@ import useAuth from "../../contexts/auth/useAuth";
 import useDatabaseServerConnectContext from "../../contexts/databaseServerConnect/useDatabaseServerConnect";
 import { findFirstParentOfType } from "../../ui/treeView/treeViewUtils";
 import { dialectOf, featuresOf } from "../connect/connectionFeatures";
-import { changesDocuments, convertsObjects } from "../../models/connect/sqlDialect";
+import { changesDocuments } from "../../models/connect/sqlDialect";
 import type { ImportFileKind } from "../../models/csvImport/csvImport";
 import { copyTargetsFor, type CopyDestination } from "../tableCopy/tableCopyForm";
 import { convertTargetsFor } from "../objectConversion/convertForm";
@@ -92,8 +92,8 @@ export default function DatabaseContextMenu({ targetPosition, currentNode, isLoa
   const hasDocuments = changesDocuments(dialect);
   const queryIcon = hasDocuments ? <LuFileCode /> : <BsFiletypeSql />;
   const hasOtherServer = copyTargetsFor('OtherServer', databaseServerConnections, connectionId, isGuest).length > 0;
-  // Not for demo guests (the API answers 403), only where the server has an AI assistant, and not of Oracle yet.
-  const canConvert = !isGuest && settings?.assistant != null && convertsObjects(dialect);
+  // Not for demo guests (the API answers 403), and only where the server has an AI assistant.
+  const canConvert = !isGuest && settings?.assistant != null;
   const entries = treeMenuItems(currentNodeType, featuresOf(databaseServerConnections, connectionId), isGuest, hasOtherServer, hasDocuments, canConvert);
   const objectKind: ObjectKind = currentNodeType === NodeType.View ? 'View' : currentNodeType === NodeType.StoredProcedure ? 'Procedure' : 'Function';
 

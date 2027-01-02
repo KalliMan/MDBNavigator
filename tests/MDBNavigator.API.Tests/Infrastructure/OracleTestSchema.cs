@@ -146,7 +146,7 @@ namespace MDBNavigator.API.Tests.Infrastructure
         {
             var objects = await LinesAsync($"""
                 SELECT object_type, object_name, TO_CHAR(created, 'YYYY-MM-DD HH24:MI:SS'), status FROM user_objects
-                {(except is null ? "" : $"WHERE object_name <> '{except}' AND generated = 'N' AND object_name NOT LIKE 'ISEQ$$%'")}
+                {(except is null ? "" : $"WHERE object_name <> '{except.Replace("'", "''")}' AND generated = 'N' AND object_name NOT LIKE 'ISEQ$$%'")}
                 UNION ALL SELECT 'DROPPED', object_name, droptime, type FROM user_recyclebin ORDER BY 1, 2
                 """);
             var state = string.Join('\n', objects);

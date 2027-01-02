@@ -26,16 +26,17 @@ namespace MDBNavigator.Providers.Oracle
             ProductName = Server.ProductName;
             VersionNotes = Server.VersionNotes;
             Schema = new OracleSchemaReader(_connection, _schema);
-            Scripts = new OracleScriptGenerator(_connection, _schema);
+            var scripts = new OracleScriptGenerator(_connection, _schema);
+            Scripts = scripts;
             Queries = _runner = new OracleQueryRunner(_connection, connections, opened.Session);
             Activity = new OracleActivityReader(_connection, _schema, opened.Session);
             TableData = _editor = new OracleTableEditor(_connection, connections, opened.Session, _schema);
             TableCopy = new OracleTableCopier(this);
             TableImport = new OracleTableImporter(this);
-            TransferReader = new OracleTransferReader();
-            TransferWriter = new OracleTransferWriter();
+            TransferReader = new OracleTransferReader(this);
+            TransferWriter = new OracleTransferWriter(this);
             TableSets = new OracleTableSetWriter(this);
-            Conversion = new OracleObjectConverter();
+            Conversion = new OracleObjectConverter(this, scripts);
         }
 
         // schema: null for the user's own. The addresses come from IConnectionGuard (see IDatabaseProvider).

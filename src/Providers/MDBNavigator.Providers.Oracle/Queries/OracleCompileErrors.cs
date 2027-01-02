@@ -65,7 +65,9 @@ namespace MDBNavigator.Providers.Oracle
             var name = unit.Owner is null ? unit.Name : $"{unit.Owner}.{unit.Name}";
             var done = unit.IsCreate ? "created" : "compiled";
             var messages = new List<OracleMessage> { new(Warning, $"The {unit.Kind} {name} was {done} with {count}.") };
-            foreach (var mistake in mistakes.Take(MaxShown))
+            // When there are too many, the errors are the ones that stay, in Oracle's order: Convert to… refuses a routine by them.
+            var shown = mistakes.Index().OrderBy(mistake => mistake.Item.IsWarning).Take(MaxShown).OrderBy(mistake => mistake.Index).Select(mistake => mistake.Item);
+            foreach (var mistake in shown)
             {
                 // Line 0: no place, as for every mistake of a view.
                 var lineStart = unit.SourceStart >= 0 && mistake.Line > 0 ? OracleErrorPlace.LineStart(statement.Text, unit.SourceStart, mistake.Line) : null;

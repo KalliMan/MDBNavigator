@@ -1,6 +1,6 @@
 # Copy a table across database types
 
-How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB, and since 2.13k SQLite), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
+How MDBNavigator copies a table from one database type to another (PostgreSQL, MS SQL Server, MySQL and MariaDB, since 2.13k SQLite, and since 2.21l Oracle), and how the work is cut into steps. This covers roadmap step **2.11** (2.11a–2.11k). Each step gets its own plan in `docs/plans/2.11x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
 Status: written 2026-12-23. Decisions 1–5 are the owner's. The rest is the planner's proposal, which the owner reviews with this spec while the first steps are built; a change goes into the steps that follow. Built: 2.11a–2.11k, 2026-12-23 and 2026-12-24.
 
@@ -107,6 +107,7 @@ All of 2026-12-23.
     - Into SQL Server (2.11c, rows made by the test itself, the key included): a million rows like `demo.measurements` in 15 to 16 seconds, 200,000 rows with 13 texts of about 60 characters each in about 9.
     - PostgreSQL to SQL Server (2.11d, through the API, a new table with its key): a million rows with the columns of `demo.measurements` in 14 to 18 seconds.
     - SQL Server to PostgreSQL (2.11g, through the API, a new table with its key): a million rows with the columns of `demo.measurements` in about 4 seconds.
+    - With Oracle (2.21l, through the API, a new table with its key, a million rows with the columns of `demo.measurements`): from Oracle to SQL Server in about 26 seconds, to MySQL and MariaDB in 20, to PostgreSQL and SQLite in 11 to 12; into Oracle 23 in 16 to 28 seconds from every type, into 21 in about 35.
     - From MySQL and MariaDB (2.11h, through the API, a new table with its key, the million rows of `demo.measurements`): to SQL Server in 17 to 25 seconds, to PostgreSQL in 5 to 7, on a PC with other work.
 
 ## The shared types
@@ -132,22 +133,22 @@ Each value has one text, so two texts can be compared: zeros at the end of a sec
 
 **What each source type becomes.** Anything not listed goes as text. SQLite, whose types are only words: [below](#sqlite-as-the-source).
 
-| Shared type | PostgreSQL | MS SQL Server | MySQL and MariaDB |
-|---|---|---|---|
-| `Boolean` | `boolean` | `bit` | – (`tinyint(1)` holds any small number) |
-| `Int16` | `smallint` | `tinyint`, `smallint` | `tinyint`, `smallint`, `tinyint unsigned`, `year` |
-| `Int32` | `integer` | `int` | `mediumint`, `int`, `smallint unsigned`, `mediumint unsigned` |
-| `Int64` | `bigint` | `bigint` | `bigint`, `int unsigned` |
-| `Decimal` | `numeric` | `decimal`, `numeric`, `money` (19,4), `smallmoney` (10,4) | `decimal`, `bigint unsigned` (20,0). A `bit(n)` is a number too, in the smallest type that holds it: `Int16` to 15 bits, `Int32` to 31, `Int64` to 63, and (20,0) for 64 |
-| `Float32`, `Float64` | `real`, `double precision` | `real`, `float` | `float`, `double` |
-| `Text` | `varchar`, `char`, `text`, `name` (63) | `varchar`, `nvarchar`, `char`, `nchar`, `text`, `ntext` | `varchar`, `char`, `tinytext` to `longtext` |
-| `Binary` | `bytea` | `binary`, `varbinary`, `image`, `rowversion` | `binary`, `varbinary`, `tinyblob` to `longblob` |
-| `Date`, `Time`, `DateTime` | `date`, `time`, `timestamp` | `date`, `time`, `datetime2`, `datetime`, `smalldatetime` | `date`, `time`, `datetime` |
-| `Instant` | `timestamptz` | `datetimeoffset` | `timestamp` |
-| `Uuid` | `uuid` | `uniqueidentifier` | MariaDB's `uuid` |
-| `Json` | `json`, `jsonb` | `json` (SQL Server 2025; by its name, not tried) | `json` (MariaDB's is a `longtext` with the check `json_valid`, which `SHOW CREATE TABLE` tells) |
-| as text | enums, arrays, ranges, `interval`, `timetz`, `money`, `xml`, `inet`, `cidr`, `macaddr`, `bit`, geometric types, `tsvector`, composite types | `xml`, `hierarchyid` (4,000), `sql_variant`, `geography`, `geometry`, `vector` (SQL Server 2025; by its name, not tried) | `enum`, `set`, `inet4` (15), `inet6` (39), the spatial types, `vector` |
-| not copied | – (every type has a text form) | encrypted columns, column sets, CLR types of the database's own | types that the app doesn't know |
+| Shared type | PostgreSQL | MS SQL Server | MySQL and MariaDB | Oracle |
+|---|---|---|---|---|
+| `Boolean` | `boolean` | `bit` | – (`tinyint(1)` holds any small number) | `BOOLEAN` (23) |
+| `Int16` | `smallint` | `tinyint`, `smallint` | `tinyint`, `smallint`, `tinyint unsigned`, `year` | `NUMBER(p)` up to 4 digits |
+| `Int32` | `integer` | `int` | `mediumint`, `int`, `smallint unsigned`, `mediumint unsigned` | `NUMBER(p)` of 5 to 9 digits |
+| `Int64` | `bigint` | `bigint` | `bigint`, `int unsigned` | `NUMBER(p)` of 10 to 18 digits |
+| `Decimal` | `numeric` | `decimal`, `numeric`, `money` (19,4), `smallmoney` (10,4) | `decimal`, `bigint unsigned` (20,0). A `bit(n)` is a number too, in the smallest type that holds it: `Int16` to 15 bits, `Int32` to 31, `Int64` to 63, and (20,0) for 64 | other `NUMBER(p, s)`; a negative scale as a whole number with so many more digits; `NUMBER` and `FLOAT` without limits |
+| `Float32`, `Float64` | `real`, `double precision` | `real`, `float` | `float`, `double` | `BINARY_FLOAT`, `BINARY_DOUBLE` |
+| `Text` | `varchar`, `char`, `text`, `name` (63) | `varchar`, `nvarchar`, `char`, `nchar`, `text`, `ntext` | `varchar`, `char`, `tinytext` to `longtext` | `VARCHAR2`, `NVARCHAR2`, `CHAR`, `NCHAR`, `CLOB`, `NCLOB`, `LONG` |
+| `Binary` | `bytea` | `binary`, `varbinary`, `image`, `rowversion` | `binary`, `varbinary`, `tinyblob` to `longblob` | `RAW`, `BLOB`, `LONG RAW` |
+| `Date`, `Time`, `DateTime` | `date`, `time`, `timestamp` | `date`, `time`, `datetime2`, `datetime`, `smalldatetime` | `date`, `time`, `datetime` | `DATE` and `TIMESTAMP`, as `DateTime`: a `DATE` has a time of day |
+| `Instant` | `timestamptz` | `datetimeoffset` | `timestamp` | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` |
+| `Uuid` | `uuid` | `uniqueidentifier` | MariaDB's `uuid` | – |
+| `Json` | `json`, `jsonb` | `json` (SQL Server 2025; by its name, not tried) | `json` (MariaDB's is a `longtext` with the check `json_valid`, which `SHOW CREATE TABLE` tells) | `JSON` (21) |
+| as text | enums, arrays, ranges, `interval`, `timetz`, `money`, `xml`, `inet`, `cidr`, `macaddr`, `bit`, geometric types, `tsvector`, composite types | `xml`, `hierarchyid` (4,000), `sql_variant`, `geography`, `geometry`, `vector` (SQL Server 2025; by its name, not tried) | `enum`, `set`, `inet4` (15), `inet6` (39), the spatial types, `vector` | the interval types, `ROWID` (18), `UROWID`, `XMLTYPE`, `VECTOR` |
+| not copied | – (every type has a text form) | encrypted columns, column sets, CLR types of the database's own | types that the app doesn't know | `BFILE`, object types, nested tables, and every other type of somebody's own |
 
 - A PostgreSQL domain counts as its base type, also a domain over a domain. Its `NOT NULL` is kept; its checks are not, and the review says so.
 - A PostgreSQL enum goes as text of at most 63 characters, the longest a label can be, so that its column can be a key.
@@ -158,25 +159,25 @@ Each value has one text, so two texts can be compared: zeros at the end of a sec
 
 **What a new table's column becomes.**
 
-| Shared type | PostgreSQL | MS SQL Server | MySQL and MariaDB |
-|---|---|---|---|
-| `Boolean` | `boolean` | `bit` | `tinyint(1)` |
-| `Int16`, `Int32`, `Int64` | `smallint`, `integer`, `bigint` | `smallint`, `int`, `bigint` | `smallint`, `int`, `bigint` |
-| `Decimal(p, s)` | `numeric(p, s)`; over 1,000 digits `numeric` | `decimal(p, s)`; over 38 digits `decimal(38, s)` with at most 38 places | `decimal(p, s)`; over 65 digits or 30 places the most it has |
-| `Decimal` without limits | `numeric` | `decimal(38, 10)` | `decimal(65, 30)` |
-| `Float32`, `Float64` | `real`, `double precision` | `real`, `float` | `float`, `double` |
-| `Text(n)` | `varchar(n)`; over 10,485,760 `text` | `nvarchar(n)`; over 4,000 `nvarchar(max)` | `varchar(n)` up to 16,383 while the row has room (65,535 bytes for all its columns), else `longtext` |
-| `Text` | `text` | `nvarchar(max)` | `longtext` |
-| `Binary(n)`, `Binary` | `bytea`, which has no limit | `varbinary(n)`; over 8,000 or without `n` `varbinary(max)` | `varbinary(n)` up to 65,532 while the row has room, else `longblob` |
-| `Date` | `date` | `date` | `date` |
-| `Time(p)` | `time(p)`, at most 6 | `time(p)` | `time(p)`, at most 6 |
-| `DateTime(p)` | `timestamp(p)`, at most 6 | `datetime2(p)` | `datetime(p)`, at most 6 |
-| `Instant(p)` | `timestamptz(p)`: the moment, not the offset | `datetimeoffset(p)` | `datetime(p)` in UTC, at most 6, as Import CSV does: `timestamp` ends in 2038 (MariaDB: 2106) |
-| `Uuid` | `uuid` | `uniqueidentifier` | MariaDB `uuid`, MySQL `char(36)` |
-| `Json` | `jsonb` | `nvarchar(max)` | `json` |
+| Shared type | PostgreSQL | MS SQL Server | MySQL and MariaDB | Oracle |
+|---|---|---|---|---|
+| `Boolean` | `boolean` | `bit` | `tinyint(1)` | `BOOLEAN` from 23, `NUMBER(1)` before |
+| `Int16`, `Int32`, `Int64` | `smallint`, `integer`, `bigint` | `smallint`, `int`, `bigint` | `smallint`, `int`, `bigint` | `NUMBER(5)`, `NUMBER(10)`, `NUMBER(19)` |
+| `Decimal(p, s)` | `numeric(p, s)`; over 1,000 digits `numeric` | `decimal(p, s)`; over 38 digits `decimal(38, s)` with at most 38 places | `decimal(p, s)`; over 65 digits or 30 places the most it has | `NUMBER(p, s)`; over 38 digits `NUMBER` |
+| `Decimal` without limits | `numeric` | `decimal(38, 10)` | `decimal(65, 30)` | `NUMBER` |
+| `Float32`, `Float64` | `real`, `double precision` | `real`, `float` | `float`, `double` | `BINARY_FLOAT`, `BINARY_DOUBLE` |
+| `Text(n)` | `varchar(n)`; over 10,485,760 `text` | `nvarchar(n)`; over 4,000 `nvarchar(max)` | `varchar(n)` up to 16,383 while the row has room (65,535 bytes for all its columns), else `longtext` | `VARCHAR2(n CHAR)`; over 4,000 `CLOB` |
+| `Text` | `text` | `nvarchar(max)` | `longtext` | `CLOB` |
+| `Binary(n)`, `Binary` | `bytea`, which has no limit | `varbinary(n)`; over 8,000 or without `n` `varbinary(max)` | `varbinary(n)` up to 65,532 while the row has room, else `longblob` | `RAW(n)`; over 2,000 or without `n` `BLOB` |
+| `Date` | `date` | `date` | `date` | `DATE`, which has a time of day: 00:00:00 |
+| `Time(p)` | `time(p)`, at most 6 | `time(p)` | `time(p)`, at most 6 | `VARCHAR2`: Oracle has no type for it |
+| `DateTime(p)` | `timestamp(p)`, at most 6 | `datetime2(p)` | `datetime(p)`, at most 6 | `TIMESTAMP(p)` |
+| `Instant(p)` | `timestamptz(p)`: the moment, not the offset | `datetimeoffset(p)` | `datetime(p)` in UTC, at most 6, as Import CSV does: `timestamp` ends in 2038 (MariaDB: 2106) | `TIMESTAMP(p) WITH TIME ZONE` |
+| `Uuid` | `uuid` | `uniqueidentifier` | MariaDB `uuid`, MySQL `char(36)` | `VARCHAR2(36 CHAR)` |
+| `Json` | `jsonb` | `nvarchar(max)` | `json` | `JSON` from 21; before, a `CLOB` that is checked to be JSON |
 
-- On SQL Server a `Text(0)` or `Binary(0)` gets the length 1, the shortest there is, as a `Text(0)` does on PostgreSQL. On SQL Server JSON stays text on every version: that keeps it character by character, and neither Import CSV nor the copy within SQL Server writes its new `json` type.
-- A `char(n)` becomes a `varchar(n)`, and its values lose the blanks that only filled them up. The three servers pad and compare such values differently.
+- On SQL Server and Oracle a `Text(0)` or `Binary(0)` gets the length 1, the shortest there is, as a `Text(0)` does on PostgreSQL. On SQL Server JSON stays text on every version: that keeps it character by character, and neither Import CSV nor the copy within SQL Server writes its new `json` type.
+- A `char(n)` becomes a `varchar(n)`, and its values lose the blanks that only filled them up. The servers pad and compare such values differently.
 - Where a row of the table says "at most" or "not the offset", the review says so for the column ([decision 9](#the-planners)).
 
 ## Behaviour
@@ -258,6 +259,17 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 - SQLite allows `NULL` in a primary key that isn't `integer primary key`. The column then counts as one that may be `NULL`, and the review names the first such row that it sees.
 - One picture: all rows are read in one transaction. Until the last is read, other programs can't save a change to a file that isn't in WAL mode, so a slow target holds them up. A row may have 33,554,432 characters as text, as from every source.
 
+### Oracle as the source
+
+- The rows come from one `SELECT` in a read-only transaction: one picture, and nobody who changes rows waits. A table that was made or altered in the last second or so can't be read in one yet; the app tries again for some seconds.
+- **Numbers** have every digit, up to the 40 that a `NUMBER` can have. A `NUMBER(*,0)`, which `INTEGER` is, counts as a whole number of 38 digits; one with more stops the copy. A `FLOAT` is a decimal number in Oracle, so it is a `Decimal` here.
+- **Dates and times** are the server's own text for them. A date before the year 1 stops the copy, and so does a 29 February of a year before 1582 that only Oracle's calendar has. A moment comes with the offset that its region had at that moment, also in the hour that comes twice, and the region's name is lost. One in `TIMESTAMP WITH LOCAL TIME ZONE` comes in UTC.
+- **Texts:** beside each `VARCHAR2`, `CHAR` and national text the server sends its hash, as in a copy within Oracle, and a text with bytes that are no characters stops the copy. A `CLOB`, which the server itself converts, has no such check, nor has a `LONG`. The blanks that fill up a `CHAR` are left out.
+- Intervals, `ROWID`, `XMLTYPE` and `VECTOR` go as Oracle's own text for them: `+05 04:03:02.500000`, `+01-06`, `[1.0E+000,-2.5E+000]`. XML comes with the server's own blanks and line breaks between its elements: none on 23, and on 21 it is indented. A `JSON` can hold dates and binary data, which are plain texts in the copy.
+- An identity, or a default that is exactly the next number of a sequence, counts as automatic numbering (decision 19) for `NUMBER(p)` and `NUMBER(*,0)`. For a plain `NUMBER` it doesn't, because such a column can hold other numbers than whole ones; the review says so as a loss. A trigger that numbers rows isn't recognised.
+- Virtual and invisible columns are ordinary columns with their values. Not copied: `BFILE`, object types, nested tables. Temporary tables can't be copied; an external table can, with a remark. A security policy on the table is said as a loss, because it may hide rows or values.
+- A table that somebody alters between the start and the last row stops the copy: "Someone changed the definition of the source's table during the copy. Try again."
+
 ### SQL Server as the target
 
 - The rows go the way of Import CSV: as text into temporary tables while they come, then with one `INSERT … SELECT` in one transaction with the new table and its key. Until the last row has come, the target table is neither there nor locked. The temporary tables take about as much room in `tempdb` as the table itself.
@@ -299,6 +311,21 @@ Where nothing is said, a copy across types behaves as `POST tableCopy` does in `
 - A row that is longer than the server's `max_allowed_packet` stops the copy, and the review names that size when rows can be so long.
 - When the server refuses a row, the message names the row and mostly the column. For a duplicate key, a foreign key or a check it has the server's words only, which name the constraint. When the target has triggers, the row isn't named, because it can be one that a trigger wrote.
 - Another session's lock on the table is waited for: 50 seconds at most, another transaction's lock on a row as long as the server's `innodb_lock_wait_timeout` says (50 seconds, as a rule), as in a copy within MySQL. A review waits 20 seconds.
+
+### Oracle as the target
+
+- The rows go in with `INSERT`s that the driver runs for many rows at once, as in a copy within Oracle. A new table is made with its key, filled under another name (`MDBNAVIGATOR_…`) and renamed at the end; so is what happens when it can't be removed. An existing table gets all rows in one transaction. The schema is the one that the connection has open.
+- **An empty text is NULL in Oracle,** so it arrives as NULL, in a `CLOB` too: there it could be told from NULL, but not from every other empty text of the server. The same goes for an empty `RAW`; an empty `BLOB` stays one. Where the column takes no NULL, an empty text stops the copy.
+- Oracle changes some values without a word: it rounds decimals and fractions of a second, and makes 15 October 1582 of the ten days before it, which its calendar leaves out. So every value is checked before it is sent. A whole number, a decimal or a floating-point number goes into any number column that holds it exactly, and a `BOOLEAN` takes 0 and 1. A text goes into a number, `BOOLEAN` or date column only when it is written exactly as such a value is (`7`, not `007`), into an interval as Oracle writes one, and into `JSON` when it is JSON. A value of any type but bytes goes into a text column as its text.
+- A `VARCHAR2` holds at most 4,000 bytes, however many characters it is declared for, so a longer text stops the copy; the review says so from 1,001 characters on. `VARCHAR2(n BYTE)` columns of an existing table count bytes too. On a server whose character set isn't Unicode new text columns are `NVARCHAR2(n)` up to 2,000 and `NCLOB`, and a character that an existing column's set lacks stops the copy.
+- `NaN` and the infinities go only into `BINARY_FLOAT` and `BINARY_DOUBLE`. A floating-point `-0` becomes 0.
+- **JSON** is kept by its value: blanks go, and zeros that say nothing (`1.50` is `1.5`). A name that comes twice in an object stops the copy. Before 21 a single value (`5`, `"x"`) does too.
+- A time with an offset keeps it in `TIMESTAMP WITH TIME ZONE`, from -12:59 to +14:00; Oracle's driver can't read others again. It goes into `DATE` and `TIMESTAMP` as its time in UTC and into `TIMESTAMP WITH LOCAL TIME ZONE` as its moment; both are losses. A time without an offset goes into neither type with a zone.
+- **Numbering:** one column of a table, a whole number without NULL, becomes `GENERATED BY DEFAULT AS IDENTITY`, the primary key's first. Into an existing identity the numbers go too, and the next one moves past them; not into one that is `GENERATED ALWAYS`, which the review says, and when foreign keys point to it Copy is disabled.
+- **No primary key** in the new table when one of its columns is a `CLOB`, `BLOB`, `JSON` or `TIMESTAMP WITH TIME ZONE`, when it has more than 32 columns, or when its values can take more than 6,398 bytes. The review says which.
+- **Names stay as they are,** so most need double quotes in Oracle (`"id"`); the review says so. Copy is disabled for a name that is too long (128 bytes, 30 on old settings), with a double quote in it, for a column `ROWID`, and for a column with two hyphens in a row (`a--b`): Oracle's driver then doesn't find the values of the statement.
+- Never: bytes into text or text into bytes, a UUID into `RAW`, and anything into `XMLTYPE`, `VECTOR`, `ROWID` and types of somebody's own. Copy is also disabled for a temporary or external table, a materialized view, a table that is switched to read-only, for one with a column that takes no NULL, has no default and gets no values, and for a new table of more than 1,000 columns.
+- There is no time limit for another session's lock on a row: Stop ends the wait.
 
 ### SQLite as the target
 
@@ -411,6 +438,10 @@ What the steps found out about this feature and left as it is. In brackets the s
 - **SQL Server's `json` and `vector` columns** (2025) are recognised by name; no test runs on that version. (2.11f)
 - **A login that may only `SELECT` on a SQL Server source** doesn't see the defaults, so a column that a sequence numbers isn't recognised as numbered. (2.11f)
 - **A half of an emoji in a SQLite file in UTF-16** that stands before another character is read by SQLite as one other character, without an error. Only a program with a fault writes such a text. (2.13k)
+- **A whole number of 64 bits comes back from Oracle as a decimal.** It becomes a `NUMBER(19)`, which also holds numbers beyond 64 bits. So a `bigint` of PostgreSQL or an `integer` of SQLite that numbers itself doesn't after it went to Oracle and back; the review says so. (2.21l)
+- **Redacted values of Oracle** (Data Redaction) arrive as the login sees them. For texts the hash shows that they aren't what is stored, and the copy stops; for numbers and dates nothing shows it. (2.21l)
+- **A `LONG` or `LONG RAW` beside a `CLOB`, `BLOB` or `JSON`** in one existing table of Oracle: a row with more than 4,000 bytes in both is refused by the server (`ORA-22295`). (2.21l)
+- **Oracle before 21** refuses JSON that is a single value, by its manual; no test runs on such a version. (2.21l)
 - **When the session ends while the dialog is open,** or the account page is opened, the form starts afresh. The message of a failed review can then stand over a form for a copy within one type, and a result shows each remark in a box of its own. (2.11e)
 
 ### Found in existing features, not changed

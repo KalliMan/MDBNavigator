@@ -39,11 +39,12 @@ describe('convertTargetsFor', () => {
     expect(ids(convertTargetsFor(CONNECTIONS, 'my', 'Procedure'))).toEqual(['pg', 'pg2', 'ms', 'my2']);
   });
 
-  // Until 2.21l.
-  it('leaves out Oracle, also with the features it needs', () => {
-    const withOracle = [...CONNECTIONS, connection('ora', ServerType.Oracle)];
-    expect(ids(convertTargetsFor(withOracle, 'pg', 'View'))).toEqual(['ms', 'my', 'my2', 'lite', 'mongo']);
-    expect(ids(convertTargetsFor(withOracle, 'pg', 'Function'))).toEqual(['ms', 'my', 'my2']);
+  it('offers Oracle for a view and a routine, and the others for one of its own', () => {
+    const withOracle = [...CONNECTIONS, connection('ora', ServerType.Oracle), connection('ora2', ServerType.Oracle)];
+    expect(ids(convertTargetsFor(withOracle, 'pg', 'View'))).toEqual(['ms', 'my', 'my2', 'lite', 'mongo', 'ora', 'ora2']);
+    expect(ids(convertTargetsFor(withOracle, 'pg', 'Function'))).toEqual(['ms', 'my', 'my2', 'ora', 'ora2']);
+    expect(ids(convertTargetsFor(withOracle, 'ora', 'View'))).toEqual(['pg', 'pg2', 'ms', 'my', 'my2', 'lite', 'mongo']);
+    expect(ids(convertTargetsFor(withOracle, 'ora', 'Procedure'))).toEqual(['pg', 'pg2', 'ms', 'my', 'my2']);
   });
 
   it('offers nothing for an unknown connection', () => {

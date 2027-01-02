@@ -34,6 +34,7 @@ namespace MDBNavigator.Providers.Oracle
         {
             Edit = new OracleEditColumn(row, null);
             DataType = row.DataType;
+            HasTypeOwner = row.TypeOwner is not null;
             CharLength = row.CharLength;
             CountsCharacters = row.CharUsed == "C";
             Collation = row.Collation is null or "" or "USING_NLS_COMP" ? null : row.Collation;
@@ -67,6 +68,8 @@ namespace MDBNavigator.Providers.Oracle
         internal string Name => Edit.Name;
         internal string Written => Edit.Written;
         internal string DataType { get; }
+        // A type of somebody's, or XMLTYPE.
+        internal bool HasTypeOwner { get; }
         internal int CharLength { get; }
         internal bool CountsCharacters { get; }
         // Null: the one every column has.
@@ -140,9 +143,18 @@ namespace MDBNavigator.Providers.Oracle
 
     // One column of a copy or an import as OracleRowWriter writes it. Type: the parameter's, whose character set must be the column's. Value: the SQL, with :p for
     // the parameter and :z for a second one (the time zone). Large: its value can be long, which Oracle takes only after all others, and an empty one is written
-    // as EmptyValue, because every empty parameter is NULL to Oracle. InServerSet: a text that goes through the server's own character set.
-    internal sealed record OracleWrite(string Column, string Written, OracleDbType Type, string Value = ":p", bool IsLarge = false, string? EmptyValue = null, bool InServerSet = false)
+    // as EmptyValue, because every empty parameter is NULL to Oracle. InServerSet: a text that goes through the server's own character set. Json: into a column of the
+    // type JSON.
+    internal sealed record OracleWrite(string Column, string Written, OracleDbType Type, string Value = ":p", bool IsLarge = false, string? EmptyValue = null, bool InServerSet = false, bool IsJson = false)
     {
+        // Where its parameter stands in the statement. Large ones last: a server refuses other long parameters after one (ORA-24816). Of those JSON first: the server
+        // takes what was sent for the first large parameter for the first JSON column, wherever that one is. So a CLOB in front of it got the JSON's text and the JSON
+        // the CLOB's, without an error when both were JSON (tried on 23, with values of more than 32,767 bytes).
+        internal int Place => !IsLarge ? 0 : IsJson ? 1 : 2;
+
+        // The places of the writes in the statement.
+        internal static int[] InOrder(IReadOnlyList<OracleWrite> writes) => Enumerable.Range(0, writes.Count).OrderBy(i => writes[i].Place).ToArray();
+
         internal const string Zoned = "FROM_TZ(CAST(:p AS TIMESTAMP(9)), '+00:00') AT TIME ZONE CAST(:z AS VARCHAR2(64))";
         internal bool HasZone => ReferenceEquals(Value, Zoned) || Value == Zoned;
     }

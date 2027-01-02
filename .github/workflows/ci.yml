@@ -68,8 +68,8 @@ jobs:
   oracle:
     name: Oracle (tests)
     runs-on: ubuntu-latest
-    # The API tests alone take about 40 minutes on a PC (2.21k), and the sample comes before them.
-    timeout-minutes: 75
+    # The API tests alone take about 60 minutes on a PC (2.21l), and the sample comes before them.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -114,7 +114,8 @@ jobs:
       - name: Test the provider
         run: >-
           dotnet test tests/MDBNavigator.Providers.Oracle.Tests -c Release --logger "trx" --results-directory test-results
-      # On Oracle 23 (Free) and 21 (XE). One server runs at a time: each needs about 2.6 GB of memory.
+      # On Oracle 23 (Free) and 21 (XE). One server runs at a time: each needs about 2.6 GB of memory. Beside it runs a PostgreSQL, and for
+      # the copies between types one after another a SQL Server (held to 1 GB), a MySQL and a MariaDB.
       - name: Test the API against Oracle
         run: >-
           dotnet test tests/MDBNavigator.API.Tests -c Release --logger "trx" --results-directory test-results
