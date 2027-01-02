@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { LuArrowDown, LuArrowUp, LuArrowUpDown } from "react-icons/lu";
 import CellViewer from "./CellViewer";
+import RecordDialog from "./RecordDialog";
 import { CELL_PADDING, computeColumnWidths, fitColumnWidth, headerWidths, MAX_RESIZE_WIDTH, MIN_RESIZE_WIDTH } from "./columnWidths";
 import { formatCell } from "./formatCell";
 import { selectionToText } from "./clipboardText";
@@ -81,6 +82,8 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
   const resizeStart = useRef<{ column: number; startX: number; startWidth: number } | null>(null);
   // The cell shown in the cell viewer dialog.
   const [viewer, setViewer] = useState<CellPosition | null>(null);
+  // Whether the record dialog is open. The row it shows is the selected cell's.
+  const [recordDialog, setRecordDialog] = useState(false);
   // The view the selection belongs to. Sorting or filtering moves the rows under a selection, so it is dropped
   // (during render, like columnWidths below; the parent clears its own copy in the handlers that change the view).
   const [shownView, setShownView] = useState(view);
@@ -88,6 +91,7 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
     setShownView(view);
     setSelection(null);
     setViewer(null);
+    setRecordDialog(false);
     setMenu(null);
   }
   // The text to mark in the cells.
@@ -208,6 +212,30 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
     scrollRef.current?.focus({ preventScroll: true });
   }
 
+  function viewRecord() {
+    setRecordDialog(true);
+  }
+
+  function closeRecordDialog() {
+    setRecordDialog(false);
+    scrollRef.current?.focus({ preventScroll: true });
+  }
+
+  // The record view's Previous and Next: the selected cell moves a row up or down in its column, so the grid and the
+  // record view can never show different rows.
+  function moveRecordRow(delta: 1 | -1) {
+    if (!selection) {
+      return;
+    }
+    const row = selection.anchor.row + delta;
+    if (row < 0 || row >= rowCount) {
+      return;
+    }
+    const next = selectCell({ row, column: selection.anchor.column });
+    select(next);
+    revealCell(next.anchor);
+  }
+
   // Opens the menu just under a cell, the way a right-click opens it under the pointer.
   function openMenuAtCell(cell: CellPosition) {
     const container = scrollRef.current;
@@ -238,7 +266,10 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
     }
     const mod = e.ctrlKey || e.metaKey;
 
-    if (e.key === 'Enter' && selection) {
+    if (e.key === 'Enter' && e.shiftKey && selection) {
+      e.preventDefault();
+      viewRecord();
+    } else if (e.key === 'Enter' && selection) {
       e.preventDefault();
       setViewer(selection.anchor);
     } else if (mod && e.key.toLowerCase() === 'a') {
@@ -418,214 +449,231 @@ export default function DataGrid({ columns, rows, view, sort, onSortChange, canS
   }
 
   return (
-    // isolate: the sticky header/row-number z-indexes stay inside the grid and never cover menus or popups
-    // select-none: the browser's own text selection would fight ours; copying goes through Ctrl+C.
-    <div
-      ref={scrollRef}
-      tabIndex={0}
-      role="grid"
-      aria-label="Query result"
-      aria-rowcount={rowCount}
-      aria-colcount={columns.length}
-      aria-multiselectable="true"
-      className="isolate rounded-scrollbar h-full select-none overflow-auto bg-canvas font-mono text-[13px] outline-none"
-      onKeyDown={handleKeyDown}
-      onScroll={() => {
-        if (menu) {
-          setMenu(null);
-        }
-      }}
-    >
-      <div className="relative min-w-full" style={{ width: totalWidth }}>
-        {/* Cells are placed with absolute lefts and widths, not a CSS grid: a grid needs every column in the DOM. */}
-        <div
-          role="row"
-          // min-w-full: with few columns the header band still spans the grid.
-          className="sticky top-0 z-10 h-7 min-w-full border-b border-line bg-chrome font-sans font-semibold"
-          style={{ width: totalWidth }}
-        >
-          {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- Ctrl+A on the grid does the same */}
+    <div className="flex h-full">
+      {/* isolate: the sticky header/row-number z-indexes stay inside the grid and never cover menus or popups.
+          select-none: the browser's own text selection would fight ours; copying goes through Ctrl+C. */}
+      <div
+        ref={scrollRef}
+        tabIndex={0}
+        role="grid"
+        aria-label="Query result"
+        aria-rowcount={rowCount}
+        aria-colcount={columns.length}
+        aria-multiselectable="true"
+        className="isolate rounded-scrollbar h-full min-w-0 flex-1 select-none overflow-auto bg-canvas font-mono text-[13px] outline-none"
+        onKeyDown={handleKeyDown}
+        onScroll={() => {
+          if (menu) {
+            setMenu(null);
+          }
+        }}
+      >
+        <div className="relative min-w-full" style={{ width: totalWidth }}>
+          {/* Cells are placed with absolute lefts and widths, not a CSS grid: a grid needs every column in the DOM. */}
           <div
-            role="columnheader"
-            // z-[3]: above the resize handles (z-[2]), so a handle scrolled under the corner can't be grabbed.
-            className="sticky left-0 z-[3] h-full cursor-pointer border-r border-line bg-chrome"
-            style={{ width: rowNumberWidth }}
-            onClick={handleSelectAll}
+            role="row"
+            // min-w-full: with few columns the header band still spans the grid.
+            className="sticky top-0 z-10 h-7 min-w-full border-b border-line bg-chrome font-sans font-semibold"
+            style={{ width: totalWidth }}
           >
-            {/* Text in the cell: a header cell with only an aria-label has no content for a screen reader. */}
-            <span className="sr-only">Select all</span>
-          </div>
-          {visibleColumns.map(c => {
-            const sorted = sort?.column === c ? sort.direction : null;
-            const numeric = columns[c].category === 'Number';
-            return (
+            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- Ctrl+A on the grid does the same */}
+            <div
+              role="columnheader"
+              // z-[3]: above the resize handles (z-[2]), so a handle scrolled under the corner can't be grabbed.
+              className="sticky left-0 z-[3] h-full cursor-pointer border-r border-line bg-chrome"
+              style={{ width: rowNumberWidth }}
+              onClick={handleSelectAll}
+            >
+              {/* Text in the cell: a header cell with only an aria-label has no content for a screen reader. */}
+              <span className="sr-only">Select all</span>
+            </div>
+            {visibleColumns.map(c => {
+              const sorted = sort?.column === c ? sort.direction : null;
+              const numeric = columns[c].category === 'Number';
+              return (
+                <div
+                  key={c}
+                  role="columnheader"
+                  aria-colindex={c + 1}
+                  aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}
+                  // The name is cut inside its own span, so the sort button next to it is never cut off.
+                  // In a numeric column the sort button goes to the left (flex-row-reverse), so the name ends where the
+                  // numbers end.
+                  className={`group absolute top-0 flex h-full cursor-pointer items-center gap-1 border-r border-line px-2 ${numeric ? 'flex-row-reverse' : ''} ${range && c >= range.left && c <= range.right ? 'bg-selected text-on-selected' : ''}`}
+                  style={{ left: offsets[c], width: widths[c] }}
+                  title={columns[c].typeName ? `${columns[c].name} (${columns[c].typeName})` : columns[c].name}
+                  onPointerDown={e => handleHeaderPointerDown(e, c)}
+                >
+                  <span className={`min-w-0 flex-1 truncate ${numeric ? 'text-right' : ''}`}>{columns[c].name}</span>
+                  {canSort && (
+                    <button
+                      type="button"
+                      aria-label={`Sort by ${columns[c].name}`}
+                      title={sorted ? (sorted === 'asc' ? 'Sorted ascending. Click for descending.' : 'Sorted descending. Click to clear.') : 'Sort ascending'}
+                      // The header selects its column on pointer down; the button only sorts.
+                      onPointerDown={e => e.stopPropagation()}
+                      onClick={() => onSortChange(nextSort(sort, c))}
+                      className={`flex size-5 flex-none items-center justify-center rounded-[3px] cursor-pointer hover:bg-hover focus-visible:opacity-100 ${
+                        sorted ? 'text-accent-strong' : 'text-fg-muted opacity-0 group-hover:opacity-100'
+                      }`}
+                    >
+                      {sorted === 'asc' ? <LuArrowUp size={13} aria-hidden="true" />
+                        : sorted === 'desc' ? <LuArrowDown size={13} aria-hidden="true" />
+                        : <LuArrowUpDown size={13} aria-hidden="true" />}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {/* After all the header cells, so each handle sits on top of the cell edge it belongs to. */}
+            {visibleColumns.map(c => (
               <div
                 key={c}
-                role="columnheader"
-                aria-colindex={c + 1}
-                aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}
-                // The name is cut inside its own span, so the sort button next to it is never cut off.
-                // In a numeric column the sort button goes to the left (flex-row-reverse), so the name ends where the
-                // numbers end.
-                className={`group absolute top-0 flex h-full cursor-pointer items-center gap-1 border-r border-line px-2 ${numeric ? 'flex-row-reverse' : ''} ${range && c >= range.left && c <= range.right ? 'bg-selected text-on-selected' : ''}`}
-                style={{ left: offsets[c], width: widths[c] }}
-                title={columns[c].typeName ? `${columns[c].name} (${columns[c].typeName})` : columns[c].name}
-                onPointerDown={e => handleHeaderPointerDown(e, c)}
-              >
-                <span className={`min-w-0 flex-1 truncate ${numeric ? 'text-right' : ''}`}>{columns[c].name}</span>
-                {canSort && (
-                  <button
-                    type="button"
-                    aria-label={`Sort by ${columns[c].name}`}
-                    title={sorted ? (sorted === 'asc' ? 'Sorted ascending. Click for descending.' : 'Sorted descending. Click to clear.') : 'Sort ascending'}
-                    // The header selects its column on pointer down; the button only sorts.
-                    onPointerDown={e => e.stopPropagation()}
-                    onClick={() => onSortChange(nextSort(sort, c))}
-                    className={`flex size-5 flex-none items-center justify-center rounded-[3px] cursor-pointer hover:bg-hover focus-visible:opacity-100 ${
-                      sorted ? 'text-accent-strong' : 'text-fg-muted opacity-0 group-hover:opacity-100'
-                    }`}
-                  >
-                    {sorted === 'asc' ? <LuArrowUp size={13} aria-hidden="true" />
-                      : sorted === 'desc' ? <LuArrowDown size={13} aria-hidden="true" />
-                      : <LuArrowUpDown size={13} aria-hidden="true" />}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          {/* After all the header cells, so each handle sits on top of the cell edge it belongs to. */}
-          {visibleColumns.map(c => (
-            <div
-              key={c}
-              // Pointer-only, so out of the accessibility tree: a row may only hold cells.
-              aria-hidden="true"
-              className={`absolute top-0 z-[2] h-full w-[7px] cursor-col-resize touch-none ${resizing === c ? 'bg-accent' : ''}`}
-              style={{ left: offsets[c] + widths[c] - 4 }}
-              onPointerDown={e => handleResizePointerDown(e, c)}
-              onPointerMove={handleResizePointerMove}
-              onPointerUp={stopResize}
-              onLostPointerCapture={stopResize}
-              onDoubleClick={e => handleResizeDoubleClick(e, c)}
-            />
-          ))}
-        </div>
+                // Pointer-only, so out of the accessibility tree: a row may only hold cells.
+                aria-hidden="true"
+                className={`absolute top-0 z-[2] h-full w-[7px] cursor-col-resize touch-none ${resizing === c ? 'bg-accent' : ''}`}
+                style={{ left: offsets[c] + widths[c] - 4 }}
+                onPointerDown={e => handleResizePointerDown(e, c)}
+                onPointerMove={handleResizePointerMove}
+                onPointerUp={stopResize}
+                onLostPointerCapture={stopResize}
+                onDoubleClick={e => handleResizeDoubleClick(e, c)}
+              />
+            ))}
+          </div>
 
-        {/* One handler set for all cells: thousands are on screen, so none has its own. */}
-        <div
-          className="relative"
-          style={{ height: virtualizer.getTotalSize() }}
-          onPointerDown={handlePointerDown}
-          onPointerOver={handlePointerOver}
-          onDoubleClick={handleDoubleClick}
-          onContextMenu={handleContextMenu}
-        >
-          {virtualizer.getVirtualItems().map(item => {
-            const row = getRow(item.index);
-            const rowSelected = range !== null && item.index >= range.top && item.index <= range.bottom;
-            return (
-              <div
-                key={item.key}
-                role="row"
-                // min-w-full: with few columns the row line and hover still span the grid.
-                className="absolute left-0 min-w-full border-b border-line-subtle hover:bg-hover"
-                // top, not transform: a transform would make each row its own stacking context, and the sticky
-                // row number's z-index could then no longer lift it above the selection outline.
-                // The width is the content width, so the sticky row number has room to stick while scrolling.
-                style={{ width: totalWidth, height: ROW_HEIGHT, top: item.start }}
-              >
+          {/* One handler set for all cells: thousands are on screen, so none has its own. */}
+          <div
+            className="relative"
+            style={{ height: virtualizer.getTotalSize() }}
+            onPointerDown={handlePointerDown}
+            onPointerOver={handlePointerOver}
+            onDoubleClick={handleDoubleClick}
+            onContextMenu={handleContextMenu}
+          >
+            {virtualizer.getVirtualItems().map(item => {
+              const row = getRow(item.index);
+              const rowSelected = range !== null && item.index >= range.top && item.index <= range.bottom;
+              return (
                 <div
-                  data-row={item.index}
-                  className={`sticky left-0 z-[1] h-full truncate border-r border-line px-2 text-right leading-6 ${rowSelected ? 'bg-selected text-on-selected' : 'bg-surface text-fg-muted'}`}
-                  style={{ width: rowNumberWidth }}
+                  key={item.key}
+                  role="row"
+                  // min-w-full: with few columns the row line and hover still span the grid.
+                  className="absolute left-0 min-w-full border-b border-line-subtle hover:bg-hover"
+                  // top, not transform: a transform would make each row its own stacking context, and the sticky
+                  // row number's z-index could then no longer lift it above the selection outline.
+                  // The width is the content width, so the sticky row number has room to stick while scrolling.
+                  style={{ width: totalWidth, height: ROW_HEIGHT, top: item.start }}
                 >
-                  {/* The number in the original result, so it stays the same after sorting or filtering. */}
-                  {(view ? view[item.index] : item.index) + 1}
+                  <div
+                    data-row={item.index}
+                    className={`sticky left-0 z-[1] h-full truncate border-r border-line px-2 text-right leading-6 ${rowSelected ? 'bg-selected text-on-selected' : 'bg-surface text-fg-muted'}`}
+                    style={{ width: rowNumberWidth }}
+                  >
+                    {/* The number in the original result, so it stays the same after sorting or filtering. */}
+                    {(view ? view[item.index] : item.index) + 1}
+                  </div>
+                  {visibleColumns.map(c => {
+                    const cell = formatCell(row[c]);
+                    const numeric = columns[c].category === 'Number';
+                    const selected = range !== null && isInRange(range, item.index, c);
+                    // The anchor (the active cell) stays on the canvas color, as in a spreadsheet.
+                    const isAnchor = selection?.anchor.row === item.index && selection.anchor.column === c;
+                    return (
+                      <div
+                        key={c}
+                        role="gridcell"
+                        aria-colindex={c + 1}
+                        data-row={item.index}
+                        data-col={c}
+                        aria-selected={selected}
+                        className={`absolute top-0 h-full truncate border-r border-line-subtle px-2 leading-6 ${numeric ? 'text-right' : ''} ${selected && !isAnchor ? 'bg-selected' : ''} ${cell.isNull ? 'italic text-fg-faint' : ''}`}
+                        style={{ left: offsets[c], width: widths[c] }}
+                        title={cell.isNull ? undefined : cell.text}
+                      >
+                        {needle && !cell.isNull
+                          ? matchParts(cell.text, needle).map((part, i) => part.match
+                            ? <mark key={i} className="rounded-[2px] bg-match text-inherit">{part.text}</mark>
+                            : part.text)
+                          : cell.text}
+                      </div>
+                    );
+                  })}
                 </div>
-                {visibleColumns.map(c => {
-                  const cell = formatCell(row[c]);
-                  const numeric = columns[c].category === 'Number';
-                  const selected = range !== null && isInRange(range, item.index, c);
-                  // The anchor (the active cell) stays on the canvas color, as in a spreadsheet.
-                  const isAnchor = selection?.anchor.row === item.index && selection.anchor.column === c;
-                  return (
-                    <div
-                      key={c}
-                      role="gridcell"
-                      aria-colindex={c + 1}
-                      data-row={item.index}
-                      data-col={c}
-                      aria-selected={selected}
-                      className={`absolute top-0 h-full truncate border-r border-line-subtle px-2 leading-6 ${numeric ? 'text-right' : ''} ${selected && !isAnchor ? 'bg-selected' : ''} ${cell.isNull ? 'italic text-fg-faint' : ''}`}
-                      style={{ left: offsets[c], width: widths[c] }}
-                      title={cell.isNull ? undefined : cell.text}
-                    >
-                      {needle && !cell.isNull
-                        ? matchParts(cell.text, needle).map((part, i) => part.match
-                          ? <mark key={i} className="rounded-[2px] bg-match text-inherit">{part.text}</mark>
-                          : part.text)
-                        : cell.text}
-                    </div>
-                  );
-                })}
+              );
+            })}
+            {range && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute border-2 border-accent"
+                style={{
+                  top: range.top * ROW_HEIGHT,
+                  left: offsets[range.left],
+                  width: offsets[range.right] + widths[range.right] - offsets[range.left],
+                  height: (range.bottom - range.top + 1) * ROW_HEIGHT,
+                }}
+              />
+            )}
+          </div>
+
+          {resizing !== null && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 z-20 h-full w-px bg-accent"
+                style={{ left: offsets[resizing] + widths[resizing] - 1 }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute z-20 whitespace-nowrap rounded bg-fg px-1.5 py-0.5 font-sans text-[11px] text-canvas"
+                style={{ left: offsets[resizing] + widths[resizing] + 6, top: HEADER_HEIGHT + 4 }}
+              >
+                {columns[resizing].name}: {widths[resizing]} px
               </div>
-            );
-          })}
-          {range && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute border-2 border-accent"
-              style={{
-                top: range.top * ROW_HEIGHT,
-                left: offsets[range.left],
-                width: offsets[range.right] + widths[range.right] - offsets[range.left],
-                height: (range.bottom - range.top + 1) * ROW_HEIGHT,
-              }}
-            />
+            </>
           )}
         </div>
 
-        {resizing !== null && (
-          <>
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 z-20 h-full w-px bg-accent"
-              style={{ left: offsets[resizing] + widths[resizing] - 1 }}
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute z-20 whitespace-nowrap rounded bg-fg px-1.5 py-0.5 font-sans text-[11px] text-canvas"
-              style={{ left: offsets[resizing] + widths[resizing] + 6, top: HEADER_HEIGHT + 4 }}
-            >
-              {columns[resizing].name}: {widths[resizing]} px
-            </div>
-          </>
+        {menu && (
+          <GridContextMenu
+            position={menu}
+            onClose={closeMenu}
+            onCopy={() => copySelection(false)}
+            onCopyWithHeaders={() => copySelection(true)}
+            onViewCell={() => {
+              if (selection) {
+                setViewer(selection.anchor);
+              }
+            }}
+            onViewRecord={viewRecord}
+            onSelectAll={handleSelectAll}
+          />
+        )}
+
+        {viewer && (
+          <CellViewer
+            columnName={columns[viewer.column].name}
+            typeName={columns[viewer.column].typeName}
+            category={columns[viewer.column].category}
+            rowNumber={(view ? view[viewer.row] : viewer.row) + 1}
+            value={getRow(viewer.row)?.[viewer.column]}
+            onCopyText={onCopyText}
+            onClose={closeViewer}
+          />
         )}
       </div>
 
-      {menu && (
-        <GridContextMenu
-          position={menu}
-          onClose={closeMenu}
-          onCopy={() => copySelection(false)}
-          onCopyWithHeaders={() => copySelection(true)}
-          onViewCell={() => {
-            if (selection) {
-              setViewer(selection.anchor);
-            }
-          }}
-          onSelectAll={handleSelectAll}
-        />
-      )}
-
-      {viewer && (
-        <CellViewer
-          columnName={columns[viewer.column].name}
-          typeName={columns[viewer.column].typeName}
-          category={columns[viewer.column].category}
-          rowNumber={(view ? view[viewer.row] : viewer.row) + 1}
-          value={getRow(viewer.row)?.[viewer.column]}
+      {recordDialog && selection && (
+        <RecordDialog
+          columns={columns}
+          row={getRow(selection.anchor.row) ?? []}
+          rowNumber={(view ? view[selection.anchor.row] : selection.anchor.row) + 1}
+          totalRows={rows.length}
+          isFirst={selection.anchor.row === 0}
+          isLast={selection.anchor.row >= rowCount - 1}
+          onMove={moveRecordRow}
           onCopyText={onCopyText}
-          onClose={closeViewer}
+          onClose={closeRecordDialog}
         />
       )}
     </div>

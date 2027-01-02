@@ -8,6 +8,7 @@ interface Props {
   onCopy: () => void;
   onCopyWithHeaders: () => void;
   onViewCell: () => void;
+  onViewRecord: () => void;
   onSelectAll: () => void;
 }
 
@@ -15,7 +16,7 @@ function Shortcut({ keys }: { keys: string }) {
   return <span className="ml-auto pl-8 text-xs opacity-70">{keys}</span>;
 }
 
-export default function GridContextMenu({ position, onClose, onCopy, onCopyWithHeaders, onViewCell, onSelectAll }: Props) {
+export default function GridContextMenu({ position, onClose, onCopy, onCopyWithHeaders, onViewCell, onViewRecord, onSelectAll }: Props) {
   // Every item does its job and then closes the menu.
   const run = (action: () => void) => () => {
     action();
@@ -33,6 +34,9 @@ export default function GridContextMenu({ position, onClose, onCopy, onCopyWithH
       <Menus.MenuItemSeparator />
       <Menus.MenuItem onClick={run(onViewCell)}>
         View cell value<Shortcut keys="Enter" />
+      </Menus.MenuItem>
+      <Menus.MenuItem onClick={run(onViewRecord)}>
+        View record<Shortcut keys="Shift+Enter" />
       </Menus.MenuItem>
       <Menus.MenuItemSeparator />
       <Menus.MenuItem onClick={run(onSelectAll)}>
