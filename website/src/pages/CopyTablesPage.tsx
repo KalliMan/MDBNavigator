@@ -20,8 +20,8 @@ export default function CopyTablesPage() {
             Change database, keep your tables
           </h1>
           <p className="mb-3.5 text-[19px] leading-normal text-fg-muted">
-            MDB Navigator copies tables, rows included, between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite. It
-            picks matching column types and shows what would be lost before it writes anything.
+            MDB Navigator copies tables, rows included, between PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle and
+            SQLite. It picks matching column types and shows what would be lost before it writes anything.
           </p>
           <p className={paragraph}>
             The rows go through the app, so the two servers don't need to reach each other, and there are no export files
@@ -89,30 +89,45 @@ export default function CopyTablesPage() {
           <p className={paragraph}>
             Defaults, indexes, foreign keys, checks and triggers don't come along. You add them afterwards.
           </p>
+          <p className={paragraph}>
+            From Oracle, the numbering comes along for a whole number of up to 18 digits, such as <code>NUMBER(10)</code>,
+            that an identity or a sequence numbers. For a longer one, such as <code>INTEGER</code>, which has 38 digits
+            in Oracle, it comes along only into MS SQL Server. It doesn't for a plain <code>NUMBER</code>, or where a
+            trigger does the numbering.
+          </p>
 
           <h2 className={heading}>When a value doesn't fit</h2>
           <p className={paragraph}>
             A value arrives exactly, or as the review says, or not at all. If the new database can't hold one, the copy
             stops and names the row, the column and the value. The copy of a table ends with all its rows or with none.
           </p>
+          <p className={paragraph}>
+            One case to know: to Oracle an empty text is NULL. It arrives there as NULL, and in a column that takes no NULL
+            it stops the copy. The review says so.
+          </p>
 
           <h2 className={heading}>Which databases</h2>
           <p className={paragraph}>
-            Every direction between PostgreSQL, MS SQL Server, MySQL, MariaDB and SQLite works. SQLite files are
+            Every direction between PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle and SQLite works. SQLite files are
             read-only until the administrator of your copy allows changes, so copying into one needs that setting.
             MongoDB collections can't be copied yet.
+          </p>
+          <p className={paragraph}>
+            Columns keep their names, and so do tables unless you type another one. In Oracle, a name with small letters
+            then needs double quotes in your queries, and so does a name in capitals that comes from Oracle to PostgreSQL.
           </p>
 
           <h2 className={heading}>Procedures, functions and views</h2>
           <p className={paragraph}>
             <strong>Convert to…</strong> in the menu of a procedure, function or view lets the AI assistant rewrite it for
             the other database. You see the new statement and a list of things to check before anything is created. It
-            needs an AI service, which you add in your own copy.
+            needs an AI service, which you add in your own copy. Oracle's packages can't be converted.
           </p>
 
           <h2 className={heading}>Try it</h2>
           <p className={paragraph}>
-            In the demo you can review a copy of one table. Copying runs in your own installation.{' '}
+            In the demo you can review a copy of one table, but not with Oracle or SQLite, which it doesn't have. Copying runs
+            in your own installation.{' '}
             <a href="/#run" className={`${inlineLink} whitespace-nowrap`}>Run it yourself</a>
           </p>
 

@@ -12,9 +12,9 @@ const QUESTIONS = [
     question: 'What does the AI assistant see?',
     answer: "Your question or query, and the names of your tables and columns. For a failed query it also gets the error, and for a plan its text. It doesn't get the rows of your tables. In your own copy the assistant is off until you add an AI service.",
   },
-  { question: 'Is it free?', answer: 'Yes. The code is open source under the Apache 2.0 licence, for your own computer or a server.' },
+  { question: 'Is it free?', answer: "Yes. The code is open source under the Apache 2.0 licence, for your own computer or a server. One part that it uses isn't open source: Oracle's driver. It is free too, and you can build the app without it." },
   { question: 'Can I use my own database in the demo?', answer: "No. A public server shouldn't ask for your database password. Run your own copy for that." },
-  { question: 'Which versions does it work with?', answer: 'PostgreSQL, MS SQL Server 2019 or later, MySQL 8.4 or later, MariaDB 11.4 or later, MongoDB 8.0, FerretDB 2.7, and SQLite files.' },
+  { question: 'Which versions does it work with?', answer: 'PostgreSQL, MS SQL Server 2019 or later, MySQL 8.4 or later, MariaDB 11.4 or later, Oracle Database 19c or later (tested on 21 and 23, not on 19c), MongoDB 8.0, FerretDB 2.7, and SQLite files.' },
 ];
 
 const BUTTON_TEXT = { ready: 'Copy the commands', copied: 'Copied', failed: 'Select and copy the lines' };

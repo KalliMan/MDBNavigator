@@ -2,7 +2,7 @@
 
 What MDBNavigator does with an Oracle connection, and how the work is cut into steps. This covers roadmap step **2.21** (2.21a–2.21m). Each step gets its own plan in `docs/plans/2.21x-*.md`, written just before it is built; this spec is what every plan must agree with. A plan that needs to change something here says so in its Decisions section, and the spec is changed in the same step.
 
-Status: written 2026-12-31. 2.21a to 2.21l are built.
+Status: written 2026-12-31. 2.21a to 2.21m are built.
 
 **How sure the facts are.** A trial on 2026-12-31 ran Oracle's .NET driver against two real servers ([what was tried](#what-was-tried)); its facts are marked *tried*. The rest comes from what is generally known of Oracle and from this project's own providers, and wasn't run. A point marked **(check)** must be settled by the plan of its step, on both test servers, before it decides anything.
 
@@ -157,7 +157,7 @@ Where nothing is said, Oracle behaves as PostgreSQL does in `docs/api.md`.
 
 - **Connect dialog:** "Oracle", port 1521, the service name (decision 8), encryption (decision 11). It isn't there for demo guests, and not in a build without the driver.
 - **Messages that help:** a wrong service name (`ORA-12514`), a wrong password (`ORA-01017`), a locked account (`ORA-28000`), an expired password (`ORA-28001`, which the app can't change).
-- **Databases:** the user's own schema first, then those with at least one object the user may see, by name. Oracle's own (`ORACLE_MAINTAINED`) are left out unless the user signed in as one. A server can have many accounts that own nothing, so `ALL_USERS` alone won't do; A user who is one of Oracle's own, such as `SYSTEM`, sees their own schema and the users' ones, not Oracle's others. The query took 0.1 s on 400 schemas and 2,400 tables (*tried*).
+- **Databases:** the user's own schema first, then those with at least one object the user may see, by name. Oracle's own (`ORACLE_MAINTAINED`) are left out unless the user signed in as one. A server can have many accounts that own nothing, so `ALL_USERS` alone won't do. A user who is one of Oracle's own, such as `SYSTEM`, sees their own schema and the users' ones, not Oracle's others. The query took 0.1 s on 400 schemas and 2,400 tables (*tried*).
 - **Tables** without those in the recycle bin, without nested tables' storage and without a materialized view's own table; **views** include materialized views; **procedures** and **functions** are those outside packages. **Packages** have a folder of their own (2.21e).
 - **Table definition:** columns with the type as Oracle writes it (`NUMBER(10,2)`, `VARCHAR2(50 CHAR)`), identity and virtual columns, indexes, and the primary key, unique, foreign key and check constraints. The check that Oracle makes for each `NOT NULL` isn't listed.
 - Everything is read from the `ALL_…` views, which show each user what they may see, never from `DBA_…`. They are named with `SYS.`: a name without a schema is looked for in the opened one first, where its owner could have a view of the same name (found in 2.21e's review).
@@ -342,6 +342,7 @@ Oracle gets the two halves that [copy-across-types.md](copy-across-types.md) des
 - **The review names, before anything is written:** an empty text becomes NULL in Oracle (every text column); an eighth and ninth digit of a second is lost; a region's name becomes its offset.
 - **A value stops the copy** when it is an empty text for a column without NULL, more than 4,000 bytes for a `VARCHAR2`, a number with more digits than `NUMBER` keeps, a date before year 1, or one of the ten days of October 1582 that Oracle's calendar leaves out.
 - **Convert to…** takes views, procedures and functions from Oracle, and to Oracle; not packages.
+
 **How an object is checked** (*tried* on both servers). `CREATE` can't be rolled back.
 
 - **A view** with a mistake is refused by the server, also by `CREATE OR REPLACE VIEW`: the old view stays, with its permissions. Only its comments go when it is replaced, which the result says. Replacing is refused when the old view has triggers or constraints, which Oracle would drop.
@@ -356,7 +357,8 @@ Oracle gets the two halves that [copy-across-types.md](copy-across-types.md) des
 ### Docs and website (2.21m)
 
 - README, `docs/api.md`, `docs/security.md`, `docs/hosting.md`, `docs/releasing.md`: whatever the steps before haven't already changed.
-- The website lists Oracle as supported and says that it isn't in the live demo.
+- The website lists Oracle as supported, with the versions it was tested on, and says that it isn't in the live demo. It shows a plain database in place of Oracle's logo: the set of icons dropped that logo in a later version, and Oracle's rules for it couldn't be read.
+- **Not said to be tested anywhere,** because nobody tried it: Oracle 19c, and a cluster. Copies, imports and Convert to… on a server whose character set isn't Unicode have unit tests only. Nothing says how good a real AI model is at converting from and to Oracle.
 
 ## Contract changes
 

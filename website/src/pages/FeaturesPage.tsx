@@ -10,8 +10,8 @@ export default function FeaturesPage() {
           What MDB Navigator does
         </h1>
         <p className="max-w-[760px] text-[19px] leading-normal text-fg-muted">
-          An open-source SQL client that runs in your browser, for PostgreSQL, MS SQL Server, MySQL, MariaDB, SQLite
-          and MongoDB.
+          An open-source SQL client that runs in your browser, for PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle,
+          SQLite and MongoDB.
         </p>
       </div>
       <StartFeatures />

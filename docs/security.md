@@ -308,6 +308,8 @@ No row value goes into the app's log, and no text of a command. The messages of 
 
 Why not let guests use their own databases instead: the server would then connect anywhere for anyone, and could be used to guess passwords on, or probe, other people's servers, from the demo's address.
 
+There is no Oracle in the demo: the app is built without Oracle's driver, connecting to one is refused for guests (`403`), and `oracle` in `COMPOSE_PROFILES` starts nothing.
+
 **The PostgreSQL database**
 
 - Guests connect as `demo_reader`, which may read Pagila and `demo.measurements` and nothing else: no writing, no creating (Pagila's dump gives everyone `CREATE` on `public`; that is taken back), no temporary tables, no large objects, no other database.
