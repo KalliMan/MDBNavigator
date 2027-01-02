@@ -71,8 +71,11 @@ Taken in the live demo, on the sample database. The ER diagram, the query plan a
 
 ## Guides
 
-On the website, each with a worked example and the limits:
+On the website:
 
+- [What works with each database](https://mdbnavigator.com/databases/)
+- [Move data between databases: how it works and what is missing](https://mdbnavigator.com/copy-tables/)
+- [Copy tables between databases, step by step](https://mdbnavigator.com/copy-tables-step-by-step/)
 - [Copy tables from SQL Server to PostgreSQL](https://mdbnavigator.com/copy-tables-sql-server-to-postgresql/)
 - [Convert a T-SQL procedure to PostgreSQL](https://mdbnavigator.com/convert-t-sql-procedure-to-postgresql/)
 - [SQL Server client in the browser, for Mac and Linux](https://mdbnavigator.com/sql-server-client-browser-mac-linux/)

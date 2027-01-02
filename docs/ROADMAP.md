@@ -99,6 +99,9 @@ Rules: inside a module, Infrastructure → Application → Domain, and Applicati
 | **0.5i** Topic pages | Four public pages for `mdbnavigator.com`, each about one thing people search for: copying tables from SQL Server to PostgreSQL, converting a T-SQL procedure, a SQL Server client in the browser for Mac and Linux, and a GUI for FerretDB. Plain HTML without scripts, in `website/public/`, not part of the app's image. The website of 0.5h publishes them. Plan: [plans/0.5i-topic-pages.md](plans/0.5i-topic-pages.md). | M |
 | **0.5j** Features page | The website's features get a page of their own, `/features/`, and copying tables between databases one that says how it works, `/copy-tables/`. The front page keeps a short overview, and its header loses the second "Try the demo". Plan: [plans/0.5j-features-and-copy-pages.md](plans/0.5j-features-and-copy-pages.md). | S |
 | **0.5k** Slow query movie | A fourth short movie on the front page: a slow query, the step at fault in its plan, and the query rewritten. Plan: [plans/0.5k-slow-query-movie.md](plans/0.5k-slow-query-movie.md). | S |
+| **0.5l** Database pages | The website gets a page that compares the databases, `/databases/`, and one for each: what works, what is still to come, and what to know. MS SQL Server and Oracle get an icon each. Plan: [plans/0.5l-database-pages.md](plans/0.5l-database-pages.md). | M |
+| **0.5m** Moving data page | `/copy-tables/` explains how data moves between databases, with what works today and what is missing. The tutorial that is there now gets its own page, `/copy-tables-step-by-step/`. Plan: [plans/0.5m-moving-data-page.md](plans/0.5m-moving-data-page.md). | S |
+| **0.5n** Oracle on the features page | A section with a picture of PL/SQL, a package and its output. Plan: [plans/0.5n-oracle-on-features-page.md](plans/0.5n-oracle-on-features-page.md). | S |
 
 ### 0.6 Cleanups
 

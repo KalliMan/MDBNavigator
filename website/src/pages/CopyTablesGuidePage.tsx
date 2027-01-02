@@ -11,21 +11,24 @@ const listLink = `${textLink} text-accent-strong underline`;
 
 // How copying tables works, for every pair of databases. The topic page about SQL Server and PostgreSQL has the full
 // type table of that one pair.
-export default function CopyTablesPage() {
+export default function CopyTablesGuidePage() {
   return (
     <>
       <div className={`${container} pt-[clamp(24px,3.4vw,44px)] pb-[clamp(48px,6vw,88px)]`}>
         <div className={textWidth}>
           <h1 className="mb-4 text-balance text-[clamp(36px,4.9vw,62px)] font-bold leading-[1.05] tracking-[-0.025em]">
-            Change database, keep your tables
+            Copy tables between databases, step by step
           </h1>
           <p className="mb-3.5 text-[19px] leading-normal text-fg-muted">
-            MDB Navigator copies tables, rows included, between PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle and
-            SQLite. It picks matching column types and shows what would be lost before it writes anything.
+            How to copy one table or many, rows included, between PostgreSQL, MS SQL Server, MySQL, MariaDB, Oracle and
+            SQLite, and what to know before you start.
           </p>
           <p className={paragraph}>
             The rows go through the app, so the two servers don't need to reach each other, and there are no export files
             to move around.
+          </p>
+          <p className={paragraph}>
+            <a href="/copy-tables/" className={inlineLink}>How it works, and what is still missing</a>
           </p>
 
           <h2 className={heading}>Copy one table, step by step</h2>
